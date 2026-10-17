@@ -44,7 +44,7 @@ android {
 
 // Chaquopy: Python 引擎，跑 .py 源
 plugins.withId("com.chaquo.python") {
-    configure<com.chaquo.python.PythonExtension> {
+    configure<com.chaquo.python.ChaquopyExtension> {
         version = "3.11"
         pip {
             install("requests")
