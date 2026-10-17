@@ -41,9 +41,9 @@ object SpiderEngine {
         }
 
     /** 解析 JSON 结果 */
-    inline fun <reified T> parse(json: String): T? {
+    fun <T> parse(json: String, clazz: Class<T>): T? {
         return try {
-            gson.fromJson(json, T::class.java)
+            gson.fromJson(json, clazz)
         } catch (e: Exception) {
             null
         }
