@@ -47,6 +47,18 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                 }
             }
             item(key = "cache") { AppCacheSection() }
+            item(key = "update") {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                fun open(url: String) {
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                }
+                SettingsSection("") {
+                    SettingsNavigationRow("检查更新", "GitHub 云端构建 · 最新 APK 在 Actions 产物",
+                        { open("https://github.com/wuliao0705/tvbox-peek/actions") })
+                    SettingsNavigationRow("更新发布页", "Releases 下载与更新说明",
+                        { open("https://github.com/wuliao0705/tvbox-peek/releases") })
+                }
+            }
             item(key = "version") {
                 Text("映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

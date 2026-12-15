@@ -46,7 +46,7 @@ public final class LegadoRuntime {
     /** Safe stage/code only: never contains a source URL, header, script or response. */
     public static final class Failure extends IllegalArgumentException {
         public final String stage,code;
-        Failure(String stage,String code){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":"书源列表规则执行失败"));this.stage=stage;this.code=code;}
+        Failure(String stage,String code){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":code.equals("upstream")?"书源上游返回异常，请稍后重试或切换分类":"书源列表规则执行失败"));this.stage=stage;this.code=code;}
     }
     private interface Work { JSONObject run(Session session) throws Exception; }
     // Compiled jsLib cache: large source libraries (400KB+) recompile on every call otherwise.
@@ -97,6 +97,7 @@ public final class LegadoRuntime {
             if (value.equals("请先到书源登录设置，用自己的番茄账号完成官方登录")) return "login_required";
             if (value.equals("官方设备注册未返回有效身份，已停止")) return "device_identity";
             if (value.contains("设备")||value.contains("注册")) return "device_identity";
+            if (value.contains("非JSON")||value.contains("上游错误")||value.contains("结构不匹配")||value.contains("验证页")) return "upstream";
             if (value.startsWith("书源桥接操作失败")) return "bridge";
         }
         if (error instanceof EcmaError) return "js_"+((EcmaError)error).getName().replaceAll("[^A-Za-z]","");
@@ -145,7 +146,7 @@ public final class LegadoRuntime {
         void set(String key,Object value){ScriptableObject.putProperty(scope,key,js(value));}
         ScriptableObject object(){return (ScriptableObject)cx.newObject(scope);}
         void function(ScriptableObject target,String name,Handler handler){
-            BaseFunction f=new BaseFunction(){public Object call(Context c,Scriptable sc,Scriptable self,Object[] args){check();try{return js(handler.call(args));}catch(Limit|UiRequired e){throw e;}catch(Exception e){if(Thread.currentThread().isInterrupted()||e instanceof InterruptedException){Thread.currentThread().interrupt();throw new Limit();}throw Context.reportRuntimeError("书源桥接操作失败："+name);}}};
+            BaseFunction f=new BaseFunction(){public Object call(Context c,Scriptable sc,Scriptable self,Object[] args){check();try{return js(handler.call(args));}catch(Limit|UiRequired|Failure e){throw e;}catch(Exception e){if(Thread.currentThread().isInterrupted()||e instanceof InterruptedException){Thread.currentThread().interrupt();throw new Limit();}throw Context.reportRuntimeError("书源桥接操作失败："+name);}}};
             f.setParentScope(scope);f.setPrototype(ScriptableObject.getFunctionPrototype(scope));target.defineProperty(name,f,ScriptableObject.READONLY|ScriptableObject.PERMANENT);
         }
         Object js(Object value){
@@ -226,6 +227,7 @@ public final class LegadoRuntime {
             function(java,"get",a->a.length==1&&!arg(a,0).matches("(?is)^(https?://|/|@js:).*?")?state.get(sourceId,"rule."+arg(a,0)):response(request(arg(a,0),"GET","",a.length>1?jsonObject(jsonArg(a,1)):null)));
             function(java,"post",a->response(request(arg(a,0),"POST",arg(a,1),a.length>2?jsonObject(jsonArg(a,2)):null)));
             function(java,"ajaxAll",a->{JSONArray out=new JSONArray();Object p=a.length>0?plain(a[0]):null;for(Object u:RuleEvaluator.flat(p))out.put(request(RuleEvaluator.text(u),"","",null).body);return out;});
+            function(java,"ajaxTestAll",a->{JSONArray out=new JSONArray();Object p=a.length>0?plain(a[0]):null;for(Object u:RuleEvaluator.flat(p)){try{RuntimeHttp.Response r=request(RuleEvaluator.text(u),"","",null);out.put(new JSONObject().put("body",r.body).put("code",r.code).put("url",r.url));}catch(Failure f){out.put(new JSONObject().put("body","").put("code",0));}}return out;});
             function(java,"joinUrl",a->RuntimeHttp.join(a.length>1?arg(a,0):currentUrl,a.length>1?arg(a,1):arg(a,0)));
             function(java,"initUrl",a->cookieUrl(arg(a,0)));
             function(java,"getString",a->rules.string(a.length>1?plain(a[1]):current,arg(a,0)));
@@ -300,6 +302,7 @@ public final class LegadoRuntime {
             Map<String,String> headers=new LinkedHashMap<>();String h=definition.optString("header").trim();if(h.startsWith("@js:")||h.startsWith("<js>"))h=RuleEvaluator.text(eval(h,current));if(sameOrigin(base,url))headers.putAll(RuntimeHttp.headers(headerObject(h)));
             try{headers.putAll(state.headersFor(sourceId,url));}catch(Exception ignored){}
             headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie="";try{cookie=state.cookie(sourceId,url);}catch(Exception ignored){}if(!cookie.isEmpty())headers.put("Cookie",cookie);
+            if(headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("User-Agent")))headers.put("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
             if(!body.isEmpty()&&headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("Content-Type")))headers.put("Content-Type","application/x-www-form-urlencoded");
             int remain=(int)((deadline-System.nanoTime())/1000000L);if(remain<=0)throw new Limit();RuntimeHttp.Response response;
             try {

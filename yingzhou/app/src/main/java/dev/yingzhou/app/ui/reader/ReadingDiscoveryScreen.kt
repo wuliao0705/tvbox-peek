@@ -137,7 +137,8 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp)) {
             if (searchOpen || state.keyword.isNotEmpty()) fullRow("search") {
                 OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), singleLine = true,
-                    placeholder = { Text("搜索当前书源") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                    placeholder = { Text("搜索书名 / 作者 · 当前书源") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { if (state.ready) submit() }), trailingIcon = { Row {
                         if (query.isNotEmpty() || state.keyword.isNotEmpty()) IconButton(clear) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清除搜索") }
                         IconButton(submit, enabled = query.isNotBlank() && state.ready) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索") }
