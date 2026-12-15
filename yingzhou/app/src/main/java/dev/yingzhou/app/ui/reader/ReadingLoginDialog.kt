@@ -19,7 +19,91 @@ import org.json.JSONObject
 
 @Composable
 internal fun ReadingLoginDialog(sourceId: String, name: String, dismiss: () -> Unit) {
-    key(sourceId) { LoginContent(sourceId, name, dismiss) }
+    key(sourceId) {
+        // Same gate as the chapter path: SOURCE alone is not enough, the current
+        // definition must still declare the Alice auth hooks. Otherwise the
+        // generic form stays reachable instead of a dead exclusive window.
+        var aliceAvailable by remember(sourceId) {
+            mutableStateOf<Boolean?>(if (sourceId == AliceSite.SOURCE) null else false)
+        }
+        LaunchedEffect(sourceId) {
+            if (sourceId == AliceSite.SOURCE) aliceAvailable = try {
+                AliceSite.available(withContext(Dispatchers.IO) { ReadingActions.definition(sourceId) })
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { false }
+        }
+        when (aliceAvailable) {
+            true -> AliceLoginDialog(name, dismiss)
+            false -> LoginContent(sourceId, name, dismiss)
+            null -> AlertDialog(onDismissRequest = dismiss, title = { Text("账号与书源设置") },
+                text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
+                confirmButton = { TextButton(dismiss) { Text("完成") } })
+        }
+    }
+}
+
+@Composable
+private fun AliceLoginDialog(name: String, dismiss: () -> Unit) {
+    val request by AliceSite.pending.collectAsState()
+    var busy by remember { mutableStateOf(false) }
+    var state by remember { mutableStateOf("unknown") }
+    var message by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun report(result: AliceSite.SiteResult, cleared: Boolean) {
+        state = result.state
+        ReadingAccountStore.invalidate(AliceSite.SOURCE)
+        if (cleared && result.state == "guest") ReadingActions.changed(AliceSite.SOURCE)
+        message = when {
+            cleared && result.state == "guest" -> "官网登录与本书源会话已清除"
+            cleared -> "官网仍显示登录状态，会话未清除，请在官网窗口确认退出后重试"
+            result.state == "member" -> "爱丽丝书屋账号已同步 · 同一站点会话用于本源正文阅读"
+            result.state == "guest" -> "官网显示游客状态 · 登录后再点完成即可同步"
+            else -> "官网状态尚未识别 · 登录后可重新检查"
+        }
+    }
+    LaunchedEffect(request?.id) {
+        val current = request ?: return@LaunchedEffect
+        if (!current.check) return@LaunchedEffect
+        busy = true
+        try { state = current.answer.await()?.state ?: "unknown" }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { state = "unknown" }
+        finally { busy = false }
+    }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("爱丽丝书屋账号") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(when (state) {
+                "member" -> "官网当前显示已登录。正文请求会在同一站点会话中读取。"
+                "guest" -> "官网当前显示游客状态。请点下面按钮登录，完成后可直接回到章节。"
+                else -> "站点会话状态未确认；以爱丽丝官网页面显示为准。"
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("登录状态与令牌仅同步至本书源的加密会话仓；同一专属站点窗口用于后续正文读取。", style = MaterialTheme.typography.bodySmall)
+            if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton(onClick = { scope.launch {
+                busy = true; message = ""
+                // Clear inside the exclusive window process (cookies + WebStorage),
+                // then its guest report clears the account store. Clearing only the
+                // store would leave the site logged in and silently re-sync tokens.
+                try { report(AliceSite.clearSiteSession(), cleared = true) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { state = "unknown"; message = "清除未完成：官网窗口已关闭或状态未通过校验，会话保留" }
+                finally { busy = false }
+            } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("清除官网登录与本书源会话", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }, confirmButton = {
+        TextButton(onClick = { scope.launch {
+            busy = true; message = ""
+            try { report(AliceSite.visitLogin(), cleared = false) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { state = "unknown"; message = "未同步：官网窗口已关闭或状态未通过校验" }
+            finally { busy = false }
+        } }, enabled = !busy) { Text("登录或检查官网状态") }
+    }, dismissButton = { TextButton(dismiss) { Text("完成") } })
 }
 
 @Composable
@@ -37,6 +121,8 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
     var busy by remember(sourceId) { mutableStateOf(true) }
     var message by remember(sourceId) { mutableStateOf("") }
     var hasSession by remember(sourceId) { mutableStateOf<Boolean?>(null) }
+    var hasSavedForm by remember(sourceId) { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     var draftAction by remember(sourceId) { mutableStateOf<Pair<DiscoverItem, String>?>(null) }
     val revision by ReadingActions.revision.collectAsState()
     val activePage by ReadingActions.page.collectAsState()
@@ -48,10 +134,12 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
         val controls = widgets
         fun current() = version.current(actionId, ReadingActions.revision.value, ReadingActions.page.value?.id, busy)
         try {
-            val (session, saved) = withContext(Dispatchers.IO) {
-                ReadingAccountStore.loginSnapshot(sourceId, controls.isNotEmpty())
+            val account = withContext(Dispatchers.IO) {
+                ReadingAccountStore.loginSnapshot(sourceId, controls.isNotEmpty()) to ReadingAccountStore.hasLoginInfo(sourceId)
             }
             if (!current()) return@LaunchedEffect
+            val (session, saved) = account.first
+            hasSavedForm = account.second
             hasSession = session
             values = controls.filter { it.type in setOf("text", "password", "select", "toggle") }
                 .associate { it.title to (edits[it.title] ?: saved.optString(it.title, it.initial)) }
@@ -120,7 +208,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
     LaunchedEffect(draftAction, activePage?.id) {
         val entry = draftAction ?: return@LaunchedEffect
         if (activePage != null) { draftAction = null; return@LaunchedEffect }
-        delay(if (entry.first.type in setOf("text", "password")) 250 else 0)
+        delay(if (entry.first.type in setOf("text", "password")) 600 else 0)
         if (!busy && entry == draftAction && entry.first.action.isNotBlank()) run { execute(entry.first.action) }
     }
     AlertDialog(onDismissRequest = dismiss, title = { Text("账号与书源设置") }, text = {
@@ -131,6 +219,8 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
                 false -> "暂无本源会话。请核对网页域名后再登录。"
                 null -> "本源会话状态尚未确认"
             },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("账号表单信息使用本机 Android Keystore 加密，并按书源分别存储；执行书源登录动作会将其发给该书源规则指定的服务器。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -161,12 +251,23 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
             if (widgets.any { it.type in setOf("text", "password", "select", "toggle") }) {
                 Button(onClick = { run { persist(); message = "表单已保存 · 请使用书源按钮验证" } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("保存表单") }
             }
+            if (hasSavedForm && !busy) TextButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("清除此书源的已保存表单", color = MaterialTheme.colorScheme.error)
+            }
             if (loginScript) OutlinedButton(onClick = { run {
                 val current = persist()
                 ReadingActions.loginEntry(sourceId, mapOf("result" to current))
             } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("执行书源登录") }
             if (hasSession == true) TextButton(onClick = { run {
-                withContext(Dispatchers.IO) { ReadingAccountStore.clearSession(sourceId) }; hasSession = false
+                if (sourceId == AliceSite.SOURCE) {
+                    // Exclusive-window session must go too, or the next check re-syncs it.
+                    val result = AliceSite.clearSiteSession()
+                    if (result.state != "guest") {
+                        message = "官网仍显示登录状态，会话未清除，请在官网窗口确认退出后重试"
+                        return@run
+                    }
+                } else withContext(Dispatchers.IO) { ReadingAccountStore.clearSession(sourceId) }
+                hasSession = false
                 edits = emptyMap()
                 values = widgets.filter { it.type in setOf("text", "password", "select", "toggle") }.associate { it.title to it.initial }
                 message = "本书源会话已清除"; ReadingActions.changed(sourceId)
@@ -174,4 +275,20 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
             if (home == null && !canLoad && widgets.isEmpty() && loginUrl.isEmpty() && !loginScript && !busy) Text("此书源未声明登录或账号设置。")
         }
     }, confirmButton = { TextButton(dismiss) { Text("完成") } })
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("清除本源已保存表单？") },
+        text = { Text("只删除此书源的登录表单信息，不会删除 Cookie、登录头或书源规则。此操作无法撤销。") },
+        confirmButton = { TextButton(onClick = {
+            confirmClear = false
+            run {
+                withContext(Dispatchers.IO) { ReadingAccountStore.clearLoginInfo(sourceId) }
+                hasSavedForm = false
+                edits = emptyMap()
+                values = widgets.filter { it.type in setOf("text", "password", "select", "toggle") }.associate { it.title to it.initial }
+                message = "本书源已保存的表单信息已清除"
+            }
+        }, enabled = !busy) { Text("清除", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } },
+    )
 }

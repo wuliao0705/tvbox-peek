@@ -2,7 +2,6 @@ package dev.yingzhou.app.ui.player
 
 import android.text.Html
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -17,64 +16,50 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.font.FontWeight
 import dev.yingzhou.app.ui.selection.episodeDisplayLabel
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
+import dev.yingzhou.app.recommendation.EnrichedTitleDetail
+import dev.yingzhou.app.ui.detail.DetailSectionTitle
+import dev.yingzhou.app.ui.detail.TitleDetailHeader
+import dev.yingzhou.app.ui.detail.TitleDetailSections
 
 internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
+/**
+ * 播放页信息区（豆瓣样式详情与播放同页）：
+ * 大图头图 + 海报标题评分 → 播放源/选集 → 简介/演员/剧照/预告/短评/相关推荐。
+ * detail 先为站点数据、外部补齐到达后替换；补齐失败不影响选集与播放。
+ */
 @Composable
-internal fun PlayerOverview(item: PlaybackItem, group: Int, episode: Int, onSelect: (Int, Int) -> Unit,
-    onDetails: () -> Unit, onAllEpisodes: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, group: Int, episode: Int,
+    onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit, modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val row = rememberLazyListState()
-    var showPoster by remember(item.sourceId, item.vodId) { mutableStateOf(false) }
-    if (showPoster) PosterViewerDialog(item.vod) { showPoster = false }
     LaunchedEffect(group, episode, episodes.size) {
         if (episodes.isNotEmpty()) row.scrollToItem(episode.coerceIn(0, episodes.lastIndex))
     }
+    val sourceName = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
+        ?: item.pythonPath.substringAfterLast('/').removeSuffix(".py").takeIf { it.isNotBlank() }
+        ?: item.sourceKind
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 20.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                PlayerPoster(item.vod, Modifier.width(82.dp).aspectRatio(.70f).clickable { showPoster = true })
-                Column(Modifier.weight(1f).clickable(onClick = onDetails), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(item.vod.vodName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val sourceName = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
-                        ?: item.pythonPath.substringAfterLast('/').removeSuffix(".py").takeIf { it.isNotBlank() }
-                        ?: item.sourceKind
-                    Text("当前源：$sourceName", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val metadata = listOf(item.vod.typeName, item.vod.vodYear, item.vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ")
-                    if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (item.vod.vodRemarks.isNotBlank()) Text(item.vod.vodRemarks, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Column(Modifier.fillMaxWidth().clickable(onClick = onDetails).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(remember(item.vod.vodContent) { descriptionText(item.vod.vodContent) }.ifBlank { "暂无简介" },
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("查看详情 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-            }
+        item(key = "header") {
+            TitleDetailHeader(item.vod, detail, sourceName = sourceName)
         }
-        item {
+        item(key = "sources") {
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            Text("播放源", Modifier.padding(start = 16.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall)
+            DetailSectionTitle("播放源", "source")
             PlayerSourceRow(item.groups, group, { target ->
                 val last = item.groups.getOrNull(target)?.episodes?.lastIndex ?: -1
                 if (last >= 0) onSelect(target, episode.coerceIn(0, last))
             })
         }
-        item {
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        item(key = "episodes") {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("选集", style = MaterialTheme.typography.titleSmall)
+                    Text("选集", style = MaterialTheme.typography.titleMedium)
                     Text("共 ${episodes.size} 集" + episodes.getOrNull(episode)?.let { " · 正在播放 ${it.name}" }.orEmpty(),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -90,6 +75,9 @@ internal fun PlayerOverview(item: PlaybackItem, group: Int, episode: Int, onSele
                 }
             }
             if (episodes.isEmpty()) Text("该线路暂无选集", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item(key = "sections") {
+            TitleDetailSections(detail)
         }
     }
 }
@@ -120,22 +108,18 @@ internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
     }
 }
 
+/** 全屏详情（与信息区同一套豆瓣样式分区，资料更完整地纵向展开）。 */
 @Composable
-internal fun PlayerDescription(vod: Vod, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             IconButton(onClick = onClose) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭详情") }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { Text(vod.vodName, style = MaterialTheme.typography.titleLarge) }
-            val meta = listOf(vod.typeName, vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ")
-            if (meta.isNotBlank()) item { Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (vod.vodRemarks.isNotBlank()) item { Text("备注：${vod.vodRemarks}", style = MaterialTheme.typography.bodyMedium) }
-            item { Text("简介", style = MaterialTheme.typography.titleSmall) }
-            item { Text(remember(vod.vodContent) { descriptionText(vod.vodContent) }.ifBlank { "此播放源暂无简介" },
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
+        LazyColumn(Modifier.weight(1f)) {
+            item(key = "header") { TitleDetailHeader(vod, detail) }
+            item(key = "sections") { TitleDetailSections(detail) }
         }
     }
 }

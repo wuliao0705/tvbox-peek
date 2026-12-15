@@ -27,13 +27,18 @@ data class ReadingHubState(
     val error: String = "", val ready: Boolean = false,
     val discover: List<DiscoverItem> = emptyList(), val controlValues: Map<String, String> = emptyMap(), val hasLogin: Boolean = false,
     val menuError: String = "", val listError: String = "",
+    // 发现页诊断事实（书源定义层）：无 exploreUrl/关闭发现/无 ruleExplore 时给明确诊断不白屏。
+    val exploreDeclared: Boolean = true, val exploreEnabled: Boolean = true,
+    val ruleExploreDeclared: Boolean = true,
 )
 
 /** Menu and book-list failures have independent lifetimes; the visible error follows retry priority. */
 internal fun ReadingHubState.requestError(menu: Boolean, message: String = ""): ReadingHubState {
     val menuError = if (menu) message else this.menuError
     val listError = if (menu) this.listError else message
-    return copy(menuError = menuError, listError = listError, error = menuError.ifEmpty { listError })
+    // Menu diagnostics belong to discovery. Keep them for Back without blocking a query.
+    val visible = if (keyword.isNotEmpty()) listError else menuError.ifEmpty { listError }
+    return copy(menuError = menuError, listError = listError, error = visible)
 }
 
 internal fun readingControlValue(
@@ -69,14 +74,83 @@ internal fun restoredReadingCategory(old: ReadingHubState?, widgets: List<Discov
 internal fun ReadingHubState.retryAppend() = listError.isNotEmpty() && page in 1 until Int.MAX_VALUE &&
     hasMore && books.isNotEmpty()
 
+internal fun ReadingHubState.canAppendDiscovery() = hasMore && !loading && !loadingMore && listError.isEmpty()
+
+/** While a menu request is pending, keep the last stable discovery state as the search return point. */
+internal fun readingDiscoverySnapshotForSearch(
+    current: ReadingHubState, previous: ReadingHubState?,
+): ReadingHubState? = when {
+    current.keyword.isNotEmpty() -> previous
+    !current.ready -> previous
+    current.loading -> previous
+    else -> current
+}
+
+/** Source scripts sometimes throw raw structure errors; translate to a next step. */
+internal fun readingStructureDiagnostic(detail: String?): String? {
+    val text = detail?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    val structure = listOf("结构不匹配", "structure mismatch", "not a function", "is not defined",
+        "cannot read propert", "undefined is not", "null is not", "unexpected token", "非JSON")
+        .any { text.contains(it, ignoreCase = true) }
+    if (!structure) return null
+    val line = Regex("line\\s*(\\d+)", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+    return "失败 · 书源返回结构与规则不匹配" + (line?.let { "（脚本第 $it 行）" } ?: "") +
+        "，已降级显示可解析内容；可刷新发现菜单、换分类或切换书源"
+}
+
+internal fun readingHubFailureMessage(
+    label: String, timeout: Boolean, cancelled: Boolean, stage: String?, detail: String?, loginCategory: Boolean,
+): String = label + when {
+    timeout -> "超时"
+    cancelled -> "已取消"
+    stage == "login/check_failed" -> "失败 · 登录状态检查出错，请检查书源规则或登录设置"
+    stage == "login/login_required" -> "未完成，请在当前书源的账号入口登录后重试"
+    readingStructureDiagnostic(detail) != null -> readingStructureDiagnostic(detail)!!
+    stage != null -> "失败 · ${detail?.takeIf { it.isNotBlank() } ?: "书源请求未完成"}"
+    loginCategory -> "未完成，请先通过账号入口登录并验证"
+    else -> "失败"
+}
+
+/** A delayed catalog refresh must not reselect an unchanged source over newer list work. */
+internal fun preserveReadingSelectionAfterCatalogRefresh(
+    current: ReadingHubState, next: SearchSource, generationAtStart: Long, generationNow: Long,
+): Boolean {
+    if (generationAtStart == generationNow) return false
+    val selected = current.selected ?: return false
+    if (selected.id != next.id) return false
+    val candidate = next.snapshot.copy(pythonPath = next.snapshot.pythonPath.ifBlank {
+        selected.snapshot.pythonPath
+    })
+    return candidate == selected.snapshot
+}
+
+/** Restore only a still-current source and its unchanged discovery menu; foreign snapshots never cross over. */
+internal fun ReadingHubState.restoreDiscovery(saved: ReadingHubState?): ReadingHubState? {
+    if (saved == null || !saved.ready || saved.keyword.isNotEmpty()) return null
+    if (selected?.id != saved.selected?.id || selected?.snapshot != saved.selected?.snapshot) return null
+    if (classes != saved.classes || discover != saved.discover || category != saved.category) return null
+    return saved.copy(sources = sources, selected = selected, loaded = loaded,
+        refreshing = refreshing, catalogError = catalogError, hasLogin = hasLogin,
+        controlValues = controlValues, loading = false, loadingMore = false)
+        .requestError(menu = true, message = menuError)
+}
+
+internal fun ReadingHubState.cancelledRequest(menu: Boolean): ReadingHubState {
+    val stopped = copy(loading = false, loadingMore = false, loaded = true, refreshing = false,
+        catalogError = if (refreshing) "读取书源已取消" else catalogError)
+    return if (loading || loadingMore) stopped.requestError(menu, "已取消加载") else stopped
+}
+
 internal enum class ReadingHubRetry { SOURCES, MENU, LIST, QUERY, SELECTED, EMPTY }
 
 internal fun readingHubRetry(state: ReadingHubState): ReadingHubRetry = when {
+    state.keyword.isNotEmpty() && state.listError.isNotEmpty() -> ReadingHubRetry.LIST
+    state.keyword.isNotEmpty() -> ReadingHubRetry.QUERY
     state.catalogError.isNotEmpty() -> ReadingHubRetry.SOURCES
     state.menuError.isNotEmpty() -> ReadingHubRetry.MENU
-    state.listError.isNotEmpty() -> if (state.keyword.isNotEmpty() || state.category.isNotEmpty())
-        ReadingHubRetry.LIST else ReadingHubRetry.EMPTY
-    state.keyword.isNotEmpty() || state.category.isNotEmpty() -> ReadingHubRetry.QUERY
+    state.listError.isNotEmpty() -> if (state.category.isNotEmpty()) ReadingHubRetry.LIST else ReadingHubRetry.EMPTY
+    state.category.isNotEmpty() -> ReadingHubRetry.QUERY
     state.selected != null -> ReadingHubRetry.SELECTED
     else -> ReadingHubRetry.SOURCES
 }
@@ -86,6 +160,8 @@ class ReadingHubViewModel : ViewModel() {
     private val _state = MutableStateFlow(ReadingHubState())
     val state = _state.asStateFlow()
     private var browser: RecommendationResolver? = null
+    private var beforeSearch: ReadingHubState? = null
+    private var menuRequest = false
     private var homeFilters: Map<String, List<VodFilter>> = emptyMap()
     private var job: Job? = null
     private var generation = 0L
@@ -130,6 +206,7 @@ class ReadingHubViewModel : ViewModel() {
 
     fun refreshSources(force: Boolean = false, preferredSourceId: String? = null) {
         if (preferredSourceId != null) preferred = preferredSourceId
+        val requestGeneration = generation
         val token = ++catalogGeneration
         catalogJob?.cancel()
         _state.value = state.value.copy(refreshing = true, catalogError = "")
@@ -151,6 +228,10 @@ class ReadingHubViewModel : ViewModel() {
             _state.value = state.value.copy(sources = list, loaded = true, refreshing = false)
             when {
                 next == null -> { clearBrowser(); _state.value = ReadingHubState(sources = list, loaded = true) }
+                preserveReadingSelectionAfterCatalogRefresh(state.value, next, requestGeneration, generation) -> {
+                    val latestSnapshot = requireNotNull(state.value.selected).snapshot
+                    _state.value = state.value.copy(selected = next.copy(snapshot = latestSnapshot))
+                }
                 force || current == null || next.snapshot.copy(pythonPath = next.snapshot.pythonPath.ifBlank {
                     current.snapshot.pythonPath
                 }) != current.snapshot -> select(next)
@@ -162,6 +243,7 @@ class ReadingHubViewModel : ViewModel() {
     private fun request(start: ReadingHubState, label: String, menu: Boolean = false, load: suspend () -> Unit) {
         val token = ++generation
         job?.cancel()
+        menuRequest = menu
         _state.value = start.requestError(menu)
         job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try { load() }
@@ -170,18 +252,16 @@ class ReadingHubViewModel : ViewModel() {
                 ensureActive()
                 if (token != generation) return@launch
                 val stage = (e as? YingzhouException)?.detail?.takeIf {
-                    it.matches(Regex("(menu|list|library|network)/[a-z0-9_]{1,30}"))
+                    it.matches(Regex("(menu|list|library|network|login)/[a-z0-9_]{1,30}"))
                 }
-                val reason = when {
-                    e is TimeoutCancellationException -> "超时"
-                    e is CancellationException -> "已取消"
-                    stage != null -> "失败 · ${e.message}"
-                    start.category.isNotBlank() && start.classes.any {
+                val message = readingHubFailureMessage(label,
+                    timeout = e is TimeoutCancellationException,
+                    cancelled = e is CancellationException,
+                    stage = stage,
+                    detail = e.message,
+                    loginCategory = start.category.isNotBlank() && start.classes.any {
                         it.typeId == start.category && it.typeName.contains(Regex("我的|个人|账号|登录"))
-                    } -> "未完成，请先通过账号入口登录并验证"
-                    else -> "失败"
-                }
-                val message = label + reason
+                    })
                 _state.value = state.value.copy(loading = false, loadingMore = false).requestError(menu, message)
             }
         }
@@ -190,6 +270,7 @@ class ReadingHubViewModel : ViewModel() {
 
     fun select(source: SearchSource) {
         if (source.id in settings.disabled) return
+        beforeSearch = null
         preferred = null
         clearBrowser()
         val old = state.value
@@ -212,6 +293,7 @@ class ReadingHubViewModel : ViewModel() {
     /** Re-run the menu script, keeping the last usable menu if it fails. */
     fun refreshMenu() {
         val old = state.value
+        beforeSearch = readingDiscoverySnapshotForSearch(old, beforeSearch)
         val source = old.selected ?: return refreshSources(force = true)
         val resolver = browser ?: return select(source)
         request(old.copy(loading = true, loadingMore = false), "书库加载", menu = true) {
@@ -221,13 +303,22 @@ class ReadingHubViewModel : ViewModel() {
 
     private suspend fun loadMenu(source: SearchSource, resolver: RecommendationResolver, old: ReadingHubState) {
         val sameSource = old.selected?.id == source.id
+        var exploreDeclared = true
+        var exploreEnabled = true
+        var ruleExploreDeclared = true
         val hasLogin = if (source.snapshot.kind == "LEGADO") runCatching {
             val row = JSONObject(LegadoStore.read(source.id))
-            listOf("loginUrl", "loginUi").any { !row.isNull(it) && row.optString(it).isNotBlank() }
+            exploreDeclared = !row.isNull("exploreUrl") && row.optString("exploreUrl").isNotBlank()
+            exploreEnabled = row.optBoolean("enabledExplore", true)
+            ruleExploreDeclared = row.optJSONObject("ruleExplore") != null
+            // 登录入口：loginUrl/loginUi/loginCheckJs 任一声明（五形态分类见 LoginFormRules）。
+            listOf("loginUrl", "loginUi", "loginCheckJs")
+                .any { !row.isNull(it) && row.optString(it).isNotBlank() }
         }.getOrElse { sameSource && old.hasLogin } else false
         currentCoroutineContext().ensureActive()
         // A transient metadata/menu error must not hide a known login entry for this source.
-        _state.value = state.value.copy(hasLogin = hasLogin)
+        _state.value = state.value.copy(hasLogin = hasLogin, exploreDeclared = exploreDeclared,
+            exploreEnabled = exploreEnabled, ruleExploreDeclared = ruleExploreDeclared)
         val home = withTimeout(65_000) { resolver.catalogHome() }
         currentCoroutineContext().ensureActive()
         applyMenu(home, old.takeIf { it.selected?.id == source.id })
@@ -277,6 +368,7 @@ class ReadingHubViewModel : ViewModel() {
     }
 
     fun category(id: String) {
+        beforeSearch = null
         val old = state.value
         if (old.classes.none { it.typeId == id }) {
             // A blank/stale category must not leave the previous category page visible or paginatable.
@@ -289,6 +381,12 @@ class ReadingHubViewModel : ViewModel() {
             filters = homeFilters[id].orEmpty().discoveryDimensions()))
     }
 
+    fun clearFilters() {
+        val old = state.value
+        if (old.keyword.isEmpty() && old.category.isNotBlank() && old.selections.isNotEmpty())
+            loadPage(old.copy(selections = emptyMap()))
+    }
+
     fun filter(key: String, value: String) {
         val old = state.value
         if (old.keyword.isNotEmpty() || old.category.isBlank()) return
@@ -297,27 +395,31 @@ class ReadingHubViewModel : ViewModel() {
         loadPage(old.copy(selections = next))
     }
 
-    fun clearFilters() {
+    fun more() {
         val old = state.value
-        if (old.keyword.isEmpty() && old.category.isNotBlank()) loadPage(old.copy(selections = emptyMap()))
+        if (old.canAppendDiscovery()) loadPage(old, append = true)
     }
 
     fun search(keyword: String) {
         val text = keyword.trim().take(200)
-        if (text.isEmpty()) return clearSearch()
         val old = state.value
-        if (old.selected?.searchable == true) loadPage(old.copy(keyword = text))
+        if (text.isEmpty() || old.selected?.searchable != true || !old.ready) return
+        if (old.keyword == text && old.loading) return
+        if (old.keyword.isEmpty()) beforeSearch = readingDiscoverySnapshotForSearch(old, beforeSearch)
+        loadPage(old.copy(keyword = text))
     }
 
     fun clearSearch() {
         val old = state.value
         if (old.keyword.isEmpty()) return
-        if (old.category.isNotBlank()) loadPage(old.copy(keyword = "")) else old.selected?.let(::select)
-    }
-
-    fun more() {
-        val old = state.value
-        if (old.hasMore && !old.loading && !old.loadingMore) loadPage(old, append = true)
+        val restored = old.restoreDiscovery(beforeSearch)
+        beforeSearch = null
+        if (restored != null) {
+            generation++
+            job?.cancel()
+            _state.value = restored
+        } else if (old.category.isNotBlank()) loadPage(old.copy(keyword = ""))
+        else old.selected?.let(::select)
     }
 
     private fun loadPage(old: ReadingHubState, append: Boolean = false) {
@@ -335,10 +437,10 @@ class ReadingHubViewModel : ViewModel() {
             val books = (start.books + page.list.filter { it.vodId.isNotBlank() }).distinctBy { it.vodId }
             val dimensions = if (search) old.filters else page.filters?.discoveryDimensions() ?: old.filters
             val selections = dimensions.validSelections(old.selections)
-            val more = page.hasNext() && page.page >= number && page.page < Int.MAX_VALUE &&
+            val hasMore = page.hasNext() && page.page >= number && page.page < Int.MAX_VALUE &&
                 books.size > start.books.size && selections == old.selections
             _state.value = state.value.copy(books = books, filters = dimensions, selections = selections,
-                loading = false, loadingMore = false, page = maxOf(number, page.page), hasMore = more)
+                loading = false, loadingMore = false, page = maxOf(number, page.page), hasMore = hasMore)
         }
     }
 
@@ -359,9 +461,7 @@ class ReadingHubViewModel : ViewModel() {
         if (old.refreshing) { catalogGeneration++; catalogJob?.cancel() }
         generation++
         job?.cancel()
-        _state.value = old.copy(loading = false, loadingMore = false, loaded = true, refreshing = false,
-            catalogError = if (old.refreshing) "读取书源已取消" else old.catalogError,
-            error = if (old.loading || old.loadingMore) "已取消加载" else old.error)
+        _state.value = old.cancelledRequest(menuRequest)
     }
 
     fun target(vod: Vod): SourceSearchResult? = state.value.run {
@@ -369,6 +469,8 @@ class ReadingHubViewModel : ViewModel() {
     }
 
     private fun clearBrowser() {
+        beforeSearch = null
+        menuRequest = false
         generation++
         job?.cancel()
         homeFilters = emptyMap()

@@ -24,9 +24,18 @@ import dev.yingzhou.app.reader.bookshelf.ReadingShelfStore
 import dev.yingzhou.app.ui.appearance.AppWallpaper
 import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 
-private enum class ReaderPanel { MENU, DIRECTORY, SEARCH, TYPE, THEME, TOUCH, JUMP }
+private enum class ReaderPanel { MENU, DIRECTORY, SEARCH, TYPE, THEME, TOUCH, JUMP, INTERACTION }
 
 private data class ChapterEntry(val source: String, val book: String, val group: Int, val index: Int,
     val token: String, val atEnd: Boolean) {
@@ -46,8 +55,15 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     val repo = remember { ReaderRepository() }
     var showLogin by remember(item.sourceId) { mutableStateOf(false) }
     val screenScope = rememberCoroutineScope()
-    var settings by remember { mutableStateOf(ui.initialSettings(store)) }
-    var textPaged by remember { mutableStateOf(ui.textPaged) }
+    var settings by remember(item.sourceId, item.vodId) {
+        val base = ui.initialSettings(store)
+        mutableStateOf(if (base.sharedLayout) base else store.settingsFor(item))
+    }
+    val chapterCache = remember(context) { ReaderChapterCache(context) }
+    val chapterLoader = remember(context) { ChapterLoader(repo, chapterCache) }
+    var downloading by remember(item.identity) { mutableStateOf(false) }
+    var cacheMessage by remember(item.identity) { mutableStateOf("") }
+    var textPaged by remember { mutableStateOf(settings.mode.paged) }
     var zones by remember { mutableStateOf(ui.zones) }
     var speed by remember { mutableIntStateOf(ui.speed) }
     LaunchedEffect(item.sourceId, settings.theme) {
@@ -64,7 +80,9 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
             ui.daylight = if (InkReaderRules.night(value.theme)) settings.theme else value.theme
         }
         settings = value
-        store.save(value)
+        textPaged = value.mode.paged
+        ui.textPaged = value.mode.paged
+        store.saveFor(item, value)
     }
     val toggleTheme: () -> Unit = {
         updateSettings(settings.copy(theme = InkReaderRules.toggleTheme(settings.theme, ui.daylight)))
@@ -121,6 +139,35 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     }
     val previous: () -> Unit = { select(item.groupIndex, item.episodeIndex - 1, true) }
     val next: () -> Unit = { select(item.groupIndex, item.episodeIndex + 1, false) }
+    val sourceName = item.sourceExtend.substringAfter('|', "").ifBlank {
+        if (item.sourceKind == "LEGADO") "书源" else item.sourceId.removePrefix("py:").substringBefore(':')
+    }
+    fun chapterItem(index: Int): PlaybackItem? {
+        val episode = item.groups.getOrNull(item.groupIndex)?.episodes?.getOrNull(index) ?: return null
+        return item.copy(episodeIndex = index, episodeToken = episode.url, episodeName = episode.name)
+    }
+    suspend fun cacheChapter(index: Int): Boolean {
+        val target = chapterItem(index) ?: return false
+        if (chapterCache.has(target)) return true
+        return try {
+            val resolved = repo.refresh(target)
+            chapterCache.write(target, repo.load(resolved)); true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+    LaunchedEffect(document, item.identity) {
+        // Legado 式相邻预加载窗口：下1>上1>下2>下3，并发封顶，失败静默。
+        if (document != null) chapterLoader.preload(item) { chapterItem(it) }
+    }
+    val download: () -> Unit = {
+        if (!downloading) {
+            downloading = true; cacheMessage = ""
+            screenScope.launch {
+                val done = chapterLoader.download(item, 10) { chapterItem(it) }
+                downloading = false
+                cacheMessage = "已缓存 $done 章（本机共 ${chapterCache.count()} 章）"
+            }
+        }
+    }
     val menu: () -> Unit = {
         auto = false
         panel = if (panel == ReaderPanel.MENU) null else ReaderPanel.MENU
@@ -148,20 +195,21 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     LaunchedEffect(item.identity, retry) {
         pendingEntry = null
         try {
-            effectiveItem = if (retry > 0) repo.refresh(item) else item
-            val loaded = repo.load(effectiveItem)
-            // Do not erase a saved position for an unresolved selection or a failed load.
-            if (entry?.atEnd == false) {
-                if (loaded is ResolvedDocument.Text) { ui.saveTextOffset(item, 0); ui.saveRichOffset(item, 0) }
-                store.save(item, ReaderProgressStore.Position())
-            }
+            val resolved = if (retry > 0) repo.refresh(item) else item
+            val loaded = chapterLoader.load(resolved, forceRefresh = retry > 0)
+            // Keep the load cancellable while waiting for the shelf. Never launch a detached write
+            // that could later overwrite a newer chapter or show a chapter whose write was cancelled.
+            currentCoroutineContext().ensureActive()
+            try {
+                ReadingShelfStore.get(context).recordReading(resolved,
+                    if (resolved.sourceKind == "LEGADO") resolved.sourceExtend.substringAfter('|', "") else "")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { AppLog.record("阅读", "书架进度保存失败", "ERROR", detail = e.javaClass.simpleName) }
+            currentCoroutineContext().ensureActive()
+            // Each chapter owns its position. Unread chapters already default to zero;
+            // directory selection must preserve saved plain/rich/image positions.
+            effectiveItem = resolved
             document = loaded
-            if (loaded is ResolvedDocument.Text) {
-                try {
-                    ReadingShelfStore.get(context).recordReading(effectiveItem, if (item.sourceKind == "LEGADO") item.sourceExtend.substringAfter('|', "") else "")
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { AppLog.record("阅读", "书架进度保存失败", "ERROR", detail = e.javaClass.simpleName) }
-            }
         } catch (e: CancellationException) { throw e }
         catch (e: ReaderException) { error = e.message ?: "内容加载失败，请重试" }
         catch (_: Exception) { error = "阅读内容暂时不可用，请重试" }
@@ -176,9 +224,9 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                 val opacity = if (InkReaderRules.night(settings.theme)) .55f else .48f
                 Box(Modifier.fillMaxSize().background(palette.background.copy(alpha = opacity)))
             }
-            Box(Modifier.fillMaxSize().inkPaper(!images && settings.theme in setOf(3, 6)).statusBarsPadding().navigationBarsPadding()) {
+            Box(Modifier.fillMaxSize().inkPaper(!images && settings.theme in setOf(3, 6, 8, 9, 10, 11)).statusBarsPadding().navigationBarsPadding()) {
                 Column(Modifier.fillMaxSize()) {
-                    if (!images) Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!images) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(chapter, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                             color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (item.sourceKind == "LEGADO") IconButton(onClick = { showLogin = true }) {
@@ -194,8 +242,22 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                     Text(if (images) "正在加载图片目录…" else "正在加载章节…")
                                 } else {
                                     Text(error.orEmpty())
+                                    val failKind = LegadoLoadRules.classify(error)
+                                    Text(LegadoLoadRules.advice(failKind, item.groups.size > 1),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.onSurfaceVariant)
                                     Spacer(Modifier.height(12.dp))
                                     Button(onClick = reload) { Text(if (images) "重试本话" else "重试本章") }
+                                    if (failKind == LoadFailureKind.AUTH && item.sourceKind == "LEGADO") {
+                                        TextButton(onClick = { showLogin = true }) { Text("重新登录") }
+                                    }
+                                    LegadoLoadRules.failoverTarget(
+                                        item.groups.map { it.episodes.size },
+                                        item.groupIndex, item.episodeIndex)?.let { (group, index) ->
+                                        TextButton(onClick = { select(group, index, false) }) {
+                                            Text("换线重试（${item.groups[group].name}）")
+                                        }
+                                    }
                                     TextButton(onClick = { directory(false) }) { Text("打开目录") }
                                 }
                             }
@@ -236,7 +298,19 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                         onClickLabel = "收起菜单", onClick = dismiss))
                     Column(Modifier.fillMaxSize()) {
                         InkTopBar(title = item.title, chapter = chapter, back = onBack, reload = reload,
-                            loading = loading, directory = { directory(false) }, modifier = Modifier)
+                            loading = loading, directory = { directory(false) }, modifier = Modifier,
+                            sourceName = sourceName,
+                            groups = item.groups.map { it.name }, groupIndex = item.groupIndex,
+                            switchGroup = { group ->
+                                val target = item.episodeIndex.coerceAtMost(
+                                    (item.groups.getOrNull(group)?.episodes?.size ?: 1) - 1).coerceAtLeast(0)
+                                select(group, target, false)
+                            },
+                            download = download, downloading = downloading,
+                            favorite = isFavorite, star = onFavorite,
+                            touch = { auto = false; panel = ReaderPanel.TOUCH },
+                            account = if (item.sourceKind == "LEGADO") ({ showLogin = true }) else null,
+                            interaction = { auto = false; panel = ReaderPanel.INTERACTION })
                         if (current != null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                                 InkBottomBar(images = images, index = item.episodeIndex, count = count,
@@ -248,7 +322,8 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                         if (images) imageJump = 1 + (it * (pages - 1)).roundToInt() else seek = it
                                         dismiss()
                                     }, directory = directory, theme = toggleTheme,
-                                    auto = { setMode(false); dismiss(); auto = true },
+                                    auto = { if (auto) auto = false else { setMode(false); updateSettings(settings.copy(pageMode = ReaderPageMode.SCROLL.name)); dismiss(); auto = true } },
+                                    autoActive = auto, settings = { auto = false; panel = ReaderPanel.TOUCH },
                                     type = type, config = { auto = false; panel = ReaderPanel.THEME },
                                     touch = { auto = false; panel = ReaderPanel.TOUCH },
                                     switchMode = { setMode(!textPaged); dismiss() }, star = onFavorite,
@@ -280,13 +355,20 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                     ReaderPanel.TOUCH -> InkTouchSettings(zones = zones, speed = speed,
                         update = { ui.zones = it; zones = it }, setSpeed = { ui.speed = it; speed = it })
                     ReaderPanel.TYPE -> ReaderTypesettingPanel(settings = settings, images = images,
-                        textPaged = textPaged, onTextMode = setMode, onChange = updateSettings)
+                        textPaged = textPaged, onTextMode = setMode, onChange = updateSettings, onClose = dismiss)
                     else -> ReaderThemePanel(settings = settings, onChange = updateSettings,
                         wallpaperAvailable = wallpaperAvailable, useWallpaper = useWallpaper,
                         onWallpaper = { ui.useAppWallpaper = it; useWallpaper = it })
                 }
             }
         }
+        if (panel == ReaderPanel.INTERACTION) ReaderInteractionSheet(
+            chapter = chapter, sourceName = sourceName,
+            actions = effectiveItem.data.actions, detailHtml = effectiveItem.data.html,
+            onDismiss = dismiss)
+        if (cacheMessage.isNotBlank()) AlertDialog(onDismissRequest = { cacheMessage = "" },
+            text = { Text(cacheMessage) },
+            confirmButton = { TextButton(onClick = { cacheMessage = "" }) { Text("确定") } })
         if (showLogin) ReadingLoginDialog(item.sourceId, item.sourceExtend.substringAfter('|', "当前书源")) { showLogin = false }
         if (panel == ReaderPanel.JUMP) {
             var number by remember { mutableStateOf(page.toString()) }

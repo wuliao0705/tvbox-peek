@@ -18,7 +18,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
 @Composable
-internal fun MediaPoster(pic: String, title: String, modifier: Modifier) {
+internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
+    badges: List<String> = emptyList()) {
     Box(modifier.aspectRatio(.70f).clip(RoundedCornerShape(4.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         Text(title.take(2), style = MaterialTheme.typography.titleMedium,
@@ -27,6 +28,18 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier) {
             val context = LocalContext.current
             AsyncImage(model = remember(context, pic) { ImageRequest.Builder(context).data(pic).crossfade(true).build() },
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        if (badges.isNotEmpty()) {
+            Row(Modifier.align(Alignment.TopStart).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                badges.take(2).forEach { badge ->
+                    Text(badge, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .88f),
+                            RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+                        maxLines = 1)
+                }
+            }
         }
     }
 }

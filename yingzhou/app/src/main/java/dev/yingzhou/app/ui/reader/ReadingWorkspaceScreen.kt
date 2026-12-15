@@ -31,7 +31,7 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val navigation: ReadingWorkspaceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     var detail by navigation::detail
     var detailSource by navigation::sourceName
-    val autoRead = false
+    var autoRead by navigation::resumeRequested
     val state by vm.state.collectAsState()
     LaunchedEffect(settings) { vm.configure(settings) }
     val ruleVersion by LegadoStore.revision.collectAsState()
@@ -39,7 +39,11 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val barClearance = dev.yingzhou.app.ui.bottomBarClearance()
     LaunchedEffect(revision, ruleVersion) { vm.refreshSources() }
     BackHandler { when { detail != null -> detail = null; tab != 0 -> tab = 0; else -> onExit() } }
-    val showDetail: (SourceSearchResult, String) -> Unit = { book, name -> detailSource = name; detail = book }
+    val showDetail: (SourceSearchResult, String) -> Unit = { book, name ->
+        autoRead = false
+        detailSource = name
+        detail = book
+    }
     val chooseSource: (dev.yingzhou.app.ui.player.SearchSource) -> Unit = { source ->
         vm.select(source)
         scope.launch {
@@ -51,22 +55,32 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
         text = { Text(selectionError) }, confirmButton = { TextButton(onClick = { selectionError = "" }) { Text("确定") } })
     Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
         val book = detail
-        if (book != null) ReadingBookDetailScreen(book, detailSource, shelf, onBack = { detail = null }, onRead = onOpen, autoRead = autoRead)
+        if (book != null) ReadingBookDetailScreen(book, detailSource, shelf,
+            onBack = { autoRead = false; detail = null }, onRead = { result, group, index ->
+                autoRead = false
+                onOpen(result, group, index)
+            }, autoRead = autoRead, onResumeConsumed = { autoRead = false })
         else Scaffold(containerColor = Color.Transparent,
             bottomBar = {
-                GlassBottomBar(tab, { index -> if (index == 3) onExit() else tab = index },
+                GlassBottomBar(tab, { index -> tab = index },
                     Modifier.navigationBarsPadding(), navigationStyle, reading = true)
             }) { padding ->
             Box(Modifier.fillMaxSize().padding(bottom = barClearance).consumeWindowInsets(PaddingValues(bottom = barClearance))) {
                 when (tab) {
                     0 -> ReadingBookshelfScreen(shelf, onExit, onDiscover = { tab = 1 }, onBook = { saved ->
                         showDetail(SourceSearchResult(saved.vod, saved.origin), saved.sourceName)
-                    }, onRead = { saved -> showDetail(SourceSearchResult(saved.vod, saved.origin), saved.sourceName) })
-                    1 -> ReadingDiscoveryScreen(vm, settings, onExit, onSources = { tab = 2 }, onSelect = chooseSource,
-                        onBook = { result -> showDetail(result, state.selected?.name.orEmpty()) })
-                    else -> ReadingSourcesScreen(vm, sources, onExit, onInterfaces, onDiscover = { source ->
+                    }, onRead = { saved ->
+                        showDetail(SourceSearchResult(saved.vod, saved.origin), saved.sourceName)
+                        autoRead = saved.lastReadAt > 0L && saved.chapterToken.isNotBlank()
+                    })
+                    1, 2 -> ReadingDiscoveryScreen(vm, settings, onExit, onSources = { tab = 3 }, onSelect = chooseSource,
+                        onBook = { result -> showDetail(result, state.selected?.name.orEmpty()) },
+                        initialSearching = tab == 2, onSpace = { tab = 4 })
+                    3 -> ReadingSourcesScreen(vm, sources, onExit, onInterfaces, onDiscover = { source ->
                         chooseSource(source); tab = 1
                     })
+                    else -> ReadingSpaceScreen(vm, shelf, onExit, onSources = { tab = 3 },
+                        onDiscover = { tab = 1 })
                 }
             }
         }

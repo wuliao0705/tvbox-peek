@@ -442,7 +442,29 @@ class PlayerViewModel : ViewModel() {
         resolvingSelection = selection
         resolvingGeneration = gen
         resolveJob = viewModelScope.launch {
-            attempt(gen) { resolve(gen, vod, groups, groupIndex, episodeIndex, origin.sourceId, origin, force) }
+            attempt(gen) {
+                try {
+                    resolve(gen, vod, groups, groupIndex, episodeIndex, origin.sourceId, origin, force)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    // 失败自动换源：依次尝试其他线路的同集（播放器设置可关）。
+                    if (!dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource) throw e
+                    val alternatives = groups.indices.filter { it != groupIndex &&
+                        groups[it].episodes.getOrNull(episodeIndex)?.url?.isNotBlank() == true }
+                    if (alternatives.isEmpty()) throw e
+                    var lastError: Exception = e
+                    var switched = false
+                    for (alt in alternatives) {
+                        if (gen != generation) return@attempt
+                        try {
+                            resolve(gen, vod, groups, alt, episodeIndex, origin.sourceId, origin, force)
+                            switched = true; break
+                        } catch (ce: CancellationException) { throw ce }
+                        catch (ae: Exception) { lastError = ae }
+                    }
+                    if (!switched) throw lastError
+                }
+            }
         }
     }
 

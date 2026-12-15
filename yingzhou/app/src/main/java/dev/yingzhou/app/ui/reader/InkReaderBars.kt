@@ -15,20 +15,71 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
+/** 顶栏：返回 / 书名 / 换线 / 刷新 / 下载缓存 / 更多（收藏、触控、账号）。无 AI 入口。 */
 @Composable
 internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload: () -> Unit,
-    loading: Boolean, directory: () -> Unit, modifier: Modifier) {
+    loading: Boolean, directory: () -> Unit, modifier: Modifier,
+    sourceName: String = "", groups: List<String> = emptyList(), groupIndex: Int = 0,
+    switchGroup: (Int) -> Unit = {}, download: () -> Unit = {}, downloading: Boolean = false,
+    favorite: Boolean = false, star: () -> Unit = {}, touch: () -> Unit = {},
+    account: (() -> Unit)? = null, interaction: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp),
-        color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, MaterialTheme.colorScheme.surface), shadowElevation = 0.dp) {
-        Row(Modifier.padding(end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回") }
-            Column(Modifier.weight(1f).clickable(onClick = directory).padding(vertical = 3.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(chapter, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var switchMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
+        color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, colors.surface), shadowElevation = 2.dp) {
+        Column {
+            Row(Modifier.padding(end = 2.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = back) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回") }
+                Text(title, Modifier.weight(1f).clickable(onClick = directory).padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box {
+                    IconButton(onClick = { if (groups.size > 1) switchMenu = true }, enabled = groups.size > 1) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("switch"), "换线")
+                    }
+                    DropdownMenu(expanded = switchMenu, onDismissRequest = { switchMenu = false }) {
+                        groups.forEachIndexed { index, name ->
+                            DropdownMenuItem(text = { Text(name.ifBlank { "线路 ${index + 1}" }) },
+                                leadingIcon = { if (index == groupIndex) Icon(dev.yingzhou.app.ui.appGlyph("check"), null) },
+                                onClick = { switchMenu = false; if (index != groupIndex) switchGroup(index) })
+                        }
+                    }
+                }
+                IconButton(onClick = reload, enabled = !loading) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "重新加载") }
+                IconButton(onClick = download, enabled = !downloading) {
+                    if (downloading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(dev.yingzhou.app.ui.appGlyph("down"), "下载缓存本章起十章")
+                }
+                Box {
+                    IconButton(onClick = { moreMenu = true }) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多") }
+                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                        DropdownMenuItem(text = { Text("章节互动 · 本章说") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null) },
+                            onClick = { moreMenu = false; interaction() })
+                        DropdownMenuItem(text = { Text(if (favorite) "取消收藏" else "收藏本书") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph(if (favorite) "favorite-filled" else "favorite"), null) },
+                            onClick = { moreMenu = false; star() })
+                        DropdownMenuItem(text = { Text("触控区域与滚屏速度") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("touch"), null) },
+                            onClick = { moreMenu = false; touch() })
+                        if (account != null) DropdownMenuItem(text = { Text("书源账号与登录") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("user"), null) },
+                            onClick = { moreMenu = false; account() })
+                    }
+                }
             }
-            IconButton(onClick = reload, enabled = !loading) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "重新加载") }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(chapter, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sourceName.isNotBlank()) Surface(shape = RoundedCornerShape(50),
+                    color = colors.primaryContainer.copy(alpha = .65f),
+                    modifier = Modifier.clickable(enabled = account != null) { account?.invoke() }) {
+                    Text(sourceName, Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
@@ -45,17 +96,19 @@ private fun RowScope.InkTool(icon: ImageVector, label: String, action: () -> Uni
     }
 }
 
+/** 底部面板（截图口径）：章节进度滑杆、字号滑杆、搜索/自动/夜间、目录/朗读/界面/设置。无 AI 入口。 */
 @Composable
 internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pages: Int, progress: Float,
     paged: Boolean, night: Boolean, favorite: Boolean, fontSize: Float, onFontSize: (Float) -> Unit,
     previous: () -> Unit, select: (Int) -> Unit, seek: (Float) -> Unit,
     directory: (Boolean) -> Unit, theme: () -> Unit, auto: () -> Unit, type: () -> Unit, config: () -> Unit,
     switchMode: () -> Unit, star: () -> Unit, jump: () -> Unit,
-    listen: (@Composable () -> Unit)? = null, touch: () -> Unit = {}, modifier: Modifier) {
+    listen: (@Composable () -> Unit)? = null, touch: () -> Unit = {}, modifier: Modifier,
+    settings: () -> Unit = config, autoActive: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
-        color = colors.surface, shadowElevation = 2.dp) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp)) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        color = colors.surface, shadowElevation = 6.dp) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)) {
             var chapter by remember(index, count) { mutableFloatStateOf(index.toFloat()) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = previous, enabled = index > 0) {
@@ -84,33 +137,31 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
             }
             if (!images) Box(Modifier.padding(horizontal = 10.dp)) { ReaderFontSlider(fontSize, onFontSize) }
             HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = colors.outline.copy(alpha = .14f))
-            Row(Modifier.fillMaxWidth()) {
-                InkTool(dev.yingzhou.app.ui.appGlyph("list"), "目录", { directory(false) })
-                if (images) {
+            if (images) {
+                Row(Modifier.fillMaxWidth()) {
+                    InkTool(dev.yingzhou.app.ui.appGlyph("list"), "目录", { directory(false) })
                     InkTool(dev.yingzhou.app.ui.appGlyph("number"), "跳页", jump)
                     InkTool(dev.yingzhou.app.ui.appGlyph("settings"), "阅读方式", type)
-                    InkTool(if (favorite) dev.yingzhou.app.ui.appGlyph("favorite-filled") else dev.yingzhou.app.ui.appGlyph("favorite"), if (favorite) "已收藏" else "收藏", star, favorite)
-                } else {
-                    InkTool(dev.yingzhou.app.ui.appGlyph("search"), "搜索", { directory(true) })
-                    InkTool(if (night) dev.yingzhou.app.ui.appGlyph("sun") else dev.yingzhou.app.ui.appGlyph("moon"), if (night) "日间" else "夜间", theme)
-                    InkTool(dev.yingzhou.app.ui.appGlyph("unfold"), "自动滚屏", auto)
+                    InkTool(if (favorite) dev.yingzhou.app.ui.appGlyph("favorite-filled") else dev.yingzhou.app.ui.appGlyph("favorite"),
+                        if (favorite) "已收藏" else "收藏", star, favorite)
                 }
-            }
-            if (!images) Row(Modifier.fillMaxWidth()) {
-                InkTool(dev.yingzhou.app.ui.appGlyph("font"), "排版", type)
-                InkTool(dev.yingzhou.app.ui.appGlyph("palette"), "主题", config)
-                InkTool(dev.yingzhou.app.ui.appGlyph("settings"), "触控", touch)
-                InkTool(if (paged) dev.yingzhou.app.ui.appGlyph("order") else dev.yingzhou.app.ui.appGlyph("switch"),
-                    if (paged) "改为滚动" else "改为翻页", switchMode)
-                InkTool(if (favorite) dev.yingzhou.app.ui.appGlyph("favorite-filled") else dev.yingzhou.app.ui.appGlyph("favorite"),
-                    if (favorite) "已收藏" else "收藏", star, favorite)
-            }
-            if (!images && listen != null) Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f).padding(vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    listen()
-                    Text("听书", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface)
+            } else {
+                Row(Modifier.fillMaxWidth()) {
+                    InkTool(dev.yingzhou.app.ui.appGlyph("search"), "搜索", { directory(true) })
+                    InkTool(dev.yingzhou.app.ui.appGlyph("unfold"), if (autoActive) "停止自动" else "自动", auto, autoActive)
+                    InkTool(if (night) dev.yingzhou.app.ui.appGlyph("sun") else dev.yingzhou.app.ui.appGlyph("moon"),
+                        if (night) "日间" else "夜间", theme, night)
+                    InkTool(dev.yingzhou.app.ui.appGlyph("palette"), "主题", config)
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    InkTool(dev.yingzhou.app.ui.appGlyph("list"), "目录", { directory(false) })
+                    if (listen != null) Column(Modifier.weight(1f).padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        listen()
+                        Text("朗读", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
+                    } else Spacer(Modifier.weight(1f))
+                    InkTool(dev.yingzhou.app.ui.appGlyph("font"), "界面", type)
+                    InkTool(dev.yingzhou.app.ui.appGlyph("settings"), "设置", settings)
                 }
             }
         }

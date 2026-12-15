@@ -41,13 +41,15 @@ fun PlayerInfoPane(
     onRefreshSearchSources: () -> Unit = {},
     showDanmaku: Boolean = true, onToggleDanmaku: () -> Unit = {},
 ) {
+    // 详情补齐（豆瓣/TMDB）与播放并行加载，失败静默降级为站点数据，不挡选集播放。
+    val detail = dev.yingzhou.app.ui.detail.rememberTitleDetail(item.vod, "${item.sourceId}\u0000${item.vodId}")
     var tab by rememberSaveable(item.sourceId, item.vodId) { mutableIntStateOf(0) }
     var pane by rememberSaveable(item.sourceId, item.vodId) { mutableStateOf("info") }
     val searchContent = rememberSaveableStateHolder()
     BackHandler(pane != "info") { pane = "info" }
     Surface(modifier, color = dev.yingzhou.app.ui.medialist.mediaReadingColor(), contentColor = MaterialTheme.colorScheme.onSurface) {
         when (pane) {
-            "details" -> PlayerDescription(item.vod, onClose = { pane = "info" }, modifier = Modifier.fillMaxSize())
+            "details" -> PlayerDescription(item.vod, detail, onClose = { pane = "info" }, modifier = Modifier.fillMaxSize())
             "episodes" -> PlayerEpisodePanel(item.groups, selectedGroup, selectedEpisode,
                 onSelect = { group, episode -> onSelect(group, episode) },
                 onClose = { pane = "info" }, modifier = Modifier.fillMaxSize())
@@ -57,6 +59,10 @@ fun PlayerInfoPane(
                         PaneTab("简介", tab == 0) { tab = 0 }
                         PaneTab("推荐", tab == 1) { tab = 1 }
                         PaneTab("搜索", tab == 2) { tab = 2 }
+                    }
+                    IconButton(onClick = { pane = "details" }) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("info"), "查看完整详情",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconToggleButton(checked = showDanmaku, onCheckedChange = { onToggleDanmaku() }) {
                         Icon(if (showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
@@ -70,8 +76,8 @@ fun PlayerInfoPane(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-                if (tab == 0) PlayerOverview(item, selectedGroup, selectedEpisode, onSelect,
-                    onDetails = { pane = "details" }, onAllEpisodes = { pane = "episodes" },
+                if (tab == 0) PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
+                    onAllEpisodes = { pane = "episodes" },
                     modifier = Modifier.weight(1f))
                 else if (tab == 1) PlayerRecommendationGrid(recommendations, recommendationOpening,
                     onRetryRecommendations, onOpenRecommendation, Modifier.weight(1f), onLoadMoreRecommendations)

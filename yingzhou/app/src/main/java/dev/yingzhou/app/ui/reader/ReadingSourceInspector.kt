@@ -41,7 +41,7 @@ internal fun ReadingSourceEditor(source: SearchSource, record: ImportRecord?, di
     var group by remember(source) { mutableStateOf(record?.group.orEmpty()) }
     val max = if (record == null) 120 else 256
     val valid = name.trim().length in 1..max && name.none { it.isISOControl() } && group.length <= 512
-    ReadingPaperDialog("编辑书源", dismiss, "保存", valid, { save(name.trim(), group.trim()) }) {
+    ReadingPaperDialog(if (record == null) "编辑名称" else "编辑书源", dismiss, "保存", valid, { save(name.trim(), group.trim()) }) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(name, { name = it.take(max) }, Modifier.fillMaxWidth(), label = { Text("书源名称") },

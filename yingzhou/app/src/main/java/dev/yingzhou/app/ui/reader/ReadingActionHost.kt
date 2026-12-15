@@ -26,6 +26,33 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Untrusted remote login has no native interface. Source-owned local HTML uses the rule engine. */
 @Composable
 internal fun ReadingActionHost() {
+    val context = LocalContext.current
+    val aliceRequest by AliceSite.pending.collectAsState()
+    var aliceLaunchedId by remember { mutableStateOf("") }
+    val aliceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val expected = aliceLaunchedId
+        aliceLaunchedId = ""
+        val data = result.data
+        val returnedId = data?.getStringExtra(AliceReadingActivity.ID).orEmpty()
+        val chapter = data?.getStringExtra(AliceReadingActivity.NUMBER).orEmpty()
+        val state = data?.getStringExtra(AliceReadingActivity.STATE)
+        val access = data?.getStringExtra(AliceReadingActivity.ACCESS)
+        val refresh = data?.getStringExtra(AliceReadingActivity.REFRESH)
+        if (result.resultCode == Activity.RESULT_OK && expected.isNotBlank() && returnedId == expected) {
+            // No "synced" message here: finish() may reject the page (complete(null))
+            // while the state extra still says member. visitLogin()/clearSiteSession()
+            // await the validated result and their caller reports what actually landed.
+            AliceSite.finish(returnedId, chapter, data?.getStringExtra(AliceReadingActivity.TEXT),
+                state, data?.getStringExtra("page_url"), access, refresh)
+        } else if (expected.isNotBlank()) AliceSite.cancel(expected)
+    }
+    LaunchedEffect(aliceRequest?.id) {
+        val request = aliceRequest ?: return@LaunchedEffect
+        if (aliceLaunchedId == request.id) return@LaunchedEffect
+        aliceLaunchedId = request.id
+        try { aliceLauncher.launch(AliceReadingActivity.intent(context, request, request.check)) }
+        catch (_: Exception) { aliceLaunchedId = ""; AliceSite.cancel(request.id); ReadingActions.message("爱丽丝站内窗口打开失败，请重试") }
+    }
     val page by ReadingActions.page.collectAsState()
     val message by ReadingActions.message.collectAsState()
     if (message.isNotBlank()) AlertDialog(onDismissRequest = ReadingActions::clearMessage,
@@ -60,7 +87,7 @@ private fun RemoteReadingLogin(page: ReadingPage) {
     LaunchedEffect(page.id) {
         if (!launched) {
             launched = true
-            try { launcher.launch(SourceLoginActivity.intent(context, page.sourceId, page.url)) }
+            try { launcher.launch(SourceLoginActivity.intent(context, page.sourceId, page.url, if (page.evalOnly) page.webJs else "")) }
             catch (_: Exception) { ReadingActions.dismiss(page.id); ReadingActions.message("独立登录页面打开失败，请重试") }
         }
     }

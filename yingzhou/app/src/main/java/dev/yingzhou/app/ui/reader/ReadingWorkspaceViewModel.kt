@@ -10,4 +10,5 @@ import dev.yingzhou.app.ui.player.SourceSearchResult
 class ReadingWorkspaceViewModel : ViewModel() {
     var detail by mutableStateOf<SourceSearchResult?>(null)
     var sourceName by mutableStateOf("")
+    var resumeRequested by mutableStateOf(false)
 }

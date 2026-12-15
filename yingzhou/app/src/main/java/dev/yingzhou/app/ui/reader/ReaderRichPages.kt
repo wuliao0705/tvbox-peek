@@ -83,7 +83,10 @@ internal fun ReaderRichPages(
     val style = remember(settings, paged, density.fontScale, ink, accent) {
         JSONObject().put("size", settings.size.coerceIn(14f, 34f) * density.fontScale)
             .put("spacing", settings.spacing.coerceIn(1.2f, 2.5f)).put("serif", settings.serif)
-            .put("paged", paged).put("ink", rgb(ink)).put("accent", rgb(accent)).toString()
+            .put("paged", paged).put("ink", rgb(ink)).put("accent", rgb(accent))
+            .put("para", settings.paragraphSpacing).put("letter", settings.letterSpacing)
+            .put("weight", settings.fontWeight).put("indent", settings.indent)
+            .put("margin", settings.marginDp).toString()
     }
     DisposableEffect(session, owner) {
         session.alive.set(true)
@@ -209,7 +212,7 @@ internal fun ReaderRichPages(
             session.deliverImages()
         }) }
         val count = item.groups.getOrNull(item.groupIndex)?.episodes?.size ?: 0
-        InkFolio(page, pages, InkReaderRules.bookProgress(item.episodeIndex, count, fraction), incomplete, auto)
+        if (settings.infoVisible) InkFolio(page, pages, InkReaderRules.bookProgress(item.episodeIndex, count, fraction), incomplete, auto)
     }
 }
 
@@ -329,11 +332,11 @@ internal fun richPage(document: ReaderRichDocument, nonce: String): String = """
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'none'">
 <style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink);font-size:var(--size);font-family:var(--family);line-height:var(--spacing);-webkit-text-size-adjust:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink);font-size:var(--size);font-family:var(--family);line-height:var(--spacing);letter-spacing:var(--letter,0);font-weight:var(--weight,400);-webkit-text-size-adjust:none}
 #viewport{position:absolute;inset:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:none;scroll-behavior:auto}
 #book{box-sizing:border-box;padding:0;overflow-wrap:anywhere;word-break:normal}
 #viewport.paged{overflow:hidden;touch-action:pan-y}#track{position:absolute;left:0;top:0;height:1px;pointer-events:none}
-p{margin:.4em 0 .85em}img{max-width:100%;height:auto;object-fit:contain;vertical-align:middle}
+p{margin:0 0 var(--para,.5em);text-indent:var(--indent,2em)}img{max-width:100%;height:auto;object-fit:contain;vertical-align:middle}
 .yz-inline{display:inline-block;max-height:1.45em;width:auto;vertical-align:-.2em}.yz-full{display:block;max-height:none;margin:.8em auto;break-inside:avoid}.yz-image{max-height:88vh}
 img[data-yz-image]:not([src]){display:inline-block;min-width:1.5em;min-height:1.5em}img.yz-full[data-yz-image]:not([src]){display:block;min-height:4em}
 [data-yz-action]{cursor:pointer}a,button{font:inherit;color:var(--accent);background:transparent;border:0;padding:0;text-align:inherit}button{display:inline}button:focus-visible,[data-yz-action]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -354,11 +357,11 @@ function updateExtent(){track.style.width='1px';if(paged){pages=Math.max(1,Math.
 function report(preserve){if(!ready||reflowing)return;updateExtent();if(paged)page=Math.max(0,Math.min(pages-1,Math.round(viewport.scrollLeft/Math.max(1,viewport.clientWidth))));else page=Math.min(pages-1,Math.floor(viewport.scrollTop/Math.max(1,viewport.clientHeight)));if(!preserve)anchor=firstVisible();var end=paged?page>=pages-1:viewport.scrollTop+viewport.clientHeight>=viewport.scrollHeight-2;var f=end?1:(length?anchor/length:0);call('position',[Math.max(0,Math.min(length,anchor)),page+1,pages,f]);}
 function schedule(){if(restoring||reflowing)return;if(!frame)frame=requestAnimationFrame(function(){frame=0;if(!restoring&&!reflowing)report(false);});}
 function jump(offset){releaseRestore();restoring=true;anchor=Math.max(0,Math.min(length,Math.round(offset)));if(reflowing)return;updateExtent();var at=abspos(anchor);if(paged){page=anchor>=length?pages-1:Math.max(0,Math.min(pages-1,Math.floor(at/Math.max(1,viewport.clientWidth))));viewport.scrollLeft=page*viewport.clientWidth;viewport.scrollTop=0;}else{viewport.scrollLeft=0;viewport.scrollTop=anchor>=length?viewport.scrollHeight:Math.max(0,at-18);}report(true);}
-function reflow(){if(!ready)return;if(reflowing){reflowPending=true;return;}reflowPending=false;reflowing=true;var w=viewport.clientWidth,h=viewport.clientHeight,m=w<340?14:w<600?22:Math.max(32,(w-670)/2);viewport.classList.toggle('paged',paged);book.style.width=(w-m*2)+'px';book.style.margin='18px '+m+'px';book.style.height=paged?Math.max(1,h-36)+'px':'auto';book.style.columnWidth=paged?(w-m*2)+'px':'auto';book.style.columnGap=paged?(m*2)+'px':'normal';book.style.columnFill='auto';requestAnimationFrame(function(){reflowing=false;if(reflowPending){reflow();return;}jump(anchor);if(pendingMove){var delta=pendingMove;pendingMove=0;move(delta);}});}
+function reflow(){if(!ready)return;if(reflowing){reflowPending=true;return;}reflowPending=false;reflowing=true;var w=viewport.clientWidth,h=viewport.clientHeight,m=Math.max(6,(w<340?14:w<600?22:Math.max(32,(w-670)/2))+(window.__yzMargin||0));viewport.classList.toggle('paged',paged);book.style.width=(w-m*2)+'px';book.style.margin='18px '+m+'px';book.style.height=paged?Math.max(1,h-36)+'px':'auto';book.style.columnWidth=paged?(w-m*2)+'px':'auto';book.style.columnGap=paged?(m*2)+'px':'normal';book.style.columnFill='auto';requestAnimationFrame(function(){reflowing=false;if(reflowPending){reflow();return;}jump(anchor);if(pendingMove){var delta=pendingMove;pendingMove=0;move(delta);}});}
 function pause(){velocity=0;if(autoframe)cancelAnimationFrame(autoframe);autoframe=0;lastTime=0;}
 function move(delta){pause();if(reflowing){pendingMove=Math.max(-3,Math.min(3,pendingMove+delta));return;}releaseRestore();if(paged){var target=page+delta;if(target<0||target>=pages){call('edge',[delta]);return;}page=target;viewport.scrollLeft=page*viewport.clientWidth;report(false);}else{var before=viewport.scrollTop;viewport.scrollTop+=delta*Math.max(40,viewport.clientHeight-40);if(Math.abs(before-viewport.scrollTop)<1)call('edge',[delta]);else report(false);}}
 function auto(enabled,speed){pause();if(!enabled||paged)return;releaseRestore();velocity=Math.max(12,Math.min(72,speed));function tick(t){if(!velocity)return;if(reflowing){lastTime=t;autoframe=requestAnimationFrame(tick);return;}if(lastTime)viewport.scrollTop+=velocity*Math.min(80,t-lastTime)/1000;lastTime=t;if(viewport.scrollTop+viewport.clientHeight>=viewport.scrollHeight-2){pause();report(false);call('stop');return;}autoframe=requestAnimationFrame(tick);}autoframe=requestAnimationFrame(tick);}
-window.YZReader={configure:function(s,initial){pause();if(!ready){index();anchor=initial;ready=true;}paged=!!s.paged;document.documentElement.style.setProperty('--size',s.size+'px');document.documentElement.style.setProperty('--spacing',s.spacing);document.documentElement.style.setProperty('--family',s.serif?'serif':'sans-serif');document.documentElement.style.setProperty('--ink',s.ink);document.documentElement.style.setProperty('--accent',s.accent);reflow();},move:move,seek:function(f){pause();jump(Math.round(Math.max(0,Math.min(1,f))*length));},pause:pause,auto:auto,image:function(id,data){var imgs=book.querySelectorAll('img[data-yz-image]');for(var i=0;i<imgs.length;i++)if(imgs[i].getAttribute('data-yz-image')===id){if(data){imgs[i].onload=reflow;imgs[i].src=data;}else{imgs[i].alt=imgs[i].alt||'图片加载失败';imgs[i].removeAttribute('data-yz-image');}}}};
+window.YZReader={configure:function(s,initial){pause();if(!ready){index();anchor=initial;ready=true;}paged=!!s.paged;document.documentElement.style.setProperty('--size',s.size+'px');document.documentElement.style.setProperty('--spacing',s.spacing);document.documentElement.style.setProperty('--family',s.serif?'serif':'sans-serif');document.documentElement.style.setProperty('--ink',s.ink);document.documentElement.style.setProperty('--accent',s.accent);document.documentElement.style.setProperty('--para',(s.para==null?.5:s.para)+'em');document.documentElement.style.setProperty('--letter',(s.letter||0)+'em');document.documentElement.style.setProperty('--weight',s.weight||400);document.documentElement.style.setProperty('--indent',(s.indent==null?2:s.indent)+'em');window.__yzMargin=s.margin||0;reflow();},move:move,seek:function(f){pause();jump(Math.round(Math.max(0,Math.min(1,f))*length));},pause:pause,auto:auto,image:function(id,data){var imgs=book.querySelectorAll('img[data-yz-image]');for(var i=0;i<imgs.length;i++)if(imgs[i].getAttribute('data-yz-image')===id){if(data){imgs[i].onload=reflow;imgs[i].src=data;}else{imgs[i].alt=imgs[i].alt||'图片加载失败';imgs[i].removeAttribute('data-yz-image');}}}};
 viewport.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',reflow);
 viewport.addEventListener('pointerdown',function(e){releaseRestore();down={x:e.clientX,y:e.clientY,id:e.pointerId,moved:false};if(velocity){pause();call('stop');}},{passive:true});
 viewport.addEventListener('pointermove',function(e){if(down&&(Math.abs(e.clientX-down.x)>8||Math.abs(e.clientY-down.y)>8))down.moved=true;},{passive:true});

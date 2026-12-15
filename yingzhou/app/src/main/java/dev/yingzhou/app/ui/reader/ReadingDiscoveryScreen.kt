@@ -1,8 +1,14 @@
 package dev.yingzhou.app.ui.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -36,7 +42,7 @@ import dev.yingzhou.app.ui.player.*
 import kotlinx.coroutines.flow.first
 
 private data class DiscoveryPositionKey(val sourceId: String, val keyword: String, val category: String,
-    val selections: Map<String, String>)
+    val selections: Map<String, String>, val controls: Map<String, String>)
 
 /** Keeps the discovery viewport while the detail screen temporarily replaces this composition. */
 private object DiscoveryScreenMemory {
@@ -55,30 +61,40 @@ private object DiscoveryScreenMemory {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSourceSettings,
-    onExit: () -> Unit, onSources: () -> Unit, onSelect: (SearchSource) -> Unit, onBook: (SourceSearchResult) -> Unit) {
+    onExit: () -> Unit, onSources: () -> Unit, onSelect: (SearchSource) -> Unit, onBook: (SourceSearchResult) -> Unit,
+    initialSearching: Boolean = false, onSpace: () -> Unit = {}) {
     val state by vm.state.collectAsState()
     val source = state.selected
     val enabled = remember(state.sources, settings) { settings.enabledSources(state.sources) }
-    val sections = remember(state.discover) { discoverSections(state.discover) }
-    val controls = remember(state.discover) { state.discover.filter { !it.heading && it.type in setOf("select", "toggle", "text", "password", "button") } }
-    val surface = pageAppearanceColor(true, MaterialTheme.colorScheme.surface)
-    val rememberedGroups = remember(source?.id) { mutableMapOf<Int, String>() }
-    var picking by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    var login by remember { mutableStateOf(false) }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable(source?.id, state.keyword) { mutableStateOf(state.keyword) }
-    var sectionIndex by rememberSaveable(source?.id) { mutableIntStateOf(0) }
-    LaunchedEffect(state.category, sections) {
-        sections.indexOfFirst { group -> group.items.any { it.id == state.category } }.takeIf { it >= 0 }?.let { sectionIndex = it
-            sections[it].items.firstOrNull { entry -> entry.id == state.category }?.let { entry -> rememberedGroups[it] = entry.url }
-        }
+    val filters = remember(state.discover, state.classes) { discoveryFilters(state.discover, state.classes) }
+    val menuItems = remember(state.discover, state.classes) { state.discover.ifEmpty {
+        state.classes.map { DiscoverItem(it.typeId, it.typeName, it.typeId) }
+    } }
+    val lastUrl = remember(source?.id, state.controlValues) { mutableMapOf<Int, String>() }
+    var fixedFacet by remember(source?.id, filters, state.controlValues, state.category) { mutableStateOf<Int?>(null) }
+    val active = filters.activeIndex(state.category, fixedFacet)
+    val facet = filters.facets.getOrNull(active)
+    val actionsOnly = facet != null && facet.entries.none { it.url.isNotBlank() }
+    LaunchedEffect(state.category, active, filters) {
+        facet?.entries?.firstOrNull { it.id == state.category && it.url.isNotBlank() }?.let { lastUrl[active] = it.url }
     }
-    val section = sections.getOrNull(sectionIndex) ?: sections.firstOrNull()
+    var picking by remember { mutableStateOf(false) }
+    var menu by remember(source?.id) { mutableStateOf(false) }
+    var login by remember(source?.id) { mutableStateOf(false) }
+    var tools by remember(source?.id) { mutableStateOf(false) }
+    var searching by rememberSaveable(source?.id, initialSearching) { mutableStateOf(initialSearching) }
+    val uiContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val uiPrefs = remember(uiContext) { dev.yingzhou.app.reader.ReaderUiPreferences(uiContext) }
+    var history by remember { mutableStateOf(uiPrefs.searchHistory) }
+    var railOverride by remember { mutableStateOf(uiPrefs.discoveryRail) }
+    val searchFocus = remember { FocusRequester() }
+    var query by rememberSaveable(source?.id, state.keyword) { mutableStateOf(state.keyword) }
     val focus = LocalFocusManager.current
     val busy = state.refreshing || state.loading || state.loadingMore
-    val submit = { focus.clearFocus(); vm.search(query) }
-    val clear = { query = ""; vm.clearSearch() }
+    val submit = { focus.clearFocus(); searching = false
+        uiPrefs.recordSearch(query); history = uiPrefs.searchHistory; vm.search(query) }
+    val clear = { searching = false; query = ""; focus.clearFocus(); vm.clearSearch() }
+    BackHandler(enabled = (searching || state.keyword.isNotEmpty()) && !menu && !picking && !login && !tools) { clear() }
     val revision by ReadingActions.revision.collectAsState()
     var observedRevision by remember { mutableLongStateOf(revision) }
     LaunchedEffect(revision) {
@@ -88,11 +104,13 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         }
     }
     // Empty loading layouts must never clamp or overwrite a saved book position.
-    val positionKey = remember(source?.id, state.keyword, state.category, state.selections) {
-        DiscoveryPositionKey(source?.id.orEmpty(), state.keyword, state.category, state.selections.toMap())
+    val positionKey = remember(source?.id, state.keyword, state.category, state.selections, state.controlValues, filters) {
+        DiscoveryPositionKey(source?.id.orEmpty(), state.keyword, state.category, state.selections.toMap(), state.controlValues.filterKeys { key -> filters.inline.any { it.title == key && it.type in setOf("select", "toggle") } })
     }
     val hasResults = state.books.isNotEmpty()
     var twoColumns by rememberSaveable { mutableStateOf(DiscoveryScreenMemory.twoColumns) }
+    val gridAllowed = discoveryCanGrid(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
+    val displayGrid = twoColumns && gridAllowed
     val list = key(positionKey, hasResults) {
         val saved = remember { if (hasResults) DiscoveryScreenMemory.position(positionKey) else null }
         rememberLazyGridState(
@@ -109,85 +127,122 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         }
     }
     SideEffect { DiscoveryScreenMemory.twoColumns = twoColumns }
-    if (state.hasMore && !busy && state.error.isEmpty()) LaunchedEffect(list, source?.id, state.category, state.keyword, state.page) {
+    if ((!actionsOnly || state.keyword.isNotEmpty()) && state.canAppendDiscovery() && !state.refreshing) LaunchedEffect(list, source?.id, state.category, state.keyword, state.page) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == "footer" } }.first { it }; vm.more()
     }
     fun choose(item: DiscoverItem, value: String?) {
-        if (item.url.isNotBlank() && (item.action.isBlank() || item.type in setOf("", "url"))) { menu = false; vm.category(item.id) }
+        fixedFacet = null
+        if (item.url.isNotBlank() && item.id.startsWith("cat:") && (item.action.isBlank() || item.type in setOf("", "url"))) { menu = false; searching = false; focus.clearFocus(); vm.category(item.id) }
         else vm.discoverAction(item, value)
     }
+    val showTools: () -> Unit = { tools = true }
+    val hasSearch = source?.searchable == true
+    val allowFilter = state.ready && !state.refreshing && state.keyword.isEmpty() && !(state.loading && state.category.isBlank())
+    val account = source?.snapshot?.kind == "LEGADO" &&
+        (state.hasLogin || source.id == dev.yingzhou.app.reader.legado.account.AliceSite.SOURCE)
+    val fullMenu = { if (menuItems.isNotEmpty()) menu = true else tools = true }
+    val isResult = state.keyword.isNotEmpty()
+    val inlineFilters = !searching && !isResult
+    val columnHeight = LocalConfiguration.current.screenHeightDp
+    val pin = columnHeight >= 500 && LocalDensity.current.fontScale < 1.55f
+    val changeFacet: (Int) -> Unit = { index ->
+        if (index != active && index in filters.facets.indices) {
+            val target = filters.facets[index].target(lastUrl[index])
+            if (target == null) fixedFacet = index else choose(target, null)
+        }
+    }
+    val filterStrip: @Composable () -> Unit = {
+        if (inlineFilters)
+            SourceFilterStrip(filters, state.controlValues, active, state.category, allowFilter, ::choose)
+    }
+    val railVisible = (railOverride ?: (filters.facets.size > 1)) &&
+        !searching && !isResult && LocalConfiguration.current.screenWidthDp >= 360
     Scaffold(containerColor = Color.Transparent, topBar = {
-        TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = {
-            Row(Modifier.clickable { picking = true }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(source?.name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择书源", Modifier.size(20.dp))
-            }
-        }, actions = {
-            if (source?.searchable == true) IconButton({ searchOpen = !searchOpen }) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索当前书源") }
-            IconButton({ menu = true }, enabled = state.discover.isNotEmpty() || state.classes.isNotEmpty()) { Icon(dev.yingzhou.app.ui.appGlyph("settings"), "完整发现菜单") }
-            IconButton({ login = true }, enabled = state.hasLogin) { Icon(dev.yingzhou.app.ui.appGlyph("user"), "账号与书源设置") }
-            if (busy) IconButton(vm::cancelLoading) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "取消加载") }
-            else IconButton(vm::retry) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新书目") }
-        })
-    }) { padding ->
-        LazyVerticalGrid(columns = GridCells.Fixed(if (twoColumns) 2 else 1), state = list,
-            modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp)) {
-            if (searchOpen || state.keyword.isNotEmpty()) fullRow("search") {
-                OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), singleLine = true,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                    placeholder = { Text("搜索书名 / 作者 · 当前书源") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { if (state.ready) submit() }), trailingIcon = { Row {
-                        if (query.isNotEmpty() || state.keyword.isNotEmpty()) IconButton(clear) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清除搜索") }
-                        IconButton(submit, enabled = query.isNotBlank() && state.ready) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索") }
+        Column {
+            TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = {
+                DiscoveryTitle(source?.name, true, { picking = true }, fullMenu)
+            }, actions = {
+                if (hasSearch) IconButton({ if (searching) clear() else searching = true }) {
+                    Icon(dev.yingzhou.app.ui.appGlyph(if (searching) "close" else "search"),
+                        if (searching) "关闭搜索" else "搜索当前书源")
+                }
+                if (filters.hasAz && !isResult && !searching) key(source?.id) {
+                    AzFilter(filters.facets, active, allowFilter, changeFacet)
+                }
+                IconButton(onSpace) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("user"), "我的阅读空间，登录与账号")
+                }
+                Box {
+                    IconButton(showTools) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多发现操作") }
+                    DropdownMenu(expanded = tools, onDismissRequest = { tools = false }) {
+                        if (busy) DropdownMenuItem(text = { Text("取消加载") }, onClick = { tools = false; vm.cancelLoading() })
+                        DropdownMenuItem(text = { Text("全部分类与筛选") }, enabled = menuItems.isNotEmpty(),
+                            onClick = { tools = false; menu = true })
+                        DropdownMenuItem(text = { Text(if (displayGrid) "切换到列表" else "切换到双列书卡") },
+                            enabled = gridAllowed || displayGrid, onClick = { tools = false; twoColumns = !displayGrid })
+                        DropdownMenuItem(text = { Text("刷新书目") }, enabled = !busy && source != null,
+                            onClick = { tools = false; vm.retry() })
+                        DropdownMenuItem(text = { Text("刷新发现菜单") }, enabled = !busy && source != null,
+                            onClick = { tools = false; vm.refreshMenu() })
+                        DropdownMenuItem(text = { Text(if (railVisible) "隐藏左侧筛选栏" else "显示左侧筛选栏") },
+                            onClick = { tools = false; railOverride = !railVisible; uiPrefs.discoveryRail = railOverride })
+                        if (account) DropdownMenuItem(text = { Text("登录与书源设置") },
+                            onClick = { tools = false; login = true })
+                        DropdownMenuItem(text = { Text("我的阅读空间") }, onClick = { tools = false; onSpace() })
+                        DropdownMenuItem(text = { Text("管理与导入书源") }, onClick = { tools = false; onSources() })
+                    }
+                }
+            })
+            if (searching && hasSearch) {
+                LaunchedEffect(Unit) { searchFocus.requestFocus() }
+                OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                    .heightIn(min = 56.dp).focusRequester(searchFocus), singleLine = true,
+                    placeholder = { Text("搜索当前书源") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { if (state.ready && query.isNotBlank()) submit() }),
+                    trailingIcon = { IconButton(submit, enabled = query.isNotBlank() && state.ready) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("search"), "提交搜索")
                     } })
             }
+            if (searching && hasSearch && history.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("搜索历史", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    history.forEach { word ->
+                        SuggestionChip(onClick = { query = word; submit() }, label = { Text(word) })
+                    }
+                    TextButton(onClick = { uiPrefs.searchHistory = emptyList(); history = emptyList() }) {
+                        Text("清空")
+                    }
+                }
+            }
+            if (pin) filterStrip()
+        }
+    }) { padding ->
+        Row(Modifier.fillMaxSize().padding(padding)) {
+        if (railVisible) DiscoveryRail(filters, active, allowFilter, twoColumns, gridAllowed,
+            onFacet = changeFacet, onLayout = { twoColumns = it },
+            onFullMenu = { menu = true },
+            modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 10.dp))
+        LazyVerticalGrid(columns = GridCells.Fixed(if (displayGrid) 2 else 1), state = list,
+            modifier = Modifier.weight(1f).fillMaxHeight().imePadding(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp)) {
+            if (!pin) fullRow("filters") { Column { filterStrip() } }
             if (state.keyword.isNotEmpty()) fullRow("keyword") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("“${state.keyword}” 的结果", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     TextButton(clear) { Text("返回发现") }
                 }
             } else {
-                if (controls.isNotEmpty() || sections.size > 1) fullRow("controls") {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DiscoverScenePicker(sections, sectionIndex, !busy) { index ->
-                            if (index != sectionIndex) {
-                                sectionIndex = index
-                                val group = sections[index]
-                                (group.items.firstOrNull { it.url == rememberedGroups[index] } ?: group.items.firstOrNull())?.let { choose(it, null) }
-                            }
-                        }
-                        DiscoverFilterRows(controls, state.controlValues, !busy, ::choose)
-                    }
-                }
-                val entries = section?.items.orEmpty().ifEmpty {
-                    state.classes.map { DiscoverItem(it.typeId, it.typeName, url = it.typeId) }
-                }
-                if (entries.isNotEmpty()) fullRow("categories") {
-                    val tags = rememberLazyListState()
-                    LaunchedEffect(state.category, entries) {
-                        entries.indexOfFirst { it.id == state.category }.takeIf { it >= 0 }?.let { tags.scrollToItem(it) }
-                    }
-                    LazyRow(Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                        state = tags, horizontalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        items(entries, key = { it.id }) { item ->
-                            TextButton(onClick = { choose(item, null) }, colors = ButtonDefaults.textButtonColors(
-                                containerColor = if (state.category == item.id) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f) else Color.Transparent),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(item.label, Modifier.widthIn(max = 138.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = if (state.category == item.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                            }
-                        }
-                    }
-                }
                 if (state.filters.isNotEmpty()) fullRow("sourceFilters") {
                     dev.yingzhou.app.ui.home.VideoFilterPanel(state.filters, state.selections, vm::filter, vm::clearFilters)
                 }
             }
             if (state.loading || state.refreshing) fullRow("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            val sourceFailure = state.menuError.isNotBlank() || state.catalogError.isNotBlank()
+            val sourceFailure = (state.keyword.isEmpty() && state.menuError.isNotBlank()) || state.catalogError.isNotBlank()
             val showRecovery = sourceFailure || state.error.isNotBlank() || (!busy && state.books.isEmpty())
             // Keep source errors above existing results, and append failures at the pagination cursor.
             fun recovery() = fullRow("recovery") {
@@ -196,44 +251,52 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     onCategory = { id ->
                         focus.clearFocus()
                         query = ""
-                        searchOpen = false
                         vm.category(id)
                     },
                     onMenu = { menu = true }, onLogin = { login = true },
-                    onSearch = { searchOpen = true }, onPick = { picking = true })
+                    onSearch = { searching = true }, onPick = { picking = true })
             }
             if (sourceFailure) recovery()
-            fullRow("layout") {
+            if (actionsOnly && !isResult) fullRow("actions") {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 20.dp)) {
+                    Text(facet?.title.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                    Text("点上方操作，或用 A^Z 选择其他栏目", style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+            if (state.books.isNotEmpty()) fullRow("layout") {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("已加载 ${state.books.size} 本", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                    Text("已加载 ${state.books.size} 本", Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconToggleButton(checked = !twoColumns, onCheckedChange = { twoColumns = false }) {
+                    IconToggleButton(checked = !displayGrid, onCheckedChange = { twoColumns = false }) {
                         Icon(dev.yingzhou.app.ui.appGlyph("list"), "列表")
                     }
-                    IconToggleButton(checked = twoColumns, onCheckedChange = { twoColumns = true }) {
+                    IconToggleButton(checked = displayGrid, enabled = gridAllowed,
+                        onCheckedChange = { twoColumns = true }) {
                         Icon(dev.yingzhou.app.ui.appGlyph("grid"), "双列书卡")
                     }
                 }
             }
             items(state.books, key = { "book:${it.vodId}" }) { book ->
                 val open: () -> Unit = { vm.target(book)?.let(onBook) }
-                if (twoColumns) DiscoveryBookCard(book, source?.name.orEmpty(), open)
+                if (displayGrid) DiscoveryBookCard(book, source?.name.orEmpty(), open)
                 else DiscoveryBook(book, source?.name.orEmpty(), open)
             }
             if (showRecovery && !sourceFailure) recovery()
-            if (state.books.isNotEmpty() && state.error.isEmpty()) fullRow("footer") {
+            if (state.books.isNotEmpty() && state.listError.isEmpty()) fullRow("footer") {
                 Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                    if (state.hasMore) TextButton(vm::more, enabled = !state.loadingMore) { Text(if (state.loadingMore) "正在加载…" else "加载下一页") }
+                    if (state.hasMore) TextButton(vm::more, enabled = state.canAppendDiscovery()) { Text(if (state.loadingMore) "正在加载…" else "加载下一页") }
                     else Text("已经到底了", style = MaterialTheme.typography.labelSmall)
                 }
             }
+            }
+        }
         }
     }
-    val menuItems = state.discover.ifEmpty { state.classes.map { DiscoverItem(it.typeId, it.typeName, it.typeId) } }
-    if (menu && menuItems.isNotEmpty()) DiscoverMenuSheet(menuItems, state.controlValues, !busy, { menu = false }, ::choose,
+    if (menu && menuItems.isNotEmpty()) DiscoverMenuSheet(menuItems, state.controlValues, state.ready && !state.refreshing, { menu = false }, ::choose,
         { menu = false; vm.refreshMenu() }, state.category)
     if (picking) ReadingSourcePicker(enabled, source?.id, { picking = false }, onSources) { item ->
-        query = ""; focus.clearFocus(); onSelect(item); picking = false
+        query = ""; searching = false; focus.clearFocus(); picking = false; if (item.id != source?.id) onSelect(item)
     }
     if (login && source?.snapshot?.kind == "LEGADO") ReadingLoginDialog(source.id, source.name) { login = false }
 }
@@ -249,7 +312,7 @@ private fun DiscoveryRecovery(
     onMenu: () -> Unit, onLogin: () -> Unit, onSearch: () -> Unit, onPick: () -> Unit,
 ) {
     val available = state.discover.isNotEmpty() || state.classes.isNotEmpty()
-    val problem = state.menuError.ifBlank { state.error }
+    val problem = if (state.keyword.isNotBlank()) state.listError else state.menuError.ifBlank { state.error }
     val alternatives = remember(state.classes, state.category, state.keyword) {
         state.classes.filter { it.typeName.isNotBlank() && (state.keyword.isNotEmpty() || it.typeId != state.category) }
     }
@@ -260,15 +323,29 @@ private fun DiscoveryRecovery(
             RecoveryMessage(state.catalogError, true, busy, refreshCatalog)
         }
         if (problem.isNotBlank()) {
-            RecoveryMessage(problem + "\n（映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME + "）", true, busy, retry)
-        } else if (state.catalogError.isBlank()) {
-            val message = when {
-                noSources -> "导入书源，开始发现"
-                state.keyword.isNotBlank() -> "当前书源没有匹配结果"
-                available -> "当前栏目暂无书目"
-                else -> "当前书源没有提供分类"
+            RecoveryMessage(problem, true, busy, retry)
+            // 登录失效类错误直接给登录入口，不让用户猜。
+            if (state.hasLogin && dev.yingzhou.app.reader.legado.account.LoginFormRules.authExpired(problem)) {
+                TextButton(onClick = onLogin) { Text("重新登录") }
             }
-            RecoveryMessage(message, false, busy, retry)
+        } else if (state.catalogError.isBlank()) {
+            // 空发现诊断：区分关闭发现/无菜单/只有控件/缺 ruleExplore/栏目为空，不白屏。
+            val diagnosis = dev.yingzhou.app.reader.legado.DiscoveryVisibilityRules.diagnose(
+                dev.yingzhou.app.reader.legado.DiscoveryFacts(
+                    hasSources = !noSources,
+                    exploreDeclared = state.exploreDeclared,
+                    exploreEnabled = state.exploreEnabled,
+                    ruleExploreDeclared = state.ruleExploreDeclared,
+                    menuCount = state.discover.size,
+                    menuUrlCount = state.discover.count { it.url.isNotBlank() },
+                    menuControlCount = state.discover.count { it.interactive && it.url.isBlank() },
+                    classCount = state.classes.size,
+                    bookCount = state.books.size,
+                    keyword = state.keyword,
+                    hasLogin = state.hasLogin,
+                    searchable = state.selected?.searchable == true,
+                    busy = busy))
+            RecoveryMessage(diagnosis.message.ifBlank { "当前栏目暂无书目" }, false, busy, retry)
         }
         if (noSources) {
             TextButton(onClick = onSources) { Text("导入或管理书源") }
@@ -316,10 +393,13 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit) {
             .widthIn(max = 192.dp).fillMaxWidth().aspectRatio(.75f))
         Text(book.vodName, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
-        val info = listOf(book.author, book.typeName, book.vodRemarks, book.latest)
-            .filter { it.isNotBlank() && it != source }.distinct().joinToString(" · ")
-        Text(info, style = MaterialTheme.typography.bodySmall,
+        if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val info = readingFacts(book, source, remember(book.contentType, book.typeName) { readingFormat(book) })
+        if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (book.latest.isNotBlank()) Text("更新 · ${book.latest}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(source, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -333,23 +413,29 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
         ReadingCover(book.vodPic, book.vodName, Modifier.width(72.dp).height(96.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(book.vodName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+            if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // Archive-style tag capsules: word count / status / rating / genre from remarks+kind.
-            val tags = (listOf(book.wordCount, book.typeName) + book.vodRemarks.split('·', '/', ' ', '，', ','))
-                .map { it.trim() }.filter { it.isNotBlank() && it != book.author }.distinct().take(5)
+            val format = remember(book.contentType, book.typeName) { readingFormat(book) }
+            val info = listOf(format.label, book.typeName).map { it.trim() }
+                .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Compat Archive-style tag capsules: word count / status from remarks.
+            val tags = (listOf(book.wordCount) + book.vodRemarks.split('·', '/', ' ', '，', ','))
+                .map { it.trim() }.filter { it.isNotBlank() && it != book.author && it != book.typeName }
+                .distinct().take(5)
             if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 tags.forEach { tag ->
-                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                    Surface(shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
                         Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
             }
-            if (book.latest.isNotBlank()) Text(book.latest, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (book.latest.isNotBlank()) Text("更新 · ${book.latest}", style = MaterialTheme.typography.bodySmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
                 android.text.Html.fromHtml(book.vodContent.take(1000), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
             }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,

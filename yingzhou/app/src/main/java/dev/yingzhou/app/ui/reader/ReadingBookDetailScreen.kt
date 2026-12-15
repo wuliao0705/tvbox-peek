@@ -2,7 +2,10 @@ package dev.yingzhou.app.ui.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -19,7 +22,7 @@ import dev.yingzhou.app.ui.selection.SelectionPanel
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import dev.yingzhou.app.player.PlaybackItem
-import dev.yingzhou.app.reader.ReadingChapterIdentity
+import dev.yingzhou.app.reader.ReadingResumeRules
 import dev.yingzhou.app.reader.ReaderProgressStore
 import dev.yingzhou.app.reader.ReaderUiPreferences
 import dev.yingzhou.app.AppGraph
@@ -27,12 +30,19 @@ import dev.yingzhou.app.data.*
 import dev.yingzhou.app.reader.bookshelf.ReadingShelfStore
 import dev.yingzhou.app.ui.player.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import dev.yingzhou.app.ui.appearance.pageAppearanceColor
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: String, shelf: ReadingShelfStore,
-    onBack: () -> Unit, onRead: (SourceSearchResult, Int, Int) -> Unit, autoRead: Boolean = false) {
+    onBack: () -> Unit, onRead: (SourceSearchResult, Int, Int) -> Unit, autoRead: Boolean = false,
+    onResumeConsumed: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val progress = remember(context) { ReaderProgressStore(context) }
@@ -41,43 +51,56 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
     var result by remember(target.key) { mutableStateOf<SourceSearchResult?>(null) }
     var error by remember(target.key) { mutableStateOf("") }
     var loading by remember(target.key) { mutableStateOf(true) }
-    var retry by remember { mutableIntStateOf(0) }
-    var directory by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var reverse by remember { mutableStateOf(false) }
+    var retry by remember(target.key) { mutableIntStateOf(0) }
+    val renderedRequest = retry
+    fun refresh() {
+        if (!loading) {
+            loading = true
+            retry++
+        }
+    }
+    var directory by remember(target.key) { mutableStateOf(false) }
+    
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf(false) }
     val saved = shelfState.books.firstOrNull { it.origin.sourceId == target.origin.sourceId && it.vod.vodId == target.vod.vodId }
     val book = result?.vod ?: target.vod
     val groups = remember(book.vodPlayFrom, book.vodPlayUrl) { PlayUrlParser.parse(book.vodPlayFrom, book.vodPlayUrl) }
-    val chapters = groups.flatMapIndexed { group, line -> line.episodes.mapIndexed { index, episode -> Triple(group, index, episode) } }
-    val imageContent = remember(book, groups) { ReaderContentLabels.isImageContent(book, groups, target.origin.kind) }
-    val mangaContent = remember(book, groups) { imageContent && ReaderContentLabels.isManga(book, groups) }
-    val readingAt = ReadingChapterIdentity.find(target.origin.kind, book.vodId, saved?.chapterToken.orEmpty(),
-        saved?.groupIndex ?: 0, chapters.map { Triple(it.first, it.second, it.third.url) })
-    val open: (Int, Int) -> Unit = { group, chapter -> result?.let { current ->
+    val chapters = remember(groups) { groups.flatMapIndexed { group, line ->
+        line.episodes.mapIndexed { index, episode -> Triple(group, index, episode) }.filter { it.third.url.isNotBlank() }
+    } }
+    val format = remember(book, groups) { readingFormat(book, groups) }
+    val refreshing by rememberUpdatedState(loading)
+    val currentRequest by rememberUpdatedState(retry)
+    val readingAt = remember(target.key, saved?.chapterToken, saved?.groupIndex, chapters) {
+        ReadingResumeRules.locate(target.origin.kind, book.vodId, saved?.chapterToken.orEmpty(),
+            saved?.groupIndex ?: 0, chapters.map { Triple(it.first, it.second, it.third.url) })
+    }
+    val open: (Int, Int) -> Unit = { group, chapter -> if (!refreshing) result?.let { current ->
         val previous = saved
         val episode = groups.getOrNull(group)?.episodes?.getOrNull(chapter)
-        if (previous != null && episode != null && current.origin.kind == "LEGADO" &&
-            ReadingChapterIdentity.same("LEGADO", current.vod.vodId, previous.chapterToken, episode.url)) {
-            val old = PlaybackItem(previous.vod.vodName, previous.chapterName, PlayerData(), previous.origin.sourceId,
+        if (previous != null && episode != null && current.origin.kind in setOf("LEGADO", "PYTHON")) {
+            val prior = PlaybackItem(previous.vod.vodName, previous.chapterName, PlayerData(), previous.origin.sourceId,
                 previous.vod.vodId, previous.groupIndex, previous.chapterIndex, previous.chapterToken, 0L,
-                previous.vod, emptyList(), previous.origin.extend, pythonPath = previous.origin.pythonPath, sourceKind = "LEGADO")
-            val next = old.copy(vodId = current.vod.vodId, groupIndex = group, episodeIndex = chapter,
-                episodeToken = episode.url, sourceExtend = current.origin.extend, pythonPath = current.origin.pythonPath)
-            progress.migrateChapter(old, next)
-            uiPreferences.migrateChapter(old, next)
+                previous.vod, PlayUrlParser.parse(previous.vod.vodPlayFrom, previous.vod.vodPlayUrl), previous.origin.extend,
+                pythonPath = previous.origin.pythonPath, sourceKind = previous.origin.kind)
+            val selected = prior.copy(vod = current.vod, groups = groups, groupIndex = group, episodeIndex = chapter,
+                episodeToken = episode.url, sourceExtend = current.origin.extend, pythonPath = current.origin.pythonPath,
+                sourceKind = current.origin.kind)
+            ReadingResumeRules.migration(prior, selected)?.let { plan ->
+                progress.migrateChapter(plan)
+                uiPreferences.migrateChapter(plan)
+            }
         }
         onRead(current, group, chapter)
     } }
     var resumePrompt by remember { mutableStateOf("") }
     fun resume() {
-        val token = saved?.chapterToken.orEmpty()
         val exact = readingAt
         if (exact != null) { open(exact.first, exact.second); return }
-        if (token.isNotBlank()) {
-            resumePrompt = "上次读的章节在目录更新后找不到了，请从目录选择；原阅读进度会暂留。"
+        if (ReadingResumeRules.hasHistory(saved?.lastReadAt ?: 0L, saved?.chapterName.orEmpty(), saved?.chapterToken.orEmpty())) {
+            resumePrompt = "上次阅读的章节无法可靠定位，请从目录手动选择；原进度会保留，不会跳到首章。"
             return
         }
         val first = chapters.firstOrNull { it.third.url.isNotBlank() }
@@ -91,86 +114,117 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             val origin = target.origin.let { old -> if (old.kind == "PYTHON" && old.pythonPath.isBlank()) old.copy(
                 pythonPath = AppGraph.content.subscriptions.pythonPath(old.site ?: error("书源信息缺失"))) else old }
             resolver = RecommendationResolver(origin)
-            result = SourceSearchResult(resolver.detail(target.vod.vodId), origin)
+            val detail = resolver.detail(target.vod.vodId)
+            currentCoroutineContext().ensureActive()
+            result = SourceSearchResult(detail.withListing(target.vod), origin)
+            if (detail.vodPlayUrl.isBlank()) directory = false
             loading = false
-            // The detail cover can still call this exact source's proxy while the page is visible.
+            // Keep this source's cover proxy alive until the detail view leaves composition.
             kotlinx.coroutines.awaitCancellation()
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            error = "书籍信息加载超时，请重试。"
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { error = "书籍信息加载失败，请重试；已保存书架与阅读进度保留。" }
-        finally { resolver?.close(); loading = false }
+        catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            error = readingDetailMessage(e)
+        } finally {
+            if (currentCoroutineContext().isActive) loading = false
+            resolver?.close()
+        }
     }
-    var autoOpened by remember(target.key) { mutableStateOf(false) }
-    LaunchedEffect(result, autoRead, shelfState.loaded) {
-        if (autoRead && result != null && shelfState.loaded && !autoOpened) { autoOpened = true; resume() }
+    LaunchedEffect(result, autoRead, shelfState.loaded, loading, error) {
+        if (autoRead && !loading && shelfState.loaded) {
+            onResumeConsumed()
+            if (error.isEmpty() && result != null && chapters.isNotEmpty() && saved?.chapterToken?.isNotBlank() == true) resume()
+        }
     }
-    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = { Text(if (directory) "章节目录" else "书籍信息") },
-        navigationIcon = { IconButton(onClick = { if (directory) directory = false else onBack() }) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回") } },
-        actions = { if (target.origin.kind == "LEGADO") TextButton(onClick = { account = true }) { Text("账号") }; TextButton(onClick = { retry++ }, enabled = !loading) { Text("刷新") } }) }, bottomBar = {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = {
-                if (!busy) scope.launch {
-                    busy = true
-                    try { shelf.add(result ?: target, sourceName); message = "已加入书架" }
-                    catch (e: Exception) { message = e.message ?: "保存书架失败" }
-                    finally { busy = false }
+    val surface = pageAppearanceColor(true, MaterialTheme.colorScheme.surface)
+    val stackButtons = LocalDensity.current.fontScale >= 1.5f && LocalConfiguration.current.screenWidthDp < 420
+    val readLabel = (if ((saved?.lastReadAt ?: 0L) > 0) "继续" else "开始") + format.verb
+    Scaffold(containerColor = Color.Transparent, topBar = {
+        TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = surface), title = {
+            Text(if (directory) format.directory else "作品详情", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }, navigationIcon = {
+            IconButton(onClick = { if (directory) directory = false else onBack() }) {
+                Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
+            }
+        }, actions = {
+            if (target.origin.kind == "LEGADO") IconButton(onClick = { account = true }) {
+                Icon(dev.yingzhou.app.ui.appGlyph("user"), "当前书源账号")
+            }
+            IconButton(onClick = { refresh() }, enabled = !loading) {
+                Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新详情和目录")
+            }
+        })
+    }, bottomBar = {
+        if (!directory) Surface(color = surface, tonalElevation = 1.dp) {
+            val actions: @Composable (Modifier) -> Unit = { size ->
+                OutlinedButton(onClick = {
+                    if (!busy) scope.launch {
+                        busy = true
+                        try { shelf.add(result ?: target, sourceName); message = "已加入书架" }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { message = "保存书架失败，请重试" }
+                        finally { busy = false }
+                    }
+                }, size.heightIn(min = 48.dp), enabled = !busy && saved == null && shelfState.loaded) {
+                    Text(if (saved != null) "已在书架" else if (busy) "正在保存" else "加入书架")
                 }
-            }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !busy) { Text(if (saved != null) "已在书架" else "加入书架") }
-            Button(onClick = { resume() }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !loading && result != null && chapters.isNotEmpty()) {
-                Text(if ((saved?.lastReadAt ?: 0L) > 0) "继续阅读" else "开始阅读") }
+                Button(onClick = { resume() }, size.heightIn(min = 48.dp),
+                    enabled = !loading && result != null && chapters.isNotEmpty() && shelfState.loaded) { Text(readLabel) }
+            }
+            val bar = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
+            if (stackButtons) Column(bar, verticalArrangement = Arrangement.spacedBy(6.dp)) { actions(Modifier.fillMaxWidth()) }
+            else Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions(Modifier.weight(1f)) }
         }
     }) { padding -> Column(Modifier.fillMaxSize().padding(padding)) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error.isNotBlank()) Text(error, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error)
-        if (directory) {
+        if (directory && result != null && chapters.isNotEmpty()) {
+            if (error.isNotEmpty()) ReadingRetryNotice(error, loading) { refresh() }
+            val request = renderedRequest
             SelectionPanel(groups, readingAt?.first ?: 0, readingAt?.second ?: 0,
-                onSelect = open, modifier = Modifier.weight(1f).fillMaxWidth(),
-                title = ReaderContentLabels.directoryTitle(imageContent, mangaContent),
-                unit = ReaderContentLabels.unit(imageContent, mangaContent),
-                preferList = true, stateKey = target.key,
+                onSelect = { group, chapter ->
+                    if (ReadingResumeRules.canSelect(loading, request, currentRequest)) open(group, chapter)
+                }, modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+                title = format.directory, unit = format.unit, preferList = true, stateKey = target.key,
                 declaredCount = dev.yingzhou.app.ui.selection.SelectionRules.declaredCount(book.vodRemarks))
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Row(Modifier.padding(horizontal = 4.dp, vertical = 12.dp)) {
-                    ReadingCover(book.vodPic, book.vodName, Modifier.width(86.dp).height(118.dp))
-                    Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(book.vodName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                            maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(sourceName.ifBlank { "原书源" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium)
-                        val tags = (listOf(book.wordCount, book.typeName) + book.vodRemarks.split('·', '/', '，', ','))
-                            .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(6)
-                        if (tags.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.fillMaxWidth()) {
-                            tags.forEach { tag ->
-                                Surface(shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
-                                    Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
-                            }
-                        }
-                        if (book.latest.isNotBlank()) Text(book.latest, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ReadingDetailHero(book, sourceName, format)
+            if (error.isNotBlank()) ReadingRetryNotice(error, loading) { refresh() }
+            SettingsSection("目录与进度") {
+                when {
+                    loading && result == null -> Text("正在获取目录…", Modifier.padding(16.dp))
+                    result != null && chapters.isNotEmpty() -> TextButton(onClick = { directory = true },
+                        enabled = !loading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("${format.directory} · ${chapters.size} ${format.unit}", Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge)
+                        dev.yingzhou.app.ui.SvgIcon("chevron", null)
                     }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-            }
-            SettingsSection("内容简介") {
-                Text(android.text.Html.fromHtml(book.vodContent, android.text.Html.FROM_HTML_MODE_LEGACY).toString().ifBlank { "暂无简介" },
-                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), style = MaterialTheme.typography.bodyLarge)
-            }
-            (result ?: target).let { ReadingBookActions(it) }
-            SettingsSection("章节与进度") {
-                TextButton(onClick = { directory = true }, enabled = chapters.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("查看目录 · ${chapters.size} 章", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    dev.yingzhou.app.ui.SvgIcon("chevron", null)
+                    error.isEmpty() -> TextButton(onClick = { refresh() }, enabled = !loading) { Text("暂无可用内容，刷新目录") }
+                    else -> Text("已保留书架和阅读进度", Modifier.padding(16.dp))
                 }
                 saved?.chapterName?.takeIf { it.isNotBlank() }?.let {
-                    Text("上次读到：$it", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    Text("上次位置 · $it", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            val intro = remember(book.vodContent) { readingPlainText(book.vodContent) }
+            if (intro.isNotEmpty()) SettingsSection("内容简介") {
+                var expanded by remember(intro) { mutableStateOf(false) }
+                var overflow by remember(intro) { mutableStateOf(false) }
+                Text(intro, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow }, style = MaterialTheme.typography.bodyLarge)
+                if (overflow || expanded) TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp)) {
+                    Text(if (expanded) "收起简介" else "展开简介")
+                }
+            }
+            SettingsSection("书评与讨论") {
+                ReadingReviewSection(book.vodScore, book.vodDoubanScore, book.actions, book.detailHtml)
+            }
+            ReadingBookActions(result ?: target)
         }
     } }
     if (account) ReadingLoginDialog(target.origin.sourceId, sourceName.ifBlank { "当前书源" }) { account = false }
@@ -181,3 +235,78 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
     }
     if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" }, text = { Text(message) }, confirmButton = { TextButton(onClick = { message = "" }) { Text("确定") } })
 }
+
+@Composable
+private fun ReadingRetryNotice(message: String, loading: Boolean, retry: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .78f), shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = retry, enabled = !loading, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
+        }
+    }
+}
+
+@Composable
+private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingFormat) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.5f
+        val facts = listOfNotNull(
+            book.author.takeIf { it.isNotBlank() }?.let { "作者 · $it" },
+            book.typeName.takeIf { it.isNotBlank() }?.let { "分类 · $it" },
+            book.wordCount.takeIf { it.isNotBlank() }?.let { "字数 · $it" },
+            book.latest.takeIf { it.isNotBlank() }?.let { "最新 · $it" },
+            book.vodRemarks.takeIf { it.isNotBlank() && it != book.latest }?.let { "来源备注 · $it" },
+        ).distinct()
+        val cover: @Composable () -> Unit = {
+            ReadingCover(book.vodPic, book.vodName, Modifier.width(86.dp).height(118.dp))
+        }
+        val details: @Composable ColumnScope.() -> Unit = {
+            Text(book.vodName.ifBlank { "未命名作品" }, style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            Text(sourceName.ifBlank { "原书源" }, style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
+            if (format.label.isNotBlank()) Text(format.label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // Compat tag capsules: status/remarks only, facts above carry type/word-count/latest.
+            val tags = book.vodRemarks.split('·', '/', '，', ',')
+                .map { it.trim() }.filter { it.isNotBlank() && it != book.latest && it != book.typeName }
+                .distinct().take(6)
+            if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                tags.forEach { tag ->
+                    Surface(shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
+                        Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+            .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (stacked) { cover(); details() }
+            else Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+                cover(); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), content = details)
+            }
+        }
+    }
+}
+
+private fun readingPlainText(raw: String): String = try {
+    android.text.Html.fromHtml(raw.take(64 * 1024), android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+        .replace('\u00a0', ' ').replace(Regex("[\\t ]+"), " ")
+        .replace(Regex("\\n{3,}"), "\n\n").trim()
+} catch (_: Exception) { raw.take(64 * 1024).trim() }
+
+private fun readingDetailMessage(error: Throwable): String {
+    val message = error.message.orEmpty().trim()
+    return if (message.length in 1..96 && !message.contains(Regex("(?i)(https?://|cookie|token|authorization|source-rule|source-library)")))
+        "书籍信息暂未更新：$message" else "书籍信息加载失败，请重试；已保存书架与阅读进度保留。"
+}
+

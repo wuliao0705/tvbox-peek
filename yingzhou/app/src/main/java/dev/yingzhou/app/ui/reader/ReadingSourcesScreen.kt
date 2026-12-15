@@ -1,106 +1,446 @@
 package dev.yingzhou.app.ui.reader
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.yingzhou.app.AppGraph
+import dev.yingzhou.app.data.LocalSource
+import dev.yingzhou.app.data.LocalSourceDraft
 import dev.yingzhou.app.reader.ReadingSourcePreferences
+import dev.yingzhou.app.reader.legado.BookRules
+import dev.yingzhou.app.reader.legado.ImportRecord
 import dev.yingzhou.app.reader.legado.LegadoStore
+import dev.yingzhou.app.reader.legado.SourceEditModel
+import dev.yingzhou.app.reader.legado.SourceStatusFilter
+import dev.yingzhou.app.reader.legado.dragTargetIndex
+import dev.yingzhou.app.reader.legado.moved
+import dev.yingzhou.app.reader.legado.sourceGroupCounts
+import dev.yingzhou.app.reader.legado.sourceMatches
+import dev.yingzhou.app.subscription.TvBoxJson
 import dev.yingzhou.app.ui.player.SearchSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.File
 
+/**
+ * Book-source manager: group/status filters, batch enable/disable/export/
+ * delete, drag reorder, and per-source edit/test/login/copy/share actions.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingSourcePreferences,
     onExit: () -> Unit, onInterfaces: () -> Unit, onDiscover: (SearchSource) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by vm.state.collectAsState()
     val settings by preferences.state.collectAsState()
     val local by AppGraph.content.local.state.collectAsState()
-    var query by remember { mutableStateOf("") }
+    val revision by LegadoStore.revision.collectAsState()
+    var records by remember { mutableStateOf<Map<String, ImportRecord>>(emptyMap()) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var groupFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var statusFilter by rememberSaveable { mutableStateOf(SourceStatusFilter.ALL) }
     var message by remember { mutableStateOf("") }
     var sorting by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var busy by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Pair<SearchSource, String>?>(null) }
+    var renaming by remember { mutableStateOf<SearchSource?>(null) }
+    var loginFor by remember { mutableStateOf<SearchSource?>(null) }
+    var deleting by remember { mutableStateOf<List<SearchSource>>(emptyList()) }
+    var exportIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+
     fun task(block: suspend () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
             try { block() } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { message = e.message?.take(240) ?: "书源操作失败，请重试" }
+            catch (e: Exception) { message = e.message?.take(300) ?: "书源操作失败，请重试" }
             finally { busy = false }
         }
+    }
+    LaunchedEffect(revision) {
+        try { records = LegadoStore.records() }
+        catch (e: java.io.IOException) { message = e.message.orEmpty() }
     }
     val all = remember(state.sources, settings.order) {
         val order = settings.order.withIndex().associate { it.value to it.index }
         state.sources.sortedBy { order[it.id] ?: Int.MAX_VALUE }
     }
-    val shown = remember(all, query) { all.filter { query.isBlank() || it.name.contains(query.trim(), true) ||
-        it.groupName.contains(query.trim(), true) || (it.snapshot.kind == "LEGADO" && "JSON".contains(query.trim(), true)) ||
-        it.snapshot.kind.contains(query.trim(), true) } }
-    val importer = rememberReadingImport(vm) { message = it }
-    val actions = rememberReadingSourceActions(vm, local.entries, ::task, onDiscover, onInterfaces) { message = it }
-    LaunchedEffect(Unit) {
-        try { LegadoStore.entries() } catch (e: java.io.IOException) { message = e.message.orEmpty() }
+    // Drag reorder works on a draft order, persisted when the drag ends.
+    var draftOrder by remember { mutableStateOf<List<String>?>(null) }
+    val ordered = remember(all, draftOrder) {
+        val draft = draftOrder ?: return@remember all
+        val rank = draft.withIndex().associate { it.value to it.index }
+        all.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
     }
+    fun groupOf(row: SearchSource) = records[row.id]?.group ?: row.groupName
+    fun hasLogin(row: SearchSource) = records[row.id]?.hasLogin == true
+    val shown = remember(ordered, query, groupFilter, statusFilter, settings.disabled, records) {
+        ordered.filter { row -> sourceMatches(row.name, groupOf(row), row.snapshot.kind,
+            row.id !in settings.disabled, hasLogin(row), query, groupFilter, statusFilter) }
+    }
+    val groups = remember(all, records) { sourceGroupCounts(all.map { groupOf(it) }) }
+    val enabledCount = all.count { it.id !in settings.disabled }
+    val emptyState = sourceCatalogEmptyState(all.size, enabledCount)
+    val importer = rememberReadingImport(vm) { message = it }
+    fun localOf(source: SearchSource): LocalSource? =
+        local.entries.firstOrNull { "py:${it.path}" == source.id || it.id == source.id }
+
+    val exporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val ids = exportIds; exportIds = emptyList()
+        if (uri != null && ids.isNotEmpty()) task {
+            withContext(Dispatchers.IO) {
+                val legado = ids.filter { it.startsWith("legado:") }
+                val bytes = when {
+                    legado.size == ids.size && legado.size == 1 -> LegadoStore.read(legado.single())
+                    legado.isNotEmpty() -> SourceEditModel.prettyArray(legado.map { LegadoStore.read(it) })
+                    else -> File(local.entries.firstOrNull { it.id == ids.single() }?.path
+                        ?: error("脚本已移除")).readText()
+                }
+                context.contentResolver.openOutputStream(uri, "wt")?.use {
+                    it.write(bytes.toByteArray())
+                } ?: error("无法写入导出文件")
+            }
+            message = "已导出 ${ids.size} 个书源"
+        }
+    }
+    fun export(rows: List<SearchSource>) {
+        val legado = rows.filter { it.snapshot.kind == "LEGADO" }
+        val usable = if (legado.isNotEmpty()) legado else rows.take(1)
+        if (usable.isEmpty()) { message = "没有可导出的书源"; return }
+        if (legado.isNotEmpty() && legado.size < rows.size)
+            message = "Python 源不进 JSON 导出，本次导出 ${legado.size} 个 JSON 书源"
+        exportIds = usable.map { if (it.snapshot.kind == "LEGADO") it.id else localOf(it)?.id ?: it.id }
+        val name = if (usable.size == 1) usable.single().name
+            .replace('/', '_').replace('\\', '_').take(60) else "映舟书源-${usable.size}个"
+        try { exporter.launch(name + if (usable.singleOrNull()?.snapshot?.kind == "PYTHON") ".py" else ".json") }
+        catch (_: android.content.ActivityNotFoundException) { message = "没有可用的文件选择器" }
+    }
+    fun share(row: SearchSource) = task {
+        val text = SourceEditModel.pretty(LegadoStore.read(row.id))
+        val intent = Intent(Intent.ACTION_SEND).setType("application/json")
+            .putExtra(Intent.EXTRA_SUBJECT, row.name).putExtra(Intent.EXTRA_TEXT, text)
+        try { context.startActivity(Intent.createChooser(intent, "分享书源")) }
+        catch (_: android.content.ActivityNotFoundException) { message = "没有可用的分享应用" }
+    }
+    fun openEditor(row: SearchSource) = task { editing = row to LegadoStore.read(row.id) }
+    fun testSource(row: SearchSource) = task {
+        val data = withTimeout(65_000) { BookRules.call(row.id, "search", keyword = "斗破苍穹") }
+        val books = TvBoxJson.list(data)
+        message = if (books.isEmpty())
+            "「${row.name}」搜索测试完成：未返回书籍，请检查规则或登录状态"
+        else "「${row.name}」搜索测试成功：返回 ${books.size} 本，第一本「${books.first().vodName}」"
+    }
+
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
         TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            title = { Text("书源管理", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
+            title = { Text(if (selecting) "已选 ${selected.size} 个" else "书源管理",
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge) },
             actions = {
-                IconButton(onClick = { sorting = !sorting; query = "" }) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("sort"), "书源排序", tint = if (sorting) colors.primary else colors.onSurface)
-                }
-                Box {
-                    IconButton(enabled = !busy, onClick = { adding = true }) { Icon(dev.yingzhou.app.ui.appGlyph("add"), "添加书源") }
-                    SourceImportMenu(adding, { adding = false }, importer)
-                }
-                Box {
-                    IconButton(enabled = !busy, onClick = { more = true }) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多") }
-                    SourceImportMenu(more, { more = false }, importer, onInterfaces)
+                if (selecting) {
+                    TextButton(onClick = { selected = shown.map { it.id }.toSet() }) { Text("全选") }
+                    TextButton(onClick = { selecting = false; selected = emptySet() }) { Text("完成") }
+                } else {
+                    Box {
+                        IconButton(enabled = !busy, onClick = { adding = true }) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("add"), "添加书源") }
+                        SourceImportMenu(adding, { adding = false }, importer)
+                    }
+                    Box {
+                        IconButton(enabled = !busy, onClick = { more = true }) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多") }
+                        DropdownMenu(more, { more = false }, shape = RoundedCornerShape(22.dp),
+                            containerColor = colors.surface,
+                            border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
+                            ReadingImportKind.entries.forEach { kind ->
+                                DropdownMenuItem(text = { Text(kind.label) },
+                                    leadingIcon = { SourceImportIcon(kind) },
+                                    onClick = { more = false; importer(kind) })
+                            }
+                            HorizontalDivider(color = colors.outlineVariant.copy(.45f))
+                            DropdownMenuItem(text = { Text("批量管理") },
+                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
+                                onClick = { more = false; selecting = true; sorting = false })
+                            DropdownMenuItem(text = { Text(if (sorting) "完成排序" else "拖拽排序") },
+                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null) },
+                                onClick = { more = false; sorting = !sorting
+                                    if (sorting) { query = ""; groupFilter = null
+                                        statusFilter = SourceStatusFilter.ALL } })
+                            DropdownMenuItem(text = { Text("导出全部 JSON 书源") },
+                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
+                                onClick = { more = false
+                                    export(all.filter { it.snapshot.kind == "LEGADO" }) })
+                            DropdownMenuItem(text = { Text("接口管理") },
+                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("settings"), null) },
+                                onClick = { more = false; onInterfaces() })
+                        }
+                    }
                 }
             })
     }) { padding -> Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
-        if (!sorting) SourceSearchField(query) { query = it.take(128) }
+        if (!sorting) {
+            SourceSearchField(query) { query = it.take(128) }
+            if (groups.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp)
+                .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(groupFilter == null, { groupFilter = null },
+                    label = { Text("全部分组 ${all.size}") })
+                groups.forEach { (group, count) ->
+                    FilterChip(groupFilter == group,
+                        { groupFilter = if (groupFilter == group) null else group },
+                        label = { Text("$group $count") })
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)
+                .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourceStatusFilter.entries.forEach { status ->
+                    FilterChip(statusFilter == status, { statusFilter = status },
+                        label = { Text(status.label) })
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${shown.size} 个书源 · ${all.count { it.id !in settings.disabled }} 个启用", Modifier.weight(1f),
-                style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            Text("${shown.size} 个书源 · $enabledCount 个启用" +
+                if (sorting) " · 按住拖拽手柄排序" else if (selecting) " · 点选或长按多选" else "",
+                Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant)
             if (sorting) TextButton(onClick = { sorting = false }) { Text("完成排序") }
-            else TextButton(enabled = !busy, onClick = { adding = true }) {
+            else if (!selecting) TextButton(enabled = !busy, onClick = { adding = true }) {
                 Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(18.dp)); Text("导入书源")
             }
         }
-        if (busy || !state.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (all.isEmpty() && state.loaded) item { EmptyReadingSources(importer) }
-            if (shown.isEmpty() && all.isNotEmpty()) item { Text("没有匹配的书源", Modifier.padding(24.dp)) }
+        if (busy || !state.loaded || state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.catalogError.isNotBlank()) {
+            Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = colors.errorContainer,
+                contentColor = colors.onErrorContainer, shape = RoundedCornerShape(8.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text("${state.catalogError}。书源列表和启用状态保留。",
+                        style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { vm.refreshSources(force = true) },
+                        enabled = !state.refreshing) {
+                        Text(if (state.refreshing) "正在重试…" else "重试读取书源") }
+                }
+            }
+        }
+        if (emptyState == SourceCatalogEmptyState.ALL_DISABLED) {
+            Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
+                shape = RoundedCornerShape(8.dp)) {
+                Text("没有启用的书源。下方书源仍保留，可用开关重新启用。",
+                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (emptyState == SourceCatalogEmptyState.NO_SOURCES && state.loaded &&
+                state.catalogError.isBlank()) item { EmptyReadingSources(importer) }
+            if (shown.isEmpty() && all.isNotEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("没有匹配的书源", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { query = ""; groupFilter = null
+                        statusFilter = SourceStatusFilter.ALL }) { Text("清除筛选") }
+                }
+            }
             itemsIndexed(shown, key = { _, row -> row.id }) { index, row ->
                 val enabled = row.id !in settings.disabled
-                val editable = row.snapshot.kind == "LEGADO" || row.groupId == "local"
-                SourcePaperRow(row, enabled, editable, !busy, sorting, index, shown.lastIndex,
-                    open = { actions(row, false, enabled) }, edit = { actions(row, true, enabled) },
-                    move = { step -> task { preferences.move(row.id, step, all.map { it.id }) } },
-                    toggle = { turnOn -> task { preferences.enabled(row.id, turnOn) } })
+                SourcePaperRow(
+                    row = row, record = records[row.id], enabled = enabled, active = !busy,
+                    sorting = sorting, selecting = selecting, checked = row.id in selected,
+                    onOpen = {
+                        if (selecting) selected = if (row.id in selected) selected - row.id
+                            else selected + row.id
+                        else if (enabled) onDiscover(row)
+                        else message = "「${row.name}」已停用，请先启用"
+                    },
+                    onLongPress = {
+                        if (!sorting) { selecting = true
+                            selected = if (row.id in selected) selected - row.id else selected + row.id }
+                    },
+                    onEdit = {
+                        if (row.snapshot.kind == "LEGADO") openEditor(row) else renaming = row
+                    },
+                    onToggle = { turnOn -> task { preferences.enabled(row.id, turnOn) } },
+                    onDrag = { offset, rowPx, end ->
+                        when (end) {
+                            1 -> { // drag finished: persist the draft order
+                                val order = draftOrder ?: ordered.map { it.id }
+                                draftOrder = null
+                                task { preferences.reorder(order) }
+                                0
+                            }
+                            2 -> { draftOrder = null; 0 } // cancelled: revert
+                            else -> {
+                                val base = draftOrder ?: ordered.map { it.id }
+                                val from = base.indexOf(row.id)
+                                val to = dragTargetIndex(from, offset, rowPx, base.size)
+                                draftOrder = moved(base, from, to)
+                                to - from
+                            }
+                        }
+                    },
+                    menu = { dismiss ->
+                        SourceRowMenu(row, enabled, hasLogin(row), dismiss,
+                            open = { onDiscover(row) },
+                            edit = { if (row.snapshot.kind == "LEGADO") openEditor(row)
+                                else renaming = row },
+                            test = { testSource(row) },
+                            login = { loginFor = row },
+                            copy = { task {
+                                val created = LegadoStore.addCopy(row)
+                                message = "已复制为「${created.name}」"
+                            } },
+                            export = { export(listOf(row)) },
+                            share = { share(row) },
+                            delete = { deleting = listOf(row) },
+                            interfaces = onInterfaces)
+                    })
+            }
+        }
+        if (selecting) Surface(color = colors.surface.copy(.95f),
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(.6f)),
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically) {
+                val rows = all.filter { it.id in selected }
+                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                    task { preferences.setEnabled(selected, true) } }) { Text("启用") }
+                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                    task { preferences.setEnabled(selected, false) } }) { Text("停用") }
+                TextButton(enabled = !busy && rows.isNotEmpty(),
+                    onClick = { export(rows) }) { Text("导出") }
+                TextButton(enabled = !busy && rows.isNotEmpty(),
+                    onClick = { deleting = rows }) {
+                    Text("删除", color = colors.error) }
             }
         }
     } }
-    if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" }, text = { Text(message) },
+
+    editing?.let { (source, raw) ->
+        ReadingSourceEditorScreen(source, raw, dismiss = { editing = null }) { message = it }
+    }
+    renaming?.let { source ->
+        ReadingSourceEditor(source, null, dismiss = { renaming = null }) { name, _ -> task {
+            val old = localOf(source) ?: error("书源已移除")
+            AppGraph.content.local.update(old.id, LocalSourceDraft(name, old.kind, old.url,
+                old.sourceKey, old.extString, old.headerJSON, old.httpKind))
+            vm.refreshSources()
+            renaming = null
+        } }
+    }
+    loginFor?.let { source -> ReadingLoginDialog(source.id, source.name) { loginFor = null } }
+    if (deleting.isNotEmpty()) {
+        val rows = deleting
+        AlertDialog(onDismissRequest = { deleting = emptyList() },
+            title = { Text(if (rows.size == 1) "删除这个书源？" else "删除 ${rows.size} 个书源？") },
+            text = { Text("将移除${if (rows.size == 1) "「${rows.single().name}」"
+                else rows.take(5).joinToString("、") { "「${it.name}」" } +
+                    if (rows.size > 5) " 等" else ""}。书架和阅读记录会保留。" +
+                if (rows.any { it.snapshot.kind == "LEGADO" }) "如需保留规则，请先导出 JSON。" else "") },
+            confirmButton = { TextButton(onClick = { task {
+                val legadoIds = rows.filter { it.snapshot.kind == "LEGADO" }.map { it.id }.toSet()
+                if (legadoIds.isNotEmpty()) LegadoStore.deleteMany(legadoIds)
+                rows.filter { it.snapshot.kind != "LEGADO" }.forEach { row ->
+                    localOf(row)?.let { AppGraph.content.local.remove(it.id) }
+                }
+                preferences.forget(rows.map { it.id })
+                selected = selected - rows.map { it.id }.toSet()
+                deleting = emptyList()
+                vm.refreshSources()
+                message = "已删除 ${rows.size} 个书源"
+            } }) { Text("删除", color = colors.error) } },
+            dismissButton = { TextButton(onClick = { deleting = emptyList() }) { Text("取消") } })
+    }
+    if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" },
+        text = { Text(message) },
         confirmButton = { TextButton(onClick = { message = "" }) { Text("确定") } })
+}
+
+@Composable
+private fun SourceRowMenu(row: SearchSource, enabled: Boolean, hasLogin: Boolean,
+    dismiss: () -> Unit, open: () -> Unit, edit: () -> Unit, test: () -> Unit,
+    login: () -> Unit, copy: () -> Unit, export: () -> Unit, share: () -> Unit,
+    delete: () -> Unit, interfaces: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val legado = row.snapshot.kind == "LEGADO"
+    val editable = legado || row.groupId == "local"
+    DropdownMenu(true, dismiss, shape = RoundedCornerShape(22.dp),
+        containerColor = colors.surface, border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
+        DropdownMenuItem(text = { Text(if (enabled) "打开发现" else "已停用，请先启用") },
+            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("book"), null) },
+            enabled = enabled, onClick = { dismiss(); open() })
+        if (editable) {
+            DropdownMenuItem(text = { Text(if (legado) "编辑书源" else "编辑名称") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("edit"), null) },
+                onClick = { dismiss(); edit() })
+        }
+        if (legado) {
+            DropdownMenuItem(text = { Text("校验 / 测试搜索") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
+                onClick = { dismiss(); test() })
+            DropdownMenuItem(text = { Text(if (hasLogin) "登录 / 账号设置" else "登录（未声明入口）") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("user"), null) },
+                onClick = { dismiss(); login() })
+            DropdownMenuItem(text = { Text("复制书源") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
+                onClick = { dismiss(); copy() })
+            DropdownMenuItem(text = { Text("分享 JSON") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("push"), null) },
+                onClick = { dismiss(); share() })
+        }
+        if (editable) {
+            DropdownMenuItem(text = { Text(if (legado) "导出完整 JSON" else "导出 Python") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("folder"), null) },
+                onClick = { dismiss(); export() })
+            DropdownMenuItem(text = { Text("删除书源", color = colors.error) },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("delete"), null,
+                    tint = colors.error) },
+                onClick = { dismiss(); delete() })
+        } else {
+            DropdownMenuItem(text = { Text("管理所属订阅") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("settings"), null) },
+                onClick = { dismiss(); interfaces() })
+        }
+    }
 }
 
 @Composable
@@ -108,33 +448,33 @@ private fun SourceSearchField(query: String, onChange: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = CircleShape, color = colors.surface.copy(.73f), contentColor = colors.onSurface) {
         BasicTextField(query, onChange, Modifier.fillMaxWidth(), singleLine = true,
-            cursorBrush = SolidColor(colors.primary), textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)) { field ->
-            Row(Modifier.heightIn(min = 46.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(19.dp), tint = colors.onSurfaceVariant)
+            cursorBrush = SolidColor(colors.primary),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)) { field ->
+            Row(Modifier.heightIn(min = 56.dp).padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(19.dp),
+                    tint = colors.onSurfaceVariant)
                 Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    if (query.isEmpty()) Text("搜索书源或分组", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    if (query.isEmpty()) Text("搜索书源、分组或类型",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     field()
                 }
-                if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
+                if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
             }
         }
     }
 }
 
 @Composable
-private fun SourceImportMenu(open: Boolean, dismiss: () -> Unit, select: (ReadingImportKind) -> Unit,
-    interfaces: (() -> Unit)? = null) {
+private fun SourceImportMenu(open: Boolean, dismiss: () -> Unit, select: (ReadingImportKind) -> Unit) {
     val colors = MaterialTheme.colorScheme
     DropdownMenu(open, dismiss, shape = RoundedCornerShape(22.dp), containerColor = colors.surface,
         border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
         ReadingImportKind.entries.forEach { kind ->
-            DropdownMenuItem(text = { Text(kind.label) }, leadingIcon = { SourceImportIcon(kind) },
+            DropdownMenuItem(text = { Text(kind.label) },
+                leadingIcon = { SourceImportIcon(kind) },
                 onClick = { dismiss(); select(kind) })
-        }
-        if (interfaces != null) {
-            HorizontalDivider(color = colors.outlineVariant.copy(.45f))
-            DropdownMenuItem(text = { Text("接口管理") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("settings"), null) },
-                onClick = { dismiss(); interfaces() })
         }
     }
 }
@@ -151,17 +491,21 @@ private fun SourceImportIcon(kind: ReadingImportKind) {
 @Composable
 private fun EmptyReadingSources(select: (ReadingImportKind) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(28.dp), color = colors.surface.copy(.72f), contentColor = colors.onSurface,
+    Surface(shape = RoundedCornerShape(28.dp), color = colors.surface.copy(.72f),
+        contentColor = colors.onSurface,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(.85f))) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("还没有书源", style = MaterialTheme.typography.titleMedium)
             Text("从手机选择 .json、.txt 或小说 .py 文件，也可以用网址或粘贴 JSON 导入。",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             ReadingImportKind.entries.forEach { kind ->
                 val primary = kind == ReadingImportKind.File
                 Button(onClick = { select(kind) }, Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                    colors = if (primary) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
-                        containerColor = colors.primary.copy(.095f), contentColor = colors.primary)) {
+                    colors = if (primary) ButtonDefaults.buttonColors()
+                        else ButtonDefaults.buttonColors(
+                            containerColor = colors.primary.copy(.095f),
+                            contentColor = colors.primary)) {
                     SourceImportIcon(kind); Spacer(Modifier.width(10.dp)); Text(kind.label)
                 }
             }
@@ -169,35 +513,88 @@ private fun EmptyReadingSources(select: (ReadingImportKind) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SourcePaperRow(row: SearchSource, enabled: Boolean, editable: Boolean, active: Boolean,
-    sorting: Boolean, index: Int, last: Int, open: () -> Unit, edit: () -> Unit,
-    move: (Int) -> Unit, toggle: (Boolean) -> Unit) {
+private fun SourcePaperRow(
+    row: SearchSource, record: ImportRecord?, enabled: Boolean, active: Boolean,
+    sorting: Boolean, selecting: Boolean, checked: Boolean,
+    onOpen: () -> Unit, onLongPress: () -> Unit, onEdit: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onDrag: (offsetPx: Float, rowPx: Float, end: Int) -> Int,
+    menu: @Composable (dismiss: () -> Unit) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val type = when (row.snapshot.kind) { "LEGADO" -> "JSON"; "PYTHON" -> "Python"; else -> row.snapshot.kind }
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp), color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
-        contentColor = colors.onSurface) {
-        Row(Modifier.heightIn(min = 64.dp).padding(start = 12.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).clickable(enabled = active, onClick = open).padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (sorting) dev.yingzhou.app.ui.appGlyph("drag") else dev.yingzhou.app.ui.appGlyph("book"), null, Modifier.size(22.dp), tint = colors.primary)
-                Column(Modifier.weight(1f).padding(horizontal = 7.dp)) {
-                    Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-                        color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
-                    Text("$type · ${row.groupName}", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+    val editable = row.snapshot.kind == "LEGADO" || row.groupId == "local"
+    var menuOpen by remember(row.id) { mutableStateOf(false) }
+    var dragOffset by remember(row.id) { mutableFloatStateOf(0f) }
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    var rowPx by remember(row.id) { mutableFloatStateOf(0f) }
+    val dragging = dragOffset != 0f
+    Surface(Modifier.fillMaxWidth()
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer { translationY = dragOffset }
+            .onGloballyPositioned { rowPx = it.size.height.toFloat() },
+        shape = RoundedCornerShape(16.dp),
+        color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
+        contentColor = colors.onSurface,
+        border = if (checked) BorderStroke(1.5.dp, colors.primary) else null,
+        shadowElevation = if (dragging) 8.dp else 0.dp) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) Checkbox(checked, { onOpen() }, enabled = active)
+            else Surface(shape = CircleShape,
+                color = if (enabled) colors.primary.copy(.14f) else colors.surfaceVariant,
+                contentColor = if (enabled) colors.primary else colors.onSurfaceVariant) {
+                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                    Text(row.name.trim().take(1).ifBlank { "源" },
+                        style = MaterialTheme.typography.titleMedium)
                 }
             }
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)
+                    .combinedClickable(enabled = active, onClick = onOpen, onLongClick = onLongPress)
+                    .heightIn(min = 48.dp).padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
+                Text(buildString {
+                    append(type); append(" · ")
+                    append(record?.group?.ifBlank { "未分组" } ?: row.groupName)
+                    record?.host?.takeIf { it.isNotBlank() }?.let { append(" · "); append(it) }
+                    if (record?.hasLogin == true) append(" · 需登录")
+                    if (!enabled) append(" · 已停用")
+                }, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
             if (sorting) {
-                IconButton(onClick = { move(-1) }, enabled = active && index > 0) { Icon(dev.yingzhou.app.ui.appGlyph("collapse"), "上移") }
-                IconButton(onClick = { move(1) }, enabled = active && index < last) { Icon(dev.yingzhou.app.ui.appGlyph("expand"), "下移") }
+                Icon(dev.yingzhou.app.ui.appGlyph("drag"), "拖拽排序 ${row.name}",
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(12.dp)
+                        .pointerInput(row.id, rowPx) {
+                            detectVerticalDragGestures(
+                                onDragEnd = { currentOnDrag(dragOffset, rowPx, 1); dragOffset = 0f },
+                                onDragCancel = { currentOnDrag(dragOffset, rowPx, 2); dragOffset = 0f },
+                            ) { change, amount ->
+                                change.consume()
+                                dragOffset += amount
+                                val steps = currentOnDrag(dragOffset, rowPx, 0)
+                                if (steps != 0 && rowPx > 0f) dragOffset -= steps * rowPx
+                            }
+                        },
+                    tint = colors.onSurfaceVariant)
             } else {
-                Switch(enabled, toggle, enabled = active)
-                if (editable) IconButton(onClick = edit, enabled = active, modifier = Modifier.width(48.dp)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("edit"), "编辑书源", Modifier.size(22.dp))
+                Switch(enabled, onToggle, enabled = active,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp))
+                if (editable && !selecting) IconButton(onClick = onEdit, enabled = active,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("edit"), "编辑${row.name}", Modifier.size(22.dp))
                 }
-                IconButton(onClick = open, enabled = active, modifier = Modifier.width(48.dp)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("more"), "管理书源", Modifier.size(20.dp))
+                if (!selecting) Box {
+                    IconButton(onClick = { menuOpen = true }, enabled = active,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("more"), "管理${row.name}", Modifier.size(20.dp))
+                    }
+                    if (menuOpen) menu { menuOpen = false }
                 }
             }
         }

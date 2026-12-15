@@ -23,6 +23,13 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,19 +47,35 @@ import kotlin.math.floor
 private data class MeasuredPage(val range: TextPage, val layout: TextLayoutResult)
 
 /** Use complete measured visual lines; preserve whitespace and original UTF-16 offsets verbatim. */
+private fun indented(text: String, indentSp: Float): AnnotatedString {
+    if (indentSp <= 0f) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        var start = 0
+        while (start < text.length) {
+            val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            if (end > start && !text[start].isWhitespace()) {
+                addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = indentSp.sp)), start, end)
+            }
+            start = end + 1
+        }
+    }
+}
+
 private suspend fun measurePages(text: String, width: Int, height: Int, style: TextStyle,
-    measurer: TextMeasurer, maxLines: Int, headingPx: Int): List<MeasuredPage> {
+    measurer: TextMeasurer, maxLines: Int, headingPx: Int, indentSp: Float = 0f,
+    paragraphReservePx: Int = 0): List<MeasuredPage> {
     val result = ArrayList<MeasuredPage>()
     var start = 0
     while (start < text.length) {
         // Header is outside the chapter string. Only the first page has less room.
-        val available = (height - if (start == 0) headingPx else 0).coerceAtLeast(1)
+        val available = (height - paragraphReservePx - if (start == 0) headingPx else 0).coerceAtLeast(1)
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         var windowEnd = (start + 4096).coerceAtMost(text.length)
         var layout: TextLayoutResult
         while (true) {
             if (windowEnd < text.length && Character.isLowSurrogate(text[windowEnd])) windowEnd++
-            layout = measurer.measure(AnnotatedString(text.substring(start, windowEnd)), style = style,
+            layout = measurer.measure(indented(text.substring(start, windowEnd), indentSp), style = style,
                 constraints = Constraints(maxWidth = width), maxLines = maxLines, overflow = TextOverflow.Clip)
             if (windowEnd == text.length || layout.didOverflowHeight || layout.getLineBottom(layout.lineCount - 1) > available) break
             windowEnd = (start + (windowEnd - start) * 2).coerceAtMost(text.length)
@@ -60,14 +83,15 @@ private suspend fun measurePages(text: String, width: Int, height: Int, style: T
         val range = TextPagination.measuredPage(text, start,
             IntArray(layout.lineCount) { layout.getLineEnd(it, visibleEnd = false) },
             FloatArray(layout.lineCount) { layout.getLineBottom(it) }, available)
-        val exact = measurer.measure(AnnotatedString(TextPagination.displayText(text, range)), style = style,
+        val exact = measurer.measure(indented(TextPagination.displayText(text, range), indentSp), style = style,
             constraints = Constraints(maxWidth = width), overflow = TextOverflow.Clip)
         result += MeasuredPage(range, exact)
         start = range.end
         // Leave composition responsive for unusually large chapters. Cancellation is never swallowed.
         yield()
     }
-    return result
+    val visibleRanges = TextPagination.visiblePages(text, result.map { it.range }).toHashSet()
+    return result.filter { it.range in visibleRanges }
 }
 
 @Composable
@@ -97,6 +121,8 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
     }
     val color = MaterialTheme.colorScheme.onBackground
     val style = TextStyle(fontSize = settings.size.sp, lineHeight = (settings.size * settings.spacing).sp,
+        letterSpacing = (settings.size * settings.letterSpacing).sp,
+        fontWeight = FontWeight(settings.fontWeight),
         fontFamily = if (settings.serif) FontFamily.Serif else FontFamily.SansSerif,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
     val measurer = rememberTextMeasurer(cacheSize = 0)
@@ -107,7 +133,7 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
     val progress by rememberUpdatedState(onProgress)
     val dark = InkReaderRules.night(settings.theme)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val margin = when { maxWidth < 340.dp -> 14.dp; maxWidth < 600.dp -> 22.dp; else -> maxOf(32.dp, (maxWidth - 670.dp) / 2) }
+        val margin = (when { maxWidth < 340.dp -> 14.dp; maxWidth < 600.dp -> 22.dp; else -> maxOf(32.dp, (maxWidth - 670.dp) / 2) } + settings.marginDp.dp).coerceAtLeast(6.dp)
         val width = (constraints.maxWidth - with(density) { margin.roundToPx() } * 2).coerceAtLeast(1)
         val height = (constraints.maxHeight - with(density) { 34.dp.roundToPx() }).coerceAtLeast(1)
         val linePx = with(density) { (settings.size * settings.spacing).sp.toPx() }
@@ -117,15 +143,21 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
         }
         val heading = with(density) { headingPx.toDp() }
         // Never feed synthetic whitespace, decoration or heading text into the pagination engine.
-        val pages by key(text, width, height, style, density, headingPx) {
+        val pages by key(text, width, height, style, density, headingPx, settings.indent, settings.paragraphSpacing) {
             produceState<List<MeasuredPage>?>(null) {
+                val reserve = with(density) { (settings.paragraphSpacing * settings.size * 4).dp.roundToPx() }
                 value = measurePages(text, width, height, style, measurer,
-                    (floor(height / linePx).toInt() + 4).coerceAtLeast(2), headingPx)
+                    (floor(height / linePx).toInt() + 4).coerceAtLeast(2), headingPx,
+                    indentSp = settings.size * settings.indent, paragraphReservePx = reserve)
             }
         }
         val measured = pages
-        if (measured.isNullOrEmpty()) {
+        if (measured == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (measured.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("本章正文没有可显示的内容，请重试或更换章节")
+            }
         } else key(measured, paged) {
             val ranges = remember { measured.map { it.range } }
             val initialPage = remember { TextPagination.pageAt(ranges, anchor) }
@@ -147,7 +179,10 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
                     !paged -> next()
                     target < 0 -> previous()
                     target > measured.lastIndex -> next()
-                    else -> scope.launch { pager.animateScrollToPage(target) }
+                    else -> scope.launch {
+                        if (settings.mode == ReaderPageMode.NONE) pager.scrollToPage(target)
+                        else pager.animateScrollToPage(target, animationSpec = tween(settings.speed.millis))
+                    }
                 }
             }
             val tap by rememberUpdatedState<(Int) -> Unit> { zone ->
@@ -203,15 +238,45 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
             }
             val render: @Composable (Int) -> Unit = { index ->
                 if (index == 0 && headingPx > 0) InkChapterHeading(title, heading, dark)
-                BasicText(TextPagination.displayText(text, ranges[index]), style = style.copy(color = color),
-                    modifier = Modifier.fillMaxWidth(), overflow = TextOverflow.Clip)
+                val body = TextPagination.displayText(text, ranges[index])
+                if (settings.paragraphSpacing <= 0f) {
+                    BasicText(indented(body, settings.size * settings.indent), style = style.copy(color = color),
+                        modifier = Modifier.fillMaxWidth(), overflow = TextOverflow.Clip)
+                } else {
+                    val paragraphs = remember(body) { body.split('\n') }
+                    Column(Modifier.fillMaxWidth()) {
+                        paragraphs.forEachIndexed { i, paragraph ->
+                            if (paragraph.isNotBlank()) BasicText(
+                                indented(paragraph, settings.size * settings.indent),
+                                style = style.copy(color = color), modifier = Modifier.fillMaxWidth(),
+                                overflow = TextOverflow.Clip)
+                            if (i < paragraphs.lastIndex) Spacer(Modifier.height(
+                                (settings.paragraphSpacing * settings.size).dp))
+                        }
+                    }
+                }
             }
             Column(Modifier.fillMaxSize().inkTaps(paged) { tap(it) }) {
-                if (paged) HorizontalPager(pager, beyondViewportPageCount = 0,
+                if (paged) HorizontalPager(pager, beyondViewportPageCount = 1,
                     modifier = Modifier.weight(1f).fillMaxWidth().readerEdgeSwipe(pager,
                         atStart = { pager.currentPage == 0 }, atEnd = { pager.currentPage == measured.lastIndex },
                         previous = { previous() }, next = { next() })) { index ->
-                    Column(Modifier.fillMaxSize().padding(horizontal = margin).verticalScroll(rememberScrollState())) { render(index) }
+                    val offset = pager.getOffsetDistanceInPages(index)
+                    Column(Modifier.fillMaxSize().padding(horizontal = margin)
+                        .graphicsLayer {
+                            when (settings.mode) {
+                                ReaderPageMode.COVER -> { translationX = offset * size.width * 0.92f; shadowElevation = 12f }
+                                ReaderPageMode.SIMULATE -> {
+                                    rotationY = offset * -28f; cameraDistance = 18f * density.density
+                                    alpha = 1f - kotlin.math.abs(offset) * 0.25f
+                                }
+                                ReaderPageMode.MICRO -> { alpha = 1f - kotlin.math.abs(offset) * 0.55f
+                                    scaleX = 1f - kotlin.math.abs(offset) * 0.04f
+                                    scaleY = 1f - kotlin.math.abs(offset) * 0.04f }
+                                else -> Unit
+                            }
+                        }
+                        .verticalScroll(rememberScrollState())) { render(index) }
                 } else LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = margin)) {
                     itemsIndexed(measured, key = { _, page -> page.range.start }) { index, _ -> render(index) }
@@ -220,8 +285,8 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
                         TextButton(onClick = onNextChapter, enabled = item.episodeIndex + 1 < count) { Text("下一章") }
                     } }
                 }
-                InkFolio(displayPage, measured.size, InkReaderRules.bookProgress(item.episodeIndex, count, fraction),
-                    document.incomplete, auto)
+                if (settings.infoVisible) InkFolio(displayPage, measured.size,
+                    InkReaderRules.bookProgress(item.episodeIndex, count, fraction), document.incomplete, auto)
             }
         }
     }

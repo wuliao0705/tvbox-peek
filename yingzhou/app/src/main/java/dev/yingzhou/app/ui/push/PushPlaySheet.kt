@@ -61,6 +61,12 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             vm.mode(PushMode.DIRECT); vm.input(uri.toString())
         }
     }
+    val torrentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importTorrent(uri)
+    }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.attachSubtitle(uri)
+    }
     LaunchedEffect(state.opened) { if (state.opened != 0L) { vm.consumeOpened(); onDismiss(); onOpenPlayer() } }
     val importing = state.mode == PushMode.INTERFACE && state.interfaceAction == InterfaceAction.IMPORT_CONFIG
     val error = state.error.ifBlank { pasteError }
@@ -125,20 +131,33 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                 PushMode.DIRECT -> "直接播放媒体链接，也支持选择本地文件。"
                 PushMode.PARSE -> "先解析页面或链接，再交给播放器。"
                 PushMode.INTERFACE -> "读取媒体信息，或将配置地址导入接口管理。"
-                PushMode.MAGNET -> "获取磁力文件列表后，选择要播放的媒体。"
+                PushMode.MAGNET -> "粘贴磁力链接或导入 .torrent，获取文件列表后边下边播；同目录字幕自动匹配。"
+                PushMode.CLOUD -> "粘贴网盘分享链接自动识别；配置 AList/WebDAV 后粘贴文件路径即可观看各家网盘影视。"
             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         PushSection("播放内容") {
-        OutlinedTextField(value = state.input, onValueChange = { vm.input(it); pasteError = "" },
+        var recognized by remember { mutableStateOf("") }
+        OutlinedTextField(value = state.input, onValueChange = { value ->
+            vm.input(value); pasteError = ""
+            // 推送识别：粘贴即自动判断模式（磁力/网盘/接口/直链/解析）。
+            val hit = dev.yingzhou.app.push.PushRecognizer.recognize(value)
+            if (hit != null && hit.mode != state.mode) {
+                vm.mode(hit.mode)
+                if (hit.extracted.isNotBlank() && hit.extracted != value.trim()) vm.input(hit.extracted)
+                recognized = hit.reason + "，已自动切换到「${hit.mode.label}」"
+            } else recognized = hit?.reason.orEmpty()
+        },
             enabled = !state.busy, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5,
             label = { Text(when {
                 state.mode == PushMode.MAGNET -> "磁力链接"
+                state.mode == PushMode.CLOUD -> "网盘分享链接或文件路径"
                 importing -> "接口配置地址"
                 state.mode == PushMode.INTERFACE -> "媒体 JSON 或接口地址"
                 else -> "播放地址"
             }) },
             placeholder = { Text(when {
                 state.mode == PushMode.MAGNET -> "magnet:?xt=urn:btih:…"
+                state.mode == PushMode.CLOUD -> "粘贴阿里/夸克/115/天翼/百度/UC/123 分享链接（可带提取码），或 AList 路径如 /夸克/电影.mkv"
                 importing -> "输入 HTTP(S) 配置地址"
                 state.mode == PushMode.INTERFACE -> "粘贴媒体 JSON 或 ?play= 接口 URL"
                 else -> "粘贴视频链接或输入播放地址"
@@ -149,10 +168,20 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             trailingIcon = { IconButton(onClick = {
                 val text = clipboard.getText()?.text.orEmpty()
                 if (text.isBlank()) pasteError = "剪贴板中没有文本，可直接输入地址或选择本地文件"
-                else { vm.input(text); pasteError = "" }
+                else {
+                    vm.input(text); pasteError = ""
+                    val hit = dev.yingzhou.app.push.PushRecognizer.recognize(text)
+                    if (hit != null) {
+                        if (hit.mode != state.mode) vm.mode(hit.mode)
+                        if (hit.extracted.isNotBlank()) vm.input(hit.extracted)
+                        recognized = hit.reason + "，已自动切换到「${hit.mode.label}」"
+                    }
+                }
             }, enabled = !state.busy, modifier = Modifier.size(48.dp)) {
                 Icon(dev.yingzhou.app.ui.appGlyph("paste"), "从剪贴板粘贴", Modifier.size(22.dp))
             } })
+        if (recognized.isNotBlank()) Text(recognized, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary)
         OutlinedButton(onClick = {
             runCatching { local.launch(arrayOf("video/*", "audio/*")) }
                 .onFailure { pasteError = "无法打开文件选择器，请改为粘贴播放地址" }
@@ -162,6 +191,32 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(dev.yingzhou.app.ui.appGlyph("folder"), null, Modifier.size(22.dp))
                 Text("选择本地视频或音频", Modifier.weight(1f))
+            }
+        }
+        OutlinedButton(onClick = {
+            runCatching { subtitlePicker.launch(arrayOf("*/*")) }
+                .onFailure { pasteError = "无法打开文件选择器" }
+        }, enabled = !state.busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(dev.yingzhou.app.ui.appGlyph("subtitle"), null, Modifier.size(22.dp))
+                Text(if (state.subtitleUri.isBlank()) "附加同目录字幕（可选，srt/ass/vtt）" else "已附加字幕，点击可更换",
+                    Modifier.weight(1f))
+            }
+        }
+        if (state.mode == PushMode.MAGNET) {
+            OutlinedButton(onClick = {
+                runCatching { torrentPicker.launch(arrayOf("*/*")) }
+                    .onFailure { pasteError = "无法打开文件选择器" }
+            }, enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("upload"), null, Modifier.size(22.dp))
+                    Text(if (state.torrentName.isBlank()) "导入 .torrent 种子文件"
+                        else "已导入种子：${state.torrentName}", Modifier.weight(1f))
+                }
             }
         }
         }
@@ -179,6 +234,48 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                 Text(if (importing) "将打开接口管理并填入此地址，继续确认导入。"
                     else "支持 playerContent 媒体 JSON；订阅配置请切换至“导入配置”。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (state.mode == PushMode.CLOUD) {
+            var configOpen by remember { mutableStateOf(false) }
+            var configText by remember { mutableStateOf("") }
+            var configResult by remember { mutableStateOf("") }
+            PushSection("网盘一键配置") {
+                Text(if (state.cloudConfigured.isBlank())
+                        "尚未配置。点下方按钮粘贴配置 JSON，AList 里挂的各家网盘即可统一观看。"
+                    else "已配置：${state.cloudConfigured}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { configOpen = true }, enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("一键配置网盘", modifier = Modifier.fillMaxWidth())
+                }
+                if (configResult.isNotBlank()) Text(configResult,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            if (configOpen) {
+                AlertDialog(onDismissRequest = { configOpen = false },
+                    title = { Text("一键配置网盘") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("粘贴配置 JSON，如 {\"alist_server\":\"http://192.168.1.2:5244\",\"alist_token\":\"…\"}；" +
+                                "也支持 aliyun_refresh_token、quark_cookie、pan115_cookie、webdav_server 等键名。凭据只存本机。",
+                                style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(value = configText, onValueChange = { configText = it },
+                                label = { Text("配置 JSON") }, minLines = 3, maxLines = 6,
+                                modifier = Modifier.fillMaxWidth(),
+                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            configResult = vm.importCloudConfig(configText)
+                            if (configResult.startsWith("已配置")) { configOpen = false; configText = "" }
+                        }) { Text("保存配置") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { configOpen = false }) { Text("取消") }
+                    })
             }
         }
         if (state.mode == PushMode.PARSE) {
@@ -201,6 +298,44 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             }
         }
+        if (state.mode == PushMode.MAGNET) {
+            PushSection("磁力缓存") {
+                Text("已缓存 ${state.cacheEntries} 个种子 · " +
+                    dev.yingzhou.app.push.TorrentCacheManager.formatBytes(state.cacheBytes) +
+                    "。下载完成后保留缓存，重开同一资源可续播；超配额自动淘汰最久未用的。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { vm.clearCache() }, enabled = !state.busy && state.cacheEntries > 0,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("清理磁力缓存（不删正在播放的）", modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        if (state.mode == PushMode.CLOUD) {
+            val share = dev.yingzhou.app.cloudpan.CloudPanLinkParser.parse(state.input)
+            if (share != null) {
+                PushSection("转存引导 · ${share.provider.label}") {
+                    dev.yingzhou.app.cloudpan.CloudPanTransferGuide.steps(
+                        share,
+                        providerConfigured = share.provider.label in state.cloudConfigured,
+                        alistConfigured = "AList" in state.cloudConfigured,
+                    ).forEach { step ->
+                        Text(step, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = {
+                        val url = dev.yingzhou.app.cloudpan.CloudPanLinkParser.urlWithExtractCode(share)
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }.onFailure { pasteError = "无法打开分享链接，请复制到浏览器打开" }
+                    }, enabled = !state.busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("打开分享链接转存", modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
         if (state.files.isNotEmpty()) {
             PushSection("选择播放文件 · ${state.files.size} 项") {
                     Column(Modifier.selectableGroup()) {
@@ -218,7 +353,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(file.name.substringAfterLast('/'), style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.Medium)
-                                    Text("${file.size / 1024 / 1024} MB", style = MaterialTheme.typography.bodySmall,
+                                    Text(dev.yingzhou.app.push.TorrentCacheManager.formatBytes(file.size), style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -260,6 +395,8 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                 importing -> "前往接口管理"
                 state.mode == PushMode.MAGNET && state.files.isEmpty() -> "获取文件列表"
                 state.mode == PushMode.MAGNET && state.selected < 0 -> "选择文件后播放"
+                state.mode == PushMode.CLOUD && state.files.isNotEmpty() && state.selected < 0 -> "选择文件后播放"
+                state.mode == PushMode.CLOUD && state.files.isEmpty() -> "打开网盘"
                 else -> "播放"
             }, modifier = Modifier.fillMaxWidth())
         }

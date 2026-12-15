@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,11 +12,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.player.SearchSource
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?, dismiss: () -> Unit,
     manage: () -> Unit, choose: (SearchSource) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var preview by remember { mutableStateOf<SearchSource?>(null) }
     var group by remember { mutableStateOf("") }
     val groups = sources.map { it.groupName }.distinct()
     val shown = sources.filter { (group.isBlank() || it.groupName == group) &&
@@ -29,6 +31,9 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
             }
             OutlinedTextField(query, { query = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("搜索书源或分组") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) })
+            Text("轻按切换站点 · 长按完整预览该源发现页样式", Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (groups.size > 1) {
                 var expanded by remember { mutableStateOf(false) }
                 Box {
@@ -42,7 +47,11 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(shown, key = { it.id }) { source ->
                     val active = source.id == selected
-                    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "选择${source.name}") { choose(source) }
+                    Row(Modifier.fillMaxWidth().combinedClickable(
+                        onClickLabel = "切换到${source.name}",
+                        onLongClickLabel = "完整预览${source.name}发现页",
+                        onClick = { choose(source) },
+                        onLongClick = { preview = source })
                         .heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -57,5 +66,9 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
                 if (shown.isEmpty()) item { Text("没有匹配的书源", Modifier.padding(24.dp)) }
             }
         }
+    }
+    preview?.let { source ->
+        ReadingSourcePreview(source, source.id == selected, dismiss = { preview = null },
+            switch = { preview = null; choose(source) })
     }
 }

@@ -99,10 +99,18 @@ internal fun InkChapterHeading(title: String, height: Dp, dark: Boolean) {
 
 @Composable
 internal fun InkFolio(page: Int, pages: Int, fraction: Float, incomplete: Boolean, scrolling: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val time by produceState("") {
         while (true) {
             val now = System.currentTimeMillis()
-            value = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(now))
+            val battery = try {
+                val intent = context.registerReceiver(null,
+                    android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+                if (level >= 0 && scale > 0) " · 电量 ${level * 100 / scale}%" else ""
+            } catch (_: Exception) { "" }
+            value = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(now)) + battery
             delay(60_000L - now % 60_000L)
         }
     }

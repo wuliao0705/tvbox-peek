@@ -163,7 +163,7 @@ private fun HistoryRow(
     val fraction = if (e.durationMs > 0) (e.positionMs.toFloat() / e.durationMs).coerceIn(0f, 1f) else 0f
     Row(Modifier.fillMaxWidth().clickable { onOpenDetail(e.sourceId, e.vodId) }
         .padding(start = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        MediaPoster(e.vodPic, e.vodName, Modifier.width(60.dp))
+        MediaPoster(e.vodPic, e.vodName, Modifier.width(60.dp), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             MediaTitle(e.vodName)
@@ -200,7 +200,7 @@ private fun HistoryGridItem(
     val fraction = if (e.durationMs > 0) (e.positionMs.toFloat() / e.durationMs).coerceIn(0f, 1f) else 0f
     Column(Modifier.fillMaxWidth().clickable { onOpenDetail(e.sourceId, e.vodId) }) {
         Box {
-            MediaPoster(e.vodPic, e.vodName, Modifier.fillMaxWidth())
+            MediaPoster(e.vodPic, e.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
             HistoryActions(e, onResumePlay, onRemove, Modifier.align(Alignment.TopEnd))
         }
         Text(e.vodName, Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -293,7 +293,7 @@ private fun FavoriteRow(
 ) {
     Row(Modifier.fillMaxWidth().clickable { onOpenDetail(f.sourceId, f.vodId) }
         .padding(start = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        MediaPoster(f.vodPic, f.vodName, Modifier.width(60.dp))
+        MediaPoster(f.vodPic, f.vodName, Modifier.width(60.dp), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             MediaTitle(f.vodName)
@@ -312,7 +312,7 @@ private fun FavoriteGridItem(
 ) {
     Column(Modifier.fillMaxWidth().clickable { onOpenDetail(f.sourceId, f.vodId) }) {
         Box {
-            MediaPoster(f.vodPic, f.vodName, Modifier.fillMaxWidth())
+            MediaPoster(f.vodPic, f.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
             FavoriteActions(f, onRemove, Modifier.align(Alignment.TopEnd))
         }
         Text(f.vodName, Modifier.fillMaxWidth().padding(top = 4.dp),

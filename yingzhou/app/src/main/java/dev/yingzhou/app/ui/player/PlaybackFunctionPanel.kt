@@ -38,7 +38,8 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     onAdvanced: (dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions) -> Unit = {},
     orderLabel: String = "顺序下一集", timerLabel: String = "未设置", skipLabel: String = "未设置",
     onOrder: () -> Unit = {}, onTimer: () -> Unit = {}, onSkip: () -> Unit = {}, onReload: () -> Unit = {},
-    onReloadDanmaku: () -> Unit = {}, onTrack: (Int) -> Unit = {}, onSubtitleStyle: () -> Unit = {}, onInformation: () -> Unit = {}) {
+    onReloadDanmaku: () -> Unit = {}, onTrack: (Int) -> Unit = {}, onSubtitleStyle: () -> Unit = {}, onInformation: () -> Unit = {},
+    pipSupported: Boolean = false, onPictureInPicture: () -> Unit = {}) {
     var tab by remember { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -74,6 +75,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", onReload)
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("link"), "播放地址", onAddress)
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("info"), "播放信息", onInformation)
+                                        if (pipSupported) Shortcut(dev.yingzhou.app.ui.appGlyph("expand"), "画中画", onPictureInPicture)
                                     }
                                     }
                                     FunctionGroup("播放") {

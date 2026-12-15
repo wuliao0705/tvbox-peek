@@ -148,6 +148,11 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         catch (e: Exception) { AppLog.record("弹幕", "弹幕加载失败", "ERROR", detail = e.javaClass.simpleName) }
     }
     LaunchedEffect(display.showSubtitles, player) { playback.kernel.setSubtitlesEnabled(display.showSubtitles) }
+    val torrentStatus by dev.yingzhou.app.push.TorrentStatusBus.status.collectAsState()
+    LaunchedEffect(session.playing, activity) {
+        val size = player.videoSize
+        activity?.let { PictureInPictureSupport.syncAutoEnter(it, size.width, size.height, session.playing) }
+    }
     LaunchedEffect(session.item, manual) {
         val active = session.item
         val current = (vm.state.value as? LoadState.Success<PlayerViewModel.Resolved>)?.data?.item
@@ -185,7 +190,13 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onOrder = { showOrder = true }, onTimer = { showTimer = true }, onSkip = { showSkip = true },
         onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
         onReloadDanmaku = { danmakuReload++ }, onTrack = { trackType = it },
-        onSubtitleStyle = { showSubtitleStyle = true }, onInformation = { showInformation = true })
+        onSubtitleStyle = { showSubtitleStyle = true }, onInformation = { showInformation = true },
+        pipSupported = PictureInPictureSupport.isSupported(context),
+        onPictureInPicture = {
+            showFunctions = false
+            val size = player.videoSize
+            activity?.let { PictureInPictureSupport.enter(it, size.width, size.height) }
+        })
     if (showTimer) AdvancedTimerDialog(session.sleepDeadline, playback::setSleepTimer, playback::cancelSleepTimer) { showTimer = false }
     if (showOrder) PlaybackOrderDialog(session.order, { playback.setPlaybackOrder(it) }) { showOrder = false }
     if (showSkip) SkipSegmentsDialog(skip, { skip = it; playback.updateSkip(it) }) { showSkip = false }
@@ -223,7 +234,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         problem != null -> "播放未就绪，请重试或切换线路"
         resolving -> "正在解析播放地址…"
         playbackState == Player.STATE_ENDED -> "播放已结束"
-        playbackState == Player.STATE_BUFFERING -> if (audioOnly) "正在缓冲音频…" else "正在缓冲…"
+        playbackState == Player.STATE_BUFFERING ->
+            torrentStatus ?: if (audioOnly) "正在缓冲音频…" else "正在缓冲…"
         advanced.audioMode -> "听视频 · 画面已关闭"
         audioOnly -> "音频播放 · 当前媒体没有视频画面"
         !renderedFrame -> "正在等待视频画面…"
@@ -255,6 +267,12 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onSpeed = { showSpeed = true }, onRatio = { updateDisplay(display.copy(resizeMode = (display.resizeMode + 1) % 3)) })
         }
         if (!fullscreen) {
+            torrentStatus?.let { status ->
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Text(status, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
             if (session.nextError != null) Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("下一集：${session.nextError}", Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
