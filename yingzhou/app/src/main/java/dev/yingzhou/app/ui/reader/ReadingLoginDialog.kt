@@ -1,0 +1,177 @@
+package dev.yingzhou.app.ui.reader
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.reader.legado.DiscoverItem
+import dev.yingzhou.app.reader.legado.account.*
+import dev.yingzhou.app.ui.LocalThemeDark
+import kotlinx.coroutines.*
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+@Composable
+internal fun ReadingLoginDialog(sourceId: String, name: String, dismiss: () -> Unit) {
+    key(sourceId) { LoginContent(sourceId, name, dismiss) }
+}
+
+@Composable
+private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var home by remember { mutableStateOf<String?>(null) }
+    var loadForm by remember { mutableIntStateOf(0) }
+    var canLoad by remember { mutableStateOf(false) }
+    val dark = LocalThemeDark.current
+    var widgets by remember(sourceId) { mutableStateOf(emptyList<DiscoverItem>()) }
+    var values by remember(sourceId) { mutableStateOf(emptyMap<String, String>()) }
+    var edits by remember(sourceId) { mutableStateOf(emptyMap<String, String>()) }
+    var loginUrl by remember(sourceId) { mutableStateOf("") }
+    var loginScript by remember(sourceId) { mutableStateOf(false) }
+    var busy by remember(sourceId) { mutableStateOf(true) }
+    var message by remember(sourceId) { mutableStateOf("") }
+    var hasSession by remember(sourceId) { mutableStateOf<Boolean?>(null) }
+    var draftAction by remember(sourceId) { mutableStateOf<Pair<DiscoverItem, String>?>(null) }
+    val revision by ReadingActions.revision.collectAsState()
+    val activePage by ReadingActions.page.collectAsState()
+    var actionId by remember { mutableLongStateOf(0L) }
+    fun canAct(): Boolean = SourceLoginRules.canOpen(sourceId, ReadingActions.page.value)
+    LaunchedEffect(revision, activePage?.id, busy, actionId) {
+        if (busy || !canAct()) return@LaunchedEffect
+        val version = SourceLoginRules.ReadVersion(actionId, revision, activePage?.id)
+        val controls = widgets
+        fun current() = version.current(actionId, ReadingActions.revision.value, ReadingActions.page.value?.id, busy)
+        try {
+            val (session, saved) = withContext(Dispatchers.IO) {
+                ReadingAccountStore.loginSnapshot(sourceId, controls.isNotEmpty())
+            }
+            if (!current()) return@LaunchedEffect
+            hasSession = session
+            values = controls.filter { it.type in setOf("text", "password", "select", "toggle") }
+                .associate { it.title to (edits[it.title] ?: saved.optString(it.title, it.initial)) }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { if (current()) { hasSession = null; message = "本源账号状态暂不可读，请重新打开" } }
+    }
+    suspend fun persist(): Map<String, Any?> {
+        val pending = edits
+        val defaults = widgets.filter { it.type in setOf("text", "password", "select", "toggle") }.associate { it.title to it.initial }
+        val saved = withContext(Dispatchers.IO) { JSONObject(ReadingAccountStore.updateLoginInfo(sourceId, pending, defaults)) }
+        edits = emptyMap()
+        return saved.keys().asSequence().associateWith { saved.opt(it).takeUnless { v -> v == JSONObject.NULL } }
+    }
+    fun run(block: suspend () -> Unit) {
+        if (busy || !canAct()) return
+        actionId++
+        draftAction = null
+        message = ""
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { ReadingAccountStore.put(sourceId, "__ui_dark", dark.toString()) }
+                block()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = "账号操作未完成，请检查书源要求或重新验证" }
+            finally { busy = false }
+        }
+    }
+    fun openPage(url: String) {
+        if (!canAct()) return
+        actionId++
+        draftAction = null
+        message = ""
+        ReadingActions.accept(sourceId, JSONObject().put("events", JSONArray().put(JSONObject()
+            .put("type", "startBrowser").put("url", url).put("title", "书源登录"))))
+    }
+    suspend fun execute(script: String) {
+        val result = persist()
+        if (script.startsWith("https://", true) || script.startsWith("http://", true)) openPage(script)
+        else ReadingActions.execute(sourceId, script, mapOf("result" to result))
+    }
+    LaunchedEffect(loadForm) {
+        busy = true
+        message = ""
+        try {
+            val definition = ReadingActions.definition(sourceId)
+            home = SourceLoginRules.fanqieHome(definition)
+            val login = definition.opt("loginUrl") as? String ?: ""
+            loginUrl = SourceLoginRules.url(login, definition.optString("bookSourceUrl")).orEmpty()
+            loginScript = login.isNotBlank() && loginUrl.isEmpty()
+            canLoad = !definition.isNull("loginUi") && definition.optString("loginUi").isNotBlank()
+            // Explicit opt-in for a dynamic form when a direct web route is available.
+            if (loadForm == 0 && (loginUrl.isNotEmpty() || home != null)) {
+                val raw = definition.optString("loginUi").trimStart()
+                if (canLoad && raw.startsWith("[")) widgets = DiscoverItem.parse(raw)
+                return@LaunchedEffect
+            }
+            withContext(Dispatchers.IO) { ReadingAccountStore.put(sourceId, "__ui_dark", dark.toString()) }
+            val items = ReadingActions.loginUi(sourceId)
+            widgets = DiscoverItem.parse(requireNotNull(items.optJSONArray("items")).toString())
+            if (canAct()) ReadingActions.accept(sourceId, items)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { message = "书源界面加载失败，可重试或使用可用的网页入口" }
+        finally { busy = false }
+    }
+    LaunchedEffect(draftAction, activePage?.id) {
+        val entry = draftAction ?: return@LaunchedEffect
+        if (activePage != null) { draftAction = null; return@LaunchedEffect }
+        delay(if (entry.first.type in setOf("text", "password")) 600 else 0)
+        if (!busy && entry == draftAction && entry.first.action.isNotBlank()) run { execute(entry.first.action) }
+    }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("账号与书源设置") }, text = {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(when (hasSession) {
+                true -> "本源会话已保存，尚未确认登录。返回后请用书源检查登录状态。"
+                false -> "暂无本源会话。请核对网页域名后再登录。"
+                null -> "本源会话状态尚未确认"
+            },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            home?.let { target ->
+                Button({ openPage(target) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("打开番茄官网登录 · fanqienovel.com") }
+                Text("段评设备初始化与网页登录分开处理。保存后请回到账号设置验证。", style = MaterialTheme.typography.bodySmall)
+            }
+            loginUrl.toHttpUrlOrNull()?.let { url ->
+                OutlinedButton({ openPage(loginUrl) }, Modifier.fillMaxWidth(), enabled = !busy) {
+                    Text("打开书源登录页 · ${url.scheme}://${url.host}:${url.port}")
+                }
+            }
+            if (canLoad && !busy) TextButton({ if (!busy && canAct()) { busy = true; actionId++; draftAction = null; loadForm++ } }) {
+                Text(if (widgets.isEmpty()) "加载书源表单" else "刷新书源表单")
+            }
+            widgets.forEach { item ->
+                fun update(value: String) { values = values + (item.title to value); edits = edits + (item.title to value); draftAction = item to value }
+                when (item.type) {
+                    "text", "password" -> OutlinedTextField(values[item.title].orEmpty(), { update(it.take(4000)) },
+                        Modifier.fillMaxWidth(), label = { Text(item.label) }, enabled = !busy, singleLine = true,
+                        visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None)
+                    "select", "toggle" -> DiscoverControl(item, values[item.title], !busy) { value -> value?.let(::update) }
+                    else -> if (item.action.isNotBlank()) OutlinedButton(onClick = { run { execute(item.action) } },
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { Text(item.label) }
+                    else if (item.label.isNotBlank()) Text(item.label, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (widgets.any { it.type in setOf("text", "password", "select", "toggle") }) {
+                Button(onClick = { run { persist(); message = "表单已保存 · 请使用书源按钮验证" } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("保存表单") }
+            }
+            if (loginScript) OutlinedButton(onClick = { run {
+                val current = persist()
+                ReadingActions.loginEntry(sourceId, mapOf("result" to current))
+            } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("执行书源登录") }
+            if (hasSession == true) TextButton(onClick = { run {
+                withContext(Dispatchers.IO) { ReadingAccountStore.clearSession(sourceId) }; hasSession = false
+                edits = emptyMap()
+                values = widgets.filter { it.type in setOf("text", "password", "select", "toggle") }.associate { it.title to it.initial }
+                message = "本书源会话已清除"; ReadingActions.changed(sourceId)
+            } }, enabled = !busy) { Text("清除本书源会话", color = MaterialTheme.colorScheme.error) }
+            if (home == null && !canLoad && widgets.isEmpty() && loginUrl.isEmpty() && !loginScript && !busy) Text("此书源未声明登录或账号设置。")
+        }
+    }, confirmButton = { TextButton(dismiss) { Text("完成") } })
+}

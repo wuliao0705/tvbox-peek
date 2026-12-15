@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 Compose 主题保持一致的窗口背景，避免冷启动白屏闪一下 -->
+    <style name="Theme.Yingzhou" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F6F1E7</item>
+        <item name="android:statusBarColor">#F6F1E7</item>
+        <item name="android:navigationBarColor">#F6F1E7</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

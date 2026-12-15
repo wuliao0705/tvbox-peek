@@ -1,0 +1,37 @@
+package dev.yingzhou.app.ui.recommend
+
+import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.recommendation.DiscoverKind
+import dev.yingzhou.app.recommendation.DiscoverTitle
+import dev.yingzhou.app.ui.player.SearchSource
+import java.util.Locale
+
+internal fun discoverQuery(raw: String): String = raw.trim().take(120)
+
+/** Search every eligible imported source, not just the first twenty. Preserve its captured identity. */
+internal fun discoverPlaybackSources(sources: List<SearchSource>): List<SearchSource> = sources.filter {
+    it.searchable && it.snapshot.kind in setOf("CMS", "T4", "PYTHON", "JAR") &&
+        !Regex("^(阅读|小说|漫画|图集|听书|音频|听歌|Asmr)·", RegexOption.IGNORE_CASE).containsMatchIn(it.name.trim())
+}.distinctBy { it.id }
+
+internal fun discoverTitleMatches(title: DiscoverTitle, vod: Vod): Boolean = discoverTitleScore(title, vod) >= 100
+
+/** Ranking is advisory: a user always chooses the real source result before playback. */
+internal fun discoverTitleScore(title: DiscoverTitle, vod: Vod): Int {
+    fun canon(value: String) = value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+    val names = listOf(title.title, title.originalTitle).map(::canon).filter { it.isNotBlank() }
+    val candidate = canon(vod.vodName)
+    if (candidate.isBlank() || names.isEmpty()) return 0
+    val textType = (vod.contentType + " " + vod.typeName).lowercase(Locale.ROOT)
+    if (Regex("novel|text|pics|manga|小说|漫画|图集").containsMatchIn(textType)) return 0
+    val year = Regex("(?:19|20)\\d{2}").find(title.year)?.value
+    val otherYear = Regex("(?:19|20)\\d{2}").find(vod.vodYear)?.value
+    if (year != null && otherYear != null && year != otherYear) return 0
+    val movie = Regex("电影|movie|film", RegexOption.IGNORE_CASE).containsMatchIn(vod.typeName)
+    val tv = Regex("电视剧|连续剧|国产剧|欧美剧|日韩剧|剧集|tv|series", RegexOption.IGNORE_CASE).containsMatchIn(vod.typeName)
+    if (title.kind == DiscoverKind.MOVIE && tv || title.kind == DiscoverKind.TV && movie) return 0
+    val exact = names.any { it == candidate }
+    val partial = names.any { it.length >= 3 && candidate.length >= 3 && (candidate.contains(it) || it.contains(candidate)) }
+    val score = if (exact) 100 else if (partial) 70 else 0
+    return if (score > 0 && year != null && year == otherYear) score + 8 else score
+}

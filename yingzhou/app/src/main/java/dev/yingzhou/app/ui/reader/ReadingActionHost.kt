@@ -1,0 +1,186 @@
+package dev.yingzhou.app.ui.reader
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Bitmap
+import android.webkit.*
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import dev.yingzhou.app.reader.legado.account.*
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Untrusted remote login has no native interface. Source-owned local HTML uses the rule engine. */
+@Composable
+internal fun ReadingActionHost() {
+    val page by ReadingActions.page.collectAsState()
+    val message by ReadingActions.message.collectAsState()
+    if (message.isNotBlank()) AlertDialog(onDismissRequest = ReadingActions::clearMessage,
+        title = { Text("书源提示") }, text = { Text(message) },
+        confirmButton = { TextButton(ReadingActions::clearMessage) { Text("确定") } })
+    val account by ReadingActions.accountRequest.collectAsState()
+    if (account != null) ReadingLoginDialog(account!!, "当前书源", ReadingActions::closeAccount)
+    val current = page ?: return
+    key(current.id) {
+        if (current.html.isBlank()) RemoteReadingLogin(current)
+        else SourceHtmlPage(current)
+    }
+}
+
+@Composable
+private fun RemoteReadingLogin(page: ReadingPage) {
+    val context = LocalContext.current
+    var launched by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val source = result.data?.getStringExtra(SourceLoginActivity.EXTRA_SOURCE_ID)
+        val saved = result.resultCode == Activity.RESULT_OK && source == page.sourceId &&
+            result.data?.getBooleanExtra(SourceLoginActivity.EXTRA_SUCCESS, false) == true
+        if (saved) ReadingAccountStore.invalidate(page.sourceId)
+        ReadingActions.dismiss(page.id, notify = !saved)
+        if (saved) {
+            // A local settings page may still be in history. It must not suppress the change.
+            ReadingActions.changed(page.sourceId)
+            val hasCookies = result.data?.getBooleanExtra(SourceLoginActivity.EXTRA_HAS_COOKIES, false) == true
+            ReadingActions.message(if (hasCookies) "本书源会话已保存 · 请使用书源的验证登录按钮确认上游状态" else "本书源会话已清除")
+        }
+    }
+    LaunchedEffect(page.id) {
+        if (!launched) {
+            launched = true
+            try { launcher.launch(SourceLoginActivity.intent(context, page.sourceId, page.url)) }
+            catch (_: Exception) { ReadingActions.dismiss(page.id); ReadingActions.message("独立登录页面打开失败，请重试") }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SourceHtmlPage(page: ReadingPage) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+    val alive = remember { AtomicBoolean(true) }
+    var config by remember { mutableStateOf(runCatching { JSONObject(page.config) }.getOrDefault(JSONObject())) }
+    val height = config.optDouble("heightPercentage", .94).takeIf { it.isFinite() }?.coerceIn(.4, 1.0)?.toFloat() ?: .94f
+    val radius = config.optInt("expandedCornersRadius", 24).coerceIn(0, 40).dp
+    val dismiss = { ReadingActions.dismiss(page.id) }
+    BackHandler(onBack = dismiss)
+    DisposableEffect(Unit) {
+        onDispose {
+            alive.set(false)
+            web?.let { it.removeJavascriptInterface("YingzhouReading"); it.stopLoading(); it.webViewClient = WebViewClient(); it.destroy() }
+            web = null
+        }
+    }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+            Surface(Modifier.fillMaxWidth().fillMaxHeight(height), color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(topStart = radius, topEnd = radius)) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "返回阅读") }
+                        Text(page.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        IconButton({ error = ""; web?.reload() }) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新页面") }
+                        TextButton(dismiss) { Text("关闭") }
+                    }
+                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (error.isNotBlank()) Text(error, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
+                    AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = {
+                        WebView(context).apply {
+                            web = this
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = false
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.javaScriptCanOpenWindowsAutomatically = false
+                            settings.setSupportMultipleWindows(false)
+                            settings.blockNetworkLoads = true
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                            addJavascriptInterface(SourcePageBridge(page, alive, { result ->
+                                scope.launch {
+                                    if (ReadingActions.pageCurrent(page.id)) {
+                                        val events = result.optJSONArray("events")
+                                        if (events != null) for (i in 0 until events.length()) {
+                                            val event = events.optJSONObject(i) ?: continue
+                                            if (event.optString("type") == "upConfig") runCatching { config = JSONObject(event.optString("config")) }
+                                        }
+                                        ReadingActions.accept(page.sourceId, result)
+                                    }
+                                }
+                            }, { scope.launch { dismiss() } }), "YingzhouReading")
+                            webChromeClient = WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                                @Deprecated("Legacy navigation is also blocked")
+                                override fun shouldOverrideUrlLoading(view: WebView, url: String) = true
+                                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                                    WebResourceResponse("text/plain", "UTF-8", "".byteInputStream())
+                                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { loading = true }
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    if (!alive.get() || view !== web || url != LOCAL_ORIGIN) return
+                                    loading = false
+                                    view.evaluateJavascript(bootstrap(page.webJs), null)
+                                }
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
+                                    if (request.isForMainFrame) { loading = false; error = "本地阅读页面载入失败，可刷新或返回重试" }
+                                }
+                            }
+                            val csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'\">"
+                            loadDataWithBaseURL(LOCAL_ORIGIN, csp + page.html, "text/html", "UTF-8", null)
+                        }
+                    })
+                }
+            }
+        }
+    }
+}
+private const val LOCAL_ORIGIN = "https://yingzhou-reader.invalid/"
+
+private class SourcePageBridge(private val page: ReadingPage, private val alive: AtomicBoolean,
+    private val events: (JSONObject) -> Unit, private val close: () -> Unit) {
+    @JavascriptInterface fun run(script: String): String {
+        if (!alive.get() || !ReadingActions.pageCurrent(page.id) || script.length > 100_000)
+            return JSONObject().put("ok", false).put("error", "页面已关闭或动作过长").toString()
+        return try {
+            val result = runBlocking { withTimeout(25_000) {
+                dev.yingzhou.app.reader.legado.BookRules.action(page.sourceId, script, mapOf("baseUrl" to page.url))
+            } }
+            if (!alive.get() || !ReadingActions.pageCurrent(page.id)) return JSONObject().put("ok", false).put("error", "页面已关闭").toString()
+            events(result)
+            JSONObject().put("ok", true).put("value", result.opt("value") ?: JSONObject.NULL).toString()
+        } catch (_: Exception) { JSONObject().put("ok", false).put("error", "书源动作执行失败，请检查登录或重试").toString() }
+    }
+    @JavascriptInterface fun dismiss() { if (alive.get()) close() }
+}
+
+internal fun bootstrap(webJs: String): String = """
+(function(){
+if(window.__yzReadingReady)return;window.__yzReadingReady=true;
+function invoke(code){var r=JSON.parse(YingzhouReading.run(String(code)));if(!r.ok)throw Error(r.error||'书源动作失败');return r.value;}
+window.run=function(code){return Promise.resolve().then(function(){return invoke(code);});};
+window.fqRun=window.run;
+var names=['ajax','get','post','connect','getCookie','setCookie','removeCookie','getThemeMode','getThemeConfig','upConfig','refreshExplore','refreshContent','reLoginView','toast','longToast'];
+window.java={};names.forEach(function(name){window.java[name]=function(){var a=Array.prototype.slice.call(arguments).map(function(v){return JSON.stringify(v);}).join(',');return invoke('java.'+name+'('+a+')');};});
+window.close=function(){YingzhouReading.dismiss();};
+window.fqConfig=function(o){return window.java.upConfig(JSON.stringify(o));};
+$webJs
+})();
+""".trimIndent()

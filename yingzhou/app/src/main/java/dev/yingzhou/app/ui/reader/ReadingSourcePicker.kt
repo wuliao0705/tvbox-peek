@@ -1,0 +1,61 @@
+package dev.yingzhou.app.ui.reader
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.ui.player.SearchSource
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?, dismiss: () -> Unit,
+    manage: () -> Unit, choose: (SearchSource) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf("") }
+    val groups = sources.map { it.groupName }.distinct()
+    val shown = sources.filter { (group.isBlank() || it.groupName == group) &&
+        (query.isBlank() || it.name.contains(query, true) || it.groupName.contains(query, true)) }
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding().padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("筛选发现源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { dismiss(); manage() }) { Text("管理") }
+                IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选源") }
+            }
+            OutlinedTextField(query, { query = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("搜索书源或分组") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) })
+            if (groups.size > 1) {
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    TextButton({ expanded = true }) { Text(group.ifBlank { "全部分组" }); Icon(dev.yingzhou.app.ui.appGlyph("expand"), null) }
+                    DropdownMenu(expanded, { expanded = false }) {
+                        DropdownMenuItem(text = { Text("全部分组") }, onClick = { group = ""; expanded = false })
+                        groups.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { group = name; expanded = false }) }
+                    }
+                }
+            }
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                items(shown, key = { it.id }) { source ->
+                    val active = source.id == selected
+                    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "选择${source.name}") { choose(source) }
+                        .heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(source.name, style = MaterialTheme.typography.bodyLarge,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            Text(source.groupName.ifBlank { "未分组" }, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        RadioButton(active, onClick = { choose(source) })
+                    }
+                }
+                if (shown.isEmpty()) item { Text("没有匹配的书源", Modifier.padding(24.dp)) }
+            }
+        }
+    }
+}

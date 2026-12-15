@@ -1,0 +1,58 @@
+package dev.yingzhou.app.ui.reader
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.reader.InkAction
+import dev.yingzhou.app.reader.InkReaderRules
+import kotlin.math.roundToInt
+
+@Composable
+internal fun InkTouchSettings(zones: List<InkAction>, speed: Int, update: (List<InkAction>) -> Unit,
+    setSpeed: (Int) -> Unit) {
+    var selected by remember { mutableIntStateOf(4) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("触控区域", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { update(InkReaderRules.defaultZones) }) { Text("恢复默认") }
+        }
+        Text("先选屏幕位置，再指定动作。至少保留一处菜单。", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(10.dp))
+        repeat(3) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(3) { column ->
+                    val i = row * 3 + column
+                    Surface(selected = i == selected, onClick = { selected = i }, modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.small, color = if (selected == i) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant) {
+                        Text(zones[i].label, Modifier.padding(vertical = 14.dp), textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        val onlyMenu = zones[selected] == InkAction.MENU && zones.count { it == InkAction.MENU } == 1
+        InkAction.entries.chunked(4).forEach { actions ->
+            Row(Modifier.fillMaxWidth()) {
+                actions.forEach { action ->
+                    TextButton(onClick = { update(zones.toMutableList().apply { set(selected, action) }) },
+                        enabled = !onlyMenu || action == InkAction.MENU, modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(0.dp)) {
+                        Text(if (zones[selected] == action) "✓${action.label}" else action.label)
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+        Text("自动滚屏速度   $speed dp/秒", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.labelLarge)
+        Slider(speed.toFloat(), { setSpeed(it.roundToInt()) }, valueRange = 12f..72f, steps = 14)
+        Text("自动滚屏会切到上下滚动；轻点或返回即停，章末自动停止。", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(24.dp))
+    }
+}

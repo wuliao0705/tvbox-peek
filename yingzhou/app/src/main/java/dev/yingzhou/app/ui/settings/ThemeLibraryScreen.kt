@@ -1,0 +1,212 @@
+package dev.yingzhou.app.ui.settings
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.yingzhou.app.themes.LibraryTheme
+import dev.yingzhou.app.themes.ThemeLibrary
+import dev.yingzhou.app.ui.home.HomeThemeStore
+import dev.yingzhou.app.ui.home.HomeViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+// Pair contrasting covers. Reserve one slot per bundled id: explicit imports may share ids.
+private val studioIds = listOf("studio.mist", "studio.film", "studio.paper", "studio.tide",
+    "studio.neon", "studio.grove", "studio.orbit", "studio.vinyl")
+
+@Composable
+internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
+    val context = LocalContext.current
+    val library = remember(context) { ThemeLibrary.get(context) }
+    val state by library.state.collectAsState()
+    val layout by remember(context) { HomeThemeStore.get(context) }.state.collectAsState()
+    val current = state.themes.firstOrNull { it.key == state.active }
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val focus = LocalFocusManager.current
+    val grid = rememberLazyGridState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var previewKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var startWithSource by rememberSaveable { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<LibraryTheme?>(null) }
+    var stopping by remember { mutableStateOf(false) }
+    var exportKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var retry by remember { mutableIntStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val ready = state.loaded && !busy && !loading
+    fun showPreview(item: LibraryTheme, source: Boolean) {
+        focus.clearFocus()
+        startWithSource = source
+        previewKey = item.key
+    }
+    fun action(success: String?, block: suspend () -> Unit) {
+        if (busy) return
+        focus.clearFocus()
+        busy = true
+        scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message?.take(220) ?: "操作未完成，请重试"
+                return@launch
+            } finally {
+                busy = false
+            }
+            if (success != null) {
+                snack.currentSnackbarData?.dismiss()
+                snack.showSnackbar(success)
+            }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) action(null) {
+            val imported = library.importUri(uri)
+            query = ""
+            filter = 2
+            showPreview(imported, false)
+            grid.scrollToItem(0)
+        }
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val key = exportKey
+        if (uri != null) action("主题文件已导出") {
+            if (key == null) library.exportCurrent(uri) else library.export(key, uri)
+        }
+    }
+    fun export(item: LibraryTheme?) {
+        exportKey = item?.key
+        exporter.launch((item?.manifest?.id ?: "我的映舟主题") + ".yzpack")
+    }
+    val openPicker = { picker.launch(arrayOf("*/*")) }
+    LaunchedEffect(library, retry) {
+        loading = true
+        loadFailed = false
+        try {
+            if (retry > 0 && !state.loaded) library.retryRecovery()
+            library.installBuiltins()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadFailed = true
+        } finally { loading = false }
+    }
+    val builtins = remember(state.themes) {
+        studioIds.mapNotNull { id -> state.themes.firstOrNull { it.manifest.id == id } }
+    }
+    val mine = remember(state.themes, builtins) { state.themes.filterNot { it in builtins } }
+    val visible = remember(builtins, mine, query, filter) {
+        val items = when (filter) { 1 -> builtins; 2 -> mine; else -> builtins + mine }
+        val keyword = query.trim()
+        if (keyword.isEmpty()) items else items.filter { item ->
+            with(item.manifest) {
+                listOf(name, id, author, description).any { it.contains(keyword, ignoreCase = true) }
+            }
+        }
+    }
+    StudioFrame(nav, snack, busy, actions = {
+        TextButton(onClick = openPicker, enabled = ready) {
+            Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("导入", fontSize = 14.sp)
+        }
+        Box {
+            IconButton(onClick = { menu = true }, enabled = ready) {
+                Icon(dev.yingzhou.app.ui.appGlyph("more"), "主题管理")
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("导出当前配置") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("upload"), null) },
+                    onClick = { menu = false; export(null) })
+                DropdownMenuItem(text = { Text("撤销上次应用或停用") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("undo"), null) },
+                    onClick = { menu = false; action("已恢复上次主题、配色与首页布局") { library.undoApply() } })
+            }
+        }
+    }) {
+        LazyVerticalGrid(columns = GridCells.Fixed(2), state = grid, modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (loadFailed) StudioPanel {
+                        TextButton(onClick = { retry++ }) { Text("未能载入全部主题，点此重试") }
+                    }
+                    if (state.loaded) StudioCurrent(current, enabled = ready, onStop = { stopping = true },
+                        onWallpaper = { nav.select(2) })
+                    StudioSearch(query, onQuery = { query = it },
+                        labels = listOf("全部 ${state.themes.size}", "内置 ${builtins.size}", "我的 ${mine.size}"),
+                        selected = filter, onSelect = { focus.clearFocus(); filter = it })
+                }
+            }
+            items(visible, key = { it.key }) { entry ->
+                val builtin = entry in builtins
+                val active = entry.key == state.active
+                StudioCoverCard(entry, builtin, active, ready,
+                    preview = { showPreview(entry, false) }, source = { showPreview(entry, true) },
+                    export = { export(entry) }, delete = { deleting = entry }, stop = { stopping = true })
+            }
+            if (visible.isEmpty() && ready) item(span = { GridItemSpan(maxLineSpan) }) {
+                StudioPanel {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (query.isNotBlank()) {
+                            Text("没有匹配的主题", style = MaterialTheme.typography.titleSmall)
+                            TextButton(onClick = { query = ""; filter = 0; focus.clearFocus() }) { Text("查看全部主题") }
+                        } else {
+                            Text("从文件导入主题", style = MaterialTheme.typography.titleSmall)
+                            StudioNote("支持 .yztheme 和 .yzpack。导入只保存文件，预览后再决定是否应用。")
+                            FilledTonalButton(onClick = openPicker) { Text("选择文件") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    state.themes.firstOrNull { it.key == previewKey }?.let { entry ->
+        ThemePreviewDialog(entry, homeVm, onDismiss = { previewKey = null }, busy = busy,
+            applied = current?.key == entry.key && layout == entry.manifest.home,
+            startWithSource = startWithSource, onApply = {
+                action("已应用「${entry.manifest.name}」，全局配色与底栏已跟随") {
+                    library.apply(entry.key)
+                    previewKey = null
+                }
+            })
+    }
+    if (stopping) AlertDialog(onDismissRequest = { stopping = false },
+        title = { Text("停用当前主题？") },
+        text = { Text("首页恢复个人壁纸与默认布局，全局配色和底栏恢复默认。个人壁纸与日夜模式保持不变；主题文件仍保留，可在菜单撤销。") },
+        confirmButton = { Button(onClick = {
+            stopping = false
+            action("已停用主题，个人壁纸已保留") { library.deactivate() }
+        }) { Text("停用主题") } },
+        dismissButton = { TextButton(onClick = { stopping = false }) { Text("取消") } })
+    deleting?.let { entry ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除主题？") },
+            text = { Text("将从主题库移除「${entry.manifest.name}」。无法撤销到这个主题，原始导入文件不受影响。") },
+            confirmButton = { TextButton(onClick = {
+                deleting = null
+                action("已删除主题") { library.remove(entry.key) }
+            }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
+    }
+    error?.let { message ->
+        AlertDialog(onDismissRequest = { error = null }, title = { Text("主题操作未完成") },
+            text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("知道了") } })
+    }
+}

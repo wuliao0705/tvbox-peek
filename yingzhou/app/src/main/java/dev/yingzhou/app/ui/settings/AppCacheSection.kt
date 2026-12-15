@@ -1,0 +1,134 @@
+package dev.yingzhou.app.ui.settings
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.yingzhou.app.data.AppCacheManager
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Insert as a single SettingsHubScreen LazyColumn item: item { AppCacheSection() }. */
+@Composable
+fun AppCacheSection(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val manager = remember(context) { AppCacheManager(context) }
+    val scope = rememberCoroutineScope()
+    var size by remember { mutableStateOf<AppCacheManager.Size?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var readFailed by remember { mutableStateOf(false) }
+    var feedbackError by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(manager, refresh) {
+        loading = true
+        readFailed = false
+        if (feedbackError) feedback = null
+        feedbackError = false
+        try {
+            val result = manager.size()
+            size = result
+            if (result.failedCount > 0) {
+                readFailed = true
+                feedbackError = true
+                feedback = "部分缓存无法读取，显示大小可能不完整。可重新读取，或尝试清理。"
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            size = null
+            readFailed = true
+            feedbackError = true
+            feedback = "读取缓存大小失败，请重新读取后再试。"
+        }
+        finally { loading = false }
+    }
+    SettingsSection("", modifier = modifier) {
+                SettingsNavigationRow("应用缓存",
+                    when {
+                        busy -> "正在清理，请稍候"
+                        loading -> "正在计算缓存大小…"
+                        size == null -> "暂时无法读取缓存大小"
+                        size?.bytes == 0L -> "暂无可清理缓存"
+                        else -> "${formatCacheBytes(size!!.bytes)} · 图片与网络请求"
+                    }, onClick = { confirm = true }, enabled = !busy && !loading, icon = "storage")
+        if (feedback != null || busy || loading || readFailed) Column(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            feedback?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = if (feedbackError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            if (busy || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (readFailed && !busy && !loading) {
+                OutlinedButton(onClick = { refresh++ }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("重新读取")
+                }
+            }
+        }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { if (!busy) confirm = false },
+        title = { Text("清除应用缓存？") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("将清理图片和网络请求缓存（封面及图集图片），需要时会重新下载。")
+            Text("保留书源、书架、收藏、历史、阅读进度、主题和壁纸，以及账户数据。当前播放和下载暂存不会清理。")
+        } },
+        confirmButton = { TextButton(enabled = !busy, onClick = {
+            if (!busy) {
+                busy = true
+                confirm = false
+                feedback = null
+                feedbackError = false
+                scope.launch {
+                    try {
+                        val result = manager.clear()
+                        size = AppCacheManager.Size(result.remainingBytes, result.failedCount)
+                        readFailed = result.failedCount > 0
+                        feedbackError = result.failedCount > 0
+                        feedback = "已清理 ${formatCacheBytes(result.removedBytes)}，剩余 ${formatCacheBytes(result.remainingBytes)}。" +
+                            if (result.failedCount > 0) "有 ${result.failedCount} 项未能清理，可点击应用缓存重试。" else "新请求可能继续生成缓存。"
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) {
+                        feedbackError = true
+                        feedback = "清理未完成，请点击应用缓存重试，或重新读取大小。"
+                        readFailed = true
+                    }
+                    finally { busy = false }
+                }
+            }
+        }) { Text("确认清理") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { confirm = false }) { Text("取消") } },
+    )
+}
+
+private fun formatCacheBytes(bytes: Long): String {
+    val value = bytes.coerceAtLeast(0)
+    return when {
+        value < 1024 -> "$value B"
+        value < 1024L * 1024 -> String.format(Locale.ROOT, "%.1f KiB", value / 1024.0)
+        value < 1024L * 1024 * 1024 -> String.format(Locale.ROOT, "%.1f MiB", value / (1024.0 * 1024))
+        else -> String.format(Locale.ROOT, "%.2f GiB", value / (1024.0 * 1024 * 1024))
+    }
+}

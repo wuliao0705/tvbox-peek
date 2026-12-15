@@ -1,0 +1,130 @@
+package dev.yingzhou.app.ui.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.ui.appearance.AppearanceScreen
+import dev.yingzhou.app.ui.appearance.pageAppearanceColor
+import dev.yingzhou.app.ui.home.HomeViewModel
+
+private val studioPages = listOf("主题库", "首页布局", "壁纸与显示")
+private val studioIcons = listOf(dev.yingzhou.app.ui.appGlyph("palette"), dev.yingzhou.app.ui.appGlyph("grid"), dev.yingzhou.app.ui.appGlyph("image"))
+
+/** Existing indices deep-link into a feature; the default entry is the 3-action hub. */
+@Composable
+fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel, initialTab: Int = -1) {
+    var page by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(-1, studioPages.lastIndex)) }
+    val holder = rememberSaveableStateHolder()
+    val focus = LocalFocusManager.current
+    val nav = StudioNav(page = if (page == -1) -1 else page, back = {
+        if (page == -1) onBack() else page = -1
+    }, select = { next ->
+        focus.clearFocus()
+        page = next.coerceIn(studioPages.indices)
+    })
+    BackHandler(enabled = page != -1) {
+        focus.clearFocus()
+        page = -1
+    }
+    if (page == -1) StudioHub(nav) else holder.SaveableStateProvider(page) {
+        when (page) {
+            0 -> ThemeLibraryScreen(nav, homeVm)
+            1 -> HomeThemeScreen(nav, homeVm)
+            else -> AppearanceScreen(nav)
+        }
+    }
+}
+
+internal class StudioNav(val page: Int, val back: () -> Unit, val select: (Int) -> Unit)
+
+@Composable
+private fun StudioHub(nav: StudioNav) {
+    StudioFrame(nav, remember { SnackbarHostState() }, hub = true) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("个性化设置", style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text("主题、首页与显示方式", Modifier.padding(top = 5.dp, bottom = 18.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            studioPages.forEachIndexed { index, label ->
+                StudioFeatureRow(label, listOf("浏览与管理主题", "调整首页布局与预览", "壁纸开关、字号与日夜模式")[index],
+                    studioIcons[index], index < studioPages.lastIndex) { nav.select(index) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioFeatureRow(title: String, subtitle: String, icon: ImageVector,
+    divider: Boolean, onClick: () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 72.dp).padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Icon(icon, null, Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (divider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+    }
+}
+
+/** App navigation owns the wallpaper and the one root tint; this frame stays transparent. */
+@Composable
+internal fun StudioFrame(
+    nav: StudioNav,
+    snack: SnackbarHostState,
+    busy: Boolean = false,
+    hub: Boolean = false,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    BackHandler(enabled = busy) { /* Let the current file operation finish. */ }
+    val colors = MaterialTheme.colorScheme
+    Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Top + WindowInsetsSides.Horizontal)), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(min = 56.dp)
+                    .padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = nav.back, enabled = !busy) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
+                    }
+                    Text(if (hub) "外观个性化" else studioPages.getOrElse(nav.page) { "外观个性化" },
+                        Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                        color = colors.onSurface, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    actions()
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                else HorizontalDivider(color = colors.outlineVariant.copy(alpha = .4f))
+            }
+        }) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) { content() }
+        }
+    }
+}

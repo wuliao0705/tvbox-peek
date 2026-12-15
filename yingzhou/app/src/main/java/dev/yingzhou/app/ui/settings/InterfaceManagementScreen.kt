@@ -1,0 +1,258 @@
+package dev.yingzhou.app.ui.settings
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import dev.yingzhou.app.ui.medialist.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.subscription.SubscriptionConfig
+
+/** Tap an interface to use it; site selection stays separate. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) -> Unit)? = null,
+    onLocalManage: (() -> Unit)? = null, customSourceCount: Int? = null,
+    initialSubscriptionUrl: String? = null, onBack: (() -> Unit)? = null) {
+    val localState by dev.yingzhou.app.AppGraph.content.local.state.collectAsState()
+    val state by vm.subscriptionState.collectAsState()
+    val query by vm.subscriptionQuery.collectAsState()
+    val sources by vm.sources.collectAsState()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val busy by vm.busy.collectAsState()
+    val error by vm.subscriptionError.collectAsState()
+    val lineSelection by vm.subscriptionLines.collectAsState()
+    val message by vm.message.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    var adding by remember { mutableStateOf(false) }
+    var fileImport by remember { mutableStateOf(false) }
+    var fileTarget by remember { mutableStateOf<SubscriptionConfig?>(null) }
+    LaunchedEffect(initialSubscriptionUrl) {
+        initialSubscriptionUrl?.takeIf { it.isNotBlank() }?.let {
+            vm.subscriptionUrl.value = it
+            adding = true
+        }
+    }
+    var editing by remember { mutableStateOf<SubscriptionConfig?>(null) }
+    var deleting by remember { mutableStateOf<SubscriptionConfig?>(null) }
+    var siteGroup by remember { mutableStateOf<String?>(null) }
+    var localFallback by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.refreshSources() }
+    LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it.text); vm.clearMessage() } }
+    val canAdd = state.loaded && !busy
+    val filtered = state.configs.filter { it.label.contains(query, true) || interfaceHost(it.url).contains(query, true) }
+    Scaffold(containerColor = Color.Transparent, topBar = {
+        MediaTopBar("接口管理", onBack) {
+            MediaAction(dev.yingzhou.app.ui.appGlyph("folder"), "导入文件", canAdd) { fileTarget = null; fileImport = true }
+            MediaAction(dev.yingzhou.app.ui.appGlyph("add"), "新增接口", canAdd, tint = MaterialTheme.colorScheme.primary) { adding = true }
+        }
+    }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            contentPadding = PaddingValues(bottom = 16.dp)) {
+            item {
+                MediaQuery(query, { vm.subscriptionQuery.value = it }, "搜索接口名称或域名",
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                if (!state.loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (error.isNotBlank()) Text(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
+            item(key = "builtin-custom-interface") {
+                Row(Modifier.fillMaxWidth().clickable(enabled = canAdd, onClickLabel = "使用本地接口") {
+                    vm.selectSubscriptionConfig("local")
+                }.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SourceSummary(localState.groupName.ifBlank { "自定义站源" },
+                        "本地 · ${customSourceCount ?: sources.size} 个站源", state.selectedConfigId == "local", dev.yingzhou.app.ui.appGlyph("folder"))
+                    TextButton(onClick = { onLocalManage?.invoke() ?: run { localFallback = true } }) { Text("管理") }
+                }
+                MediaDivider(Modifier.padding(horizontal = 16.dp))
+            }
+            item {
+                Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("导入的接口", style = MaterialTheme.typography.titleSmall)
+                    Text(filtered.size.toString(), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (state.loaded && filtered.isEmpty()) Text(
+                    if (state.configs.isEmpty()) "从右上角添加地址或导入文件。" else "没有匹配的接口",
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(filtered, key = { it.id }) { config ->
+                val current = config.id == state.selectedConfigId
+                val refreshOnTap = current && !config.importedFromFile
+                val origin = if (config.importedFromFile) "本地文件" else interfaceHost(config.url)
+                val currentSite = config.sites.firstOrNull { it.id == state.selectedSiteId }
+                Row(Modifier.fillMaxWidth().clickable(enabled = !busy,
+                    onClickLabel = if (refreshOnTap) "更新接口" else "使用接口") {
+                    if (refreshOnTap) vm.updateSubscription(config.id) else vm.selectSubscriptionConfig(config.id)
+                }.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SourceSummary(config.label, "${config.importSummary} · $origin", current,
+                        if (config.importedFromFile) dev.yingzhou.app.ui.appGlyph("folder") else dev.yingzhou.app.ui.appGlyph("link"),
+                        detail = if (current) currentSite?.name ?: "请选择站点" else null,
+                        error = state.errors[config.id])
+                    TextButton(onClick = { onSelectSites?.invoke(config.id) ?: run { siteGroup = config.id } },
+                        enabled = !busy) { Text("选择站点") }
+                    SourceOverflow(config.label, !busy) { dismiss ->
+                        SourceMenuAction(if (config.importedFromFile) "重新选择文件" else "更新", dev.yingzhou.app.ui.appGlyph("refresh")) {
+                            dismiss()
+                            if (config.importedFromFile) { fileTarget = config; fileImport = true }
+                            else vm.updateSubscription(config.id)
+                        }
+                        SourceMenuAction("编辑", dev.yingzhou.app.ui.appGlyph("edit")) { dismiss(); editing = config }
+                        SourceMenuAction("复制链接", dev.yingzhou.app.ui.appGlyph("copy")) {
+                            dismiss()
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(config.url))
+                        }
+                        SourceMenuAction("删除", dev.yingzhou.app.ui.appGlyph("delete"), destructive = true) { dismiss(); deleting = config }
+                    }
+                }
+                MediaDivider(Modifier.padding(start = 50.dp, end = 16.dp))
+            }
+        }
+    }
+    if (lineSelection == null) {
+        if (fileImport) FileConfigurationEditor(fileTarget, vm) { fileImport = false; fileTarget = null }
+        if (adding || editing != null) InterfaceEditor(editing, vm) { adding = false; editing = null }
+    }
+    lineSelection?.let { selection ->
+        AlertDialog(onDismissRequest = { vm.dismissSubscriptionLines() }, title = { Text("选择接口线路") }, text = {
+            Column {
+                Text("检测到 ${selection.lines.size} 条线路，选择后才下载。导入后仍需选择接口内站点。", style = MaterialTheme.typography.bodySmall)
+                if (selection.invalidCount > 0) Text("已隔离 ${selection.invalidCount} 条无效线路", style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(selection.lines.size) { index ->
+                        val line = selection.lines[index]
+                        ListItem(headlineContent = { Text(line.name) },
+                            supportingContent = { Text(interfaceHost(line.url)) },
+                            modifier = Modifier.clickable(enabled = !busy) { vm.chooseSubscriptionLine(index) })
+                    }
+                }
+            }
+        }, confirmButton = {}, dismissButton = { TextButton(onClick = { vm.dismissSubscriptionLines() }, enabled = !busy) { Text("取消") } })
+    }
+    deleting?.let { config -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除接口？") },
+        text = { Text("删除「${config.label}」及其 ${config.sites.size} 个站点？正在播放的内容会继续。") },
+        confirmButton = { TextButton(onClick = { deleting = null; vm.removeSubscription(config.id) }) { Text("删除") } },
+        dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }) }
+    siteGroup?.let { InterfaceSiteDialog(it, vm) { siteGroup = null } }
+    if (localFallback) androidx.compose.ui.window.Dialog(onDismissRequest = { localFallback = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            SettingsScreen(onBack = { localFallback = false }, vm = vm, isRoot = false)
+        }
+    }
+}
+
+internal fun interfaceHost(url: String): String = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("")
+
+@Composable
+private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, onDismiss: () -> Unit) {
+    var name by androidx.compose.runtime.saveable.rememberSaveable(config?.id) { mutableStateOf(config?.label ?: vm.subscriptionName.value) }
+    var url by androidx.compose.runtime.saveable.rememberSaveable(config?.id) { mutableStateOf(config?.url ?: vm.subscriptionUrl.value) }
+    var reveal by remember(config?.id) { mutableStateOf(false) }
+    val busy by vm.busy.collectAsState()
+    val error by vm.subscriptionError.collectAsState()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(if (config == null) "新增接口" else "编辑接口") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") },
+                    placeholder = { Text("例如：我的片库") }, singleLine = true, enabled = !busy)
+                OutlinedTextField(url, { url = it }, label = { Text(if (config?.importedFromFile == true) "文件标识" else "接口地址") }, singleLine = true, enabled = !busy && config?.importedFromFile != true,
+                    visualTransformation = if (reveal) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    MediaAction(if (reveal) dev.yingzhou.app.ui.appGlyph("eye-off") else dev.yingzhou.app.ui.appGlyph("eye"),
+                        if (reveal) "隐藏地址" else "显示地址") { reveal = !reveal }
+                    MediaAction(dev.yingzhou.app.ui.appGlyph("copy"), "复制地址", enabled = url.isNotBlank()) {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(url))
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(if (config == null) "导入后可选择站点。" else "改名无需下载。新地址加载成功后才会替换原接口。",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }, confirmButton = {
+            TextButton(enabled = !busy && name.isNotBlank() && url.isNotBlank(), onClick = {
+                if (config == null) {
+                    vm.subscriptionName.value = name; vm.subscriptionUrl.value = url; vm.importSubscription(onDismiss)
+                } else vm.editSubscription(config.id, name, url, onDismiss)
+            }) { Text(if (busy) "处理中…" else if (config == null) "导入" else "保存") }
+        }, dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } })
+}
+
+@Composable
+internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismiss: () -> Unit) {
+    val state by vm.subscriptionState.collectAsState()
+    val config = state.configs.firstOrNull { it.id == groupId }
+    var query by remember(groupId) { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(config?.label ?: "选择站点") }, text = {
+        Column {
+            config?.let { Text(it.importSummary, style = MaterialTheme.typography.bodySmall) }
+            MediaQuery(query, { query = it }, "搜索站点")
+            val sites = config?.sites.orEmpty().filter { it.name.contains(query, true) || it.key.contains(query, true) }
+            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                if (sites.isEmpty()) item {
+                    Text(if (query.isEmpty()) "暂无站点" else "没有匹配的站点", Modifier.padding(vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(sites, key = { it.id }) { site ->
+                    Row(Modifier.fillMaxWidth().clickable(enabled = site.runtimeSupported) { vm.selectSubscriptionSite(site.id); onDismiss() }
+                        .heightIn(min = 48.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(site.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                            if (!site.runtimeSupported) Text("暂不支持此站点", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (site.id == state.selectedSiteId) Icon(dev.yingzhou.app.ui.appGlyph("check"), "当前站点", Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+}
+
+/** File import remains a separate user action; it never disguises a network failure. */
+@Composable
+private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var name by androidx.compose.runtime.saveable.rememberSaveable(config?.id) { mutableStateOf(config?.label.orEmpty()) }
+    var base by androidx.compose.runtime.saveable.rememberSaveable(config?.id) {
+        mutableStateOf(config?.baseUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty())
+    }
+    var selected by remember { mutableStateOf<android.net.Uri?>(null) }
+    val busy by vm.busy.collectAsState()
+    val error by vm.subscriptionError.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected = it }
+    LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(if (config == null) "导入配置文件" else "更新文件配置") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("选择 TVBox 配置、站点数组或直播 M3U/TXT 文件（最大 8 MiB）。多线路将先显示选择页。部分站点仍需联网。", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") }, enabled = !busy, singleLine = true)
+            OutlinedTextField(base, { base = it }, label = { Text("原配置地址（可选）") }, enabled = !busy, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), supportingText = { Text("仅在文件含相对路径时填写，不会访问此地址。") })
+            TextButton(onClick = { picker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, enabled = !busy) {
+                Text(if (selected == null) "选择配置文件" else "已选择文件，点此重选")
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        } },
+        confirmButton = { TextButton(enabled = !busy && selected != null && name.isNotBlank(), onClick = {
+            selected?.let { vm.importSubscriptionFile(context, it, name, config?.id.orEmpty(), base, onDismiss) }
+        }) { Text(if (busy) "导入中…" else "导入") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } })
+}

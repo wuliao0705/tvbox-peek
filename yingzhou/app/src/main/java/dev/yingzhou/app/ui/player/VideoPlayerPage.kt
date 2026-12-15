@@ -1,0 +1,290 @@
+package dev.yingzhou.app.ui.player
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.*
+import androidx.media3.ui.AspectRatioFrameLayout
+import dev.yingzhou.app.data.*
+import dev.yingzhou.app.diagnostics.AppLog
+import dev.yingzhou.app.player.*
+import dev.yingzhou.app.player.advanced.*
+import dev.yingzhou.app.player.kernel.KernelVideoSurface
+import kotlinx.coroutines.CancellationException
+
+/** The single visible video page. Advanced controls live in the function panel, not duplicate rows. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val state by vm.state.collectAsState()
+    val session by PlaybackService.state.collectAsState()
+    val recommendations by vm.recommendations.collectAsState()
+    val search by vm.search.collectAsState()
+    val favorite by vm.isFavorite.collectAsState()
+    val opening by vm.recommendationOpening.collectAsState()
+    val item = session.item ?: initial
+    val player = playback.kernel.exoPlayer()
+    val prefs = remember { PlaybackUiPreferences(context) }
+    val displayStore = remember { PlaybackDisplayPreferences(context) }
+    var display by remember { mutableStateOf(displayStore.read()) }
+    val advancedStore = remember { PlaybackAdvancedPreferences(context) }
+    val behaviorStore = remember { PlaybackBehaviorPreferences(context) }
+    var advanced by remember { mutableStateOf(advancedStore.read()) }
+    var skip by remember(item.sourceId, item.vodId) { mutableStateOf(behaviorStore.skip(item.sourceId, item.vodId)) }
+    var showTimer by remember { mutableStateOf(false) }
+    var showOrder by remember { mutableStateOf(false) }
+    var showSkip by remember { mutableStateOf(false) }
+    var showSubtitleStyle by remember { mutableStateOf(false) }
+    var showInformation by remember { mutableStateOf(false) }
+    var trackType by remember { mutableStateOf<Int?>(null) }
+    var danmakuReload by remember { mutableIntStateOf(0) }
+    var speed by remember { mutableFloatStateOf(prefs.normalSpeed) }
+    var hold by remember { mutableFloatStateOf(prefs.holdSpeed) }
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var showFunctions by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
+    var showHold by remember { mutableStateOf(false) }
+    var showAddress by remember { mutableStateOf(false) }
+    var showDecoder by remember { mutableStateOf(false) }
+    var showEpisodes by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var autoNext by remember { mutableStateOf(playback.autoNext) }
+    var manual by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var comments by remember { mutableStateOf(emptyList<DanmakuComment>()) }
+    var hasSubtitles by remember { mutableStateOf(false) }
+    var renderedFrame by remember(player, item.identity) { mutableStateOf(false) }
+    var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
+    var audioOnly by remember(player, item.identity) { mutableStateOf(false) }
+    val activity = remember(context) { context.videoActivity() }
+    val updateDisplay: (PlaybackDisplayOptions) -> Unit = { display = it; displayStore.write(it) }
+    val updateAdvanced: (PlaybackAdvancedOptions) -> Unit = { advanced = it.normalized(); advancedStore.write(advanced) }
+    LaunchedEffect(player, advanced.audioMode) {
+        player.trackSelectionParameters = PlaybackTrackSelection.audioMode(player.trackSelectionParameters, advanced.audioMode)
+    }
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val original = activity?.requestedOrientation
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val behavior = controller?.systemBarsBehavior
+        val insets = window?.decorView?.let(ViewCompat::getRootWindowInsets)
+        val keep = window?.attributes?.flags?.and(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+        window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            if (activity != null && window != null && controller != null) {
+                activity.requestedOrientation = original ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                behavior?.let { controller.systemBarsBehavior = it }
+                listOf(WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars()).forEach { type ->
+                    if (insets?.isVisible(type) == false) controller.hide(type) else controller.show(type)
+                }
+                if (!keep) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+    LaunchedEffect(fullscreen, activity) {
+        activity?.let {
+            it.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    BackHandler { if (showFunctions) showFunctions = false else if (showEpisodes) showEpisodes = false else if (fullscreen) fullscreen = false else onBack() }
+    val lifecycle = LocalLifecycleOwner.current
+    DisposableEffect(lifecycle, playback) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) playback.saveProgress() }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer); playback.endManualSelection() }
+    }
+    DisposableEffect(player, item.identity) {
+        fun updateTracks() {
+            val groups = player.currentTracks.groups
+            hasSubtitles = groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+            audioOnly = groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } &&
+                groups.none { it.type == C.TRACK_TYPE_VIDEO }
+        }
+        updateTracks()
+        playbackState = player.playbackState
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) { updateTracks() }
+            override fun onPlaybackStateChanged(state: Int) { playbackState = state }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                renderedFrame = false; audioOnly = false
+            }
+            override fun onRenderedFirstFrame() { renderedFrame = true }
+            override fun onPlayerError(error: PlaybackException) {
+                failure = PlaybackErrorText.describe(error)
+                AppLog.record("播放", "Exo 播放错误", "ERROR", detail = error.errorCodeName)
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    LaunchedEffect(item.identity, item.data.danmaku, player, danmakuReload) {
+        failure = null; player.setPlaybackSpeed(speed)
+        comments = emptyList()
+        if (item.data.danmaku.isNotBlank()) try {
+            comments = DanmakuRepository.load(item.data.danmaku, item.data.header)
+            AppLog.record("弹幕", "弹幕加载完成", detail = "${comments.size} 条")
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { AppLog.record("弹幕", "弹幕加载失败", "ERROR", detail = e.javaClass.simpleName) }
+    }
+    LaunchedEffect(display.showSubtitles, player) { playback.kernel.setSubtitlesEnabled(display.showSubtitles) }
+    LaunchedEffect(session.item, manual) {
+        val active = session.item
+        val current = (vm.state.value as? LoadState.Success<PlayerViewModel.Resolved>)?.data?.item
+        if (!manual && vm.canRestorePlayback() && active != null && current != null && active.identity != current.identity &&
+            active.sourceId == current.sourceId && active.vodId == current.vodId) vm.restore(active)
+    }
+    LaunchedEffect(state, session.item, opening, search.opening, manual) {
+        val result = (state as? LoadState.Success<PlayerViewModel.Resolved>)?.data
+        // Success is still pending until PlayerScreen transfers it to the service.
+        val settled = state is LoadState.Failure ||
+            (result != null && vm.isPrepared(result) && session.item == result.item)
+        if (manual && !opening && !search.opening && settled) {
+            playback.endManualSelection(); manual = false
+        }
+    }
+    val select: (Int, Int) -> Unit = { group, episode ->
+        playback.saveProgress(); playback.beginManualSelection(); manual = true
+        vm.switchEpisode(group, episode)
+    }
+    val openRecommendation: (Vod) -> Unit = {
+        playback.beginManualSelection(); manual = true; vm.openRecommendation(it)
+    }
+    val openResult: (SourceSearchResult) -> Unit = {
+        playback.beginManualSelection(); manual = true; vm.openSearchResult(it)
+    }
+    if (showFunctions) PlaybackFunctionPanel(display, updateDisplay, speed, hold, autoNext,
+        onAutoNext = { autoNext = it; playback.autoNext = it },
+        onSpeed = { showSpeed = true }, onHoldSpeed = { showHold = true },
+        onAddress = { showAddress = true }, onDecoder = { showDecoder = true },
+        subtitlesAvailable = hasSubtitles, onDismiss = { showFunctions = false },
+        advanced = advanced, onAdvanced = updateAdvanced,
+        orderLabel = session.order.label, timerLabel = if (session.sleepDeadline > 0L)
+            PlaybackBehaviorRules.timerRemainingLabel(session.sleepDeadline, android.os.SystemClock.elapsedRealtime()) else "未设置",
+        skipLabel = "片头 ${skip.introSeconds} 秒 / 片尾 ${skip.outroSeconds} 秒",
+        onOrder = { showOrder = true }, onTimer = { showTimer = true }, onSkip = { showSkip = true },
+        onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
+        onReloadDanmaku = { danmakuReload++ }, onTrack = { trackType = it },
+        onSubtitleStyle = { showSubtitleStyle = true }, onInformation = { showInformation = true })
+    if (showTimer) AdvancedTimerDialog(session.sleepDeadline, playback::setSleepTimer, playback::cancelSleepTimer) { showTimer = false }
+    if (showOrder) PlaybackOrderDialog(session.order, { playback.setPlaybackOrder(it) }) { showOrder = false }
+    if (showSkip) SkipSegmentsDialog(skip, { skip = it; playback.updateSkip(it) }) { showSkip = false }
+    if (showSubtitleStyle) SubtitleStyleDialog(advanced, updateAdvanced) { showSubtitleStyle = false }
+    if (showInformation) PlaybackInformationDialog(item, player) { showInformation = false }
+    trackType?.let { type -> PlaybackTrackDialog(player, type) { trackType = null } }
+    if (showSpeed) PlaybackSpeedDialog(speed, false, onApply = {
+        speed = it; prefs.normalSpeed = it; player.setPlaybackSpeed(it); showSpeed = false
+    }, onDismiss = { showSpeed = false })
+    if (showHold) PlaybackSpeedDialog(hold, true, onApply = {
+        hold = it; prefs.holdSpeed = it; showHold = false
+    }, onDismiss = { showHold = false })
+    if (showAddress) PlaybackAddressDialog(item) { showAddress = false }
+    if (showDecoder) ExoDecoderDialog(onApply = {
+        playback.applyPlaybackOptions().onFailure { failure = "设置应用失败：${it.javaClass.simpleName}" }
+        showDecoder = false
+    }, onDismiss = { showDecoder = false })
+    if (showEpisodes) androidx.compose.ui.window.Dialog(onDismissRequest = { showEpisodes = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(8.dp), contentAlignment = Alignment.CenterEnd) {
+            Surface(Modifier.widthIn(max = 480.dp).fillMaxWidth(if (fullscreen) .58f else .96f).heightIn(max = 760.dp).fillMaxHeight(.96f),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
+                PlayerEpisodePanel(item.groups, item.groupIndex, item.episodeIndex,
+                    onSelect = { group, episode -> select(group, episode); showEpisodes = false },
+                    onClose = { showEpisodes = false }, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+    val episodes = item.groups.getOrNull(item.groupIndex)?.episodes.orEmpty()
+    val resolving = state is LoadState.Loading || opening || search.opening
+    val problem = failure ?: session.error ?: (state as? LoadState.Failure)?.message
+    val feedback = when {
+        session.nextError != null -> "下一集载入失败，可重试或手动选集"
+        session.resolvingNext -> "正在准备下一集…"
+        problem != null -> "播放未就绪，请重试或切换线路"
+        resolving -> "正在解析播放地址…"
+        playbackState == Player.STATE_ENDED -> "播放已结束"
+        playbackState == Player.STATE_BUFFERING -> if (audioOnly) "正在缓冲音频…" else "正在缓冲…"
+        advanced.audioMode -> "听视频 · 画面已关闭"
+        audioOnly -> "音频播放 · 当前媒体没有视频画面"
+        !renderedFrame -> "正在等待视频画面…"
+        else -> null
+    }
+    val feedbackLoading = problem == null && (resolving || session.resolvingNext || playbackState == Player.STATE_BUFFERING ||
+        (!renderedFrame && !audioOnly && !advanced.audioMode && playbackState != Player.STATE_ENDED))
+    val resize = when (display.resizeMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
+    Column(Modifier.fillMaxSize().background(Color.Transparent)
+        .then(if (fullscreen) Modifier else Modifier.navigationBarsPadding())) {
+        Box(Modifier.fillMaxWidth().then(if (fullscreen) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f)).background(Color.Black)) {
+            KernelVideoSurface(playback.kernel, Modifier.fillMaxSize(), resize, advanced)
+            if (!renderedFrame || audioOnly || advanced.audioMode) PlayerMediaPlaceholder(item.vod,
+                dimmed = controlsVisible, modifier = Modifier.fillMaxSize())
+            AndroidView(factory = { ctx -> DanmakuView(ctx).apply { bind(player) } },
+                update = { it.bind(player); it.submit(comments); it.configure(display, controlsVisible) },
+                onRelease = { it.unbind() }, modifier = Modifier.fillMaxSize())
+            PlayerVideoControls(player, item, fullscreen, item.episodeIndex > 0,
+                item.episodeIndex + 1 < episodes.size, hold, display,
+                onBack = { if (fullscreen) fullscreen = false else onBack() },
+                onPrevious = { if (item.episodeIndex > 0) select(item.groupIndex, item.episodeIndex - 1) },
+                onNext = { if (item.episodeIndex + 1 < episodes.size) select(item.groupIndex, item.episodeIndex + 1) },
+                onFullscreen = { fullscreen = !fullscreen }, onOptions = { showFunctions = true },
+                onAddress = { showAddress = true }, onDanmaku = { updateDisplay(display.copy(showDanmaku = !display.showDanmaku)) },
+                onEpisodes = { showEpisodes = true }, onVisibleChanged = { controlsVisible = it },
+                feedback = feedback, feedbackLoading = feedbackLoading, progressAlwaysVisible = advanced.progressAlwaysVisible,
+                onTimer = { showTimer = true }, onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
+                onSpeed = { showSpeed = true }, onRatio = { updateDisplay(display.copy(resizeMode = (display.resizeMode + 1) % 3)) })
+        }
+        if (!fullscreen) {
+            if (session.nextError != null) Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("下一集：${session.nextError}", Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = { playback.retryNext() }) { Text("重试下一集") }
+                }
+            }
+            if (problem != null) Surface(color = MaterialTheme.colorScheme.errorContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(problem, Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = {
+                        failure = null
+                        playback.saveProgress(); playback.beginManualSelection(); manual = true
+                        vm.retryEpisode(item.groupIndex, item.episodeIndex)
+                    }) { Text("重试") }
+                }
+            }
+            PlayerInfoPane(item, item.groupIndex, item.episodeIndex, select, openRecommendation,
+                recommendations, vm::retryRecommendations, favorite, { vm.toggleFavorite(item) },
+                modifier = Modifier.weight(1f).fillMaxWidth(), recommendationOpening = opening,
+                onLoadMoreRecommendations = vm::loadMoreRecommendations, search = search,
+                onSearch = vm::searchSources, onSearchMore = vm::searchMore,
+                onSearchSourceMore = vm::searchSourceMore, onCancelSearch = vm::cancelSearch,
+                onOpenSearchResult = openResult, onRefreshSearchSources = vm::refreshSearchSources,
+                showDanmaku = display.showDanmaku,
+                onToggleDanmaku = { updateDisplay(display.copy(showDanmaku = !display.showDanmaku)) })
+        }
+    }
+}
+private fun Context.videoActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.videoActivity()
+    else -> null
+}
