@@ -66,6 +66,7 @@ public final class LegadoRuntime {
     private interface Work { JSONObject run(Session session) throws Exception; }
     // Compiled jsLib cache: large source libraries (400KB+) recompile on every call otherwise.
     private static final Map<String,Script> LIBRARY_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String,Object> MEMORY_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
     private Script compiledLibrary(String lib) throws Exception {
         String key=lib.length()+":"+digest(lib,"SHA-256");
         Script cached=LIBRARY_CACHE.get(key);if(cached!=null)return cached;
@@ -121,7 +122,7 @@ public final class LegadoRuntime {
     private static final class Limit extends Error { }
     private static final class BudgetFactory extends ContextFactory {
         final long deadline=System.nanoTime()+55_000_000_000L;
-        protected Context makeContext(){Context c=super.makeContext();c.setOptimizationLevel(-1);c.setLanguageVersion(Context.VERSION_ES6);c.setClassShutter(name -> false);c.setInstructionObserverThreshold(10000);c.setMaximumInterpreterStackDepth(160);return c;}
+        protected Context makeContext(){Context c=super.makeContext();c.setOptimizationLevel(-1);c.setLanguageVersion(Context.VERSION_ES6);c.setClassShutter(name -> false);c.setInstructionObserverThreshold(10000);c.setMaximumInterpreterStackDepth(1000);return c;}
         protected void observeInstructionCount(Context cx,int count){if(Thread.currentThread().isInterrupted()||System.nanoTime()>deadline)throw new Limit();}
     }
     private interface Handler { Object call(Object[] args) throws Exception; }
@@ -246,7 +247,7 @@ public final class LegadoRuntime {
         void cacheBridge(){ScriptableObject cache=object();set("cache",cache);
             function(cache,"put",a->{long ttl=a.length>2?(long)Context.toNumber(a[2]):3600;ttl=Math.max(1,Math.min(86400,ttl));state.put(sourceId,"runtime.cache."+arg(a,0),new JSONObject().put("expires",System.currentTimeMillis()+ttl*1000).put("value",jsonArg(a,1)).toString());return null;});
             function(cache,"get",a->{JSONObject row=jsonObject(state.get(sourceId,"runtime.cache."+arg(a,0)));return row.optLong("expires")>System.currentTimeMillis()?row.optString("value"):"";});function(cache,"delete",a->{state.put(sourceId,"runtime.cache."+arg(a,0),"");return null;});
-            Map<String,Object> memory=new HashMap<>();function(cache,"putMemory",a->{memory.put(arg(a,0),a.length>1?plain(a[1]):null);return null;});function(cache,"getFromMemory",a->memory.get(arg(a,0)));function(cache,"deleteMemory",a->memory.remove(arg(a,0)));
+            function(cache,"putMemory",a->{MEMORY_CACHE.put(sourceId+"\u0000"+arg(a,0),a.length>1?plain(a[1]):null);return null;});function(cache,"getFromMemory",a->MEMORY_CACHE.get(sourceId+"\u0000"+arg(a,0)));function(cache,"deleteMemory",a->MEMORY_CACHE.remove(sourceId+"\u0000"+arg(a,0)));
         }
         void cookieBridge(){ScriptableObject cookie=object();set("cookie",cookie);
             function(cookie,"getCookie",a->state.cookie(sourceId,cookieUrl(arg(a,0))));function(cookie,"getKey",a->RuntimeHttp.origin(cookieUrl(arg(a,0))));
@@ -258,8 +259,8 @@ public final class LegadoRuntime {
             function(java,"connect",a->response(request(arg(a,0),"","",a.length>1?jsonObject(jsonArg(a,1)):null)));
             function(java,"get",a->a.length==1&&!arg(a,0).matches("(?is)^(https?://|/|@js:).*?")?state.get(sourceId,"rule."+arg(a,0)):response(request(arg(a,0),"GET","",a.length>1?jsonObject(jsonArg(a,1)):null)));
             function(java,"post",a->response(request(arg(a,0),"POST",arg(a,1),a.length>2?jsonObject(jsonArg(a,2)):null)));
-            function(java,"ajaxAll",a->{JSONArray out=new JSONArray();Object p=a.length>0?plain(a[0]):null;for(Object u:RuleEvaluator.flat(p))out.put(request(RuleEvaluator.text(u),"","",null).body);return out;});
-            function(java,"ajaxTestAll",a->{JSONArray out=new JSONArray();Object p=a.length>0?plain(a[0]):null;for(Object u:RuleEvaluator.flat(p)){try{RuntimeHttp.Response r=request(RuleEvaluator.text(u),"","",null);out.put(new JSONObject().put("body",r.body).put("code",r.code).put("url",r.url));}catch(Failure f){out.put(new JSONObject().put("body","").put("code",0));}}return out;});
+            function(java,"ajaxAll",a->{List<Object> out=new ArrayList<>();Object p=a.length>0?plain(a[0]):null;for(Object u:RuleEvaluator.flat(p)){try{out.add(response(request(RuleEvaluator.text(u),"","",null)));}catch(Failure f){out.add(response(new RuntimeHttp.Response(base,0,"",Collections.emptyMap())));}}return out;});
+            function(java,"ajaxTestAll",a->{List<Object> out=new ArrayList<>();Object p=a.length>0?plain(a[0]):null;for(Object u:RuleEvaluator.flat(p)){try{out.add(response(request(RuleEvaluator.text(u),"","",null)));}catch(Failure f){out.add(response(new RuntimeHttp.Response(base,0,"",Collections.emptyMap())));}}return out;});
             function(java,"joinUrl",a->RuntimeHttp.join(a.length>1?arg(a,0):currentUrl,a.length>1?arg(a,1):arg(a,0)));
             function(java,"initUrl",a->cookieUrl(arg(a,0)));
             function(java,"getString",a->rules.string(a.length>1?plain(a[1]):current,arg(a,0)));
@@ -351,7 +352,7 @@ public final class LegadoRuntime {
             if(spec.startsWith("data:"))return transform(inline(spec),options);
             if(++requests>32)throw new IllegalArgumentException("书源请求次数超限");
             String url=RuntimeHttp.join(currentUrl,spec);String urlJs=options.optString("js");if(!urlJs.trim().isEmpty())url=RuntimeHttp.join(currentUrl,RuleEvaluator.text(eval(urlJs,url)));if(stopUrls.contains(url))throw new IllegalArgumentException("已到下一章节边界");String charset=options.optString("charset","UTF-8");if(method.isEmpty())method=options.optString("method","GET").toUpperCase(Locale.ROOT);if(!Arrays.asList("GET","POST","PUT","DELETE","HEAD").contains(method))throw new IllegalArgumentException("HTTP 方法不支持");if(body.isEmpty())body=options.optString("body","");
-            Map<String,String> headers=new LinkedHashMap<>();String h=definition.optString("header").trim();if(h.startsWith("@js:")||h.startsWith("<js>"))h=RuleEvaluator.text(eval(h,current));if(sameOrigin(base,url))headers.putAll(RuntimeHttp.headers(headerObject(h)));
+            Map<String,String> headers=new LinkedHashMap<>();String h=definition.optString("header").trim();if(h.startsWith("@js:")||h.startsWith("<js>"))h=RuleEvaluator.text(eval(h,current));headers.putAll(RuntimeHttp.headers(headerObject(h)));
             try{headers.putAll(state.headersFor(sourceId,url));}catch(Exception ignored){}
             headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie="";try{cookie=state.cookie(sourceId,url);}catch(Exception ignored){}if(!cookie.isEmpty())headers.put("Cookie",cookie);
             if(headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("User-Agent")))headers.put("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
@@ -478,7 +479,9 @@ public final class LegadoRuntime {
             RuntimeHttp.Response response=request(link,"","",null);
             if(response.code>=400) throw new Failure("network",response.code<=599?"status_"+response.code:"status");
             currentUrl=response.url;current=response.body;
-            List<Object> rows=rules.values(current,rule.optString("bookList"),true);JSONArray books=new JSONArray();Set<String> seen=new HashSet<>();Object listingInput=current;int badLinks=0;
+            String listRule=rule.optString("bookList").trim();boolean reverseList=listRule.startsWith("-");
+            if(reverseList||listRule.startsWith("+"))listRule=listRule.substring(1);
+            List<Object> rows=rules.values(current,listRule,true);if(reverseList)Collections.reverse(rows);JSONArray books=new JSONArray();Set<String> seen=new HashSet<>();Object listingInput=current;int badLinks=0;
             for(Object row:rows){check();if(books.length()>=200)break;String ref=rules.string(row,rule.optString("bookUrl","href"));if(ref.isEmpty()||ref.startsWith("#"))continue;String url;
                 try {url=absoluteSpec(currentUrl,ref);}
                 catch(Failure e){throw e;}
@@ -495,11 +498,12 @@ public final class LegadoRuntime {
         String rowKind(Object row,JSONObject rule,String url){String declared=rules.string(row,rule.optString("contentType"));if(declared.isEmpty()&&row instanceof JSONObject)declared=((JSONObject)row).optString("contentType");if(Arrays.asList("audio","video","pics","file","novel").contains(declared))return declared;String path=url.toLowerCase(Locale.ROOT).split("[?,]",2)[0];if(path.matches(".*\\.(mp3|m4a|aac|flac|wav|ogg|opus)$"))return "audio";if(path.matches(".*\\.(mp4|m3u8|mpd|mkv|webm)$"))return "video";if(path.matches(".*\\.(epub|pdf|mobi|azw3)$"))return "file";return kind();}
         String mediaKey(String url)throws Exception {return "runtime.media.v1."+digest(url,"SHA-256");}
         String declaredMedia(Object row,JSONObject rule){String value=rules.string(row,rule.optString("contentType"));if(value.isEmpty()&&row instanceof JSONObject)value=((JSONObject)row).optString("contentType");return Arrays.asList("novel","pics","audio","video","file").contains(value)?value:"";}
-        String field(Object row,JSONObject rule,String name){String value=rules.string(row,rule.optString(name));return Jsoup.parse(value).text().trim();}
+        String field(Object row,JSONObject rule,String name){try{String value=rules.string(row,rule.optString(name));return Jsoup.parse(value).text().trim();}catch(RuntimeException e){return "";}}
+        String rawField(Object row,JSONObject rule,String name){try{return rules.string(row,rule.optString(name));}catch(RuntimeException e){return "";}}
         JSONArray htmlActions(String html)throws Exception {JSONArray actions=new JSONArray();for(Element marker:Jsoup.parse(html).select("button,a,span")){String label=marker.ownText();int at=label.indexOf("@onclick:");if(at>=0){String script=label.substring(at+9).trim(),title=label.substring(0,at).trim();if(!script.isEmpty())actions.put(new JSONObject().put("title",title).put("script",script));}}for(Element marker:Jsoup.parse(html).select("a[href],*[onclick],img[src]")){String ref=marker.hasAttr("src")?marker.attr("src"):marker.attr("href"),script=marker.attr("onclick");if(ref.startsWith("javascript:"))script=ref.substring(11);if(ref.contains(",{\""))try{JSONObject meta=new JSONObject(ref.substring(ref.indexOf(",{\"")+1));if(meta.has("click"))script=meta.optString("click");}catch(Exception ignored){}if(!script.isEmpty())actions.put(new JSONObject().put("title",marker.text().isEmpty()?marker.attr("alt"):marker.text()).put("script",script));}return actions;}
         JSONObject vod(Object row,JSONObject rule,String id)throws Exception {
-            String cover=rules.string(row,rule.optString("coverUrl")),pic="";if(!cover.isEmpty())try{pic=RuntimeHttp.join(currentUrl,cover);}catch(IllegalArgumentException ignored){}
-            String title=field(row,rule,"name"),author=field(row,rule,"author"),genre=field(row,rule,"kind"),words=field(row,rule,"wordCount"),introHtml=rules.string(row,rule.optString("intro"));
+            String cover=rawField(row,rule,"coverUrl"),pic="";if(!cover.isEmpty())try{pic=RuntimeHttp.join(currentUrl,cover);}catch(IllegalArgumentException ignored){}
+            String title=field(row,rule,"name"),author=field(row,rule,"author"),genre=field(row,rule,"kind"),words=field(row,rule,"wordCount"),introHtml=rawField(row,rule,"intro");
             return new JSONObject().put("vod_id",id).put("vod_name",title).put("vod_actor",author).put("vod_author",author).put("vod_pic",pic).put("type_name",genre).put("vod_content",Jsoup.parse(introHtml).text()).put("detailHtml",introHtml).put("actions",htmlActions(introHtml)).put("vod_remarks",genre+(words.isEmpty()?"":" · "+words)).put("wordCount",words).put("vod_latest",field(row,rule,"lastChapter")).put("contentType",rowKind(row,rule,id));
         }
         JSONObject detail(String bid)throws Exception {
