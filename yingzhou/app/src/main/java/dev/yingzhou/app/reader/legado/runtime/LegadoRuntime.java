@@ -324,7 +324,7 @@ public final class LegadoRuntime {
         JSONObject headerObject(String h){
             JSONObject parsed=jsonObject(h);if(parsed.length()>0)return parsed;
             // Tolerate common broken headers: unquoted values / bare UA string.
-            JSONObject out=new JSONObject();Matcher m=Pattern.compile("\"([A-Za-z-]+)\"\\s*:\\s*([^,}\\"]+)").matcher(h);
+            JSONObject out=new JSONObject();Matcher m=Pattern.compile("\"([A-Za-z-]+)\"\\s*:\\s*([^,}\"]+)").matcher(h);
             while(m.find())try{out.put(m.group(1),m.group(2).trim());}catch(Exception ignored){}
             if(out.length()==0&&h.toLowerCase(Locale.ROOT).contains("mozilla"))try{out.put("User-Agent",h.replaceAll("^[\\{\\s\"]+|[\\}\\s\"]+$",""));}catch(Exception ignored){}
             return out;
