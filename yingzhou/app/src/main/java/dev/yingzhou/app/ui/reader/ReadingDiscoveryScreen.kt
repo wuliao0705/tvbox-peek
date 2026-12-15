@@ -332,8 +332,22 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
         ReadingCover(book.vodPic, book.vodName, Modifier.width(72.dp).height(96.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(book.vodName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val info = listOf(book.author, book.typeName, book.vodRemarks).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-            if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+            if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Archive-style tag capsules: word count / status / rating / genre from remarks+kind.
+            val tags = (listOf(book.wordCount, book.typeName) + book.vodRemarks.split('·', '/', ' ', '，', ','))
+                .map { it.trim() }.filter { it.isNotBlank() && it != book.author }.distinct().take(5)
+            if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                tags.forEach { tag ->
+                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
+                        Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+            }
+            if (book.latest.isNotBlank()) Text(book.latest, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
                 android.text.Html.fromHtml(book.vodContent.take(1000), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()

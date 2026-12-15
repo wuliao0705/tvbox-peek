@@ -21,6 +21,8 @@ public final class RuleEvaluator {
         int js=rule.indexOf("@js:"); if(js>=0) return flat(scripts.eval(rule.substring(js+4),string(input,rule.substring(0,js))));
         String[] replacement=rule.split("##",-1); String expression=replacement[0];
         for(String alternative:expression.split("\\|\\|")) {
+            String alt=alternative.trim();
+            if(alt.startsWith("<js>")) {int end=alt.indexOf("</js>"); if(end>=0){Object v=scripts.eval(alt.substring(4,end),input);String tail=alt.substring(end+5);List<Object> out=tail.trim().isEmpty()?flat(v):values(v,tail,elements);if(!out.isEmpty())return out;continue;}}
             List<Object> out=new ArrayList<>();
             for(String part:alternative.split("&&")){List<Object> selected=select(input,part.trim(),elements);if(elements)for(Object value:selected)out.addAll(flat(value));else out.addAll(selected);}
             if(!elements) {List<Object> cleaned=new ArrayList<>();for(Object v:out) {String s=text(v);if(replacement.length>1&&!replacement[1].isEmpty()) s=s.replaceAll(replacement[1],replacement.length>2?replacement[2]:"");if(!s.trim().isEmpty()) cleaned.add(s.trim());}out=cleaned;}
@@ -72,8 +74,9 @@ public final class RuleEvaluator {
         boolean explicitCss=part.regionMatches(true,0,"@css:",0,5)||part.startsWith("@@");
         if(part.regionMatches(true,0,"@css:",0,5))part=part.substring(5);else if(part.startsWith("@@"))part=part.substring(2);
         // Archive selects JSON mode from the content, even for bare paths such as data/books/name.
-        if(!explicitCss&&(explicitJson||part.startsWith("$")||isJson(input)))return json(input,part);
-        if(part.startsWith("//")||part.startsWith("@XPath:")) throw new IllegalArgumentException("当前运行时尚不支持 XPath");
+        if(part.startsWith("//")||part.regionMatches(true,0,"@XPath:",0,7))return xpath(input,part.startsWith("//")?part:part.substring(7),elements);
+        // Only JSON-shaped rules use JSON mode; a CSS rule meeting a JSON/WAF body yields empty, not an error.
+        if(!explicitCss&&(explicitJson||part.startsWith("$")||input instanceof JSONObject||input instanceof JSONArray||(isJson(input)&&part.matches("[A-Za-z_][\\w-]*(\\.[A-Za-z_*][\\w-]*|\\[[^\\]]+\\])*"))))return json(input,part);
         Element root=input instanceof Element?(Element)input:Jsoup.parse(text(input));
         String[] pieces=part.split("@",-1); String attr=elements?"":"text"; int end=pieces.length;
         if(!elements&&end>1) {attr=pieces[--end];}
@@ -122,13 +125,47 @@ public final class RuleEvaluator {
     private List<Object> json(Object value,String path) {
         if(value instanceof String) {try{value=new JSONTokener((String)value).nextValue();}catch(Exception e){return Collections.emptyList();}}
         List<Object> current=new ArrayList<>();current.add(value);String p=path.trim();if(p.startsWith("$"))p=p.substring(1);else if(!p.isEmpty()&&!p.startsWith(".")&&!p.startsWith("["))p="."+p;
-        Matcher tokens=Pattern.compile("\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\[['\"]([^'\"]+)['\"]\\]|\\[(-?\\d+|\\*)\\]").matcher(p);int cursor=0;
+        Matcher tokens=Pattern.compile("\\.\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\[['\"]([^'\"]+)['\"]\\]|\\[(-?\\d+|\\*)\\]").matcher(p);int cursor=0;
         while(tokens.find()) {if(tokens.start()!=cursor)throw new IllegalArgumentException("暂不支持此 JSONPath 运算");cursor=tokens.end();String key=tokens.group(1)!=null?tokens.group(1):tokens.group(2)!=null?tokens.group(2):tokens.group(3);List<Object> next=new ArrayList<>();
             for(Object node:current) {if(key.equals("*")){if(node instanceof JSONArray)next.addAll(flat(node));else if(node instanceof JSONObject){JSONObject o=(JSONObject)node;for(Iterator<String> i=o.keys();i.hasNext();)next.add(o.opt(i.next()));}}
                 else if(node instanceof JSONObject){Object n=((JSONObject)node).opt(key);if(n!=null&&n!=JSONObject.NULL)next.add(n);}
                 else if(node instanceof JSONArray&&key.matches("-?\\d+")){JSONArray a=(JSONArray)node;int n=Integer.parseInt(key);if(n<0)n+=a.length();if(n>=0&&n<a.length())next.add(a.opt(n));}}
             current=next;
         } if(cursor!=p.length())throw new IllegalArgumentException("暂不支持此 JSONPath 运算");return current;
+    }
+    private void collect(Object node,String key,List<Object> out){
+        if(node instanceof JSONObject){JSONObject o=(JSONObject)node;for(Iterator<String> i=o.keys();i.hasNext();){String k=i.next();Object v=o.opt(k);if(key.equals("*")||key.equals(k)){if(v!=null&&v!=JSONObject.NULL)out.add(v);}collect(v,key,out);}}
+        else if(node instanceof JSONArray){JSONArray a=(JSONArray)node;for(int i=0;i<a.length();i++)collect(a.opt(i),key,out);}
+    }
+    private List<Object> xpath(Object input,String expr,boolean elements){
+        // Translate the common Legado XPath subset to Jsoup CSS; unsupported shapes yield empty.
+        String e=expr.trim();String attr=elements?"":"text";
+        Matcher am=Pattern.compile("/@([A-Za-z_][\\w-]*)$").matcher(e);
+        if(am.find()){attr=am.group(1);e=e.substring(0,am.start());}
+        if(e.endsWith("/text()")){attr="text";e=e.substring(0,e.length()-7);}
+        StringBuilder css=new StringBuilder();
+        for(String step:e.split("/")){if(step.isEmpty())continue;
+            Matcher sm=Pattern.compile("^([A-Za-z*][\\w-]*)(?:\\[(.+)\\])?$").matcher(step);
+            if(!sm.matches())return Collections.emptyList();
+            if(css.length()>0)css.append(' ');
+            if(!sm.group(1).equals("*"))css.append(sm.group(1));
+            String pred=sm.group(2);
+            if(pred!=null){Matcher pm=Pattern.compile("@([\\w-]+)\\s*=\\s*['\"]([^'\"]*)['\"]").matcher(pred);
+                boolean any=false;while(pm.find()){any=true;String v=pm.group(2);
+                    if(pm.group(1).equals("class")){for(String c:v.trim().split("\\s+"))if(!c.isEmpty())css.append('.').append(c);}
+                    else if(pm.group(1).equals("id"))css.append('#').append(v);
+                    else css.append('[').append(pm.group(1)).append("='").append(v.replace("'","")).append("']");}
+                Matcher cm=Pattern.compile("contains\\(@([\\w-]+)\\s*,\\s*['\"]([^'\"]*)['\"]\\)").matcher(pred);
+                while(cm.find()){any=true;css.append('[').append(cm.group(1)).append("*='").append(cm.group(2).replace("'","")).append("']");}
+                if(!any&&!pred.matches("\\d+"))return Collections.emptyList();
+                if(pred.matches("\\d+"))css.append(":nth-of-type(").append(pred).append(')');}
+            if(css.length()==0)css.append('*');}
+        if(css.length()==0)return Collections.emptyList();
+        Element root=input instanceof Element?(Element)input:Jsoup.parse(text(input));
+        List<Object> out=new ArrayList<>();
+        try{for(Element el:root.select(css.toString()))out.add(elements?el:attr.equals("text")?el.text():el.attr(attr));}
+        catch(Exception ignored){return Collections.emptyList();}
+        return out;
     }
     public static String text(Object v) {if(v==null||v==JSONObject.NULL)return "";if(v instanceof Element)return ((Element)v).outerHtml();return String.valueOf(v);}
 }

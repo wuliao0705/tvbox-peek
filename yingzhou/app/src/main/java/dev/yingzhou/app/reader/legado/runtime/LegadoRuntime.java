@@ -83,7 +83,10 @@ public final class LegadoRuntime {
             if (value.startsWith("Error: ")) value=value.substring(7);
             if (value.equals("请先到书源登录设置，用自己的番茄账号完成官方登录")) return "login_required";
             if (value.equals("官方设备注册未返回有效身份，已停止")) return "device_identity";
+            if (value.contains("设备")||value.contains("注册")) return "device_identity";
+            if (value.startsWith("书源桥接操作失败")) return "bridge";
         }
+        if (error instanceof EcmaError) return "js_"+((EcmaError)error).getName().replaceAll("[^A-Za-z]","");
         return "js";
     }
     private static final class Limit extends Error { }
@@ -275,14 +278,15 @@ public final class LegadoRuntime {
             return new RuntimeHttp.Response(currentUrl,200,value,Collections.emptyMap());
         }
         RuntimeHttp.Response request(String raw,String method,String body,JSONObject extra)throws Exception {
-            check();String spec=raw.trim();if(spec.startsWith("@js:")||spec.startsWith("<js>")){Object out=eval(spec,current);spec=RuleEvaluator.text(out);}spec=template(spec);
+            check();String spec=raw.trim();if(spec.startsWith("@js:")||spec.startsWith("<js>")){Object out=eval(spec,current);spec=RuleEvaluator.text(out);}spec=pageList(spec);spec=template(spec);
             JSONObject options=new JSONObject();int comma=spec.indexOf(",{");if(comma<0){Matcher m=Pattern.compile(",\\s*\\{").matcher(spec);if(m.find())comma=m.start();}if(comma>=0){options=new JSONObject(spec.substring(comma+1).trim());spec=spec.substring(0,comma).trim();}
-            if(options.optBoolean("webView")||options.has("webJs"))throw new IllegalArgumentException("此规则需要浏览器交互");
+            // webView-flagged URLs are tried as plain HTTP first; many sources work without a browser.
             if(spec.startsWith("data:"))return transform(inline(spec),options);
             if(++requests>32)throw new IllegalArgumentException("书源请求次数超限");
             String url=RuntimeHttp.join(currentUrl,spec);String urlJs=options.optString("js");if(!urlJs.trim().isEmpty())url=RuntimeHttp.join(currentUrl,RuleEvaluator.text(eval(urlJs,url)));if(stopUrls.contains(url))throw new IllegalArgumentException("已到下一章节边界");String charset=options.optString("charset","UTF-8");if(method.isEmpty())method=options.optString("method","GET").toUpperCase(Locale.ROOT);if(!Arrays.asList("GET","POST","PUT","DELETE","HEAD").contains(method))throw new IllegalArgumentException("HTTP 方法不支持");if(body.isEmpty())body=options.optString("body","");
-            Map<String,String> headers=new LinkedHashMap<>();String h=definition.optString("header");if(h.startsWith("@js:"))h=RuleEvaluator.text(eval(h,current));if(RuntimeHttp.origin(base).equals(RuntimeHttp.origin(url)))headers.putAll(RuntimeHttp.headers(jsonObject(h)));
-            headers.putAll(state.headersFor(sourceId,url));headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie=state.cookie(sourceId,url);if(!cookie.isEmpty())headers.put("Cookie",cookie);
+            Map<String,String> headers=new LinkedHashMap<>();String h=definition.optString("header").trim();if(h.startsWith("@js:")||h.startsWith("<js>"))h=RuleEvaluator.text(eval(h,current));if(sameOrigin(base,url))headers.putAll(RuntimeHttp.headers(headerObject(h)));
+            try{headers.putAll(state.headersFor(sourceId,url));}catch(Exception ignored){}
+            headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie="";try{cookie=state.cookie(sourceId,url);}catch(Exception ignored){}if(!cookie.isEmpty())headers.put("Cookie",cookie);
             if(!body.isEmpty()&&headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("Content-Type")))headers.put("Content-Type","application/x-www-form-urlencoded");
             int remain=(int)((deadline-System.nanoTime())/1000000L);if(remain<=0)throw new Limit();RuntimeHttp.Response response;
             try {
@@ -290,7 +294,7 @@ public final class LegadoRuntime {
             } catch (InterruptedException | java.util.concurrent.CancellationException e) { throw e; }
             catch (Exception e) { throw new Failure("network",e instanceof java.net.SocketTimeoutException ? "timeout" : "transport"); }
             check();received+=response.body.length();if(received>8*1024*1024)throw new IllegalArgumentException("本次读取总量过大");
-            if(definition.optBoolean("enabledCookieJar",true)&&RuntimeHttp.origin(url).equals(RuntimeHttp.origin(response.url)))for(Map.Entry<String,List<String>> e:response.headers.entrySet())if(e.getKey()!=null&&e.getKey().equalsIgnoreCase("Set-Cookie"))for(String value:e.getValue())state.setCookie(sourceId,url,value);
+            if(definition.optBoolean("enabledCookieJar",true)&&sameOrigin(url,response.url))for(Map.Entry<String,List<String>> e:response.headers.entrySet())if(e.getKey()!=null&&e.getKey().equalsIgnoreCase("Set-Cookie"))for(String value:e.getValue())try{state.setCookie(sourceId,url,value);}catch(Exception ignored){}
             return transform(response,options);
         }
         RuntimeHttp.Response transform(RuntimeHttp.Response response,JSONObject options)throws Exception {
@@ -299,6 +303,22 @@ public final class LegadoRuntime {
             if(!options.optString("type").isEmpty()){char[] alphabet="0123456789abcdef".toCharArray();StringBuilder out=new StringBuilder(response.bytes.length*2);for(byte b:response.bytes){out.append(alphabet[(b&255)>>>4]);out.append(alphabet[b&15]);}value=out.toString();}
             String script=options.optString("bodyJs");if(!script.trim().isEmpty()){String savedUrl=currentUrl;Object saved=current;try{currentUrl=response.url;value=RuleEvaluator.text(eval(script,value));}finally{currentUrl=savedUrl;current=saved;}}
             return value.equals(response.body)?response:new RuntimeHttp.Response(response.url,response.code,value,response.headers);
+        }
+        boolean sameOrigin(String a,String b){try{return RuntimeHttp.origin(a.trim()).equals(RuntimeHttp.origin(b.trim()));}catch(Exception e){return false;}}
+        JSONObject headerObject(String h){
+            JSONObject parsed=jsonObject(h);if(parsed.length()>0)return parsed;
+            // Tolerate common broken headers: unquoted values / bare UA string.
+            JSONObject out=new JSONObject();Matcher m=Pattern.compile("\"([A-Za-z-]+)\"\\s*:\\s*([^,}\\"]+)").matcher(h);
+            while(m.find())try{out.put(m.group(1),m.group(2).trim());}catch(Exception ignored){}
+            if(out.length()==0&&h.toLowerCase(Locale.ROOT).contains("mozilla"))try{out.put("User-Agent",h.replaceAll("^[\\{\\s\"]+|[\\}\\s\"]+$",""));}catch(Exception ignored){}
+            return out;
+        }
+        // Legado page-list syntax: /list<,_2>.html or /list<,_{{page}}>.html (first page omits the segment).
+        String pageList(String spec){
+            Object pv=ScriptableObject.getProperty(scope,"page");int pg=pv instanceof Number?((Number)pv).intValue():1;
+            Matcher m=Pattern.compile("<,([^<>]*)>").matcher(spec);StringBuffer b=new StringBuffer();
+            while(m.find())m.appendReplacement(b,Matcher.quoteReplacement(pg<=1?"":m.group(1)));
+            m.appendTail(b);return b.toString();
         }
         void book(String url,String name,String author)throws Exception {ScriptableObject b=object();ScriptableObject.putProperty(b,"bookUrl",url);ScriptableObject.putProperty(b,"url",url);ScriptableObject.putProperty(b,"origin",base);ScriptableObject.putProperty(b,"name",name);ScriptableObject.putProperty(b,"author",author);function(b,"getVariable",a->state.get(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0)));function(b,"putVariable",a->{state.put(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0),arg(a,1));return null;});set("book",b);}
         String absoluteSpec(String baseUrl,String ref)throws Exception {String value=ref.trim();if(value.startsWith("@js:")||value.startsWith("<js>"))value=RuleEvaluator.text(eval(value,current));return RuntimeHttp.joinSpec(baseUrl,template(value));}
@@ -386,7 +406,7 @@ public final class LegadoRuntime {
             if(page<1||page>10000)throw new IllegalArgumentException("页码无效");String link;JSONObject rule=rules("Search");
             if(op.equals("search")){if(keyword.trim().isEmpty()||keyword.length()>128)throw new IllegalArgumentException("搜索词无效");link=definition.optString("searchUrl");}
             else {List<JSONObject> all=new ArrayList<>();flatten(displayedMenu(),all);List<JSONObject> linked=new ArrayList<>();for(JSONObject row:all)if(linkedItem(row))linked.add(row);if(!id.matches("cat:\\d+"))throw new Failure("list","category_changed");int i=Integer.parseInt(id.substring(4));if(i>=linked.size())throw new Failure("list","category_changed");JSONObject item=linked.get(i);link=item.optString("url");JSONObject exp=rules("Explore");if(!exp.optString("bookList").trim().isEmpty())rule=exp;for(Map.Entry<String,String> f:filters.entrySet()){if(!validFilter(f.getKey()))throw new Failure("list","filter");set(f.getKey(),f.getValue());}}
-            if(link.isEmpty())throw new IllegalArgumentException("缺少列表 URL");boolean paged=link.contains("page")||link.startsWith("@js:");if(page>1&&!paged)return pageResult(new JSONArray(),page,false);
+            if(link.isEmpty())throw new IllegalArgumentException("缺少列表 URL");boolean paged=link.contains("page")||link.startsWith("@js:")||link.contains("<,");if(page>1&&!paged)return pageResult(new JSONArray(),page,false);
             RuntimeHttp.Response response=request(link,"","",null);
             if(response.code>=400) throw new Failure("network",response.code<=599?"status_"+response.code:"status");
             currentUrl=response.url;current=response.body;

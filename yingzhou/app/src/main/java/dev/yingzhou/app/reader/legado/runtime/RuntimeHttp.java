@@ -56,7 +56,7 @@ public final class RuntimeHttp {
         if(a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||a.isMulticastAddress() || (b.length==16&&(b[0]&254)==252) || (b.length==4&&((b[0]&255)==0 || (b[0]&255)>=224 || ((b[0]&255)==100 && (b[1]&255)>=64 && (b[1]&255)<=127)))) throw new IllegalArgumentException("不允许访问本地或私有网络");
     }
     public static String join(String base,String ref) {
-        try {java.util.regex.Matcher options=java.util.regex.Pattern.compile(",\\s*\\{").matcher(base);if(options.find())base=base.substring(0,options.start());return checkedUrl(new URI(base).resolve(ref.trim().replace(" ","%20")).toString()); }
+        try {java.util.regex.Matcher options=java.util.regex.Pattern.compile(",\\s*\\{").matcher(base);if(options.find())base=base.substring(0,options.start());return checkedUrl(new URI(base.trim()).resolve(ref.trim().replace(" ","%20")).toString()); }
         catch(Exception e) { throw new IllegalArgumentException("书源链接无效"); }
     }
     /** Preserve the Legado URL,{options} wire identifier; only its HTTP URL is resolved. */
