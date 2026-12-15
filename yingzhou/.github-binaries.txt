@@ -11,4 +11,7 @@ app/src/main/assets/themes/studio.orbit.yzpack
 app/src/main/assets/themes/studio.paper.yzpack
 app/src/main/assets/themes/studio.tide.yzpack
 app/src/main/assets/themes/studio.vinyl.yzpack
+app/src/main/assets/themes/yingzhou.disc-shelf.yzpack
+app/src/main/assets/themes/yingzhou.midnight.yzpack
+app/src/main/assets/themes/yingzhou.mist-white.yzpack
 gradle/wrapper/gradle-wrapper.jar
