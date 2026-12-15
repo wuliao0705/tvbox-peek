@@ -43,10 +43,25 @@ public final class LegadoRuntime {
     public JSONObject action(String script,Map<String,?> context) throws Exception {
         return run(null,s -> {s.loginScript();for(Map.Entry<String,?> e:context.entrySet())if(e.getKey().matches("[A-Za-z_][A-Za-z0-9_]{0,63}")&&!Arrays.asList("java","source","cookie","cache","Packages","globalThis","Object","Function","eval","constructor","prototype","__proto__").contains(e.getKey())){s.set(e.getKey(),e.getValue());if(e.getKey().equals("baseUrl"))s.currentUrl=s.actionBase(String.valueOf(e.getValue()));if(e.getKey().equals("result"))s.current=s.mutableMap(e.getValue());}Object value=s.evalAction(script);s.check();if(s.selectionDirty)s.saveSelection();return s.withEvents(new JSONObject().put("value",value==null?JSONObject.NULL:value));});
     }
-    /** Safe stage/code only: never contains a source URL, header, script or response. */
+    /** Stage/code plus sanitized diagnostic: exception class, message and first stack
+     *  frame, with URLs and long tokens redacted and length capped. */
     public static final class Failure extends IllegalArgumentException {
         public final String stage,code;
-        Failure(String stage,String code){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":code.equals("device_cooldown")?"书源设备初始化刚失败，约10分钟后点重试":code.equals("cache_mismatch")?"书单缓存已失效，点刷新书单与菜单后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":code.equals("upstream")?"书源上游返回异常，请稍后重试或切换分类":"书源列表规则执行失败"));this.stage=stage;this.code=code;}
+        Failure(String stage,String code){this(stage,code,null);}
+        Failure(String stage,String code,Throwable cause){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":code.equals("device_cooldown")?"书源设备初始化刚失败，约10分钟后点重试":code.equals("cache_mismatch")?"书单缓存已失效，点刷新书单与菜单后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":code.equals("upstream")?"书源上游返回异常，请稍后重试或切换分类":"书源列表规则执行失败")+(cause==null?"":"\n诊断："+diagnostic(cause)));this.stage=stage;this.code=code;}
+        static String diagnostic(Throwable e){
+            Throwable root=e;while(root.getCause()!=null&&root.getCause()!=root)root=root.getCause();
+            String msg=e instanceof RhinoException?((RhinoException)e).details():String.valueOf(e.getMessage());
+            if(root!=e)msg+=" <- "+root.getClass().getSimpleName()+": "+root.getMessage();
+            msg=msg.replaceAll("https?://\\S+","[url]").replaceAll("[A-Za-z0-9_\\-]{32,}","[token]").replaceAll("\\s+"," ").trim();
+            if(msg.length()>240)msg=msg.substring(0,240)+"…";
+            String frame="";
+            StackTraceElement[] trace=(root!=e?root:e).getStackTrace();
+            if(trace.length>0)frame=" @ "+trace[0].getClassName()+"."+trace[0].getMethodName()+":"+trace[0].getLineNumber();
+            String script=e instanceof RhinoException&&((RhinoException)e).sourceName()!=null
+                ?" ("+((RhinoException)e).sourceName()+":"+((RhinoException)e).lineNumber()+")":"";
+            return e.getClass().getName()+": "+msg+script+frame;
+        }
     }
     private interface Work { JSONObject run(Session session) throws Exception; }
     // Compiled jsLib cache: large source libraries (400KB+) recompile on every call otherwise.
@@ -80,7 +95,7 @@ public final class LegadoRuntime {
             throw new IllegalArgumentException("书源脚本超过执行预算");
         } catch (Exception e) {
             if (stage!=null) throw new Failure(stage, e instanceof RhinoException ? scriptFailureCode((RhinoException)e) :
-                    e instanceof JSONException ? "format" : e instanceof UiRequired ? "interaction" : "rule");
+                    e instanceof JSONException ? "format" : e instanceof UiRequired ? "interaction" : "rule", e);
             if (e instanceof RhinoException) throw new IllegalArgumentException("书源 JavaScript 执行失败");
             throw e;
         } finally { Context.exit(); }

@@ -260,7 +260,7 @@ private fun DiscoveryRecovery(
             RecoveryMessage(state.catalogError, true, busy, refreshCatalog)
         }
         if (problem.isNotBlank()) {
-            RecoveryMessage(problem, true, busy, retry)
+            RecoveryMessage(problem + "\n（映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME + "）", true, busy, retry)
         } else if (state.catalogError.isBlank()) {
             val message = when {
                 noSources -> "导入书源，开始发现"
