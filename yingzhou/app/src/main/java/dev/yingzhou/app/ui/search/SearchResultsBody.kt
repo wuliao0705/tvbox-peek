@@ -145,7 +145,8 @@ private fun SearchResultCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp, shadowElevation = 0.dp) {
         if (layout == SearchResultLayout.CARDS || layout == SearchResultLayout.THREE) Column(Modifier.padding(bottom = 6.dp)) {
-            MediaPoster(vod.vodPic, vod.vodName, Modifier.fillMaxWidth())
+            MediaPoster(vod.vodPic, vod.vodName, Modifier.fillMaxWidth(),
+                dev.yingzhou.app.data.MediaBadges.of(vod.vodName, vod.vodRemarks))
             Text(vod.vodName, Modifier.fillMaxWidth().padding(top = 4.dp),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -154,7 +155,8 @@ private fun SearchResultCard(
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         } else Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MediaPoster(vod.vodPic, vod.vodName, Modifier.width(64.dp))
+            MediaPoster(vod.vodPic, vod.vodName, Modifier.width(64.dp),
+                dev.yingzhou.app.data.MediaBadges.of(vod.vodName, vod.vodRemarks))
             Column(Modifier.weight(1f)) {
                 MediaTitle(vod.vodName)
                 MediaCaption(vod.subtitle)

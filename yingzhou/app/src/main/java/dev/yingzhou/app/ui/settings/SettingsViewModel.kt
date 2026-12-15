@@ -51,7 +51,15 @@ class SettingsViewModel : ViewModel() {
     val subscriptionQuery = MutableStateFlow("")
     val subscriptionState = subscriptions.state
     val subscriptionError = MutableStateFlow("")
-    val suggestions = listOf("https://9280.kstore.vip/newwex.json", "https://cnb.cool/fish2035/xs/-/git/raw/main/api.json")
+    val presets = dev.yingzhou.app.subscription.PresetInterfaces.all
+    /** 预置接口一键导入：已存在则直接使用，导入成功自动选中。 */
+    fun importPreset(preset: dev.yingzhou.app.subscription.PresetInterface) {
+        val existing = subscriptions.all().firstOrNull { it.url == preset.url }
+        if (existing != null) { selectSubscriptionConfig(existing.id); _message.value = Message("已切换到「${preset.name}」"); return }
+        importAddress("", preset.name, preset.url, "「${preset.name}」已导入并启用") {
+            subscriptions.all().firstOrNull { it.url == preset.url }?.let { selectSubscriptionConfig(it.id) }
+        }
+    }
 
     data class InterfaceLines(val lines: List<dev.yingzhou.app.subscription.SubscriptionLine>, val invalidCount: Int)
     val subscriptionLines = MutableStateFlow<InterfaceLines?>(null)

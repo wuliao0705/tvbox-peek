@@ -1,0 +1,440 @@
+package dev.yingzhou.app.ui.telegram
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import dev.yingzhou.app.telegram.TgAuthStore
+import dev.yingzhou.app.telegram.TgChannel
+import dev.yingzhou.app.telegram.TgChannelStore
+import dev.yingzhou.app.telegram.TgLink
+import dev.yingzhou.app.telegram.TgLinkParser
+import dev.yingzhou.app.telegram.TgMediaKind
+import dev.yingzhou.app.telegram.TgMessage
+import dev.yingzhou.app.telegram.TgPlayback
+import dev.yingzhou.app.telegram.TgRepository
+import dev.yingzhou.app.ui.EmptyBlock
+import dev.yingzhou.app.ui.ErrorBlock
+import dev.yingzhou.app.ui.LoadingBlock
+import dev.yingzhou.app.ui.appGlyph
+import dev.yingzhou.app.ui.appearance.pageAppearanceColor
+import dev.yingzhou.app.ui.medialist.MediaAction
+import dev.yingzhou.app.ui.medialist.MediaQuery
+import dev.yingzhou.app.ui.medialist.MediaTopBar
+import kotlinx.coroutines.launch
+
+private enum class TgFilter(val label: String) { VIDEO("只看视频"), ALL("全部媒体") }
+
+/**
+ * Telegram 频道区块：一期公开频道免登录。
+ * 粘贴 t.me 链接/用户名添加频道（收藏持久化）→ 频道内视频网格（分页/搜索/过滤）→
+ * 点开复用现有播放器（直链失效自动重取）。私有频道给授权入口设计（二期 MTProto）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TelegramScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { TgChannelStore(context) }
+    val repo = remember { TgRepository() }
+    var channels by remember { mutableStateOf(store.list()) }
+    var current by remember { mutableStateOf<TgChannel?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var showAuth by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+
+    val channel = current
+    if (channel == null) {
+        Scaffold(containerColor = Color.Transparent, topBar = {
+            MediaTopBar("TG 频道", onBack, count = channels.size) {
+                MediaAction(appGlyph("lock"), "私有频道授权") { showAuth = true }
+                MediaAction(appGlyph("add"), "添加频道") { adding = true }
+            }
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Text("公开频道免登录：粘贴 t.me/频道名 直接刷视频点开播。私有频道走账号授权（二期）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                if (channels.isEmpty()) {
+                    EmptyBlock("还没有 TG 频道", "点右上角 + 粘贴频道链接添加，例如 t.me/telegram。")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        Button(onClick = { adding = true }) { Text("添加频道") }
+                    }
+                } else LazyColumn(Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(channels, key = { it.username }) { item ->
+                        ChannelRow(item,
+                            onOpen = { current = item },
+                            onRemove = { store.remove(item.username); channels = store.list() })
+                    }
+                }
+            }
+        }
+    } else {
+        TgChannelDetail(channel, repo,
+            onBack = { current = null },
+            onChannelUpdated = { updated ->
+                store.upsert(updated.copy(addedAt = channel.addedAt))
+                channels = store.list(); current = updated.copy(addedAt = channel.addedAt)
+            },
+            onNotice = { notice = it })
+    }
+
+    if (adding) AddChannelDialog(
+        onDismiss = { adding = false },
+        onAdd = { link ->
+            adding = false
+            when (link) {
+                is TgLink.Channel -> scope.launch {
+                    runCatching { repo.page(link.username) }
+                        .onSuccess { page ->
+                            val resolved = page.channel ?: TgChannel(link.username)
+                            store.upsert(resolved); channels = store.list()
+                            notice = ""; current = resolved
+                        }
+                        .onFailure { notice = it.message ?: "添加失败" }
+                }
+                is TgLink.Post -> scope.launch {
+                    runCatching { repo.page(link.username) }
+                        .onSuccess { page ->
+                            val resolved = page.channel ?: TgChannel(link.username)
+                            store.upsert(resolved); channels = store.list()
+                            notice = ""; current = resolved
+                        }
+                        .onFailure { notice = it.message ?: "添加失败" }
+                }
+                is TgLink.Invite -> notice = "这是私有频道邀请链接，网页预览读不了。点右上角锁走账号授权（二期接入）。"
+                is TgLink.Invalid -> notice = link.reason
+            }
+        })
+    if (showAuth) TgAuthDialog(onDismiss = { showAuth = false })
+}
+
+@Composable
+private fun ChannelRow(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(onClick = onOpen, shape = RoundedCornerShape(16.dp),
+        color = pageAppearanceColor(true, c.surface), contentColor = c.onSurface,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, c.outlineVariant.copy(alpha = .55f)),
+        shadowElevation = 2.dp) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar(channel, 48.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(channel.displayTitle, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("@${channel.username}" +
+                    if (channel.subscribers.isNotBlank()) " · ${channel.subscribers} 订阅" else "",
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (channel.description.isNotBlank()) Text(channel.description,
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+                Icon(appGlyph("delete"), "移除频道", Modifier.size(20.dp), tint = c.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Avatar(channel: TgChannel, size: androidx.compose.ui.unit.Dp) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    Box(Modifier.size(size).clip(CircleShape).background(c.primaryContainer),
+        contentAlignment = Alignment.Center) {
+        Text(channel.displayTitle.removePrefix("@").take(1).ifBlank { "T" },
+            color = c.onPrimaryContainer, fontWeight = FontWeight.Bold)
+        if (channel.avatar.isNotBlank()) AsyncImage(
+            model = remember(context, channel.avatar) {
+                ImageRequest.Builder(context).data(channel.avatar).crossfade(true).build() },
+            contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize())
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TgChannelDetail(
+    channel: TgChannel,
+    repo: TgRepository,
+    onBack: () -> Unit,
+    onChannelUpdated: (TgChannel) -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var messages by remember(channel.username) { mutableStateOf<List<TgMessage>>(emptyList()) }
+    var cursor by remember(channel.username) { mutableStateOf<Long?>(null) }
+    var filter by remember(channel.username) { mutableStateOf(TgFilter.VIDEO) }
+    var query by remember(channel.username) { mutableStateOf("") }
+    var loading by remember(channel.username) { mutableStateOf(false) }
+    var error by remember(channel.username) { mutableStateOf("") }
+    var playingId by remember { mutableStateOf<Long?>(null) }
+
+    fun load(before: Long?, append: Boolean, search: String = "") {
+        scope.launch {
+            loading = true; if (!append) error = ""
+            runCatching { repo.page(channel.username, before, search) }
+                .onSuccess { page ->
+                    page.channel?.let { fresh ->
+                        if (fresh.title != channel.title || fresh.avatar != channel.avatar ||
+                            fresh.subscribers != channel.subscribers) onChannelUpdated(fresh)
+                    }
+                    messages = if (append) (messages + page.messages)
+                        .distinctBy { it.postId }.sortedByDescending { it.postId }
+                    else page.messages
+                    cursor = page.beforeCursor
+                }
+                .onFailure {
+                    error = it.message ?: "加载失败"
+                    if (!append) messages = emptyList()
+                }
+            loading = false
+        }
+    }
+    LaunchedEffect(channel.username) { load(null, false) }
+
+    val shown = messages.filter { msg ->
+        (when (filter) {
+            TgFilter.VIDEO -> msg.kind == TgMediaKind.VIDEO || msg.kind == TgMediaKind.ROUND_VIDEO
+            // 全部媒体只展示能确认的媒体，纯文字不进媒体网格。
+            TgFilter.ALL -> msg.kind != TgMediaKind.TEXT && msg.kind != TgMediaKind.OTHER
+        }) &&
+            (query.isBlank() || msg.text.contains(query, true) || msg.title.contains(query, true))
+    }
+    val playable = shown.filter { it.playable }
+
+    Scaffold(containerColor = Color.Transparent, topBar = {
+        MediaTopBar(channel.displayTitle, onBack, count = shown.size) {
+            MediaAction(appGlyph("refresh"), "刷新", enabled = !loading) { load(null, false) }
+        }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Avatar(channel, 40.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("@${channel.username}" +
+                        if (channel.subscribers.isNotBlank()) " · ${channel.subscribers} 订阅" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    if (channel.description.isNotBlank()) Text(channel.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TgFilter.entries.forEach { item ->
+                    FilterChip(selected = filter == item, onClick = { filter = item },
+                        label = { Text(item.label) })
+                }
+                if (query.isNotBlank()) FilterChip(selected = true,
+                    onClick = { load(null, false, query) },
+                    label = { Text("服务端搜索") })
+            }
+            MediaQuery(query, { query = it }, "搜索本频道消息",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                onSubmit = { load(null, false, query) })
+            if (error.isNotBlank() && shown.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(error, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { load(cursor, cursor != null && messages.isNotEmpty()) }) { Text("重试") }
+            }
+            when {
+                loading && messages.isEmpty() -> LoadingBlock("正在读取频道…")
+                error.isNotBlank() && shown.isEmpty() ->
+                    ErrorBlock(error, onRetry = { load(null, false) })
+                shown.isEmpty() -> EmptyBlock(
+                    if (query.isNotBlank()) "没有匹配的消息" else "这一页没有视频",
+                    if (filter == TgFilter.VIDEO) "切到「全部媒体」，或点下方加载更早消息。"
+                    else "点下方加载更早消息，或刷新频道。")
+                else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(shown, key = { it.postId }) { msg ->
+                        MessageCard(msg, playing = playingId == msg.postId, onClick = {
+                            if (!msg.playable) { onNotice("这条是${msg.kind.label}，暂不支持在映舟打开"); return@MessageCard }
+                            val idx = playable.indexOfFirst { it.postId == msg.postId }
+                            if (idx < 0) return@MessageCard
+                            playingId = msg.postId
+                            scope.launch {
+                                runCatching { TgPlayback.play(context, channel, playable, idx) }
+                                    .onFailure { onNotice(it.message ?: "播放失败") }
+                                playingId = null
+                            }
+                        })
+                    }
+                    if (cursor != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                        OutlinedButton(onClick = { load(cursor, true) }, enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(if (loading) "加载中…" else "加载更早消息")
+                        }
+                    }
+                }
+            }
+            if (shown.isEmpty() && cursor != null && !loading) {
+                OutlinedButton(onClick = { load(cursor, true) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Text("加载更早消息")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp),
+        color = pageAppearanceColor(true, c.surface), contentColor = c.onSurface,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, c.outlineVariant.copy(alpha = .55f)),
+        shadowElevation = 2.dp) {
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(c.surfaceVariant),
+                contentAlignment = Alignment.Center) {
+                Icon(appGlyph(when (msg.kind) {
+                    TgMediaKind.PHOTO -> "image"; TgMediaKind.AUDIO, TgMediaKind.VOICE -> "headphones"
+                    TgMediaKind.DOCUMENT -> "list"; else -> "film"
+                }), null, Modifier.size(32.dp), tint = c.onSurfaceVariant)
+                if (msg.thumb.isNotBlank()) AsyncImage(
+                    model = remember(context, msg.thumb) {
+                        ImageRequest.Builder(context).data(msg.thumb).crossfade(true).build() },
+                    contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize())
+                if (msg.playable) Box(Modifier.size(44.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = .45f)), contentAlignment = Alignment.Center) {
+                    if (playing) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White)
+                    else Icon(appGlyph("play"), "播放", Modifier.size(22.dp), tint = Color.White)
+                }
+                Row(Modifier.align(Alignment.BottomStart).padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (msg.duration.isNotBlank()) Badge(msg.duration)
+                    if (msg.mediaCount > 1) Badge("${msg.mediaCount} 个媒体")
+                    if (!msg.playable) Badge(msg.kind.label)
+                }
+            }
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(msg.title, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val meta = listOf(msg.dateIso.take(10), msg.views.takeIf { it.isNotBlank() }?.let { "$it 次观看" })
+                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Badge(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = Color.White,
+        modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 2.dp), maxLines = 1)
+}
+
+@Composable
+private fun AddChannelDialog(onDismiss: () -> Unit, onAdd: (TgLink) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("添加 TG 频道") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("粘贴公开频道链接或用户名，免登录直接看视频。单条消息链接也能添加其频道。",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(input, { input = it }, label = { Text("频道链接 / @用户名") },
+                    placeholder = { Text("t.me/telegram") }, singleLine = false,
+                    modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = { clipboard.getText()?.text?.let { input = it } }) {
+                    Text("粘贴剪贴板")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = input.isNotBlank(),
+                onClick = { onAdd(TgLinkParser.parse(input)) }) { Text("添加") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+}
+
+/**
+ * 私有频道授权入口（二期）：只保存用户自己的 api_id/api_hash（my.telegram.org 申请），
+ * 加密存本机不回显；不收集手机号/密码/验证码明文，不代登录。
+ * MTProto 接入后 session 同样加密保存，登录在官方流程完成。
+ */
+@Composable
+private fun TgAuthDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { TgAuthStore(context) }
+    var apiId by remember { mutableStateOf("") }
+    var apiHash by remember { mutableStateOf("") }
+    var configured by remember { mutableStateOf(store.isConfigured()) }
+    var message by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("私有频道授权") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("公开频道免登录已可用。私有频道需你自己的 Telegram 账号授权（二期 MTProto 接入）：先在 my.telegram.org 申请 api_id / api_hash 填这里，加密存本机、不回显。映舟不收集手机号、密码和验证码。",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(if (configured) "状态：已保存授权凭据（不回显）" else "状态：未保存",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(apiId, { apiId = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("api_id") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(apiHash, { apiHash = it.trim() },
+                    label = { Text("api_hash") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth())
+                if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary)
+                if (configured) TextButton(onClick = {
+                    store.clear(); configured = false; message = "已清除授权凭据"
+                }) { Text("清除已保存凭据") }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = apiId.isNotBlank() && apiHash.length >= 16, onClick = {
+                runCatching { store.put(mapOf("api_id" to apiId, "api_hash" to apiHash)) }
+                    .onSuccess {
+                        configured = true; apiId = ""; apiHash = ""
+                        message = "已加密保存，二期接入后即可读私有频道"
+                    }
+                    .onFailure { message = it.message ?: "保存失败" }
+            }) { Text("加密保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+}

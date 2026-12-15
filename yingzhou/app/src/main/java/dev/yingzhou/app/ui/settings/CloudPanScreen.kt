@@ -1,0 +1,320 @@
+package dev.yingzhou.app.ui.settings
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.cloudpan.CloudPanConfigImport
+import dev.yingzhou.app.cloudpan.CloudPanCredentialCheck
+import dev.yingzhou.app.cloudpan.CloudPanLoginMetaStore
+import dev.yingzhou.app.cloudpan.CloudPanLoginMethod
+import dev.yingzhou.app.cloudpan.CloudPanLoginSpec
+import dev.yingzhou.app.cloudpan.CloudPanLoginSpecs
+import dev.yingzhou.app.cloudpan.CloudPanLoginState
+import dev.yingzhou.app.cloudpan.CloudPanLoginStatus
+import dev.yingzhou.app.cloudpan.CloudPanLoginTester
+import dev.yingzhou.app.cloudpan.CloudPanProvider
+import dev.yingzhou.app.cloudpan.CloudPanStore
+import dev.yingzhou.app.ui.SvgIcon
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 网盘一键登录区：十家网盘 + AList/WebDAV 登录卡片。
+ * 每家显示登录状态，可网页/扫码登录后粘贴凭据、粘贴凭据、测试、退出登录；
+ * 凭据加密存本机不回显，登录后自动分发给需要该网盘的源。
+ * 一键导入 JSON 保留为批量配置入口。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CloudPanScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { CloudPanStore(context) }
+    val meta = remember { CloudPanLoginMetaStore(context) }
+    var states by remember { mutableStateOf(meta.states(store)) }
+    var importText by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf("") }
+    var loginTarget by remember { mutableStateOf<CloudPanLoginSpec?>(null) }
+    var testing by remember { mutableStateOf<CloudPanProvider?>(null) }
+    var testingAll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun refresh() { states = meta.states(store) }
+    val loggedIn = states.count { it.status != CloudPanLoginStatus.NOT_LOGGED_IN }
+    val dueCount = states.count { it.testDue(System.currentTimeMillis()) }
+
+    fun testOne(provider: CloudPanProvider) {
+        if (testing != null || testingAll) return
+        testing = provider
+        scope.launch {
+            val r = CloudPanLoginTester.test(provider, store)
+            meta.record(provider, r.ok, r.message)
+            testing = null
+            result = "${provider.label}：${r.message}"
+            refresh()
+        }
+    }
+
+    Scaffold(containerColor = Color.Transparent,
+        topBar = { TopAppBar(title = { Text("网盘一键登录", style = MaterialTheme.typography.titleLarge) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            navigationIcon = {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    SvgIcon("arrow", "返回设置", Modifier.size(22.dp))
+                }
+            }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp).padding(top = 16.dp,
+                bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // 概览卡
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SvgIcon("cloud-sync", null, Modifier.size(26.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("已登录 $loggedIn / ${states.size} 家网盘",
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Text("登录一次，凭据加密存本机、不回显，并自动分发给需要该网盘的源；" +
+                        "推送播放「网盘」模式粘贴分享链接或 AList 路径即可观看。" +
+                        if (dueCount > 0) "有 $dueCount 家超过一天未测试，建议一键测试。" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Button(onClick = {
+                        if (testingAll) return@Button
+                        testingAll = true
+                        scope.launch {
+                            var ok = 0; var total = 0
+                            states.filter { it.status != CloudPanLoginStatus.NOT_LOGGED_IN }.forEach { s ->
+                                total++
+                                val r = CloudPanLoginTester.test(s.provider, store)
+                                meta.record(s.provider, r.ok, r.message)
+                                if (r.ok) ok++
+                            }
+                            testingAll = false
+                            result = if (total == 0) "还没有已登录的网盘" else "一键测试完成：$ok / $total 家正常"
+                            refresh()
+                        }
+                    }, enabled = !testingAll && loggedIn > 0,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(if (testingAll) "测试中…" else "一键测试全部登录")
+                    }
+                }
+            }
+            if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary)
+
+            // 登录卡片区
+            SettingsSection("网盘登录", description = "点「登录」按引导完成；已登录可测试或退出") {
+                states.forEachIndexed { index, state ->
+                    if (index > 0) SettingsDivider()
+                    CloudPanLoginRow(state, testing = testing == state.provider,
+                        onLogin = { loginTarget = CloudPanLoginSpecs.of(state.provider) },
+                        onTest = { testOne(state.provider) },
+                        onLogout = {
+                            store.clearProvider(state.provider); meta.clear(state.provider)
+                            result = "已退出${state.provider.label}，本机凭据已删除"; refresh()
+                        })
+                }
+            }
+
+            // 一键导入
+            SettingsSection("一键导入配置", description = "粘贴配置 JSON 批量登录，如 {\"quark_cookie\":\"…\",\"alist_server\":\"http://…\",\"alist_token\":\"…\"}") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = importText, onValueChange = { importText = it },
+                        label = { Text("配置 JSON") }, minLines = 3, maxLines = 6,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        val parsed = CloudPanConfigImport.parse(importText)
+                        result = if (parsed.values.isEmpty())
+                            "未识别到网盘配置，请检查键名（如 quark_cookie、alist_server）"
+                        else {
+                            store.putAll(parsed.values); refresh(); importText = ""
+                            "已保存：" + parsed.values.keys.mapNotNull {
+                                CloudPanProvider.credentialKeyToProvider[it]?.label
+                            }.distinct().joinToString("、")
+                        }
+                    }, enabled = importText.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("保存配置")
+                    }
+                }
+            }
+            Text("说明：网页/扫码登录在各网盘官方页面完成，映舟不收集账号密码；" +
+                "AList/WebDAV 可真实连通测试，各家 Cookie/Token 无公开校验接口，测试为格式校验并如实标注。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    loginTarget?.let { spec ->
+        CloudPanLoginDialog(spec, store,
+            onDismiss = { loginTarget = null },
+            onSaved = { message ->
+                loginTarget = null; result = message; refresh()
+            })
+    }
+}
+
+@Composable
+private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
+    onLogin: () -> Unit, onTest: () -> Unit, onLogout: () -> Unit) {
+    val spec = CloudPanLoginSpecs.of(state.provider)
+    val loggedIn = state.status != CloudPanLoginStatus.NOT_LOGGED_IN
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(42.dp).background(
+                if (loggedIn) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center) {
+                SvgIcon(if (loggedIn) "cloud-sync" else "cloud-off", null, Modifier.size(22.dp),
+                    tint = if (loggedIn) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(state.provider.label, style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold)
+                    StatusChip(state.status)
+                }
+                Text(spec?.benefit.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.lastTestAt > 0) {
+                    val time = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+                        .format(Date(state.lastTestAt))
+                    Text("最近测试 $time · ${state.lastTestMessage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.status == CloudPanLoginStatus.EXPIRED)
+                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onLogin, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                Text(if (loggedIn) "重新登录" else "一键登录")
+            }
+            if (loggedIn) {
+                OutlinedButton(onClick = onTest, enabled = !testing,
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                    Text(if (testing) "测试中…" else "测试")
+                }
+                OutlinedButton(onClick = onLogout,
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                    Text("退出登录")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusChip(status: CloudPanLoginStatus) {
+    val (bg, fg) = when (status) {
+        CloudPanLoginStatus.LOGGED_IN ->
+            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        CloudPanLoginStatus.EXPIRED ->
+            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        CloudPanLoginStatus.LOGGED_IN_UNVERIFIED ->
+            MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        CloudPanLoginStatus.NOT_LOGGED_IN ->
+            MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Text(status.label, style = MaterialTheme.typography.labelSmall, color = fg,
+        modifier = Modifier.background(bg, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.dp))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
+    onDismiss: () -> Unit, onSaved: (String) -> Unit) {
+    val context = LocalContext.current
+    var method by remember { mutableStateOf(spec.methods.first()) }
+    var fields by remember { mutableStateOf(spec.provider.credentialKeys.associateWith { "" }) }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text("${spec.provider.label}一键登录") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (spec.methods.size > 1) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        spec.methods.forEach { m ->
+                            FilterChip(selected = method == m, onClick = { method = m },
+                                label = { Text(m.label) })
+                        }
+                    }
+                }
+                Text(method.detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if ((method == CloudPanLoginMethod.WEB || method == CloudPanLoginMethod.SCAN) &&
+                    spec.webUrl.isNotBlank()) {
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.webUrl)))
+                        }.onFailure { error = "无法打开浏览器，请手动访问 ${spec.webUrl}" }
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        SvgIcon("external", null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("打开${spec.provider.label}官方网页版")
+                    }
+                    Text("在官方页面完成${if (method == CloudPanLoginMethod.SCAN) "扫码" else ""}登录后，" +
+                        "回到这里粘贴${spec.credentialLabel}保存。${spec.provider.credentialHint}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                spec.provider.credentialKeys.forEach { key ->
+                    OutlinedTextField(
+                        value = fields[key].orEmpty(),
+                        onValueChange = { fields = fields + (key to it); error = "" },
+                        label = { Text(CloudPanCredentialCheck.fieldLabel(key)
+                            .takeIf { spec.provider.credentialKeys.size > 1 } ?: spec.credentialLabel) },
+                        visualTransformation = if (key.endsWith("_server"))
+                            androidx.compose.ui.text.input.VisualTransformation.None
+                        else PasswordVisualTransformation(),
+                        singleLine = key.endsWith("_server"),
+                        minLines = if (key.endsWith("_server")) 1 else 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+                Text("凭据加密存本机，不回显、不上传；保存后自动分发给需要该网盘的源。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val values = fields.mapValues { it.value.trim() }
+                val problem = CloudPanCredentialCheck.check(spec.provider, values)
+                if (problem != null) error = problem
+                else {
+                    store.putAll(values)
+                    onSaved("已登录${spec.provider.label}，凭据已加密保存并将分发给相关源")
+                }
+            }) { Text("保存并登录") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+}

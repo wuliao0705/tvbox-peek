@@ -157,7 +157,7 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
         }
         LayoutSection.HERO -> {
             LayoutSwitch(HomeThemeOptions.heroes, s.heroStyle) { edit(s.copy(heroStyle = it)) }
-            if (s.heroStyle != "none") PreciseRange("轮播高度", s.heroHeightDp.toFloat(), 140.0, 360.0, 1.0,
+            if (s.heroStyle != "none") PreciseRange("轮播高度", s.heroHeightDp.toFloat(), 140.0, 460.0, 1.0,
                 "${s.heroHeightDp} dp", { edit(s.copy(heroHeightDp = HomeLayoutSpec().heroHeightDp)) }) { v, done ->
                 edit(s.copy(heroHeightDp = v.toInt()), done)
             } else StudioNote("轮播已关闭，切换样式后可继续调节。")

@@ -60,6 +60,24 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     }
                 }
             }
+            val advancedStore = remember { dev.yingzhou.app.player.advanced.PlaybackAdvancedPreferences(context) }
+            var advanced by remember { mutableStateOf(advancedStore.read()) }
+            fun updateAdvanced(value: dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions) {
+                advanced = value; advancedStore.write(value)
+            }
+            SettingsSection("播放升级") {
+                SettingsSwitchRow("失败自动换源", "播放失败时自动换线路重试，不用手动切换",
+                    advanced.autoSwitchSource, { updateAdvanced(advanced.copy(autoSwitchSource = it)) },
+                    icon = "refresh")
+                SettingsDivider()
+                SettingsSwitchRow("去除 m3u8 广告", "保守剔除异源短广告段，拿不准保留正片",
+                    advanced.adFilter, { updateAdvanced(advanced.copy(adFilter = it)) },
+                    icon = "eye-off")
+                SettingsDivider()
+                SettingsSwitchRow("后台播放", "切到后台继续播放，迷你播放器控制",
+                    advanced.backgroundPlay, { updateAdvanced(advanced.copy(backgroundPlay = it)) },
+                    icon = "headphones")
+            }
             SettingsSection("声音与中断") {
                 SettingsSwitchRow("音频焦点", "协调来电及其他应用音频，减少声音同时播放",
                     options.audioFocus, { update(options.copy(audioFocus = it)) }, icon = "play")
