@@ -19,6 +19,14 @@ internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalett
             else listOf(0xFF087F78, 0xFFFFFFFF, 0xFFD0F1EC, 0xFF073B36)
         "slate" -> if (dark) listOf(0xFFC2D0E4, 0xFF253448, 0xFF3B4C63, 0xFFE0E9F6)
             else listOf(0xFF526579, 0xFFFFFFFF, 0xFFDCE5EF, 0xFF233446)
+        "rose" -> if (dark) listOf(0xFFFFB1C8, 0xFF5E1130, 0xFF7A1E42, 0xFFFFD9E4)
+            else listOf(0xFFE11D63, 0xFFFFFFFF, 0xFFFFDCE8, 0xFF5E1130)
+        "violet" -> if (dark) listOf(0xFFCDB4FF, 0xFF37215E, 0xFF4A2E7D, 0xFFE9DEFF)
+            else listOf(0xFF6D3BD1, 0xFFFFFFFF, 0xFFE7DEFF, 0xFF2C1854)
+        "amber" -> if (dark) listOf(0xFFFFCC80, 0xFF4A2C00, 0xFF664000, 0xFFFFE3B3)
+            else listOf(0xFFB26A00, 0xFFFFFFFF, 0xFFFFE3B3, 0xFF3D2400)
+        "emerald" -> if (dark) listOf(0xFF7FE3B1, 0xFF00391F, 0xFF0B5133, 0xFFC8F5DA)
+            else listOf(0xFF067647, 0xFFFFFFFF, 0xFFCDF5DE, 0xFF053B23)
         else -> if (dark) listOf(0xFFA9C7FF, 0xFF0B2F6C, 0xFF183F80, 0xFFDDE9FF)
             else listOf(0xFF2563EB, 0xFFFFFFFF, 0xFFE1EBFF, 0xFF12377F)
     }
@@ -59,5 +67,5 @@ internal data class BottomBarSpec(val style: String, val heightDp: Int, val radi
 internal fun bottomBarSpec(style: String): BottomBarSpec = when (style) {
     "frosted" -> BottomBarSpec("frosted", 68, 18, 6, 1, .5f)
     "minimal" -> BottomBarSpec("minimal", 68, 12, 6, 0, .5f)
-    else -> BottomBarSpec("liquid", 68, 20, 6, 2, .5f)
+    else -> BottomBarSpec("liquid", 68, 30, 6, 3, .5f)
 }

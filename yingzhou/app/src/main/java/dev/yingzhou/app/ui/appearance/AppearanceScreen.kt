@@ -28,6 +28,7 @@ private val modes = listOf("system" to "跟随系统", "light" to "浅色", "dar
 private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
 
 /** Wallpaper, typography and color-mode controls belong to this feature only. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun AppearanceScreen(nav: StudioNav) {
     val context = LocalContext.current
@@ -73,6 +74,55 @@ internal fun AppearanceScreen(nav: StudioNav) {
                     save { it.copy(themeMode = modes[index].first) }
                 }
                 StudioNote("跟随系统自动切换，也可以固定为浅色或深色。")
+            }
+            DisplayRow("强调色", AppearanceState.ACCENT_OPTIONS
+                .firstOrNull { it.first == state.accent }?.second ?: "跟随主题",
+                dev.yingzhou.app.ui.appGlyph("palette")) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppearanceState.ACCENT_OPTIONS.forEach { (key, label) ->
+                        FilterChip(selected = state.accent == key,
+                            onClick = { save { it.copy(accent = key) } },
+                            label = { Text(label) })
+                    }
+                }
+                StudioNote("强调色覆盖按钮、选中态与底栏高亮，主题其余配色保留。")
+            }
+            DisplayRow("液态玻璃", if (state.glassEnabled) "已开启 · 底栏玻璃质感" else "已关闭 · 实色极简底栏",
+                dev.yingzhou.app.ui.appGlyph("layers")) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("液态玻璃效果", style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("关闭后底栏退回实色，低端机更流畅",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = state.glassEnabled,
+                        onCheckedChange = { enabled -> save { it.copy(glassEnabled = enabled) } })
+                }
+            }
+            DisplayRow("底部导航", "首页与设置常驻，推荐/短剧/阅读可隐藏",
+                dev.yingzhou.app.ui.appGlyph("grid")) {
+                dev.yingzhou.app.ui.NavTabs.HIDEABLE.forEach { key ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("显示「${dev.yingzhou.app.ui.NavTabs.LABELS[key]}」",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(if (key in state.hiddenNav) "已隐藏，底栏不显示" else "底栏显示中",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = key !in state.hiddenNav,
+                            onCheckedChange = { shown -> save {
+                                it.copy(hiddenNav = if (shown) it.hiddenNav - key else it.hiddenNav + key)
+                            } })
+                    }
+                }
+                StudioNote("隐藏后底栏自动收窄；正在看的页面被隐藏时会回到首页。")
             }
             DisplayRow("字体大小", "${percent(state.fontScale)} · 保留系统字号缩放",
                 dev.yingzhou.app.ui.appGlyph("font-size")) {

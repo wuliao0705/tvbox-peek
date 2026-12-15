@@ -13,6 +13,12 @@ data class AppearanceState(
     val wallpaperScrim: Float = DEFAULT_WALLPAPER_SCRIM,
     val customLight: String = "",
     val customDark: String = "",
+    /** 强调色：空表示跟随主题；rose/violet/amber/emerald/ocean/teal/slate。 */
+    val accent: String = "",
+    /** 液态玻璃：关时底栏与面板退回实色极简样式。 */
+    val glassEnabled: Boolean = true,
+    /** 底部导航隐藏项（recommend/drama/reading）；首页与设置永远保留。 */
+    val hiddenNav: Set<String> = emptySet(),
 ) {
     /** The compositor must always use this path instead of the retained source path. */
     val activeWallpaperPath: String? get() = wallpaperEffectivePath(wallpaperPath, wallpaperEnabled)
@@ -26,7 +32,17 @@ data class AppearanceState(
         wallpaperOpacity = wallpaperOpacity.finiteRange(0f, 1f, DEFAULT_WALLPAPER_OPACITY),
         wallpaperBlur = wallpaperBlur.finiteRange(0f, 32f, DEFAULT_WALLPAPER_BLUR),
         wallpaperScrim = wallpaperScrim.finiteRange(0f, .85f, DEFAULT_WALLPAPER_SCRIM),
+        accent = accent.takeIf { it in ACCENT_KEYS } ?: "",
+        hiddenNav = dev.yingzhou.app.ui.NavTabs.normalizeHidden(hiddenNav),
     )
+
+    companion object {
+        val ACCENT_KEYS = setOf("ocean", "teal", "slate", "rose", "violet", "amber", "emerald")
+        /** 强调色选项（key to 中文名），空 key 为跟随主题。 */
+        val ACCENT_OPTIONS = listOf(
+            "" to "跟随主题", "ocean" to "海蓝", "teal" to "青碧", "rose" to "玫红",
+            "violet" to "紫罗兰", "amber" to "琥珀", "emerald" to "翡翠", "slate" to "石板灰")
+    }
 }
 
 internal fun wallpaperEffectivePath(path: String?, enabled: Boolean): String? = path?.takeIf { enabled }

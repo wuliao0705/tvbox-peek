@@ -1,0 +1,218 @@
+package dev.yingzhou.app.subscription
+
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.Charset
+
+/**
+ * 配置正文解码层。下载层只保留字节，这里探测常见封装：
+ * 明文（UTF-8/UTF-16 BOM/声明 charset/GB18030 兜底）、base64、hex、
+ * TVBox 2423/2424/2425/2426 前缀、图片伪装（PNG/JPEG/GIF 头后尾随正文）。
+ * 解码结果必须是可识别的配置（JSON/M3U/TXT/XML/py）才接受，绝不乱解；
+ * 像加密块但解不开时给明确诊断「疑似加密配置」。
+ *
+ * 242x 规则（FongMi/TV Decoder 同款）：整串是 hex，解出后形如
+ * "$#…**<base64>"（2423/2424/2425/2426 即 "$#"/"$$"/"$%"/"$&" 的 hex），
+ * 取 "**" 之后再 base64 解码即正文。四种前缀算法一致。
+ */
+object SubscriptionCodec {
+    private const val MAX_DEPTH = 3
+
+    fun decode(bytes: ByteArray, charset: String? = null): String {
+        val bom = when {
+            bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> "UTF-8"
+            bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> "UTF-16LE"
+            bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> "UTF-16BE"
+            else -> null
+        }
+        if (bom != null) strictText(bytes, bom)?.let { return unwrap(it) }
+        if (isImage(bytes)) {
+            extractFromImage(bytes)?.let { return it }
+            throw SubscriptionFailure("格式", "ENCRYPTED_CONFIG",
+                "正文是图片且未找到尾随配置，疑似加密配置或图片伪装，请换用明文/安卓接口地址")
+        }
+        val declared = charset?.takeIf { it.isNotBlank() }
+        val text = (declared?.let { strictText(bytes, it) } ?: strictText(bytes, "UTF-8"))
+            ?: strictText(bytes, "GB18030")?.takeIf { printableRatio(it) > 0.9 }
+        if (text != null) return unwrap(text)
+        // 非文本但可能前置了垃圾字节：找配置标记再试
+        extractByMarkers(bytes)?.let { return it }
+        throw SubscriptionFailure("格式", "ENCRYPTED_CONFIG",
+            "正文不是可读文本，疑似加密配置，请换用明文/安卓接口地址")
+    }
+
+    /** 明文若是 base64/hex/242x 封装则解开；解不开且像加密块时明确报错，其余原样返回。 */
+    fun unwrap(text: String): String {
+        val clean = text.removePrefix("\uFEFF")
+        if (looksLikeConfig(clean)) return clean
+        decodeText(clean)?.let { return it }
+        if (isEncodedBlob(clean)) throw SubscriptionFailure("格式", "ENCRYPTED_CONFIG",
+            "正文疑似加密配置（base64/hex 封装但解码后不是可识别配置），请换用明文/安卓接口地址")
+        return clean
+    }
+
+    /** 尝试把封装文本解成配置正文；不是封装或解出后不可识别时返回 null。 */
+    fun decodeText(text: String, depth: Int = 0): String? {
+        if (depth > MAX_DEPTH) return null
+        val compact = text.filterNot { it.isWhitespace() }
+        if (compact.length < 16) return null
+        val candidate: String? = when {
+            compact.length >= 4 && compact.substring(0, 4) in setOf("2423", "2424", "2425", "2426") &&
+                isHex(compact) -> {
+                val hexText = hexDecode(compact)?.let { strictText(it, "UTF-8") }
+                val after = hexText?.substringAfter("**", "")?.takeIf { it.isNotEmpty() }
+                after?.let { base64Decode(it) }?.let { strictText(it, "UTF-8") }
+            }
+            isHex(compact) && compact.length >= 32 ->
+                hexDecode(compact)?.let { strictText(it, "UTF-8") }
+            isBase64(compact) && compact.length >= 40 ->
+                base64Decode(compact)?.let { strictText(it, "UTF-8") }
+            else -> null
+        } ?: return null
+        val clean = candidate.removePrefix("\uFEFF")
+        if (looksLikeConfig(clean)) return clean
+        return decodeText(clean, depth + 1)
+    }
+
+    fun looksLikeConfig(text: String): Boolean {
+        val t = text.trimStart().removePrefix("\uFEFF").trimStart()
+        if (t.isEmpty()) return false
+        if (t.startsWith("{") || t.startsWith("[") || t.startsWith("//") || t.startsWith("/*")) return true
+        if (t.startsWith("#EXTM3U", true) || t.startsWith("#EXTINF", true)) return true
+        if (t.startsWith("<")) return true // XML/HTML 由格式层再区分
+        if (t.contains("#genre#", true) || t.contains("class Spider")) return true
+        return t.lineSequence().take(50).any { line ->
+            val split = line.indexOfAny(charArrayOf(',', '，'))
+            split > 0 && line.substring(split + 1).trim().let {
+                it.startsWith("http://", true) || it.startsWith("https://", true)
+            }
+        }
+    }
+
+    /** 整串像 base64/hex 加密块（长、无结构字符）。普通 JS/py/直播 TXT 不会命中。 */
+    fun isEncodedBlob(text: String): Boolean {
+        val compact = text.filterNot { it.isWhitespace() }
+        if (compact.length < 100) return false
+        return isHex(compact) || isBase64(compact)
+    }
+
+    private fun isImage(bytes: ByteArray): Boolean = when {
+        bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() -> true // PNG
+        bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() &&
+            bytes[2] == 0xFF.toByte() -> true // JPEG
+        bytes.size >= 6 && String(bytes, 0, 6, Charsets.US_ASCII) in setOf("GIF87a", "GIF89a") -> true
+        bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> true
+        else -> false
+    }
+
+    private fun extractFromImage(bytes: ByteArray): String? {
+        // 先试图片结束标记之后（PNG IEND / JPEG EOI），再全局找配置标记
+        val ends = mutableListOf<Int>()
+        indexOf(bytes, byteArrayOf(0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82))
+            .takeIf { it >= 0 }?.let { ends += it + 8 }
+        lastIndexOf(bytes, byteArrayOf(0xFF.toByte(), 0xD9.toByte()))
+            .takeIf { it >= 0 }?.let { ends += it + 2 }
+        for (start in ends) tailText(bytes, start)?.let { return it }
+        return extractByMarkers(bytes)
+    }
+
+    private fun extractByMarkers(bytes: ByteArray): String? {
+        val markers = listOf("{\"", "[{", "#EXTM3U", "#EXTINF", "<?xml", "<rss")
+        val offsets = sortedSetOf<Int>()
+        for (marker in markers) {
+            var from = 0
+            repeat(8) {
+                val at = indexOf(bytes, marker.toByteArray(Charsets.US_ASCII), from)
+                if (at < 0) return@repeat
+                offsets += at; from = at + 1
+            }
+        }
+        for (start in offsets) tailText(bytes, start)?.let { return it }
+        return null
+    }
+
+    /** 从偏移处取尾随文本：严格 UTF-8（容忍尾部垃圾截断）或 base64/hex 封装。 */
+    private fun tailText(bytes: ByteArray, start: Int): String? {
+        if (start >= bytes.size) return null
+        val tail = bytes.copyOfRange(start, bytes.size)
+        val text = strictText(tail, "UTF-8") ?: run {
+            // 尾部可能再跟垃圾字节：逐步回退到最后一个 } 或换行
+            val end = maxOf(tail.lastIndexOf('}'.code.toByte()), tail.lastIndexOf('\n'.code.toByte()))
+            if (end <= 0) null else strictText(tail.copyOfRange(0, end + 1), "UTF-8")
+        } ?: return null
+        val clean = text.trim()
+        if (looksLikeConfig(clean)) return clean
+        return decodeText(clean)
+    }
+
+    private fun strictText(bytes: ByteArray, charset: String): String? = try {
+        Charset.forName(charset).newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (_: Exception) { null }
+
+    private fun printableRatio(text: String): Double {
+        if (text.isEmpty()) return 0.0
+        val printable = text.count { !it.isISOControl() || it == '\n' || it == '\r' || it == '\t' }
+        return printable.toDouble() / text.length
+    }
+
+    private fun isHex(value: String): Boolean =
+        value.length % 2 == 0 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+    private fun hexDecode(value: String): ByteArray? {
+        if (!isHex(value)) return null
+        return ByteArray(value.length / 2) { i ->
+            ((Character.digit(value[i * 2], 16) shl 4) or Character.digit(value[i * 2 + 1], 16)).toByte()
+        }
+    }
+
+    private fun isBase64(value: String): Boolean {
+        if (value.length % 4 == 1) return false
+        val body = value.trimEnd('=')
+        if (value.length - body.length > 2) return false
+        return body.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in "+/-_" }
+    }
+
+    /** 自带解码器：minSdk 24 无 java.util.Base64，且保持纯 JVM 可测。支持 URL-safe 与缺省填充。 */
+    private fun base64Decode(value: String): ByteArray? {
+        val compact = value.filterNot { it.isWhitespace() }.trimEnd('=')
+        if (!isBase64(compact) || compact.length % 4 == 1) return null
+        val out = java.io.ByteArrayOutputStream(compact.length * 3 / 4)
+        var buffer = 0; var bits = 0
+        for (c in compact) {
+            val digit = when (c) {
+                in 'A'..'Z' -> c - 'A'
+                in 'a'..'z' -> c - 'a' + 26
+                in '0'..'9' -> c - '0' + 52
+                '+', '-' -> 62
+                '/', '_' -> 63
+                else -> return null
+            }
+            buffer = (buffer shl 6) or digit; bits += 6
+            if (bits >= 8) { bits -= 8; out.write(buffer shr bits and 0xFF) }
+        }
+        return out.toByteArray()
+    }
+
+    private fun indexOf(bytes: ByteArray, needle: ByteArray, from: Int = 0): Int {
+        if (needle.isEmpty() || bytes.size < needle.size) return -1
+        outer@ for (i in from..bytes.size - needle.size) {
+            for (j in needle.indices) if (bytes[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
+    }
+
+    private fun lastIndexOf(bytes: ByteArray, needle: ByteArray): Int {
+        if (needle.isEmpty() || bytes.size < needle.size) return -1
+        outer@ for (i in bytes.size - needle.size downTo 0) {
+            for (j in needle.indices) if (bytes[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
+    }
+}

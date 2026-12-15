@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.AppGraph
@@ -32,7 +33,7 @@ import dev.yingzhou.app.ui.*
 fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {}, onOpenPush: () -> Unit = {},
     onOpenHistory: () -> Unit = {}, onOpenFavorites: () -> Unit = {},
-    onOpenCustom: () -> Unit = {}, reloadKey: Int = 0, vm: HomeViewModel = viewModel(),
+    onOpenCustom: () -> Unit = {}, onOpenLive: () -> Unit = {}, reloadKey: Int = 0, vm: HomeViewModel = viewModel(),
     previewLayout: HomeLayoutSpec? = null, previewFocus: String? = null) {
     val preview = previewLayout != null
     val home by vm.home.collectAsState()
@@ -44,6 +45,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val more by vm.loadingMore.collectAsState()
     val hasMore by vm.hasMore.collectAsState()
     val banners by vm.banners.collectAsState()
+    val sections by vm.sections.collectAsState()
     val pagingError by vm.pagingError.collectAsState()
     var showInterfaces by rememberSaveable { mutableStateOf(false) }
     var showSites by rememberSaveable { mutableStateOf(false) }
@@ -108,10 +110,29 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         modifier = Modifier.fillMaxSize().then(if (preview) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(start = d.n("pageInsetDp").dp, end = d.n("pageInsetDp").dp, bottom = 22.dp + LocalBottomBarClearance.current),
         horizontalArrangement = Arrangement.spacedBy(d.n("columnGapDp").dp), verticalArrangement = Arrangement.spacedBy(d.n("rowGapDp").dp)) {
+        // 映舟新骨架：站点胶囊 + 搜索圆钮浮于 Hero 之上；无 Hero 时独立成行。
+        if (!heroShown) item(key = "site-capsule-row", span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                HomeSiteCapsule(source, group, onClick = { showSites = true })
+                Spacer(Modifier.weight(1f))
+                HomeSearchCircle(onClick = onOpenSearch)
+            }
+        }
         if (heroShown)
             item(key = "persistent-hero", span = { GridItemSpan(maxLineSpan) }) {
-                if (banners.isNotEmpty()) HomePosterCarousel(banners, onOpenDetail, layout)
-                else Box(Modifier.fillMaxWidth().height(96.dp), Alignment.Center) { CircularProgressIndicator() }
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    if (banners.isNotEmpty()) {
+                        if (layout.heroStyle == "cinema") HomeCinemaHero(banners, layout, onOpenDetail)
+                        else HomePosterCarousel(banners, onOpenDetail, layout)
+                    } else Box(Modifier.fillMaxWidth().height(160.dp), Alignment.Center) { CircularProgressIndicator() }
+                    Row(Modifier.fillMaxWidth().align(Alignment.TopStart)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        HomeSiteCapsule(source, group, onClick = { showSites = true })
+                        Spacer(Modifier.weight(1f))
+                        HomeSearchCircle(onClick = onOpenSearch)
+                    }
+                }
             }
         item(key = "primary-categories", span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(d.n("tagGapDp").dp), contentPadding = PaddingValues(vertical = d.n("tagShadowDp").dp/2)) {
@@ -134,8 +155,29 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 filterVisible = filtersVisible, hasFilters = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty(),
                 onToggleFilter = { filtersVisible = !filtersVisible }, onSite = { showSites = true },
                 onInterface = { showInterfaces = true }, onSearch = onOpenSearch, onPush = onOpenPush,
-                onHistory = onOpenHistory, onFavorites = onOpenFavorites, onRefresh = { if (!preview) vm.refreshCurrent() })
+                onHistory = onOpenHistory, onFavorites = onOpenFavorites, onRefresh = { if (!preview) vm.refreshCurrent() }, onLive = onOpenLive,
+                showSource = false)
         }
+        // 板块横滑（仅首页模式）：按站点分类真实拉取，预览时用列表派生分组。
+        val rails = if (mode == HomeViewModel.Mode.HOME) {
+            sections.ifEmpty { if (preview) HomeRules.deriveSections(content) else emptyList() }
+        } else emptyList()
+        items(rails, key = { "rail:" + it.typeId + ":" + it.title },
+            span = { GridItemSpan(maxLineSpan) }) { section ->
+            HomeSectionRail(section, onOpenDetail,
+                onOpenAll = if (section.typeId.isNotBlank() && !preview) {
+                    { filtersVisible = true; vm.openCategory(section.typeId, section.title) }
+                } else null)
+        }
+        if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty())
+            item(key = "featured-header", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("为你精选", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+                    Text("${content.size} 部", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         val state = if (mode == HomeViewModel.Mode.CATEGORY) page else home
         when (state) {
             is LoadState.Idle, is LoadState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载片目…") }

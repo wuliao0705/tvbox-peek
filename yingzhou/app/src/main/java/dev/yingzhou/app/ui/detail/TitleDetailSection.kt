@@ -1,0 +1,572 @@
+package dev.yingzhou.app.ui.detail
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.recommendation.CastMember
+import dev.yingzhou.app.recommendation.CommentInfo
+import dev.yingzhou.app.recommendation.EnrichedTitleDetail
+import dev.yingzhou.app.recommendation.RatingInfo
+import dev.yingzhou.app.recommendation.StillImage
+import dev.yingzhou.app.recommendation.TitleDetailRepository
+import dev.yingzhou.app.recommendation.TitleDetailRules
+import dev.yingzhou.app.recommendation.TrailerInfo
+import dev.yingzhou.app.ui.appGlyph
+import java.util.Locale
+
+/**
+ * 豆瓣样式详情信息区：大图头图 + 海报标题 + 评分 + 简介 + 演员/剧照/预告/短评。
+ * 先用站点数据即时渲染，外部补齐（豆瓣/TMDB）到达后原地替换；失败静默保持站点数据。
+ * 颜色全部走 MaterialTheme，图标走 appGlyph；无数据的分区直接隐藏，不占位造假。
+ */
+@Composable
+internal fun rememberTitleDetail(vod: Vod, key: String): EnrichedTitleDetail {
+    val context = LocalContext.current.applicationContext
+    val repository = remember(context) { TitleDetailRepository(context) }
+    var detail by remember(key) { mutableStateOf(TitleDetailRules.merge(vod, null, null)) }
+    LaunchedEffect(key) {
+        // enrich 内部已吞掉全部网络/解析失败并降级为站点数据，不会打断播放。
+        detail = repository.enrich(vod)
+    }
+    return detail
+}
+
+/** 头图 + 海报 + 标题/元信息/评分。overlay 供独立详情页放返回/收藏按钮。 */
+@Composable
+internal fun TitleDetailHeader(
+    vod: Vod,
+    detail: EnrichedTitleDetail,
+    sourceName: String = "",
+    overlay: @Composable () -> Unit = {},
+) {
+    val surface = MaterialTheme.colorScheme.surface
+    Box(Modifier.fillMaxWidth()) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(204.dp)) {
+                when {
+                    detail.backdrop.isNotBlank() -> AsyncImage(
+                        detail.backdrop, "${vod.vodName}剧照大图",
+                        Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                    )
+                    detail.poster.isNotBlank() -> AsyncImage(
+                        detail.poster, null,
+                        // 无横版大图时海报放大模糊作氛围底（API<31 自动无模糊，仍有蒙层兜底）。
+                        Modifier.fillMaxSize().blur(28.dp),
+                        contentScale = ContentScale.Crop,
+                    )
+                    else -> Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                            )
+                        )
+                    )
+                }
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = .28f),
+                            .45f to Color.Transparent,
+                            1f to surface,
+                        )
+                    )
+                )
+                overlay()
+            }
+            Spacer(Modifier.height(52.dp))
+        }
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Box(
+                Modifier.width(94.dp).aspectRatio(.70f)
+                    .shadow(8.dp, RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    vod.vodName.take(2), style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (detail.poster.isNotBlank()) AsyncImage(
+                    detail.poster, "${vod.vodName}海报",
+                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                )
+            }
+            Column(
+                Modifier.weight(1f).padding(bottom = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    vod.vodName, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                val meta = listOf(
+                    detail.year, detail.area,
+                    detail.genres.joinToString(" / "), detail.duration, vod.vodLang,
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                if (meta.isNotBlank()) Text(
+                    meta, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (detail.directors.isNotEmpty()) Text(
+                    "导演：${detail.directors.joinToString(" / ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (vod.vodRemarks.isNotBlank()) Text(
+                    vod.vodRemarks, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (sourceName.isNotBlank()) Text(
+                    "当前源：$sourceName", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    if (detail.ratings.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            detail.ratings.forEach { rating -> RatingBlock(rating) }
+            if (detail.matchedSources.isNotEmpty()) Text(
+                "资料来源：${detail.matchedSources.joinToString(" / ")}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RatingBlock(rating: RatingInfo) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                String.format(Locale.ROOT, "%.1f", rating.score),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+            )
+            Column(Modifier.padding(bottom = 4.dp)) {
+                StarRow(rating.score / 2.0)
+                Text(
+                    rating.source + if (rating.count > 0) " · ${formatCount(rating.count)}人评" else "评分",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** 5 星制星级（分数/2），半星以四舍五入到整星呈现，避免自绘图标。 */
+@Composable
+internal fun StarRow(stars: Double, modifier: Modifier = Modifier) {
+    val filled = kotlin.math.round(stars).toInt().coerceIn(0, 5)
+    Row(modifier) {
+        repeat(5) { index ->
+            Text(
+                "★", style = MaterialTheme.typography.labelMedium,
+                color = if (index < filled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f),
+            )
+        }
+    }
+}
+
+private fun formatCount(count: Int): String = when {
+    count >= 10_000 -> String.format(Locale.ROOT, "%.1f万", count / 10_000.0)
+    else -> count.toString()
+}
+
+@Composable
+internal fun DetailSectionTitle(title: String, glyph: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (glyph != null) Icon(
+            appGlyph(glyph), contentDescription = null, Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** 站点简介常带 HTML 标签/实体，展示前清洗为纯文本（外部简介本就是纯文本）。 */
+internal fun plainOverview(raw: String): String = raw
+    .replace(Regex("(?i)<br\\s*/?>"), "\n")
+    .replace(Regex("(?i)</p\\s*>"), "\n")
+    .replace(Regex("<[^>]+>"), "")
+    .replace("&nbsp;", " ").replace("&amp;", "&")
+    .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+    .lines().map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
+
+@Composable
+internal fun DetailOverviewSection(rawOverview: String) {
+    val overview = remember(rawOverview) { plainOverview(rawOverview) }
+    if (overview.isBlank()) return
+    var expanded by remember(overview) { mutableStateOf(false) }
+    DetailSectionTitle("简介", "book")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(
+            overview.trim(), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (overview.length > 110) TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "收起" else "展开全部")
+            Icon(
+                appGlyph("expand"), contentDescription = null, Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DetailCastSection(cast: List<CastMember>) {
+    if (cast.isEmpty()) return
+    DetailSectionTitle("演员表", "user")
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        items(cast, key = { it.name + it.role }) { person ->
+            Column(
+                Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    Modifier.size(62.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        person.name.take(1), style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (person.photo.isNotBlank()) AsyncImage(
+                        person.photo, person.name, Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+                Text(
+                    person.name, style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (person.role.isNotBlank()) Text(
+                    person.role, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DetailStillsSection(stills: List<StillImage>) {
+    if (stills.isEmpty()) return
+    var viewing by remember(stills) { mutableIntStateOf(-1) }
+    DetailSectionTitle("剧照", "image")
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        itemsIndexed(stills) { index, still ->
+            AsyncImage(
+                still.thumb, still.caption.ifBlank { "剧照" },
+                Modifier.width(168.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { viewing = index },
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+    if (viewing in stills.indices) StillViewerDialog(stills, viewing, { viewing = it }) { viewing = -1 }
+}
+
+@Composable
+private fun StillViewerDialog(
+    stills: List<StillImage>, index: Int, onIndex: (Int) -> Unit, onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            val still = stills[index]
+            AsyncImage(
+                still.full, still.caption.ifBlank { "剧照大图" },
+                Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+            )
+            Row(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .background(Color.Black.copy(alpha = .45f)).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(appGlyph("close"), "关闭剧照", tint = Color.White)
+                }
+                Text(
+                    still.caption.ifBlank { "剧照" }, Modifier.weight(1f), color = Color.White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text("${index + 1} / ${stills.size}", color = Color.White.copy(alpha = .8f),
+                    style = MaterialTheme.typography.labelMedium)
+            }
+            if (index > 0) IconButton(
+                onClick = { onIndex(index - 1) },
+                modifier = Modifier.align(Alignment.CenterStart).padding(8.dp),
+            ) { Icon(appGlyph("left"), "上一张", tint = Color.White) }
+            if (index < stills.lastIndex) IconButton(
+                onClick = { onIndex(index + 1) },
+                modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp),
+            ) { Icon(appGlyph("next"), "下一张", tint = Color.White) }
+        }
+    }
+}
+
+@Composable
+internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
+    if (trailers.isEmpty()) return
+    val context = LocalContext.current
+    DetailSectionTitle("预告片", "play-circle")
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(trailers, key = { it.url }) { trailer ->
+            Column(
+                Modifier.width(196.dp).clickable {
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trailer.url))
+                        if (trailer.url.contains(".mp4")) intent.setDataAndType(Uri.parse(trailer.url), "video/*")
+                        context.startActivity(intent)
+                    }
+                },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (trailer.cover.isNotBlank()) AsyncImage(
+                        trailer.cover, trailer.title, Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Box(
+                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .28f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            appGlyph("play-circle"), "播放预告片", Modifier.size(40.dp),
+                            tint = Color.White,
+                        )
+                    }
+                    if (trailer.runtime.isNotBlank()) Text(
+                        trailer.runtime,
+                        Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                            .background(Color.Black.copy(alpha = .62f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = Color.White, style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Text(
+                    trailer.title, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (trailer.source.isNotBlank()) Text(
+                    "来源：${trailer.source}", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DetailCommentsSection(comments: List<CommentInfo>) {
+    if (comments.isEmpty()) return
+    DetailSectionTitle("短评", "danmaku")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        comments.forEachIndexed { index, comment ->
+            CommentRow(comment)
+            if (index < comments.lastIndex) HorizontalDivider(
+                Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+            )
+        }
+        Text(
+            "短评来自豆瓣公开数据",
+            Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CommentRow(comment: CommentInfo) {
+    var expanded by remember(comment.author, comment.text) { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(comment.author.take(1), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (comment.avatar.isNotBlank()) AsyncImage(
+                comment.avatar, comment.author, Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    comment.author, style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (comment.stars > 0) StarRow(comment.stars.toDouble())
+                if (comment.time.isNotBlank()) Text(
+                    comment.time, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                comment.text, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { expanded = !expanded },
+            )
+            if (comment.votes > 0) Text(
+                "${formatCount(comment.votes)} 人觉得有用",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** TMDB 相关推荐（只展示资料，不冒充站点可播条目）；站点推荐仍走播放页「推荐」页签。 */
+@Composable
+internal fun DetailRelatedSection(detail: EnrichedTitleDetail) {
+    if (detail.related.isEmpty()) return
+    DetailSectionTitle("相关推荐", "film")
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(detail.related, key = { it.key }) { title ->
+            Column(Modifier.width(104.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(.70f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(title.title.take(2), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (title.poster.isNotBlank()) AsyncImage(
+                        title.poster, title.title, Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+                Text(
+                    title.title, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                val meta = listOf(title.year, title.rating.takeIf { it.isNotBlank() }?.let { "★ $it" })
+                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+                if (meta.isNotBlank()) Text(
+                    meta, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** 简介之后的全部资料分区（演员/剧照/预告/短评/相关推荐），播放页与独立详情页共用。 */
+@Composable
+internal fun TitleDetailSections(detail: EnrichedTitleDetail) {
+    DetailOverviewSection(detail.overview)
+    DetailCastSection(detail.cast)
+    DetailStillsSection(detail.stills)
+    DetailTrailersSection(detail.trailers)
+    DetailCommentsSection(detail.comments)
+    DetailRelatedSection(detail)
+    Spacer(Modifier.height(24.dp))
+}

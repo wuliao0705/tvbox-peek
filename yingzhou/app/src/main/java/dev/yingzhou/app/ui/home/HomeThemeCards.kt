@@ -58,10 +58,14 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
             Box(Modifier.fillMaxWidth().aspectRatio(if (spec.cardStyle == "landscape") 16f / 9f else 2f / 3f)
                 .clip(shape).then(outline)) {
                 HomeCardImage(vod, Modifier.fillMaxSize())
-                if (remark.isNotBlank()) Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                val badges = HomeRules.posterBadges(vod, limit = 2)
+                val strip = (badges + listOf(remark).filter { it.isNotBlank() && it !in badges })
+                    .joinToString("  ")
+                if (strip.isNotBlank()) Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
                     .background(Brush.verticalGradient(0f to Color.Transparent, .33f to Color.Black.copy(alpha = .60f), 1f to Color.Black.copy(alpha = .76f)))
                     .padding(start = 6.dp, end = 6.dp, top = 15.dp, bottom = 5.dp)) {
-                    Text(remark, color = Color.White, style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow.None),
+                    Text(strip, color = Color.White, style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow.None),
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

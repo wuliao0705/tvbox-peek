@@ -8,8 +8,8 @@ import org.json.JSONObject
 data class HomeLayoutSpec(
     val schemaVersion: Int = 2,
     val id: String = "layered-default",
-    val heroStyle: String = "portrait",
-    val heroHeightDp: Int = 224,
+    val heroStyle: String = "cinema",
+    val heroHeightDp: Int = 400,
     val accentRole: String = "primary",
     val filterStyle: String = "compact",
     val cardStyle: String = "posterGrid",
@@ -35,7 +35,7 @@ data class HomeLayoutSpec(
             .takeIf { it in HomeThemeOptions.filters.map { o -> o.value } } ?: "compact",
         cardStyle = when (cardStyle) { "poster" -> "posterGrid"; else -> cardStyle }
             .takeIf { it in HomeThemeOptions.cards.map { o -> o.value } } ?: "posterGrid",
-        heroHeightDp = heroHeightDp.coerceIn(140, 360), gridColumns = gridColumns.coerceIn(2, 4),
+        heroHeightDp = heroHeightDp.coerceIn(140, 460), gridColumns = gridColumns.coerceIn(2, 4),
         radiusDp = radiusDp.coerceIn(8, 20),
         tone = tone.takeIf { it in HomeThemeOptions.tones.map { o -> o.value } } ?: "inherit",
         fontScale = if (fontScale.isFinite()) fontScale.coerceIn(.9f, 1.1f) else 1f,
@@ -73,7 +73,8 @@ data class HomeThemeOption(val value: String, val label: String)
 data class HomeThemePreset(val id: String, val title: String, val description: String, val layout: HomeLayoutSpec)
 
 object HomeThemeOptions {
-    val heroes = listOf(HomeThemeOption("none", "无轮播"), HomeThemeOption("banner", "单张大图"),
+    val heroes = listOf(HomeThemeOption("none", "无轮播"), HomeThemeOption("cinema", "影院大图"),
+        HomeThemeOption("banner", "单张大图"),
         HomeThemeOption("stacked", "三张叠层"), HomeThemeOption("portrait", "竖版叠层"), HomeThemeOption("flat", "平铺横滑"),
         HomeThemeOption("split", "图文并排"), HomeThemeOption("immersive", "沉浸通栏"), HomeThemeOption("deck", "倾斜叠层"))
     val cards = listOf(HomeThemeOption("posterGrid", "海报网格"), HomeThemeOption("landscape", "横向卡片"), HomeThemeOption("list", "信息列表"),

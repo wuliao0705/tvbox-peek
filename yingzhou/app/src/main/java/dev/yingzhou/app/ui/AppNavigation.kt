@@ -23,6 +23,10 @@ import dev.yingzhou.app.ui.settings.*
 import dev.yingzhou.app.ui.push.PushPlaySheet
 import dev.yingzhou.app.ui.appearance.*
 import dev.yingzhou.app.ui.reader.ReadingWorkspaceScreen
+import dev.yingzhou.app.ui.live.LiveScreen
+import dev.yingzhou.app.ui.telegram.TelegramScreen
+import dev.yingzhou.app.ui.player.RecommendationSnapshot
+import dev.yingzhou.app.ui.player.SourceSearchResult
 import dev.yingzhou.app.ui.reader.ReadingHubViewModel
 import dev.yingzhou.app.ui.player.SearchPlaybackTarget
 import kotlinx.coroutines.launch
@@ -30,19 +34,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import dev.yingzhou.app.reader.ReadingSourceClassifier
 
-private enum class RootTab { HOME, RECOMMEND, DRAMA, READING, SETTINGS;
+private enum class RootTab(val key: String) {
+    HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), READING("reading"), SETTINGS("settings");
     val hasRootBar get() = this == HOME || this == RECOMMEND || this == SETTINGS
 }
 private sealed interface UiRoute {
     data class Player(val id: String, val group: Int = -1, val episode: Int = -1) : UiRoute
     data class Interfaces(val urlDraft: String? = null) : UiRoute
     data object Custom : UiRoute
+    data object Live : UiRoute
     data object Search : UiRoute
     data object SearchResults : UiRoute
     data object Logs : UiRoute
     data object Appearance : UiRoute
     data object HomeTheme : UiRoute
     data object PlaybackSettings : UiRoute
+    data object CloudPan : UiRoute
+    data object Telegram : UiRoute
+    data object Plugins : UiRoute
+    data object ThemeMaker : UiRoute
+    data object Blocks : UiRoute
     data class Library(val tab: LibraryTab) : UiRoute
 }
 
@@ -68,6 +79,12 @@ fun RefinedNavHost() {
     val local = AppGraph.content.local
     val localState by local.state.collectAsState()
     val navigationStyle = LocalThemeNavigation.current
+    val appearance by remember(context) { AppearanceStore.get(context) }.state.collectAsState()
+    val hiddenNav = appearance.hiddenNav
+    // 正在看的根页被隐藏时回到首页，避免无入口的孤岛页面。
+    LaunchedEffect(hiddenNav) {
+        if (route == null && tab.key !in NavTabs.visible(hiddenNav)) tab = RootTab.HOME
+    }
     val push: (UiRoute) -> Unit = { next ->
         if (next == UiRoute.Search && route != UiRoute.Search && route != UiRoute.SearchResults) searchVm.beginSession()
         if (next is UiRoute.Interfaces || next is UiRoute.Custom) {
@@ -91,7 +108,11 @@ fun RefinedNavHost() {
     val openRecorded: (String, String, Boolean) -> Unit = { sourceId, vodId, resume ->
         scope.launch {
             try {
-                if (sourceId.startsWith("push:")) {
+                if (sourceId.startsWith("tg:")) {
+                    val history = AppGraph.library.findHistory(sourceId, vodId)
+                    dev.yingzhou.app.telegram.TgPlayback.restore(context, sourceId, vodId,
+                        if (resume) history?.positionMs ?: 0 else 0)
+                } else if (sourceId.startsWith("push:")) {
                     val history = AppGraph.library.findHistory(sourceId, vodId)
                     PushPlayback.restore(context, sourceId, if (resume) history?.positionMs ?: 0 else 0)
                 } else {
@@ -128,7 +149,7 @@ fun RefinedNavHost() {
                         onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
                         onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
                         onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
-                        onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm)
+                        onOpenCustom = { push(UiRoute.Custom) }, onOpenLive = { push(UiRoute.Live) }, reloadKey = reload, vm = homeVm)
                 }
                 if (route == null && tab == RootTab.RECOMMEND) holder.SaveableStateProvider("recommend") {
                     dev.yingzhou.app.ui.recommend.RecommendScreen(onPlay = { result ->
@@ -147,7 +168,10 @@ fun RefinedNavHost() {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
                         onAppearance = { push(UiRoute.Appearance) }, onLogs = { push(UiRoute.Logs) },
-                        onHomeTheme = { push(UiRoute.HomeTheme) })
+                        onHomeTheme = { push(UiRoute.HomeTheme) }, onLive = { push(UiRoute.Live) },
+                        onCloudPan = { push(UiRoute.CloudPan) },
+                        onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
+                        onThemeMaker = { push(UiRoute.ThemeMaker) }, onBlocks = { push(UiRoute.Blocks) })
                 }
                 route?.let { current -> key(current) {
                     DestinationScope {
@@ -176,6 +200,13 @@ fun RefinedNavHost() {
                                         route = null; stack = emptyList()
                                     }
                                 })
+                                UiRoute.Live -> LiveScreen(onBack = pop,
+                                    onManageInterfaces = { push(UiRoute.Interfaces()) },
+                                    onPlay = { site, vod ->
+                                        SearchPlaybackTarget.offer(SourceSearchResult(vod,
+                                            RecommendationSnapshot(site.id, "", site.extend, "LIVE", site)))
+                                        push(UiRoute.Player(vod.vodId))
+                                    })
                                 UiRoute.Search -> SearchScreen(onBack = pop, vm = searchVm,
                                     onOpenSourceResult = { result -> push(UiRoute.Player(result.vod.vodId)) },
                                     onStartResults = { push(UiRoute.SearchResults) })
@@ -185,6 +216,11 @@ fun RefinedNavHost() {
                                 UiRoute.Appearance -> AppearanceCenter(pop, homeVm)
                                 UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm)
                                 UiRoute.PlaybackSettings -> PlaybackPreferencesScreen(pop)
+                                UiRoute.CloudPan -> dev.yingzhou.app.ui.settings.CloudPanScreen(pop)
+                                UiRoute.Telegram -> TelegramScreen(pop)
+                                UiRoute.Plugins -> PluginManagerScreen(pop)
+                                UiRoute.ThemeMaker -> ThemeMakerScreen(pop)
+                                UiRoute.Blocks -> BlocksHubScreen(pop)
                                 is UiRoute.Library -> LibraryScreen(current.tab,
                                     { source, id -> openRecorded(source, id, false) },
                                     { source, id -> openRecorded(source, id, true) }, { push(UiRoute.Interfaces()) })
@@ -194,10 +230,15 @@ fun RefinedNavHost() {
                 } }
             }
         }
-        if (route == null && tab.hasRootBar) GlassBottomBar(tab.ordinal, { index ->
-            if (tab == RootTab.SETTINGS && index == 0) reload++
-            tab = RootTab.entries[index]
-        }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(), navigationStyle, rootFive = true)
+        if (route == null && tab.hasRootBar) {
+            val visibleKeys = NavTabs.visible(hiddenNav)
+            GlassBottomBar(visibleKeys.indexOf(tab.key).coerceAtLeast(0), { index ->
+                val next = RootTab.entries.first { it.key == visibleKeys[index] }
+                if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
+                tab = next
+            }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),
+                navigationStyle, rootFive = true, hiddenRoot = hiddenNav)
+        }
         }
         }
         }

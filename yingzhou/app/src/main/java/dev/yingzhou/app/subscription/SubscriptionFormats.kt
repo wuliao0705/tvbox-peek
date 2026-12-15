@@ -8,13 +8,25 @@ import java.net.URI
 /** Pure import adapter. Never fetches a URL or executes a source while recognizing it. */
 internal object SubscriptionFormats {
     fun normalize(origin: String, text: String): JSONObject {
-        val trimmed = text.trimStart().removePrefix("\uFEFF").trim()
+        // 猫源 nodejs 地址直接导入：给明确诊断与替代，而不是当未知格式报错
+        if (SubscriptionParser.isCatSourceUrl(origin))
+            throw SubscriptionFailure("格式", "CAT_NODEJS", SubscriptionParser.CAT_SOURCE_MESSAGE)
+        // 文本层封装（文件导入/已下载文本）：base64/hex/242x 先解开，解不开明确诊断
+        val unwrapped = SubscriptionCodec.unwrap(text)
+        val trimmed = unwrapped.trimStart().removePrefix("\uFEFF").trim()
         require(trimmed.isNotEmpty()) { "配置正文为空" }
+        if (trimmed.matches(Regex("[0-9a-fA-F]{32}")) && origin.contains("md5", true))
+            throw SubscriptionFailure("格式", "CAT_NODEJS", SubscriptionParser.CAT_SOURCE_MESSAGE)
         require(!trimmed.startsWith("<!doctype html", true) && !trimmed.startsWith("<html", true)) { "返回的是HTML网页" }
         val clean = if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith("//") || trimmed.startsWith("/*"))
             SubscriptionDocument.clean(trimmed) else trimmed
         val value = if (clean.startsWith("{") || clean.startsWith("[")) JSONTokener(clean).nextValue() else null
         var invalid = 0
+        val reasons = mutableListOf<String>()
+        fun note(error: Exception) {
+            if (reasons.size < 5) SubscriptionParser.isolationReason(error)
+                ?.let { if (it !in reasons) reasons += it }
+        }
         val root = when (value) {
             is JSONArray -> arrayDocument(value)
             is JSONObject -> {
@@ -51,7 +63,7 @@ internal object SubscriptionFormats {
                     val uri = URI(url)
                     require(uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank())
                     SubscriptionLine(item.optString("name").ifBlank { "线路${i + 1}" }, url)
-                } catch (_: Exception) { invalid++; null }
+                } catch (e: Exception) { invalid++; note(e); null }
             }
             require(lines.isNotEmpty()) { "多线路配置没有有效HTTP(S)线路" }
             throw SubscriptionLineSelection(lines, invalid, origin)
@@ -81,18 +93,44 @@ internal object SubscriptionFormats {
                                 channel.opt("url")?.let { put(it) }
                             }
                             if (urls.length() == 0) invalid++
+                            val channelGroup = channel.optString("group").ifBlank {
+                                channel.optString("group-title") }.ifBlank { live.optString("name") }
+                            val channelLogo = channel.optString("logo").ifBlank {
+                                channel.optString("pic") }.ifBlank { channel.optString("tvg-logo") }
+                            val channelHeaders = SubscriptionParser.headers(channel.opt("headers")) +
+                                SubscriptionParser.headers(channel.opt("header")) +
+                                listOf("User-Agent" to channel.optString("ua").ifBlank { channel.optString("userAgent") },
+                                    "Referer" to channel.optString("referer").ifBlank { channel.optString("referrer") })
+                                    .filter { it.second.isNotBlank() }.toMap()
                             for (k in 0 until minOf(urls.length(), 20000)) {
                                 try {
                                     val raw = (urls.opt(k) as? String)?.trim().orEmpty()
                                     require(raw.isNotBlank())
-                                    val url = SubscriptionParser.resolve(origin, raw)
+                                    // 管道参数 |User-Agent=..|Referer=.. 原样保留给播放层解析
+                                    val pipe = raw.substringAfter('|', "")
+                                    val url = SubscriptionParser.resolve(origin, raw.substringBefore('|'))
                                     val uri = URI(url)
                                     require(uri.scheme == "file" || (uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank()))
                                     val title = display(channel.optString("name").ifBlank { "频道${j + 1}" })
-                                    playlist.append("#EXTINF:-1 group-title=\"").append(attribute(live.optString("name")))
-                                        .append("\",").append(title).append('\n').append(url).append('\n')
+                                    playlist.append("#EXTINF:-1 group-title=\"").append(attribute(channelGroup)).append("\"")
+                                    if (channelLogo.isNotBlank()) playlist.append(" tvg-logo=\"")
+                                        .append(attribute(SubscriptionParser.resolve(origin, channelLogo))).append("\"")
+                                    playlist.append(',').append(title).append('\n')
+                                    channelHeaders.forEach { (key, value) ->
+                                        val option = when (key.lowercase()) {
+                                            "user-agent" -> "http-user-agent"
+                                            "referer", "referrer" -> "http-referrer"
+                                            else -> null
+                                        }
+                                        if (option != null && '\n' !in value && '\r' !in value)
+                                            playlist.append("#EXTVLCOPT:").append(option).append('=')
+                                                .append(value).append('\n')
+                                    }
+                                    playlist.append(url)
+                                    if (pipe.isNotBlank()) playlist.append('|').append(pipe)
+                                    playlist.append('\n')
                                     count++
-                                } catch (_: Exception) { invalid++ }
+                                } catch (e: Exception) { invalid++; note(e) }
                             }
                         }
                         require(count > 0) { "直播频道为空" }
@@ -103,7 +141,7 @@ internal object SubscriptionFormats {
                         site.put("api", raw).put("yzLiveFormat", if (raw.substringBefore('?').endsWith(".txt", true)) "txt" else "m3u")
                     }
                     entries.put(site)
-                } catch (_: Exception) { invalid++ }
+                } catch (e: Exception) { invalid++; note(e) }
             }
         }
         if (entries.length() == 0 && !root.has("sites") && !root.has("lives")) {
@@ -115,7 +153,8 @@ internal object SubscriptionFormats {
                 val split = line.indexOfAny(charArrayOf(',', '，'))
                 split > 0 && line.substring(split + 1).trim().let { it.equals("#genre#", true) || it.startsWith("http://", true) || it.startsWith("https://", true) }
             }
-            val path = URI(origin).path.orEmpty().lowercase()
+            val path = runCatching { URI(SubscriptionUrls.normalize(origin) ?: origin).path }
+                .getOrNull().orEmpty().lowercase()
             val site = when {
                 m3u || txt -> {
                     validatePlaylist(origin, clean)
@@ -130,7 +169,8 @@ internal object SubscriptionFormats {
             }
             entries.put(site)
         }
-        return root.put("sites", entries).put("yzInvalidCount", invalid).put("yzNormalized", true)
+        return root.put("sites", entries).put("yzInvalidCount", invalid)
+            .put("yzInvalidReasons", JSONArray(reasons.take(5))).put("yzNormalized", true)
     }
 
     /** Prevent importing an empty list or silently losing relative file channels. */

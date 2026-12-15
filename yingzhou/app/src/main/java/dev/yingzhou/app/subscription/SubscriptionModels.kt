@@ -5,8 +5,19 @@ import org.json.JSONObject
 import java.net.URI
 import java.security.MessageDigest
 
-/** Recognition is independent of runtime support. Never route type=3 to CMS. */
-enum class AdapterKind { CMS_JSON, CMS_XML, REMOTE_PYTHON, CATVOD, T4, JAVASCRIPT, LIVE_M3U, LIVE_TXT, UNKNOWN }
+/** Recognition is independent of runtime support. Never route type=3 to CMS.
+ * supportNote is the user-facing explanation UI can show next to a site. */
+enum class AdapterKind(val supportNote: String) {
+    CMS_JSON("CMS JSON 接口，可直接使用"),
+    CMS_XML("CMS XML（type=0）接口，可直接使用"),
+    REMOTE_PYTHON("Python 源，可直接使用"),
+    CATVOD("安卓 JAR 源（csp_），可直接使用"),
+    T4("T4 接口，可直接使用"),
+    JAVASCRIPT("drpy/JS 源暂不支持：本机没有 JS 源运行器，请换用同一接口的安卓（JAR/Python/CMS）版本"),
+    LIVE_M3U("直播 M3U，可直接使用"),
+    LIVE_TXT("直播 TXT，可直接使用"),
+    UNKNOWN("未能识别的站点类型，暂不支持，请确认接口为 TVBox/CMS/直播格式"),
+}
 
 data class SubscriptionSite(
     val id: String, val groupId: String, val key: String, val name: String,
@@ -21,7 +32,15 @@ data class SubscriptionSite(
             SubscriptionParser.resolve(resourceBaseUrl, value) else value
     }
     val extend: String get() = when (val value = ext) { null -> ""; is String -> value; else -> value.toString() }
-    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN, AdapterKind.CMS_XML)
+    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN)
+    /** Specific unsupported reason for UI; empty when runnable. */
+    val unsupportedReason: String get() = when {
+        runtimeSupported -> ""
+        SubscriptionParser.isCatSourceUrl(api) -> SubscriptionParser.CAT_SOURCE_MESSAGE
+        kind == AdapterKind.JAVASCRIPT && api.contains("drpy", true) ->
+            "drpy JS 源暂不支持：本机没有 JS 源运行器，请换用同一接口的安卓（JAR/Python/CMS）版本"
+        else -> kind.supportNote
+    }
 }
 data class SubscriptionConfig(val id: String, val url: String, val label: String,
     val updatedAt: Long, val sites: List<SubscriptionSite>, val raw: JSONObject,
@@ -29,8 +48,15 @@ data class SubscriptionConfig(val id: String, val url: String, val label: String
     val runnableCount: Int get() = sites.count { it.runtimeSupported }
     val unsupportedCount: Int get() = sites.size - runnableCount
     val invalidCount: Int get() = raw.optInt("yzInvalidCount", 0)
+    /** First isolation reasons recorded at parse time (sanitized, no URLs). */
+    val invalidReasons: List<String> get() {
+        val array = raw.optJSONArray("yzInvalidReasons") ?: return emptyList()
+        return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+    }
     val importSummary: String get() = "可运行 $runnableCount · 已识别未支持 $unsupportedCount" +
-        if (invalidCount > 0) " · 无效已隔离 $invalidCount" else ""
+        (if (invalidCount > 0) " · 无效已隔离 $invalidCount" else "") +
+        invalidReasons.take(3).takeIf { it.isNotEmpty() }
+            ?.joinToString("；", prefix = "（隔离原因：", postfix = "）").orEmpty()
 }
 
 data class SubscriptionLine(val name: String, val url: String)
@@ -44,7 +70,7 @@ class SubscriptionLineSelection(val lines: List<SubscriptionLine>, val invalidCo
     companion object {
         /** URL fragments and default ports must not turn a loop into a fresh line. */
         fun identity(url: String): String = runCatching {
-            val uri = URI(url).normalize()
+            val uri = URI(SubscriptionUrls.normalize(url) ?: url).normalize()
             val scheme = uri.scheme.orEmpty().lowercase()
             val port = uri.port.takeUnless { (scheme == "https" && it == 443) || (scheme == "http" && it == 80) } ?: -1
             URI(scheme, uri.userInfo, uri.host?.lowercase(), port, uri.path.ifBlank { "/" }, uri.query, null).toString()
@@ -69,12 +95,33 @@ object SubscriptionParser {
     fun hash(value: String): String = digest(value.toByteArray())
     fun digest(bytes: ByteArray, algorithm: String = "SHA-256"): String =
         MessageDigest.getInstance(algorithm).digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+    const val CAT_SOURCE_MESSAGE =
+        "这是猫源（CatVod Node.js）接口，映舟暂不支持 nodejs 源；请改用同一服务的安卓接口地址（TVBox JSON/JAR 版）导入"
+
+    /** 猫源 nodejs 的 spider/接口地址以 index.js.md5（或 index.js）结尾。 */
+    fun isCatSourceUrl(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return path.endsWith("index.js.md5") || path.endsWith("/index.js")
+    }
+
     fun resolve(base: String, value: String): String {
         if (value.isBlank()) return value
+        val trimmed = value.trim()
+        // Absolute or protocol-relative: normalize directly so IDN hosts become
+        // punycode instead of percent-encoded bytes in the authority.
+        SubscriptionUrls.normalize(trimmed)?.let { return it }
+        if (trimmed.startsWith("//")) {
+            val scheme = base.substringBefore("://", "https")
+            SubscriptionUrls.normalize("$scheme:$trimmed")?.let { return it }
+        }
+        // Chinese paths: encode first, URI rejects them raw.
+        val encoded = SubscriptionUrls.encodeLoose(trimmed)
+        val origin = SubscriptionUrls.normalize(base) ?: SubscriptionUrls.encodeLoose(base)
         // java.net.URI differs from urljoin for query-only references.
-        val origin = URI(base)
-        return if (value.startsWith("?")) base.substringBefore('#').substringBefore('?') + value
-        else origin.resolve(value).normalize().toString()
+        val resolved = if (encoded.startsWith("?"))
+            origin.substringBefore('#').substringBefore('?') + encoded
+        else runCatching { URI(origin).resolve(encoded).normalize().toString() }.getOrDefault(encoded)
+        return SubscriptionUrls.normalize(resolved) ?: resolved
     }
     fun headers(value: Any?): Map<String, String> {
         val obj = when (value) { is JSONObject -> value; is String -> runCatching { JSONObject(value) }.getOrNull(); else -> null } ?: return emptyMap()
@@ -83,7 +130,9 @@ object SubscriptionParser {
         }
     }
     fun scopedHeaders(from: String, to: String, headers: Map<String, String>): Map<String, String> {
-        val a = URI(from); val b = URI(to)
+        val a = runCatching { URI(SubscriptionUrls.normalize(from) ?: from) }.getOrNull() ?: return headers
+        val b = runCatching { URI(SubscriptionUrls.normalize(to) ?: to) }.getOrNull()
+            ?: return headers.filterKeys { it.lowercase() !in setOf("authorization", "cookie", "proxy-authorization") }
         fun port(u: URI) = if (u.port >= 0) u.port else if (u.scheme == "https") 443 else 80
         return if (a.scheme == b.scheme && a.host.equals(b.host, true) && port(a) == port(b)) headers
         else headers.filterKeys { it.lowercase() !in setOf("authorization", "cookie", "proxy-authorization") }
@@ -92,6 +141,7 @@ object SubscriptionParser {
         val path = api.substringBefore('?').substringBefore(';').lowercase()
         return when {
             path.endsWith(".py") -> AdapterKind.REMOTE_PYTHON
+            isCatSourceUrl(api) -> AdapterKind.JAVASCRIPT
             path.endsWith(".js") || api.contains("drpy", true) -> AdapterKind.JAVASCRIPT
             path.endsWith(".m3u") || path.endsWith(".m3u8") -> AdapterKind.LIVE_M3U
             path.endsWith(".txt") -> AdapterKind.LIVE_TXT
@@ -111,6 +161,10 @@ object SubscriptionParser {
         require(entries.length() in 1..5000) { "订阅站点数须为1至5000" }
         val seen = mutableSetOf<String>()
         var invalid = root.optInt("yzInvalidCount", 0)
+        val reasons = mutableListOf<String>()
+        root.optJSONArray("yzInvalidReasons")?.let { saved ->
+            for (i in 0 until saved.length()) saved.optString(i).takeIf { it.isNotBlank() }?.let { reasons += it }
+        }
         val accepted = JSONArray()
         val sites = (0 until entries.length()).mapNotNull { index ->
             try {
@@ -136,10 +190,22 @@ object SubscriptionParser {
                 SubscriptionSite("sub:$group:${hash(uniqueKey).take(20)}", group, uniqueKey,
                     site.optString("name").ifBlank { key }, kind, api, jar,
                     globalHeaders + headers(site.opt("headers")) + headers(site.opt("header")), site, url)
-            } catch (_: Exception) { invalid++; null }
+            } catch (e: Exception) {
+                invalid++
+                if (reasons.size < 5) isolationReason(e)?.let { if (it !in reasons) reasons += it }
+                null
+            }
         }
         require(sites.isNotEmpty()) { "未找到有效站点，原配置不会替换" }
         root.put("sites", accepted).put("yzInvalidCount", invalid)
-        return SubscriptionConfig(group, url, label.ifBlank { URI(url).host.orEmpty().ifBlank { "导入接口" } }, stamp, sites, root)
+            .put("yzInvalidReasons", JSONArray(reasons.take(5)))
+        return SubscriptionConfig(group, url, label.ifBlank { runCatching { URI(SubscriptionUrls.normalize(url) ?: url).host }.getOrNull().orEmpty().ifBlank { "导入接口" } }, stamp, sites, root)
+    }
+
+    /** Sanitized one-line isolation reason: no URLs, bounded length. */
+    fun isolationReason(error: Exception): String? {
+        val message = error.message?.replace(Regex("https?://\\S+"), "地址")
+            ?.replace(Regex("[\\r\\n]+"), " ")?.trim()?.take(60)
+        return message?.takeIf { it.isNotBlank() }
     }
 }

@@ -61,7 +61,8 @@ class SubscriptionRepository(private val context: Context, private val settings:
         ?: "local"
     fun select(id: String) = synchronized(guard) {
         val child = site(id) ?: throw YingzhouException("站点已不存在，请更新接口")
-        if (!child.runtimeSupported) throw YingzhouException("此站点已识别，运行适配尚未支持")
+        if (!child.runtimeSupported) throw YingzhouException(
+            child.unsupportedReason.ifBlank { "此站点已识别，运行适配尚未支持" })
         val s = _state.value
         publish(s.copy(selectedConfigId = child.groupId, selectedSiteId = id,
             lastChildren = s.lastChildren + (child.groupId to id), revision = s.revision + 1))
@@ -133,12 +134,10 @@ class SubscriptionRepository(private val context: Context, private val settings:
             throw SubscriptionFailure("文件", "INVALID_TARGET", "只能替换已有文件配置")
         val origin = old?.url ?: "file:///subscriptions/${java.util.UUID.randomUUID()}/config.json"
         // Replacing a file must retain its original resource origin unless explicitly changed.
-        val base = baseUrl.trim().ifBlank { old?.baseUrl ?: origin }
-        if (base != origin) {
-            val uri = runCatching { java.net.URI(base) }.getOrNull()
-            if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank())
-                throw SubscriptionFailure("地址", "INVALID_URL", "资源基址须为完整HTTP(S)地址")
-        }
+        val rawBase = baseUrl.trim().ifBlank { old?.baseUrl ?: origin }
+        val base = if (rawBase == origin) origin else SubscriptionUrls.normalize(rawBase)
+            ?.takeIf { SubscriptionUrls.isHttp(it) }
+            ?: throw SubscriptionFailure("地址", "INVALID_URL", "资源基址须为完整HTTP(S)地址")
         return editDocument(id, label, origin, SubscriptionDownload(bytes, base))
     }
     suspend fun edit(id: String, label: String, url: String): SubscriptionConfig = editDocument(id, label, url, null)
@@ -147,11 +146,14 @@ class SubscriptionRepository(private val context: Context, private val settings:
         return withContext(Dispatchers.IO) { mutex.withLock {
             var stage = "地址"
             try {
-                val target = url.trim()
-                val uri = runCatching { java.net.URI(target) }.getOrNull()
-                if (document == null && (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()))
-                    throw SubscriptionFailure(stage, "INVALID_URL", "地址须为完整的HTTP(S)链接，请检查空格与拼写")
-                if (all().any { it.id != id && it.url == target })
+                // 中文域名/中文路径先规范化（punycode+百分号编码）再校验与下载
+                val target = if (document == null) SubscriptionUrls.normalize(url.trim())
+                    ?.takeIf { SubscriptionUrls.isHttp(it) }
+                    ?: throw SubscriptionFailure(stage, "INVALID_URL", "地址须为完整的HTTP(S)链接，请检查空格与拼写")
+                else url.trim()
+                if (document == null && SubscriptionParser.isCatSourceUrl(target))
+                    throw SubscriptionFailure("格式", "CAT_NODEJS", SubscriptionParser.CAT_SOURCE_MESSAGE)
+                if (all().any { it.id != id && (SubscriptionUrls.normalize(it.url) ?: it.url) == target })
                     throw SubscriptionFailure("重复", "DUPLICATE", "该地址已存在，请编辑或更新已有接口")
                 val name = checkedLabel(label)
                 stage = "下载"

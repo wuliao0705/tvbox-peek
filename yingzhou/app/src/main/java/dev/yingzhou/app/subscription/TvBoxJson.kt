@@ -9,17 +9,51 @@ object TvBoxJson {
     private fun JSONObject.firstString(vararg keys: String) = keys.firstNotNullOfOrNull { key ->
         optString(key).trim().takeUnless { it.isBlank() || it == "null" }
     }.orEmpty()
+    /**
+     * Book/video rows with structure-mismatch salvage: when the canonical
+     * "list" array is absent, look in the containers other source families
+     * use (data/books/items/result, or a keyed object) and accept the common
+     * field aliases. Canonical payloads parse exactly as before.
+     */
+    private fun rows(data: JSONObject): JSONArray? {
+        data.optJSONArray("list")?.let { return it }
+        for (key in listOf("data", "books", "items", "result", "results", "rows")) {
+            data.optJSONArray(key)?.let { return it }
+            data.optJSONObject(key)?.let { nested ->
+                rows(nested)?.let { return it }
+                // Keyed-object shape: {"id1": {...}, "id2": {...}}.
+                val values = JSONArray()
+                nested.keys().forEach { name -> nested.optJSONObject(name)?.let { values.put(it) } }
+                if (values.length() > 0) return values
+            }
+        }
+        return null
+    }
     fun list(data: JSONObject, normalize: (String) -> String = { it }): List<Vod> {
-        val arr = data.optJSONArray("list") ?: return emptyList()
+        val arr = rows(data) ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { o ->
-            Vod(o.optString("vod_id"), o.optString("vod_name"), normalize(o.optString("vod_pic")), o.optString("vod_remarks"),
-                o.optString("vod_year"), o.optString("vod_area"), o.optString("type_name"), o.optString("vod_content"),
+            Vod(o.firstString("vod_id", "bookUrl", "book_url", "url", "id", "href"),
+                o.firstString("vod_name", "name", "bookName", "book_name", "title"),
+                normalize(o.firstString("vod_pic", "coverUrl", "cover_url", "cover", "pic", "image")),
+                o.firstString("vod_remarks", "remarks", "status"),
+                o.optString("vod_year"), o.optString("vod_area"),
+                o.firstString("type_name", "kind", "category", "genre"),
+                o.firstString("vod_content", "intro", "description", "desc", "summary"),
                 o.optString("vod_play_from"), o.optString("vod_play_url"),
                 o.optString("contentType", o.optString("content_type", o.optString("vod_type"))),
                 o.firstString("vod_author", "author", "book_author", "vod_actor", "vod_director"),
                 o.firstString("vod_latest", "lastChapter", "last_chapter_title", "latest", "last_chapter", "vod_last"),
                 o.firstString("wordCount", "word_count", "word_number", "vod_words"),
-                o.optJSONArray("actions")?.toString().orEmpty(), o.optString("detailHtml"))
+                o.optJSONArray("actions")?.toString().orEmpty(), o.optString("detailHtml"),
+                // 详情页字段（最小追加：命名参数，不动既有位置参数与解析行为）
+                vodActor = o.firstString("vod_actor", "actor"),
+                vodDirector = o.firstString("vod_director", "director"),
+                vodScore = o.firstString("vod_score", "score"),
+                vodDoubanScore = o.firstString("vod_douban_score", "douban_score"),
+                vodBackdrop = normalize(o.firstString("vod_pic_slide", "vod_backdrop", "backdrop", "vod_pic_thumb")),
+                vodLang = o.firstString("vod_lang", "lang"),
+                vodDuration = o.firstString("vod_duration", "duration"),
+                vodClass = o.firstString("vod_class", "class"))
         } }
     }
     fun filters(data: JSONObject): Map<String,List<VodFilter>> {

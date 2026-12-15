@@ -35,6 +35,10 @@ class DetailViewModel : ViewModel() {
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
 
+    /** 豆瓣/TMDB 补齐后的详情资料；先站点数据、补齐到达后替换，失败保持站点数据。 */
+    private val _detail = MutableStateFlow<dev.yingzhou.app.recommendation.EnrichedTitleDetail?>(null)
+    val detail: StateFlow<dev.yingzhou.app.recommendation.EnrichedTitleDetail?> = _detail.asStateFlow()
+
     /** 上次加载的「源指纹 + vodId」组合键；跨源/跨片时强制重新加载。 */
     private var loadedKey: String = ""
 
@@ -75,6 +79,14 @@ class DetailViewModel : ViewModel() {
                 _state.value = LoadState.Success(vod)
                 _isFavorite.value = library.isFavorite(sourceId, vod.vodId)
                 recordHistory(vod, sourceId)
+                _detail.value = dev.yingzhou.app.recommendation.TitleDetailRules.merge(vod, null, null)
+                // 外部补齐与详情展示并行，失败静默降级，不影响播放按钮与选集。
+                launch {
+                    val enriched = dev.yingzhou.app.recommendation.TitleDetailRepository(
+                        AppGraph.settings.applicationContext
+                    ).enrich(vod)
+                    if (gen == generation) _detail.value = enriched
+                }
             } catch (e: CancellationException) {
                 throw e // 必须重抛，协程取消不能被吞
             } catch (e: YingzhouException) {

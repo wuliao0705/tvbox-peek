@@ -58,21 +58,29 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
     filterVisible: Boolean, hasFilters: Boolean,
     onToggleFilter: () -> Unit, onSite: () -> Unit, onInterface: () -> Unit,
     onSearch: () -> Unit, onPush: () -> Unit, onHistory: () -> Unit,
-    onFavorites: () -> Unit, onRefresh: () -> Unit) {
+    onFavorites: () -> Unit, onRefresh: () -> Unit, onLive: () -> Unit = {},
+    showSource: Boolean = true) {
     val d = LocalHomeLayout.current.detail
     Surface(Modifier.fillMaxWidth(), color = pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(8.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(2.dp).height(28.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary))
-            Column(Modifier.weight(.43f).heightIn(min = 48.dp).clickable(onClick = onSite).padding(start = 8.dp),
-                verticalArrangement = Arrangement.Center) {
-                Text(source, modifier = Modifier.semantics { contentDescription = "当前站源：$source，点击切换并查看完整名称" }, style = MaterialTheme.typography.titleSmall.copy(fontSize=d.n("sourceSp").sp,lineHeight=(d.n("sourceSp")*1.32f).sp), fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("切换站源 · $count 部", style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("sourceMetaSp").sp,lineHeight=(d.n("sourceMetaSp")*1.36f).sp),
-                    color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showSource) {
+                Box(Modifier.width(2.dp).height(28.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary))
+                Column(Modifier.weight(.43f).heightIn(min = 48.dp).clickable(onClick = onSite).padding(start = 8.dp),
+                    verticalArrangement = Arrangement.Center) {
+                    Text(source, modifier = Modifier.semantics { contentDescription = "当前站源：$source，点击切换并查看完整名称" }, style = MaterialTheme.typography.titleSmall.copy(fontSize=d.n("sourceSp").sp,lineHeight=(d.n("sourceSp")*1.32f).sp), fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("切换站源 · $count 部", style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("sourceMetaSp").sp,lineHeight=(d.n("sourceMetaSp")*1.36f).sp),
+                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Text("工具", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 8.dp))
+                Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.width(8.dp))
-            LazyRow(Modifier.weight(.57f), horizontalArrangement = Arrangement.spacedBy(1.dp),
+            LazyRow(if (showSource) Modifier.weight(.57f) else Modifier,
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
                 contentPadding = PaddingValues(end = 8.dp)) {
                 if (hasFilters) item { ToolPill("filter", if (filterVisible) "收起二级分类" else "展开二级分类", onToggleFilter, filterVisible) }
                 item { ToolPill("interfaces", "切换接口：$group", onInterface) }
@@ -80,6 +88,7 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
                 item { ToolPill("push", "推送播放", onPush) }
                 item { ToolPill("history", "历史", onHistory) }
                 item { ToolPill("heart", "收藏", onFavorites) }
+                item { ToolPill("play-circle", "直播", onLive) }
                 item { ToolPill("refresh", "刷新当前站源", onRefresh) }
             }
         }

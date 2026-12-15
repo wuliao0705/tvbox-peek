@@ -1,26 +1,9 @@
 package dev.yingzhou.app.subscription
 
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.Charset
-
-/** Response metadata is kept separately from the byte-exact immutable payload. */
+/** Response metadata is kept separately from the byte-exact immutable payload.
+ * Decoding (plain/base64/hex/242x/image-disguised) lives in SubscriptionCodec. */
 data class SubscriptionDownload(val bytes: ByteArray, val url: String, val charset: String? = null) {
-    fun text(): String {
-        val bom = when {
-            bytes.size >= 3 && bytes[0] == 0xef.toByte() && bytes[1] == 0xbb.toByte() && bytes[2] == 0xbf.toByte() -> "UTF-8"
-            bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() -> "UTF-16LE"
-            bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() -> "UTF-16BE"
-            else -> null
-        }
-        val encoding = bom ?: charset ?: "UTF-8"
-        return try {
-            Charset.forName(encoding).newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
-        } catch (e: Exception) {
-            throw SubscriptionFailure("格式", "ENCODING", "正文编码无效或不支持，请确认响应charset", e.javaClass.simpleName)
-        }
-    }
+    fun text(): String = SubscriptionCodec.decode(bytes, charset)
 }
 
 /** JSON-with-comments without corrupting URLs, quoted commas or escape sequences. */

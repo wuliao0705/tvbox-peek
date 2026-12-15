@@ -40,6 +40,9 @@ class HomeViewModel : ViewModel() {
     private val _banners = MutableStateFlow<List<Vod>>(emptyList())
     /** Stable across category/filter changes; replaced only when the site changes. */
     val banners: StateFlow<List<Vod>> = _banners.asStateFlow()
+    private val _sections = MutableStateFlow<List<HomeSection>>(emptyList())
+    /** 首页板块横滑：按站点分类真实拉取；单板块失败静默跳过，不影响首页。 */
+    val sections: StateFlow<List<HomeSection>> = _sections.asStateFlow()
     private var homeJob: Job? = null
     private var pageJob: Job? = null
     private var moreJob: Job? = null
@@ -70,16 +73,42 @@ class HomeViewModel : ViewModel() {
         _activeTypeId.value = ""; _keyword.value = ""
         _filters.value = emptyList(); _selectedFilters.value = emptyMap()
         _hasMore.value = false; _home.value = LoadState.Loading
-        if (changed) _banners.value = emptyList()
+        if (changed) { _banners.value = emptyList(); _sections.value = emptyList() }
         homeJob = viewModelScope.launch {
             try {
                 val result = repo.home()
                 if (current(gen)) {
                     _home.value = LoadState.Success(result)
                     if (result.list.isNotEmpty()) _banners.value = result.list.take(10)
+                    loadSections(gen, result)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { if (current(gen)) _home.value = failure(e, "首页加载失败") }
+        }
+    }
+
+    /** 板块逐个到达逐个上屏；分类不足或拉取失败时回退到首页列表派生分组。 */
+    private fun loadSections(gen: Long, home: HomeData) {
+        val classes = home.classes.distinctBy { it.typeId }
+            .filter { it.typeId.isNotBlank() && it.typeName.isNotBlank() }.take(4)
+        if (classes.isEmpty()) {
+            _sections.value = HomeRules.deriveSections(home.list)
+            return
+        }
+        viewModelScope.launch {
+            val loaded = mutableListOf<HomeSection>()
+            for (category in classes) {
+                if (!current(gen)) return@launch
+                val items = runCatching { repo.category(category.typeId, 1).list }
+                    .getOrDefault(emptyList()).take(12)
+                if (items.size >= 3) {
+                    loaded += HomeSection(category.typeId, HomeRules.sectionTitle(category), items)
+                    if (current(gen)) _sections.value = loaded.toList()
+                }
+            }
+            if (current(gen) && loaded.isEmpty()) {
+                _sections.value = HomeRules.deriveSections(home.list)
+            }
         }
     }
     fun openCategory(typeId: String, typeName: String) {

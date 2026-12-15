@@ -119,7 +119,19 @@ fun YingzhouTheme(
     val inkDark = if (wallpaper && tone != null) dev.yingzhou.app.ui.appearance.wallpaperInkIsDark(
         tone, appearance.wallpaperOpacity, appearance.wallpaperScrim, dark) else !dark
     val surfaceDark = if (wallpaper) !inkDark else dark
-    val colors = remember(selected, surfaceDark, wallpaper) { yingzhouThemeColorScheme(selected, surfaceDark, wallpaper) }
+    val colors = remember(selected, surfaceDark, wallpaper, appearance.accent) {
+        val base = yingzhouThemeColorScheme(selected, surfaceDark, wallpaper)
+        // 强调色：用户选定后覆盖主色系，主题其余配色保留。
+        if (appearance.accent.isBlank()) base else {
+            val p = dev.yingzhou.app.ui.appearance.appearancePalette(appearance.accent, surfaceDark)
+            base.copy(primary = Color(p.primary), onPrimary = Color(p.onPrimary),
+                primaryContainer = Color(p.primaryContainer),
+                onPrimaryContainer = Color(p.onPrimaryContainer),
+                tertiary = Color(p.primary), onTertiary = Color(p.onPrimary),
+                tertiaryContainer = Color(p.primaryContainer),
+                onTertiaryContainer = Color(p.onPrimaryContainer))
+        }
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -138,7 +150,9 @@ fun YingzhouTheme(
     }
     CompositionLocalProvider(LocalDensity provides scaledDensity,
         LocalThemeDark provides surfaceDark,
-        LocalThemeNavigation provides (selected?.navigation ?: "liquid"),
+        // 液态玻璃关时底栏退回实色极简样式。
+        LocalThemeNavigation provides (if (appearance.glassEnabled)
+            (selected?.navigation ?: "liquid") else "minimal"),
         LocalPanelAlpha provides panelAlpha(surfaceDark, appearance.wallpaperOpacity, appearance.wallpaperScrim),
         LocalWallpaperActive provides wallpaper) {
         MaterialTheme(colorScheme = colors, typography = type,

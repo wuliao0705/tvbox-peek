@@ -80,7 +80,11 @@ class AppearanceStore private constructor(context: Context) {
             wallpaperBlur = prefs.getFloat("blur", DEFAULT_WALLPAPER_BLUR),
             wallpaperScrim = prefs.getFloat("scrim", DEFAULT_WALLPAPER_SCRIM),
             customLight = prefs.getString("theme_light", "").orEmpty(),
-            customDark = prefs.getString("theme_dark", "").orEmpty()).normalized()
+            customDark = prefs.getString("theme_dark", "").orEmpty(),
+            accent = prefs.getString("accent", "").orEmpty(),
+            glassEnabled = prefs.getBoolean("glass", true),
+            hiddenNav = dev.yingzhou.app.ui.NavTabs.parseHidden(
+                prefs.getString("hidden_nav", "").orEmpty())).normalized()
     }.getOrDefault(AppearanceState())
     private val current = MutableStateFlow(read())
     val state: StateFlow<AppearanceState> = current.asStateFlow()
@@ -116,7 +120,9 @@ class AppearanceStore private constructor(context: Context) {
                 .putString("wallpaper", next.wallpaperPath).putBoolean("wallpaper_enabled", next.wallpaperEnabled && next.wallpaperPath != null)
                 .putFloat("opacity", next.wallpaperOpacity)
                 .putFloat("blur", next.wallpaperBlur).putFloat("scrim", next.wallpaperScrim)
-                .putString("theme_light", next.customLight).putString("theme_dark", next.customDark).commit()
+                .putString("theme_light", next.customLight).putString("theme_dark", next.customDark)
+                .putString("accent", next.accent).putBoolean("glass", next.glassEnabled)
+                .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(next.hiddenNav)).commit()
         }.getOrDefault(false)
         if (saved) persisted = next else current.value = persisted
         return saved

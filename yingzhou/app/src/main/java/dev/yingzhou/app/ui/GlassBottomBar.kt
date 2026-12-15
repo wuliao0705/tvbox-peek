@@ -26,10 +26,15 @@ import dev.yingzhou.app.ui.appearance.bottomBarSpec
 /** Shared navigation for all three workspaces. System inset is supplied once by the owning screen. */
 @Composable
 fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
-    style: String = "liquid", reading: Boolean = false, drama: Boolean = false, rootFive: Boolean = false) {
+    style: String = "liquid", reading: Boolean = false, drama: Boolean = false, rootFive: Boolean = false,
+    hiddenRoot: Set<String> = emptySet()) {
+    val rootItems = listOf(
+        "home" to ("首页" to "home"), "recommend" to ("推荐" to "library"),
+        "drama" to ("短剧" to "film"), "reading" to ("阅读" to "book"),
+        "settings" to ("设置" to "settings"))
     val items = if (drama) listOf("推荐" to "library", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
-        else if (reading) listOf("书架" to "bookmark", "发现" to "search", "书源" to "book", "返回主页" to "arrow")
-        else if (rootFive) listOf("首页" to "home", "推荐" to "library", "短剧" to "film", "阅读" to "book", "设置" to "settings")
+        else if (reading) listOf("书架" to "bookmark", "发现" to "library", "搜索" to "search", "书源" to "book", "我的" to "user")
+        else if (rootFive) NavTabs.visible(hiddenRoot).map { key -> rootItems.first { it.first == key }.second }
         else listOf("首页" to "home", "短剧" to "film", "阅读" to "book", "设置" to "settings")
     val c = MaterialTheme.colorScheme
     val spec = bottomBarSpec(style)
@@ -62,11 +67,20 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 items.forEachIndexed { itemIndex, (title, name) ->
                     val selected = itemIndex == index
                     val color by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, label = "navInk")
-                    val returnHome = (drama || reading) && itemIndex == 3
+                    val returnHome = drama && itemIndex == 3
                     val displayTitle = if (returnHome) "返回" else title
                     val glyphName = if (returnHome) "arrow" else if (selected) "$name-filled" else name
-                    val glyph: @Composable () -> Unit = { Icon(appGlyph(glyphName),
-                        if (returnHome) "返回主页" else null, Modifier.size(24.dp), tint = color) }
+                    val glyph: @Composable () -> Unit = {
+                        // 悬浮胶囊选中圆盘：图标落在强调色圆内，未选中保持安静。
+                        if (selected && style == "liquid") Box(
+                            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(c.primaryContainer),
+                            contentAlignment = Alignment.Center) {
+                            Icon(appGlyph(glyphName), if (returnHome) "返回主页" else null,
+                                Modifier.size(23.dp), tint = c.onPrimaryContainer)
+                        } else Icon(appGlyph(glyphName),
+                            if (returnHome) "返回主页" else null, Modifier.size(24.dp), tint = color)
+                    }
                     val text: @Composable () -> Unit = { Text(displayTitle, color = color,
                         fontSize = if (returnHome) 12.5.sp else if (horizontal) 15.sp else 13.sp,
                         lineHeight = 19.sp, style = MaterialTheme.typography.labelLarge.copy(shadow = null),

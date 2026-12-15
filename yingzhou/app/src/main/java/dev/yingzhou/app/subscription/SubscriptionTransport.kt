@@ -27,26 +27,46 @@ class SubscriptionTransport(
     })
     fun download(url: String, headers: Map<String, String>, limit: Int): SubscriptionDownload {
         val started = System.nanoTime()
-        try {
-            val result = downloadImpl(url, headers, limit)
-            dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载配置", method = "GET", url = url,
-                status = 200, elapsedMs = (System.nanoTime() - started) / 1_000_000,
-                detail = "已取得 ${result.bytes.size} 字节")
-            return result
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            val reason = failure as? SubscriptionFailure ?: SubscriptionFailure.from(failure, "连接")
-            dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载失败", level = "error", method = "GET", url = url,
-                status = reason.code.removePrefix("HTTP_").toIntOrNull() ?: 0,
-                elapsedMs = (System.nanoTime() - started) / 1_000_000, detail = "${reason.stage} · ${reason.code}")
-            throw failure
+        // One shared budget across retries: at most 2 backoff retries on timeout/429/5xx.
+        val deadline = started + budgetNanos.coerceIn(1, TimeUnit.SECONDS.toNanos(40))
+        var attempt = 0
+        while (true) {
+            try {
+                val result = downloadImpl(url, headers, limit, deadline)
+                dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载配置", method = "GET", url = url,
+                    status = 200, elapsedMs = (System.nanoTime() - started) / 1_000_000,
+                    detail = "已取得 ${result.bytes.size} 字节" + if (attempt > 0) "（重试 $attempt 次后）" else "")
+                return result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val reason = failure as? SubscriptionFailure ?: SubscriptionFailure.from(failure, "连接")
+                val httpCode = reason.code.removePrefix("HTTP_").toIntOrNull()
+                val retryable = reason.code == "TIMEOUT" || httpCode == 429 || (httpCode != null && httpCode in 500..599)
+                val backoffMs = if (attempt == 0) 600L else 1500L
+                if (retryable && attempt < 2 &&
+                    deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(backoffMs + 2000)) {
+                    attempt++
+                    dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载重试", level = "WARN",
+                        method = "GET", url = url, status = httpCode ?: 0,
+                        detail = "${reason.code}，${backoffMs}ms 后第 $attempt 次重试")
+                    try { Thread.sleep(backoffMs) } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw CancellationException("下载已取消")
+                    }
+                    continue
+                }
+                dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载失败", level = "error", method = "GET", url = url,
+                    status = httpCode ?: 0,
+                    elapsedMs = (System.nanoTime() - started) / 1_000_000, detail = "${reason.stage} · ${reason.code}")
+                throw failure
+            }
         }
     }
-    private fun downloadImpl(url: String, headers: Map<String, String>, limit: Int): SubscriptionDownload {
+    private fun downloadImpl(url: String, headers: Map<String, String>, limit: Int,
+        deadline: Long): SubscriptionDownload {
         require(limit >= 0)
-        val deadline = System.nanoTime() + budgetNanos.coerceIn(1, TimeUnit.SECONDS.toNanos(40))
-        var target = url; var scoped = headers
+        var target = SubscriptionUrls.normalize(url) ?: url; var scoped = headers
         var usePlatform = false
         fun redirectHeaders(from: String, to: String, original: Map<String, String>): Map<String, String> {
             val a = java.net.URI(from); val b = java.net.URI(to)
@@ -70,7 +90,11 @@ class SubscriptionTransport(
             repeat(6) { hop ->
                 require(java.net.URI(target).scheme in setOf("http", "https")) { "资源只接受 HTTP(S)" }
                 val request = Request.Builder().url(target)
-                scoped.forEach { (key, value) -> request.header(key, value) }
+                // One malformed header from a subscription must not kill the whole
+                // import; skip it like the reading transport does.
+                scoped.forEach { (key, value) -> runCatching { request.header(key, value) } }
+                if (scoped.keys.none { it.equals("User-Agent", true) })
+                    request.header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
                 var primaryError: Exception? = null
@@ -92,8 +116,14 @@ class SubscriptionTransport(
                         if (hop >= 5) throw SubscriptionFailure("HTTP", "REDIRECT_LIMIT", "重定向超过5次")
                         val location = fallback.location ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
                         val next = SubscriptionParser.resolve(target, location)
-                        if (!java.net.URI(next).scheme.equals("https", true))
-                            throw SubscriptionFailure("HTTP", "INSECURE_REDIRECT", "已阻止安全连接重定向至非HTTPS地址")
+                        if (java.net.URI(next).scheme !in setOf("http", "https"))
+                            throw SubscriptionFailure("HTTP", "INSECURE_REDIRECT", "已阻止重定向至非HTTP(S)地址")
+                        if (java.net.URI(next).scheme == "http") {
+                            // 用户主动填的接口允许 https→http 降级；凭据 header 已剥离并记录。
+                            dev.yingzhou.app.diagnostics.AppLog.record("接口", "重定向降级", level = "WARN",
+                                method = "GET", url = next, detail = "https 重定向至 http，已剥离凭据 header")
+                            usePlatform = false // 平台引擎只走 https，降级后回 OkHttp
+                        }
                         scoped = redirectHeaders(target, next, scoped); target = next
                         phase.set("连接")
                     } else {
@@ -108,8 +138,11 @@ class SubscriptionTransport(
                         if (hop >= 5) throw SubscriptionFailure("HTTP", "REDIRECT_LIMIT", "重定向超过5次")
                         val location = response.header("Location") ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
                         val next = SubscriptionParser.resolve(target, location)
-                        if (java.net.URI(target).scheme == "https" && java.net.URI(next).scheme != "https")
-                            throw SubscriptionFailure("HTTP", "INSECURE_REDIRECT", "已阻止安全连接重定向至非HTTPS地址")
+                        if (java.net.URI(next).scheme !in setOf("http", "https"))
+                            throw SubscriptionFailure("HTTP", "INSECURE_REDIRECT", "已阻止重定向至非HTTP(S)地址")
+                        if (java.net.URI(target).scheme == "https" && java.net.URI(next).scheme == "http")
+                            dev.yingzhou.app.diagnostics.AppLog.record("接口", "重定向降级", level = "WARN",
+                                method = "GET", url = next, detail = "https 重定向至 http，已剥离凭据 header")
                         scoped = redirectHeaders(target, next, scoped); target = next
                         phase.set("连接")
                     } else {
