@@ -92,7 +92,8 @@ public final class LegadoRuntime {
             if (value.startsWith("Error: ")) value=value.substring(7);
             if (value.equals("请先到书源登录设置，用自己的番茄账号完成官方登录")) return "login_required";
             if (value.equals("官方设备注册未返回有效身份，已停止")) return "device_identity";
-            if (value.contains("设备")||value.contains("注册")) return "device_identity";
+            // Known gates above match exactly only: a similar untrusted message with extra
+            // data appended must not be treated as the known login/device gate.
             if (value.contains("非JSON")||value.contains("上游错误")||value.contains("结构不匹配")||value.contains("验证页")) return "upstream";
             if (value.startsWith("书源桥接操作失败")) return "bridge";
         }

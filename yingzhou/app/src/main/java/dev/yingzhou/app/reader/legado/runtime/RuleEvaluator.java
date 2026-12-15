@@ -126,8 +126,9 @@ public final class RuleEvaluator {
         if(value instanceof String) {try{value=new JSONTokener((String)value).nextValue();}catch(Exception e){return Collections.emptyList();}}
         List<Object> current=new ArrayList<>();current.add(value);String p=path.trim();if(p.startsWith("$"))p=p.substring(1);else if(!p.isEmpty()&&!p.startsWith(".")&&!p.startsWith("["))p="."+p;
         Matcher tokens=Pattern.compile("\\.\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\[['\"]([^'\"]+)['\"]\\]|\\[(-?\\d+|\\*)\\]").matcher(p);int cursor=0;
-        while(tokens.find()) {if(tokens.start()!=cursor)throw new IllegalArgumentException("暂不支持此 JSONPath 运算");cursor=tokens.end();String key=tokens.group(1)!=null?tokens.group(1):tokens.group(2)!=null?tokens.group(2):tokens.group(3);List<Object> next=new ArrayList<>();
-            for(Object node:current) {if(key.equals("*")){if(node instanceof JSONArray)next.addAll(flat(node));else if(node instanceof JSONObject){JSONObject o=(JSONObject)node;for(Iterator<String> i=o.keys();i.hasNext();)next.add(o.opt(i.next()));}}
+        while(tokens.find()) {if(tokens.start()!=cursor)throw new IllegalArgumentException("暂不支持此 JSONPath 运算");cursor=tokens.end();boolean recursive=tokens.group(1)!=null;String key=recursive?tokens.group(1):tokens.group(2)!=null?tokens.group(2):tokens.group(3)!=null?tokens.group(3):tokens.group(4);List<Object> next=new ArrayList<>();
+            for(Object node:current) {if(recursive)collect(node,key,next);
+                else if(key.equals("*")){if(node instanceof JSONArray)next.addAll(flat(node));else if(node instanceof JSONObject){JSONObject o=(JSONObject)node;for(Iterator<String> i=o.keys();i.hasNext();)next.add(o.opt(i.next()));}}
                 else if(node instanceof JSONObject){Object n=((JSONObject)node).opt(key);if(n!=null&&n!=JSONObject.NULL)next.add(n);}
                 else if(node instanceof JSONArray&&key.matches("-?\\d+")){JSONArray a=(JSONArray)node;int n=Integer.parseInt(key);if(n<0)n+=a.length();if(n>=0&&n<a.length())next.add(a.opt(n));}}
             current=next;

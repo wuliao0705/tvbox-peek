@@ -26,7 +26,11 @@ public class RuleEvaluatorCompatTest {
         assertEquals("/x", rules.string(out.get(0), "//a/@href"));
     }
     @Test public void bareJsonPathOnJsonBody() {
+        // elements=true flattens a matched JSON array into its elements (Archive
+        // getElements semantics; bookList rules like "$.data" rely on this), so the
+        // bare path "data" over [1,2] yields both elements, not the array itself.
         List<Object> out = rules.values("{\"data\":[1,2]}", "data", true);
-        assertEquals(1, out.size());
+        assertEquals(2, out.size());
+        assertEquals("[1, 2]", out.toString());
     }
 }
