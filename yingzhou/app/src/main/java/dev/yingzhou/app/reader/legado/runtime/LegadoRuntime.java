@@ -49,6 +49,19 @@ public final class LegadoRuntime {
         Failure(String stage,String code){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":"书源列表规则执行失败"));this.stage=stage;this.code=code;}
     }
     private interface Work { JSONObject run(Session session) throws Exception; }
+    // Compiled jsLib cache: large source libraries (400KB+) recompile on every call otherwise.
+    private static final Map<String,Script> LIBRARY_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
+    private Script compiledLibrary(String lib) throws Exception {
+        String key=lib.length()+":"+digest(lib,"SHA-256");
+        Script cached=LIBRARY_CACHE.get(key);if(cached!=null)return cached;
+        Context cx=Context.getCurrentContext();Script script=cx.compileString(lib,"source-library",1,null);
+        if(LIBRARY_CACHE.size()>24)LIBRARY_CACHE.clear();
+        LIBRARY_CACHE.put(key,script);return script;
+    }
+    private static String digest(String value,String algorithm) throws Exception {
+        byte[] out=MessageDigest.getInstance(algorithm).digest(value.getBytes("UTF-8"));StringBuilder b=new StringBuilder();
+        for(byte x:out)b.append(String.format("%02x",x));return b.toString();
+    }
     private static final class SourceGate {final java.util.concurrent.locks.ReentrantLock lock=new java.util.concurrent.locks.ReentrantLock();int users;}
     private static final Map<String,SourceGate> SOURCE_GATES=new HashMap<>();
     private JSONObject run(String stage,Work work) throws Exception {
@@ -124,7 +137,7 @@ public final class LegadoRuntime {
             sourceBridge();javaBridge();cacheBridge();cookieBridge();loadSelection(Collections.emptyMap());new SafeCompat(cx,scope).install();
             function(scope,"refreshExplore",a->{refresh=true;return null;});
             String lib=definition.optString("jsLib");if(lib.length()>1024*1024)throw new IllegalArgumentException("JS 库过大");if(!lib.trim().isEmpty()) {
-                try { cx.evaluateString(scope,lib,"source-library",1,null); }
+                try { compiledLibrary(lib).exec(cx,scope); }
                 catch (RhinoException e) { throw new Failure("library","js"); }
             }
         }

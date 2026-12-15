@@ -136,8 +136,21 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                         Text(book.vodName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                             maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(sourceName.ifBlank { "原书源" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        Text(book.typeName, style = MaterialTheme.typography.bodySmall)
-                        Text(book.vodRemarks, style = MaterialTheme.typography.bodySmall)
+                        if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium)
+                        val tags = (listOf(book.wordCount, book.typeName) + book.vodRemarks.split('·', '/', '，', ','))
+                            .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(6)
+                        if (tags.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth()) {
+                            tags.forEach { tag ->
+                                Surface(shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
+                                    Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                            }
+                        }
+                        if (book.latest.isNotBlank()) Text(book.latest, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))

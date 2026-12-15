@@ -120,7 +120,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
     LaunchedEffect(draftAction, activePage?.id) {
         val entry = draftAction ?: return@LaunchedEffect
         if (activePage != null) { draftAction = null; return@LaunchedEffect }
-        delay(if (entry.first.type in setOf("text", "password")) 600 else 0)
+        delay(if (entry.first.type in setOf("text", "password")) 250 else 0)
         if (!busy && entry == draftAction && entry.first.action.isNotBlank()) run { execute(entry.first.action) }
     }
     AlertDialog(onDismissRequest = dismiss, title = { Text("账号与书源设置") }, text = {
