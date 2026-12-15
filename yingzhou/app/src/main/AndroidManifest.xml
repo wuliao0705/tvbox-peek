@@ -16,12 +16,21 @@
         android:name=".YingzhouApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Yingzhou"
         android:usesCleartextTraffic="true">
 
         <uses-library android:name="android.net.http" android:required="false" />
+
+        <activity
+            android:name=".reader.legado.account.AliceReadingActivity"
+            android:exported="false"
+            android:process=":alice_reading"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".reader.legado.account.SourceLoginActivity"
@@ -47,6 +56,8 @@
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:documentLaunchMode="never"
             android:theme="@style/Theme.Yingzhou"
             android:windowSoftInputMode="adjustResize">
