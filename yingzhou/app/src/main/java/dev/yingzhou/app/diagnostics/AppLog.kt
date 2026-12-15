@@ -1,0 +1,170 @@
+package dev.yingzhou.app.diagnostics
+
+import android.content.Context
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+
+/** App-owned bounded diagnostics; every storage/export boundary sanitizes again. */
+data class LogEntry(val id: Long, val time: Long, val level: String, val category: String,
+    val title: String, val detail: String = "", val method: String = "", val address: String = "",
+    val status: Int = 0, val elapsedMs: Long = 0)
+object AppLog {
+    private const val MAX_ROWS = 1600
+    private val categories = setOf("上次退出", "换集", "应用", "源调用", "播放", "阅读", "图片", "搜索", "弹幕", "接口", "网络", "导入", "收藏", "缓存", "推送")
+    private val levels = setOf("INFO", "WARN", "ERROR", "DEBUG")
+    private val methods = setOf("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
+    private val ids = AtomicLong(System.currentTimeMillis())
+    private val _entries = MutableStateFlow<List<LogEntry>>(emptyList())
+    val entries = _entries.asStateFlow()
+    private val _enabled = MutableStateFlow(true)
+    val enabled = _enabled.asStateFlow()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private var flushJob: Job? = null
+    private var epoch = 0L
+    @Volatile private var app: Context? = null
+    @Synchronized fun init(context: Context) {
+        if (app != null) return
+        app = context.applicationContext
+        _enabled.value = runCatching { context.getSharedPreferences("app-log", Context.MODE_PRIVATE).getBoolean("enabled", true) }.getOrDefault(true)
+        val started = System.currentTimeMillis()
+        val previous = runCatching { SessionDiagnostics.start(context.applicationContext, _enabled.value) }.getOrNull()
+        val loadingEpoch = epoch
+        scope.launch {
+            val old = runCatching {
+                val target = file()
+                if (target == null || !target.isFile || target.length() > 1024 * 1024) emptyList()
+                else target.useLines { lines -> lines.take(MAX_ROWS * 2).mapNotNull(::decode).toList().takeLast(MAX_ROWS) }
+            }.getOrDefault(emptyList())
+            val mark = previous ?: old.lastOrNull { it.title == "应用启动" && it.category == "应用" && it.time < started }
+                ?.let { SessionMark(it.time, 0, "旧版", old.last().time.coerceAtLeast(it.time), "旧版日志") }
+            val report = if (_enabled.value && mark != null) previousExit(context, mark, started) else null
+            synchronized(this@AppLog) {
+                if (epoch == loadingEpoch) {
+                    val prior = old.distinctBy { it.id }
+                    val live = _entries.value
+                    ids.updateAndGet { current -> maxOf(current, prior.maxOfOrNull { it.id } ?: current,
+                        live.maxOfOrNull { it.id } ?: current) }
+                    val used = prior.mapTo(HashSet()) { it.id }
+                    val merged = live.map { entry ->
+                        if (used.add(entry.id)) entry else entry.copy(id = ids.incrementAndGet()).also { used.add(it.id) }
+                    }
+                    cache.clear()
+                    _entries.value = (prior + merged).takeLast(MAX_ROWS)
+                    if (report != null) record("上次退出", report.title, report.level, report.detail)
+                    record("应用", "应用启动", detail = "映舟 ${dev.yingzhou.app.BuildConfig.VERSION_NAME} · Android API ${android.os.Build.VERSION.SDK_INT}")
+                }
+            }
+            if (report != null && persist(loadingEpoch)) previous?.let { SessionDiagnostics.acknowledge(it.started) }
+        }
+    }
+    @Synchronized fun setEnabled(value: Boolean) {
+        if (_enabled.value == value) return
+        SessionDiagnostics.reset(value)
+        _enabled.value = value
+        app?.getSharedPreferences("app-log", Context.MODE_PRIVATE)?.edit()?.putBoolean("enabled", value)?.apply()
+    }
+    fun record(category: String, title: String, level: String = "INFO", detail: String = "",
+        method: String = "", url: String = "", status: Int = 0, elapsedMs: Long = 0) {
+        if (!_enabled.value) return
+        val safe = sanitize(LogEntry(0, System.currentTimeMillis(), level, category,
+            title, detail, method, url, status, elapsedMs))
+        synchronized(this) {
+            if (!_enabled.value) return
+            val entry = safe.copy(id = ids.incrementAndGet())
+            val list = _entries.value + entry
+            // Keep the last exit report reachable even during lengthy HLS sessions.
+            val report = list.lastOrNull { it.category == "上次退出" }
+            _entries.value = if (list.size > MAX_ROWS && report != null && report !in list.takeLast(MAX_ROWS))
+                listOf(report) + list.takeLast(MAX_ROWS - 1) else list.takeLast(MAX_ROWS)
+            val writeEpoch = epoch
+            if (flushJob == null) flushJob = scope.launch {
+                delay(600)
+                synchronized(this@AppLog) {
+                    if (epoch != writeEpoch) return@launch
+                    flushJob = null
+                }
+                persist(writeEpoch)
+            }
+        }
+    }
+    fun clear() {
+        synchronized(this) {
+            epoch++
+            SessionDiagnostics.reset(_enabled.value)
+            flushJob?.cancel(); flushJob = null
+            _entries.value = emptyList()
+            // Epoch gates any in-flight rename. Remove persisted evidence before returning.
+            file()?.let { target ->
+                check((!target.exists() || target.delete()) &&
+                    File(target.parentFile, "events.tmp").let { !it.exists() || it.delete() }) { "日志清理失败，请重试" }
+            }
+            scope.launch { cache.clear() }
+        }
+    }
+    fun bytes(): Long = file()?.length() ?: 0L
+    fun export(rows: List<LogEntry> = _entries.value): String = rows.joinToString("\n") { encode(it).toString() }
+    private fun file(): File? = app?.let { File(it.filesDir, "diagnostics/events.jsonl") }
+    private fun persist(writeEpoch: Long): Boolean {
+        val rows = synchronized(this) { if (epoch != writeEpoch) return false else _entries.value }
+        val target = file() ?: return false
+        target.parentFile?.mkdirs()
+        return runCatching {
+            val pin = rows.lastOrNull { it.category == "上次退出" }
+            var bytes = 0
+            val keep = HashSet<Long>()
+            val parts = java.util.ArrayDeque<String>()
+            val pinned = pin?.let { serialized(it) }
+            if (pinned != null) bytes += pinned.size
+            for (e in rows.asReversed()) {
+                if (e === pin) { parts.addFirst(pinned!!.text); keep.add(e.id); continue }
+                val line = serialized(e)
+                bytes += line.size
+                if (bytes > 768 * 1024) break
+                parts.addFirst(line.text); keep.add(e.id)
+            }
+            if (pin != null && pin.id !in keep) { parts.addFirst(pinned!!.text); keep.add(pin.id) }
+            cache.keys.retainAll(keep)
+            // One monitor covers stage creation/write/rename and clear. A retired persist
+            // can neither recreate events.tmp nor rename old content after clear returns.
+            synchronized(this) {
+                if (epoch != writeEpoch) return false
+                val stage = File(target.parentFile, "events.tmp")
+                java.io.FileOutputStream(stage).use { out ->
+                    val writer = out.bufferedWriter()
+                    parts.forEach { writer.append(it).append('\n') }
+                    writer.flush()
+                    if (pin != null) out.fd.sync()
+                }
+                check(stage.renameTo(target))
+                true
+            }
+        }.getOrDefault(false)
+    }
+    private class Line(val text: String, val size: Int)
+    private val cache = mutableMapOf<Long, Line>()
+    private fun serialized(row: LogEntry) = cache.getOrPut(row.id) {
+        val text = encode(row).toString()
+        Line(text, text.toByteArray().size + 1)
+    }
+    private fun sanitize(e: LogEntry) = e.copy(
+        level = e.level.uppercase().takeIf { it in levels } ?: "INFO",
+        category = e.category.takeIf { it in categories } ?: "其他",
+        title = LogRedaction.text(e.title), detail = LogRedaction.text(e.detail, if (e.category == "上次退出") 12_000 else 2400),
+        method = e.method.uppercase().takeIf { it in methods }.orEmpty(),
+        address = if (e.address.isBlank()) "" else LogRedaction.address(e.address),
+        elapsedMs = e.elapsedMs.coerceAtLeast(0))
+    private fun encode(raw: LogEntry): JSONObject {
+        val e = sanitize(raw)
+        return JSONObject().put("id", e.id).put("time", e.time).put("level", e.level)
+            .put("category", e.category).put("title", e.title).put("detail", e.detail).put("method", e.method)
+            .put("address", e.address).put("status", e.status).put("elapsedMs", e.elapsedMs)
+    }
+    private fun decode(raw: String): LogEntry? = runCatching { val j = JSONObject(raw)
+        sanitize(LogEntry(j.getLong("id"), j.getLong("time"), j.optString("level"), j.optString("category"),
+            j.optString("title"), j.optString("detail"), j.optString("method"), j.optString("address"),
+            j.optInt("status"), j.optLong("elapsedMs"))) }.getOrNull()
+}

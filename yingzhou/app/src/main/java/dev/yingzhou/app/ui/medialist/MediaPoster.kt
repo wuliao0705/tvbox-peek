@@ -1,0 +1,43 @@
+package dev.yingzhou.app.ui.medialist
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+
+@Composable
+internal fun MediaPoster(pic: String, title: String, modifier: Modifier) {
+    Box(modifier.aspectRatio(.70f).clip(RoundedCornerShape(4.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Text(title.take(2), style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        if (pic.isNotBlank()) {
+            val context = LocalContext.current
+            AsyncImage(model = remember(context, pic) { ImageRequest.Builder(context).data(pic).crossfade(true).build() },
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+internal fun MediaTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun MediaCaption(text: String) {
+    if (text.isNotBlank()) Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}

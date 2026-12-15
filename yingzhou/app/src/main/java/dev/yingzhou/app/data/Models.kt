@@ -1,0 +1,92 @@
+package dev.yingzhou.app.data
+
+/** Resolved novel/pics protocols take priority over this optional declared type. */
+enum class ContentKind { VIDEO, TEXT, IMAGES }
+
+/** 统一媒体模型：字段名与 CMS / TVBox 的 vod_* 保持一致，便于两端共用 UI。 */
+data class Vod(
+    val vodId: String = "",
+    val vodName: String = "",
+    val vodPic: String = "",
+    val vodRemarks: String = "",
+    val vodYear: String = "",
+    val vodArea: String = "",
+    val typeName: String = "",
+    val vodContent: String = "",
+    val vodPlayFrom: String = "",
+    val vodPlayUrl: String = "",
+    val contentType: String = "",
+    val author: String = "", val latest: String = "", val wordCount: String = "",
+    val actions: String = "", val detailHtml: String = "",
+) {
+    val subtitle: String
+        get() = listOf(vodRemarks, vodYear, vodArea).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+data class VodClass(val typeId: String, val typeName: String,
+    val section: String = "", val channel: String = "", val block: String = "")
+
+/** 筛选下拉的单个可选项（TVBox filter value 项：n=显示名, v=提交值）。 */
+data class FilterOption(val name: String = "", val value: String = "")
+
+/** 分类筛选的一个维度（如「地区」「年代」「排序」）。 */
+data class VodFilter(
+    val key: String = "",
+    val name: String = "",
+    val values: List<FilterOption> = emptyList(),
+)
+
+data class HomeData(
+    val classes: List<VodClass> = emptyList(),
+    val list: List<Vod> = emptyList(),
+    /** typeId -> 该分类的筛选维度列表。CMS 源恒为空。 */
+    val filters: Map<String, List<VodFilter>> = emptyMap(),
+    /** Source-owned discover widgets; never executed by the JSON decoder. */
+    val exploreItems: String = "",
+)
+
+data class PageData(
+    val list: List<Vod> = emptyList(),
+    val page: Int = 1,
+    val pageCount: Int = 0,
+    val total: Int = 0,
+    val limit: Int = 0,
+    /** null: source omitted dimensions; empty: source explicitly cleared them. */
+    val filters: List<VodFilter>? = null,
+    val diagnostic: String = "",
+) {
+    /** 是否还有下一页。优先用 pageCount；其次用 limit（本页满即可能还有）；否则列表非空即视为还有。 */
+    fun hasNext(): Boolean = when {
+        pageCount > 0 -> page < pageCount
+        limit > 0 -> list.size >= limit
+        else -> list.isNotEmpty()
+    }
+}
+
+/** 播放地址解析结果：playerContent 的返回值。 */
+data class PlayerData(
+    val url: String = "",
+    val parse: Int = 0,
+    val header: Map<String, String> = emptyMap(),
+    val format: String = "",
+    val subtitle: String = "",
+    val danmaku: String = "",
+    val contentType: String = "",
+    val html: String = "", val actions: String = "",
+)
+
+data class Episode(val name: String, val url: String)
+
+/** 一个播放线路（vod_play_from 的一个分组）及其剧集。 */
+data class PlayGroup(val name: String, val episodes: List<Episode>)
+
+/** 加载状态：UI 只用这一套，避免各页面各写一份。 */
+sealed interface LoadState<out T> {
+    data object Idle : LoadState<Nothing>
+    data object Loading : LoadState<Nothing>
+    data class Success<T>(val data: T) : LoadState<T>
+    data class Failure(val message: String, val detail: String = "") : LoadState<Nothing>
+}
+
+/** 可预期的业务错误：message 给用户看，detail 给「查看详情」看。 */
+class YingzhouException(message: String, val detail: String = "") : Exception(message)

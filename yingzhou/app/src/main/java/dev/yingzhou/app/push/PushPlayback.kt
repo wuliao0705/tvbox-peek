@@ -1,0 +1,101 @@
+package dev.yingzhou.app.push
+
+import android.content.Context
+import dev.yingzhou.app.data.*
+import dev.yingzhou.app.player.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** Push owns source identity and transient leases; PlaybackService remains the only player owner. */
+object PushPlayback {
+    private val leases = ConcurrentHashMap<String, TorrentLease>()
+    private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun release(key: String): Boolean {
+        if (!key.startsWith("push-lease:")) return false
+        leases.remove(key)?.let { lease -> cleanup.launch { lease.close() } }
+        return true
+    }
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("push_history_v1", Context.MODE_PRIVATE)
+    suspend fun play(context: Context, payload: PushPayload, token: String, mode: PushMode,
+        torrent: TorrentLease? = null, selected: TorrentMedia? = null, id: String = UUID.randomUUID().toString(),
+        resumeMs: Long = 0): PlaybackItem {
+        val source = "push:$id"
+        val title = payload.title.ifBlank { selected?.name?.substringAfterLast('/') ?: android.net.Uri.parse(payload.url).lastPathSegment?.takeIf { it.isNotBlank() } ?: "推送媒体" }
+        val key = if (torrent != null) "push-lease:$id:${UUID.randomUUID()}" else ""
+        val group = PlayGroup(mode.label, listOf(Episode(title, token)))
+        val vod = Vod(vodId = id, vodName = title, vodRemarks = "推送播放", typeName = "推送", vodPlayFrom = mode.label)
+        val item = PlaybackItem(title, title, payload.playerData(), source, id, 0, 0, token, resumeMs, vod,
+            listOf(group), "", sourceKey = key, pythonPath = "", sourceKind = "PUSH")
+        if (torrent != null) leases[key] = torrent
+        var accepted: PlaybackItem = item
+        var handedOff = false
+        try {
+            withContext(Dispatchers.Main.immediate) {
+                val connection = PlaybackConnection(context)
+                try {
+                    connection.bind()
+                    val service = withTimeout(8_000) { connection.service.filterNotNull().first() }
+                    currentCoroutineContext().ensureActive()
+                    check(!service.isStopped) { "播放服务已停止，请重试" }
+                    service.accept(item)
+                    handedOff = true
+                    accepted = service.activeItem() ?: error("播放服务未接受媒体")
+                    PlaybackNavigation.requestActive()
+                } finally { connection.close() }
+            }
+        } catch (e: Throwable) { if (!handedOff) { release(key); throw e } }
+        // Persist the decoded payload plus original token, never a short-lived torrent HTTP endpoint.
+        withContext(NonCancellable + Dispatchers.IO) {
+            val obj = JSONObject().put("id", id).put("token", token).put("mode", mode.name).put("title", title)
+                .put("url", if (torrent != null) "" else payload.url).put("format", payload.format)
+                .put("headers", JSONObject(payload.headers)).put("fileIndex", selected?.index ?: -1)
+            val p = prefs(context); val old = p.all.keys.toList()
+            val edit = p.edit().putString(source, obj.toString())
+            if (old.size > 150) old.take(old.size - 150).forEach { edit.remove(it) }
+            edit.commit()
+        }
+        return accepted
+    }
+    /** Call this before activating browsing sources on a history card with sourceId=push:*. */
+    suspend fun restore(context: Context, sourceId: String, resumeMs: Long = 0): PlaybackItem {
+        val obj = withContext(Dispatchers.IO) {
+            val text = prefs(context).getString(sourceId, null) ?: error("推送记录已不存在，请重新推送")
+            JSONObject(text)
+        }
+        val mode = PushMode.valueOf(obj.getString("mode")); val token = obj.getString("token")
+        var lease: TorrentLease? = null
+        try {
+            val file: TorrentMedia?
+            val payload: PushPayload
+            if (mode == PushMode.MAGNET) {
+                lease = TorrentLease.open(token, java.io.File(context.cacheDir, "push-torrent")) { }
+                file = lease.files.firstOrNull { it.index == obj.optInt("fileIndex", -1) } ?: error("原媒体文件已不存在")
+                payload = PushPayload(lease.select(file), obj.optString("title"), obj.optString("format"))
+            } else {
+                file = null
+                payload = PushPayloadCodec.decode(JSONObject().put("url", obj.getString("url")).put("title", obj.optString("title"))
+                    .put("format", obj.optString("format")).put("headers", obj.optJSONObject("headers") ?: JSONObject()).toString())
+                if (payload.url.startsWith("content:")) {
+                    val uri = android.net.Uri.parse(payload.url)
+                    require(context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }) {
+                        "本地文件的持久读取授权已失效，请在推送中重新选择文件"
+                    }
+                    try { PushResolver(context).resolve(payload.url, PushMode.DIRECT) }
+                    catch (e: SecurityException) { error("本地文件读取授权已失效，请重新选择文件") }
+                }
+            }
+            val owned = lease; lease = null // play owns cleanup even when binding is cancelled
+            return play(context, payload, token, mode, owned, file, obj.getString("id"), resumeMs)
+        } catch (e: Throwable) { withContext(NonCancellable + Dispatchers.IO) { lease?.close() }; throw e }
+    }
+    /** Single-episode PUSH groups never need global repository resolution. */
+    suspend fun resolveToken(sourceId: String, token: String): PlayerData {
+        val active = PlaybackService.state.value.item
+        require(active?.sourceId == sourceId && active.episodeToken == token) { "推送会话已结束，请从推送历史重新打开" }
+        return active.data
+    }
+}

@@ -1,0 +1,226 @@
+package dev.yingzhou.app.themes
+
+import android.content.Context
+import android.net.Uri
+import android.util.AtomicFile
+import dev.yingzhou.app.ui.home.HomeLayoutSpec
+import dev.yingzhou.app.ui.home.HomeThemeStore
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+/** Files are private immutable packages; importing never applies a theme. */
+data class LibraryTheme(val key: String, val manifest: ThemeManifest, val folder: File)
+data class ThemeLibraryState(val themes: List<LibraryTheme> = emptyList(), val active: String = "", val loaded: Boolean = false)
+class ThemeLibrary private constructor(context: Context) {
+    private val app = context.applicationContext
+    private val folder = File(app.filesDir, "themes").apply { mkdirs() }
+    private val prefs = app.getSharedPreferences("yingzhou_theme_library", Context.MODE_PRIVATE)
+    private val mutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutable = MutableStateFlow(ThemeLibraryState())
+    val state: StateFlow<ThemeLibraryState> = mutable.asStateFlow()
+    private val pending = File(folder, "pending.json")
+    private val undo = File(folder, "undo.json")
+    @Volatile private var initialized = CompletableDeferred<Unit>()
+    init { scope.launch {
+        try { mutex.withLock { recover() }; initialized.complete(Unit) }
+        catch (e: Exception) { initialized.completeExceptionally(e) }
+    } }
+    private fun snapshot(file: File): JSONObject? = if (file.isFile || File(file.path + ".bak").isFile)
+        AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) } else null
+    private fun clear(file: File) { AtomicFile(file).delete(); check(!file.exists() && !File(file.path + ".bak").exists()) { "主题事务日志删除失败" } }
+    private fun ready() { check(snapshot(pending) == null) { "上次主题恢复未完成，请重启后重试" } }
+    private fun atomic(file: File, text: String) {
+        val target = AtomicFile(file); var stream: FileOutputStream? = null
+        try { stream = target.startWrite(); stream.write(text.toByteArray(Charsets.UTF_8)); target.finishWrite(stream) }
+        catch (e: Exception) { stream?.let(target::failWrite); throw e }
+        // Some Android versions only log rename failures from finishWrite.
+        check(target.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() } == text) { "主题文件保存失败" }
+    }
+    private fun installed(): List<LibraryTheme> = checkNotNull(folder.listFiles()) { "主题目录读取失败" }
+        .filter { it.isDirectory && it.name.startsWith("theme-") }.mapNotNull { dir ->
+            runCatching {
+                check(dir.canonicalFile == File(folder.canonicalFile, dir.name))
+                LibraryTheme(dir.name, ThemeManifest.parse(File(dir, "theme.json").readBytes()), dir)
+            }.getOrNull()
+        }.sortedBy { it.manifest.name }
+
+    private fun active() = prefs.getString("active", "").orEmpty()
+    private fun publish(items: List<LibraryTheme>) {
+        mutable.value = ThemeLibraryState(items, active().takeIf { key -> items.any { it.key == key } }.orEmpty(), true)
+    }
+    suspend fun awaitLoaded() { initialized.await() }
+    suspend fun retryRecovery() = withContext(Dispatchers.IO) { mutex.withLock {
+        recover(); initialized = CompletableDeferred<Unit>().apply { complete(Unit) }
+    } }
+    suspend fun importUri(uri: Uri): LibraryTheme = withContext(Dispatchers.IO) {
+        awaitLoaded()
+        val bytes = app.contentResolver.openInputStream(uri)?.use { ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE) }
+            ?: error("主题文件读取失败")
+        importContents(ThemeArchive.read(bytes))
+    }
+    suspend fun importContents(contents: ThemeArchive.Contents): LibraryTheme = withContext(Dispatchers.IO) {
+        awaitLoaded(); install(ThemeArchive.validate(contents), builtin = false)
+    }
+    private suspend fun install(checked: ThemeArchive.Contents, builtin: Boolean): LibraryTheme = mutex.withLock {
+        ready(); currentCoroutineContext().ensureActive()
+        // Check and publish under the same lock; explicit imports may share an ID.
+        if (builtin) state.value.themes.firstOrNull { it.manifest.id == checked.manifest.id }?.let { return@withLock it }
+        val dir = File(folder, "import-${UUID.randomUUID()}"); check(dir.mkdirs()) { "主题目录创建失败" }
+        try {
+            checked.resources.forEach { (name, bytes) ->
+                currentCoroutineContext().ensureActive()
+                val file = File(dir, name); check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+                FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
+            }
+            atomic(File(dir, "theme.json"), checked.manifest.original)
+            currentCoroutineContext().ensureActive()
+            val installed = File(folder, "theme-${UUID.randomUUID()}")
+            check(dir.renameTo(installed)) { "主题安装失败" }
+            val item = LibraryTheme(installed.name, checked.manifest, installed)
+            publish((state.value.themes + item).sortedBy { it.manifest.name })
+            item
+        } catch (e: Exception) { dir.deleteRecursively(); throw e }
+    }
+    suspend fun installBuiltins(): Unit = withContext(Dispatchers.IO) {
+        awaitLoaded()
+        for (name in app.assets.list("themes").orEmpty().filter { it.endsWith(".yztheme") || it.endsWith(".yzpack") }) {
+            currentCoroutineContext().ensureActive()
+            val c = app.assets.open("themes/$name").use { ThemeArchive.read(ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE)) }
+            install(c, builtin = true)
+        }
+    }
+
+    // v2 deliberately contains no appearance data or paths to personal files.
+    private data class Selection(val key: String, val home: HomeLayoutSpec) {
+        fun json(): JSONObject = JSONObject().put("schema", 2).put("active", key).put("home", home.toJson())
+    }
+    private fun selection(j: JSONObject, items: List<LibraryTheme>): Selection {
+        check(j.optInt("schema", 2) == 2) { "不支持的主题恢复版本" }
+        val key = j.getString("active")
+        val home = checkNotNull(HomeLayoutSpec.parseOrNull(j.getString("home"))) { "首页布局记录损坏" }
+        // 0.7 allowed deleting a package referenced by undo. Keep the layout, not a dangling key.
+        return Selection(key.takeIf { items.any { item -> item.key == key } }.orEmpty(), home)
+    }
+    private fun save(next: Selection) {
+        check(HomeThemeStore.get(app).applyThemeDurably(next.home)) { "首页布局保存失败" }
+        check(prefs.edit().putString("active", next.key).commit()) { "首页主题记录保存失败" }
+    }
+    // An unreadable optional undo must not trap everyone behind the startup gate. Keep the
+    // file intact for diagnosis; a real pending transaction, in contrast, must be recovered.
+    private fun undoPoint(items: List<LibraryTheme>): Pair<JSONObject, Selection>? = try {
+        snapshot(undo)?.let { it to selection(it, items) }
+    } catch (_: org.json.JSONException) { null } catch (_: IllegalStateException) { null }
+
+    private fun saveUndo(point: Selection?) {
+        if (point == null) clear(undo) else atomic(undo, point.json().toString())
+    }
+    private fun rollback(before: Selection, previousUndo: Selection?) {
+        save(before)
+        saveUndo(previousUndo)
+        clear(pending)
+    }
+    private fun recover() {
+        val items = installed()
+        val journal = snapshot(pending)
+        if (journal != null && journal.has("schema")) {
+            rollback(selection(journal, items), journal.optJSONObject("previousUndo")?.let { selection(it, items) })
+        } else {
+            val legacy = undoPoint(items)?.takeUnless { it.first.has("schema") }
+            if (journal != null || legacy != null) {
+                // An old pending record takes priority. Never replay legacy appearance from undoApply.
+                val before = journal?.let { selection(it, items) }
+                LegacyThemeMigration(app, items).migrate(active(), journal, legacy?.first)
+                if (before != null) save(before)
+                if (legacy != null) saveUndo(legacy.second.takeUnless { it == before })
+                if (journal != null) clear(pending)
+            }
+        }
+        publish(items)
+    }
+
+    private fun entry(key: String) = state.value.themes.firstOrNull { it.key == key } ?: error("主题文件已移除")
+
+    suspend fun apply(key: String) = change { Selection(key, entry(key).manifest.home) }
+    suspend fun deactivate() = change { Selection("", HomeLayoutSpec()) }
+    suspend fun undoApply() = change(consumeUndo = true) { it ?: error("暂无可恢复的首页主题") }
+
+    private suspend fun change(consumeUndo: Boolean = false, target: (Selection?) -> Selection) = withContext(Dispatchers.IO) {
+        awaitLoaded(); mutex.withLock {
+            ready()
+            val items = state.value.themes
+            val previous = undoPoint(items)?.second
+            val next = target(previous)
+            if (next.key.isNotEmpty()) {
+                val item = entry(next.key)
+                item.manifest.wallpaper?.let { check(File(item.folder, it).isFile) { "主题背景已丢失，请重新导入" } }
+            }
+            val before = Selection(state.value.active, HomeThemeStore.get(app).state.value)
+            if (!consumeUndo && next == before) return@withLock
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                // Deleting pending is the commit point, including for undo itself. A crash after
+                // replacing undo must still be able to restore the *old* one-step undo slot.
+                val journal = before.json()
+                if (previous != null) journal.put("previousUndo", previous.json())
+                atomic(pending, journal.toString())
+                try {
+                    save(next)
+                    saveUndo(if (consumeUndo) null else before)
+                    clear(pending)
+                } catch (e: Exception) {
+                    runCatching { rollback(before, previous) }.onFailure { e.addSuppressed(it) }
+                    throw e
+                }
+                publish(items)
+            }
+        }
+    }
+    suspend fun remove(key: String) = withContext(Dispatchers.IO) { awaitLoaded(); mutex.withLock {
+        ready()
+        val item = state.value.themes.firstOrNull { it.key == key } ?: return@withLock
+        check(state.value.active != key && active() != key) { "请先停用或切换首页主题，再删除该主题" }
+        check(item.folder.canonicalFile == File(folder.canonicalFile, key))
+        val discardUndo = undoPoint(state.value.themes)?.second?.key == key
+        check(item.folder.deleteRecursively()) { "主题文件删除失败" }
+        publish(state.value.themes - item)
+        if (discardUndo) clear(undo)
+    } }
+
+    private fun writePackage(target: Uri, manifest: ThemeManifest, item: LibraryTheme?) {
+        val resources = manifest.wallpaper?.let { name ->
+            val input = File(checkNotNull(item).folder, name)
+            mapOf(name to input.inputStream().use { ThemeArchive.bounded(it, ThemeArchive.MAX_ASSET) })
+        }.orEmpty()
+        val bytes = ThemeArchive.write(manifest, resources)
+        app.contentResolver.openOutputStream(target, "wt")?.use { it.write(bytes) } ?: error("主题导出失败")
+    }
+    suspend fun export(key: String, target: Uri) = withContext(Dispatchers.IO) { awaitLoaded(); mutex.withLock {
+        val item = entry(key)
+        writePackage(target, item.manifest, item)
+    } }
+    suspend fun exportCurrent(target: Uri) = withContext(Dispatchers.IO) { awaitLoaded(); mutex.withLock {
+        ready()
+        // Only package assets are shareable. With no selection export the layout, not a personal photo.
+        val item = state.value.themes.firstOrNull { it.key == state.value.active }
+        val j = item?.manifest?.json() ?: JSONObject().put("format", ThemeManifest.FORMAT).put("schemaVersion", 1)
+            .put("id", "my.yingzhou.theme").put("name", "我的映舟主题").put("version", "1.0.0").put("minAppVersion", "0.6.1")
+        val home = JSONObject(HomeThemeStore.get(app).state.value.toJson())
+        // Float.toDouble can put .9f/1.1f just outside the manifest's inclusive bounds.
+        home.put("fontScale", home.getDouble("fontScale").coerceIn(.9, 1.1))
+        j.put("home", home).put("minAppVersion", "0.11.0")
+        writePackage(target, ThemeManifest.parse(j.toString().toByteArray()), item)
+    } }
+    companion object {
+        @Volatile private var instance: ThemeLibrary?=null
+        fun get(context: Context): ThemeLibrary = instance ?: synchronized(this) {
+            instance ?: ThemeLibrary(context.applicationContext).also { instance=it }
+        }
+    }
+}

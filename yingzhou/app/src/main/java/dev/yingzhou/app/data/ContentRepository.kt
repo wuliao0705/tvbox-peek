@@ -1,0 +1,107 @@
+package dev.yingzhou.app.data
+
+import dev.yingzhou.app.python.PythonBridge
+import dev.yingzhou.app.python.PythonSourceRepository
+import dev.yingzhou.app.subscription.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+enum class SourceKind { CMS, PYTHON, JAR, T4, LIVE, UNSUPPORTED }
+
+/** Interface -> child source -> content. Playback owns an immutable independent snapshot. */
+class ContentRepository(private val settings: SettingsStore, val cms: CmsRepository,
+    val python: PythonSourceRepository, private val bridge: PythonBridge) {
+    val subscriptions = SubscriptionRepository(settings.applicationContext, settings, python)
+    val local: LocalSourceStore by lazy { LocalSourceStore.get(settings.applicationContext) }
+    val jar = dev.yingzhou.app.jar.JarSourceRepository(settings.applicationContext, subscriptions, bridge)
+    private val http = HttpSourceRepository(subscriptions)
+    private val live = LiveSourceRepository(subscriptions)
+
+    suspend fun awaitReady() { subscriptions.awaitLoaded(); local.awaitLoaded() }
+    fun localSelected(): LocalSource? = local.state.value.entries.firstOrNull { it.id == settings.activeCustomSourceId }
+    fun selectedSite(): SubscriptionSite? {
+        if (settings.activeSubscriptionSiteId.isNotBlank()) return subscriptions.site()
+        if (settings.activeInterfaceId != "local") return null
+        return localSelected()?.let(local::siteOf)
+    }
+    private fun selected(): SubscriptionSite? {
+        val site = selectedSite()
+        if (settings.activeSubscriptionSiteId.isNotBlank() && site == null) throw YingzhouException("当前接口站点已不存在，请重新选择")
+        return site
+    }
+    private fun kindOf(kind: AdapterKind?): SourceKind? = when (kind) {
+        AdapterKind.CATVOD -> SourceKind.JAR
+        AdapterKind.REMOTE_PYTHON -> SourceKind.PYTHON
+        AdapterKind.CMS_JSON, AdapterKind.CMS_XML -> SourceKind.CMS
+        AdapterKind.T4 -> SourceKind.T4
+        AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT -> SourceKind.LIVE
+        AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN -> SourceKind.UNSUPPORTED
+        null -> null
+    }
+    val activeKind: SourceKind? get() = when {
+        settings.activeSubscriptionSiteId.isNotBlank() -> kindOf(subscriptions.site()?.kind) ?: SourceKind.UNSUPPORTED
+        settings.activeInterfaceId != "local" -> null
+        settings.hasSource -> SourceKind.PYTHON
+        settings.activeCustomSourceId.isNotBlank() -> when (localSelected()?.kind) {
+            LocalSourceKind.PYTHON -> SourceKind.PYTHON
+            LocalSourceKind.HTTP -> kindOf(localSelected()?.httpKind)
+            LocalSourceKind.JS -> SourceKind.UNSUPPORTED
+            null -> null
+        }
+        settings.hasCms -> SourceKind.CMS
+        else -> null
+    }
+    fun describeActive(): String {
+        val selected = selectedSite()
+        if (selected != null) return if (selected.groupId == "local") "${local.groupName()} · ${selected.name}"
+            else "${subscriptions.config(selected).label} · ${selected.name}"
+        if (settings.activeInterfaceId != "local") return "当前接口待选择站源"
+        if (settings.hasSource) return local.recordByPath(settings.activeSourcePath)?.name
+            ?: settings.activeSourcePath.substringAfterLast('/').removeSuffix(".py")
+        return if (settings.hasCms) "CMS 接口" else "选择站源"
+    }
+    private suspend fun requireSource(): SourceKind { awaitReady(); return activeKind
+        ?: throw YingzhouException("还没有选择站源", "在接口管理添加链接，或在自定义站源导入文件。") }
+    private fun unsupported(): Nothing = throw YingzhouException("已识别此脚本，当前运行器尚未启用", "该脚本仍保留在自定义接口中，可编辑或更换。")
+    private suspend fun pyPath(): String = selected()?.takeIf { it.kind == AdapterKind.REMOTE_PYTHON }
+        ?.let { subscriptions.pythonPath(it) } ?: settings.activeSourcePath
+    private fun pyExtend(): String = selected()?.extend ?: local.recordByPath(settings.activeSourcePath)?.extString ?: settings.sourceExtend
+
+    suspend fun home(): HomeData = when (requireSource()) {
+        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.home(it) } ?: withContext(Dispatchers.IO) { cms.home() }
+        SourceKind.PYTHON -> python.home(pyPath(), pyExtend())
+        SourceKind.JAR -> jar.home(selected()!!)
+        SourceKind.LIVE -> live.home(selected()!!)
+        SourceKind.UNSUPPORTED -> unsupported()
+    }
+    suspend fun category(typeId: String, page: Int, filters: Map<String, String> = emptyMap()): PageData = when (requireSource()) {
+        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.category(it, typeId, page, filters) } ?: withContext(Dispatchers.IO) { cms.category(typeId, page) }
+        SourceKind.PYTHON -> python.category(pyPath(), pyExtend(), typeId, page, filters)
+        SourceKind.JAR -> jar.category(selected()!!, typeId, page, filters)
+        SourceKind.LIVE -> live.category(selected()!!, typeId, page)
+        SourceKind.UNSUPPORTED -> unsupported()
+    }
+    suspend fun search(keyword: String, page: Int = 1): PageData = when (requireSource()) {
+        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.search(it, keyword, page) } ?: withContext(Dispatchers.IO) { cms.search(keyword, page) }
+        SourceKind.PYTHON -> python.search(pyPath(), pyExtend(), keyword, page)
+        SourceKind.JAR -> jar.search(selected()!!, keyword, page)
+        SourceKind.LIVE -> live.search(selected()!!, keyword, page)
+        SourceKind.UNSUPPORTED -> unsupported()
+    }
+    suspend fun detail(vodId: String): Vod? = when (requireSource()) {
+        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.detail(it, vodId) } ?: withContext(Dispatchers.IO) { cms.detail(vodId) }
+        SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
+        SourceKind.JAR -> jar.detail(selected()!!, vodId)
+        SourceKind.LIVE -> live.detail(selected()!!, vodId)
+        SourceKind.UNSUPPORTED -> unsupported()
+    }
+    suspend fun player(flag: String, id: String): PlayerData = when (requireSource()) {
+        SourceKind.PYTHON -> python.player(pyPath(), pyExtend(), flag, id)
+        SourceKind.JAR -> jar.player(selected()!!, flag, id)
+        SourceKind.T4 -> http.player(selected()!!, flag, id)
+        SourceKind.LIVE -> PlayerData(url = id, header = selected()!!.headers)
+        SourceKind.CMS -> selected()?.let { http.player(it, flag, id) } ?: PlayerData(url = id)
+        SourceKind.UNSUPPORTED -> unsupported()
+    }
+    suspend fun pythonStatus(): String = python.ping()
+}

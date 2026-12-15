@@ -1,0 +1,590 @@
+package dev.yingzhou.app.ui.player
+
+// 作者：无聊
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.yingzhou.app.AppGraph
+import dev.yingzhou.app.data.*
+import dev.yingzhou.app.player.PlaybackItem
+import dev.yingzhou.app.player.PlaybackService
+import dev.yingzhou.app.player.PlaybackSource
+import dev.yingzhou.app.player.PlaybackNavigation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** Raw episode tokens, generation-safe resolution and episode-bound resume. */
+class PlayerViewModel : ViewModel() {
+    private val repo = AppGraph.content
+    private val library = AppGraph.library
+    private val _state = MutableStateFlow<LoadState<Resolved>>(LoadState.Idle)
+    val state: StateFlow<LoadState<Resolved>> = _state.asStateFlow()
+    private val _vod = MutableStateFlow<Vod?>(null)
+    val vod: StateFlow<Vod?> = _vod.asStateFlow()
+    private val _groups = MutableStateFlow<List<PlayGroup>>(emptyList())
+    val groups: StateFlow<List<PlayGroup>> = _groups.asStateFlow()
+    private val _groupIndex = MutableStateFlow(0)
+    val groupIndex: StateFlow<Int> = _groupIndex.asStateFlow()
+    private val _episodeIndex = MutableStateFlow(0)
+    val episodeIndex: StateFlow<Int> = _episodeIndex.asStateFlow()
+    private var generation = 0L
+    private var resolveJob: Job? = null
+    private data class EpisodeRequest(
+        val origin: RecommendationSnapshot, val identity: dev.yingzhou.app.player.PlaybackIdentity, val flag: String,
+    )
+    private var resolvingSelection: EpisodeRequest? = null
+    private var resolvingGeneration = -1L
+    private var loadedSourceId = ""
+    private var prepared: Resolved? = null
+    private var sourceExtend = ""
+    private var pendingKey = ""
+    private var pythonPath = ""
+    private var site: dev.yingzhou.app.subscription.SubscriptionSite? = null
+    private var sourceKind = "CMS"
+    private var recommendationAnchor: PlaybackItem? = null
+    private var recommendationResolver: RecommendationResolver? = null
+    private var recommendationJob: Job? = null
+    private var recommendationGeneration = 0L
+    private val cleanupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private val _recommendations = MutableStateFlow(PlayerRecommendations())
+    val recommendations: StateFlow<PlayerRecommendations> = _recommendations.asStateFlow()
+    private val _isFavorite = MutableStateFlow(false)
+    val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
+    private val _recommendationOpening = MutableStateFlow(false)
+    val recommendationOpening: StateFlow<Boolean> = _recommendationOpening.asStateFlow()
+
+    private val _search = MutableStateFlow(PlayerSearchState())
+    val search: StateFlow<PlayerSearchState> = _search.asStateFlow()
+    private var searchResolver = SourceSearchResolver()
+    private var searchJob: Job? = null
+    private var catalogJob: Job? = null
+    private var searchGeneration = 0L
+    private var searchQueue: List<SearchSource> = emptyList()
+    private var searchQuick = false
+
+    private fun bindPane(item: PlaybackItem) {
+        recommendationAnchor = item
+        _isFavorite.value = library.isFavorite(item.sourceId, item.vodId)
+        val snapshot = RecommendationSnapshot.from(item)
+        if (recommendationResolver?.snapshot == snapshot) return
+        recommendationGeneration++
+        recommendationJob?.cancel()
+        recommendationResolver?.let { old -> cleanupScope.launch { old.close() } }
+        recommendationResolver = RecommendationResolver(snapshot).also { it.prefer(item.vod.typeName) }
+        _recommendations.value = PlayerRecommendations()
+        retryRecommendations()
+        cancelSearch()
+        _search.value = PlayerSearchState()
+        refreshSearchSources()
+    }
+
+    fun retryRecommendations() {
+        val resolver = recommendationResolver ?: return
+        recommendationJob?.cancel()
+        val request = ++recommendationGeneration
+        _recommendations.value = _recommendations.value.copy(loading = true, error = null)
+        recommendationJob = viewModelScope.launch {
+            try {
+                val items = resolver.load(force = true)
+                if (request == recommendationGeneration) _recommendations.value = resolver.pageState.copy(items = items)
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                if (request == recommendationGeneration) _recommendations.value = _recommendations.value.copy(loading = false, error = "推荐加载超时，请重试")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (request == recommendationGeneration) _recommendations.value = _recommendations.value.copy(loading = false, error = "无法加载当前播放源的推荐，请重试")
+            }
+        }
+    }
+
+    fun loadMoreRecommendations() {
+        val resolver = recommendationResolver ?: return
+        if (_recommendations.value.loading || _recommendations.value.loadingMore || !_recommendations.value.hasMore) return
+        val request = ++recommendationGeneration
+        _recommendations.value = _recommendations.value.copy(loadingMore = true, error = null)
+        recommendationJob = viewModelScope.launch {
+            try {
+                val page = resolver.loadMore()
+                if (request == recommendationGeneration) _recommendations.value = page
+            } catch (e: CancellationException) {
+                if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                if (request == recommendationGeneration) _recommendations.value = _recommendations.value.copy(loadingMore = false, error = "加载更多超时，可重试")
+            } catch (_: Exception) {
+                if (request == recommendationGeneration) _recommendations.value = _recommendations.value.copy(loadingMore = false, error = "加载更多失败，可重试")
+            }
+        }
+    }
+
+    fun refreshSearchSources() {
+        val snapshot = recommendationAnchor?.let(RecommendationSnapshot::from) ?: return
+        catalogJob?.cancel()
+        catalogJob = viewModelScope.launch {
+            try {
+                val sources = SourceSearchCatalog.capture(snapshot)
+                if (recommendationAnchor?.let(RecommendationSnapshot::from) == snapshot)
+                    _search.value = _search.value.copy(sources = sources, error = null)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _search.value = _search.value.copy(error = "来源目录加载失败，请刷新") }
+        }
+    }
+
+    fun cancelSearch() {
+        searchGeneration++
+        searchJob?.cancel()
+        searchJob = null
+        searchResolver.close()
+        searchResolver = SourceSearchResolver()
+        _search.value = _search.value.copy(loading = false, cancelled = true,
+            groups = _search.value.groups.map { if (it.loading) it.copy(loading = false, error = "已取消，可重试") else it })
+    }
+
+    fun searchSources(keyword: String, scope: PlayerSearchScope, selected: Set<String> = emptySet(), quick: Boolean = false) {
+        cancelSearch()
+        val current = recommendationAnchor?.let(RecommendationSnapshot::from) ?: return
+        val text = keyword.trim().take(200)
+        if (text.isBlank()) { _search.value = _search.value.copy(error = "请输入搜索关键词"); return }
+        searchQueue = SourceSearchCatalog.select(_search.value.sources, current, scope, selected, quick)
+        searchQuick = quick
+        _search.value = PlayerSearchState(sources = _search.value.sources, keyword = text, scope = scope,
+            total = searchQueue.size, hasMoreSources = searchQueue.isNotEmpty(),
+            error = if (searchQueue.isEmpty()) "此范围没有支持且允许搜索的源，请选择来源或刷新目录" else null)
+        searchMore()
+    }
+
+    fun searchMore() {
+        if (_search.value.loading || searchQueue.isEmpty()) return
+        val sources = searchQueue.take(SourceSearchResolver.BATCH_SIZE)
+        searchQueue = searchQueue.drop(sources.size)
+        runSearchBatch(sources, emptyMap())
+    }
+
+    fun searchSourceMore(sourceId: String) {
+        if (_search.value.loading) return
+        val group = _search.value.groups.firstOrNull { it.source.id == sourceId } ?: return
+        if (!group.hasMore && group.error == null) return
+        runSearchBatch(listOf(group.source), mapOf(sourceId to group.page + 1))
+    }
+
+    private fun runSearchBatch(sources: List<SearchSource>, pages: Map<String, Int>) {
+        val request = ++searchGeneration
+        val oldGroups = _search.value.groups
+        val sourceIds = sources.map { it.id }.toSet()
+        val loadingGroups = oldGroups.map { if (it.source.id in sourceIds) it.copy(loading = true, error = null) else it } +
+            sources.filter { source -> oldGroups.none { it.source.id == source.id } }.map { SourceSearchGroup(it, loading = true) }
+        _search.value = _search.value.copy(loading = true, cancelled = false, error = null, groups = loadingGroups,
+            hasMoreSources = searchQueue.isNotEmpty())
+        val keyword = _search.value.keyword
+        searchJob = viewModelScope.launch {
+            try {
+                searchResolver.batch(sources, keyword, searchQuick, pages) { result ->
+                    if (request == searchGeneration) {
+                        val groups = _search.value.groups.map { previous ->
+                            if (previous.source.id != result.source.id) previous else if (result.error != null)
+                                previous.copy(loading = false, error = result.error)
+                            else {
+                                val merged = (previous.items + result.items).distinctBy { it.key }
+                                result.copy(items = merged, hasMore = result.hasMore &&
+                                    (previous.page == 0 || merged.size > previous.items.size))
+                            }
+                        }
+                        _search.value = _search.value.copy(groups = groups, searched = groups.count { !it.loading })
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (request == searchGeneration) _search.value = _search.value.copy(error = "本批搜索失败，请重试") }
+            finally {
+                if (request == searchGeneration) _search.value = _search.value.copy(loading = false,
+                    groups = _search.value.groups.map { if (it.loading) it.copy(loading = false, error = "搜索未完成，可重试") else it })
+            }
+        }
+    }
+
+    fun toggleFavorite(item: PlaybackItem) {
+        if (library.isFavorite(item.sourceId, item.vodId)) library.removeFavorite(item.sourceId, item.vodId)
+        else library.addFavorite(item.favoriteEntry())
+        val current = (_state.value as? LoadState.Success<Resolved>)?.data?.item
+        if ((recommendationAnchor?.sourceId == item.sourceId && recommendationAnchor?.vodId == item.vodId) ||
+            (current?.sourceId == item.sourceId && current.vodId == item.vodId))
+            _isFavorite.value = library.isFavorite(item.sourceId, item.vodId)
+    }
+
+    /** Resolve on the playback snapshot, then publish for the screen's service acceptance effect. */
+    fun openRecommendation(vod: Vod) {
+        val anchor = recommendationAnchor ?: return
+        val resolver = recommendationResolver ?: return
+        if (vod.vodId.isBlank() || _recommendations.value.items.none { it.vodId == vod.vodId }) return
+        val gen = ++generation
+        resolveJob?.cancel()
+        PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        _recommendationOpening.value = true
+        resolveJob = viewModelScope.launch {
+            try {
+                val detail = resolver.detail(vod.vodId)
+                if (gen != generation) return@launch
+                val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
+                val group = groups.indexOfFirst { it.episodes.any { episode -> episode.url.isNotBlank() } }
+                if (group < 0) throw YingzhouException("该推荐没有可用选集")
+                val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
+                resolve(gen, detail, groups, group, episode, anchor.sourceId, RecommendationSnapshot.from(anchor))
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                if (gen == generation) _recommendations.value = _recommendations.value.copy(error = "打开推荐超时，请重试")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (gen == generation) _recommendations.value = _recommendations.value.copy(error = "该推荐暂时无法播放，请重试或选择其他条目")
+            } finally {
+                if (gen == generation) _recommendationOpening.value = false
+            }
+        }
+    }
+
+    fun openSearchResult(result: SourceSearchResult) {
+        if (result.vod.vodId.isBlank() || _search.value.groups.none { group -> group.items.any { it == result } }) return
+        val gen = ++generation
+        resolveJob?.cancel()
+        PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        _search.value = _search.value.copy(opening = true, error = null)
+        resolveJob = viewModelScope.launch {
+            try {
+                val detail = searchResolver.detail(result)
+                if (gen != generation) return@launch
+                val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
+                val group = groups.indexOfFirst { it.episodes.any { episode -> episode.url.isNotBlank() } }
+                if (group < 0) throw YingzhouException("该结果没有可用选集")
+                val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
+                resolve(gen, detail, groups, group, episode, result.origin.sourceId, result.origin)
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                if (gen == generation) _search.value = _search.value.copy(error = "打开结果超时，请重试")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (gen == generation) _search.value = _search.value.copy(error = "该结果暂时无法播放，请重试或选择其他条目") }
+            finally { if (gen == generation) _search.value = _search.value.copy(opening = false) }
+        }
+    }
+
+    private fun autoTarget(vod: Vod, groups: List<PlayGroup>, sourceId: String): Pair<Int, Int> {
+        val history = library.findHistory(sourceId, vod.vodId)
+        val saved = history?.let { groups.getOrNull(it.groupIndex)?.episodes?.getOrNull(it.episodeIndex) }
+        if (history != null && saved != null && saved.url.isNotBlank() && saved.url == history.episodeUrl)
+            return history.groupIndex to history.episodeIndex
+        val first = groups.indexOfFirst { group -> group.episodes.any { it.url.isNotBlank() } }
+        if (first < 0) throw YingzhouException("没有可用的播放选集")
+        return first to groups[first].episodes.indexOfFirst { it.url.isNotBlank() }
+    }
+
+    private fun openSearchTarget(result: SourceSearchResult, groupIndex: Int, episodeIndex: Int) {
+        val gen = ++generation
+        resolveJob?.cancel()
+        PlaybackSource.release(pendingKey); pendingKey = ""
+        _state.value = LoadState.Loading
+        resolveJob = viewModelScope.launch {
+            attempt(gen) {
+                // A chapter tap must keep the original directory snapshot and index together.
+                val detail = if (groupIndex >= 0 && episodeIndex >= 0 && result.vod.vodPlayUrl.isNotBlank()) result.vod
+                    else searchResolver.detail(result)
+                if (gen != generation) return@attempt
+                val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
+                if (groupIndex < 0 && offerDirectory(gen, detail, groups, result.origin)) return@attempt
+                val target = if (groupIndex < 0) autoTarget(detail, groups, result.origin.sourceId) else groupIndex to episodeIndex
+                resolve(gen, detail, groups, target.first, target.second, result.origin.sourceId, result.origin)
+            }
+        }
+    }
+
+    /** Bind a browse-only snapshot for the standalone search screen; never starts playback. */
+    fun attachSearchCatalog(snapshot: RecommendationSnapshot, sources: List<SearchSource>) {
+        cancelSearch()
+        val placeholder = PlaybackItem("", "", PlayerData(), snapshot.sourceId, "", 0, 0, "", 0,
+            Vod(), emptyList(), snapshot.extend, "", snapshot.pythonPath, snapshot.site, snapshot.kind)
+        recommendationAnchor = placeholder
+        _search.value = PlayerSearchState(sources = sources)
+    }
+
+    data class Resolved(val item: PlaybackItem, val requestId: Long = 0L, val force: Boolean = false, val directoryOnly: Boolean = false) {
+        val title get() = item.title
+        val episodeName get() = item.episodeName
+        val data get() = item.data
+        val sourceId get() = item.sourceId
+        val vodId get() = item.vodId
+        val groupIndex get() = item.groupIndex
+        val episodeIndex get() = item.episodeIndex
+        val episodeToken get() = item.episodeToken
+        val resumeMs get() = item.resumeMs
+    }
+
+    fun restore(item: PlaybackItem) {
+        generation++
+        resolveJob?.cancel()
+        _recommendationOpening.value = false
+        _search.value = _search.value.copy(opening = false)
+        if (pendingKey != item.sourceKey) PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        bindPane(item)
+        loadedSourceId = item.sourceId
+        sourceExtend = item.sourceExtend
+        pythonPath = item.pythonPath
+        site = item.subscriptionSite
+        sourceKind = item.sourceKind
+        _vod.value = item.vod
+        _groups.value = item.groups
+        _groupIndex.value = item.groupIndex
+        _episodeIndex.value = item.episodeIndex
+        val restored = Resolved(item, generation)
+        prepared = restored
+        _state.value = LoadState.Success(restored)
+    }
+
+    /** Ignore queued effects once a newer selection supersedes their delivered result. */
+    fun isCurrent(result: Resolved): Boolean = (_state.value as? LoadState.Success<Resolved>)?.data === result
+
+    fun isPrepared(result: Resolved): Boolean = prepared === result
+
+    /** Only service-originated navigation may restore an already accepted VM selection. */
+    fun canRestorePlayback(): Boolean {
+        val current = (_state.value as? LoadState.Success<Resolved>)?.data ?: return false
+        return !_recommendationOpening.value && !_search.value.opening && isPrepared(current)
+    }
+
+    fun open(vodId: String, groupIndex: Int, episodeIndex: Int) {
+        generation++
+        val gen = generation
+        val requested = PlaybackNavigation.takeTarget(vodId, groupIndex, episodeIndex)
+        if (requested != null) { restore(requested); return }
+        val searchTarget = SearchPlaybackTarget.take(vodId)
+        if (searchTarget != null) { openSearchTarget(searchTarget, groupIndex, episodeIndex); return }
+        val source = library.currentSourceId()
+        loadedSourceId = source
+        sourceExtend = AppGraph.settings.sourceExtend
+        val active = PlaybackService.state.value.item
+        if (active != null && active.matches(source, vodId, groupIndex, episodeIndex)) {
+            restore(active)
+            return
+        }
+        resolveJob?.cancel()
+        _recommendationOpening.value = false
+        _search.value = _search.value.copy(opening = false)
+        PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        _groupIndex.value = groupIndex
+        _episodeIndex.value = episodeIndex
+        _state.value = LoadState.Loading
+        resolveJob = viewModelScope.launch {
+            attempt(gen) {
+                repo.awaitReady()
+                site = repo.selectedSite()
+                sourceKind = repo.activeKind?.name.orEmpty()
+                sourceExtend = site?.extend ?: AppGraph.settings.sourceExtend
+                pythonPath = if (sourceKind == "PYTHON") site?.let { repo.subscriptions.pythonPath(it) }
+                    ?: AppGraph.settings.activeSourcePath else ""
+                val vod = repo.detail(vodId) ?: throw YingzhouException("找不到该条目")
+                if (gen != generation || source != library.currentSourceId()) return@attempt
+                val parsed = PlayUrlParser.parse(vod.vodPlayFrom, vod.vodPlayUrl)
+                _vod.value = vod
+                _groups.value = parsed
+                val origin = RecommendationSnapshot(source, pythonPath, sourceExtend, sourceKind, site)
+                if (groupIndex < 0 && offerDirectory(gen, vod, parsed, origin)) return@attempt
+                val target = if (groupIndex < 0) autoTarget(vod, parsed, source) else groupIndex to episodeIndex
+                resolve(gen, vod, parsed, target.first, target.second, source)
+            }
+        }
+    }
+
+    fun switchEpisode(groupIndex: Int, episodeIndex: Int) = selectEpisode(groupIndex, episodeIndex, force = false)
+
+    /** Explicit retry refreshes an expired URL or failed renderer even for the same episode. */
+    fun retryEpisode(groupIndex: Int, episodeIndex: Int) = selectEpisode(groupIndex, episodeIndex, force = true)
+
+    private fun selectEpisode(groupIndex: Int, episodeIndex: Int, force: Boolean) {
+        val vod = _vod.value ?: return
+        val groups = _groups.value
+        val origin = RecommendationSnapshot(loadedSourceId, pythonPath, sourceExtend, sourceKind, site)
+        val selection = episodeRequest(origin, vod, groups, groupIndex, episodeIndex)
+        // A repeated tap must not cancel/recreate the same in-flight or delivered lease.
+        if (!force && selection != null && resolvingGeneration == generation && resolvingSelection == selection && resolveJob?.isActive == true) return
+        val current = (_state.value as? LoadState.Success<Resolved>)?.data
+        if (!force && selection != null && current != null && !current.directoryOnly && episodeRequest(current.item) == selection) {
+            // A delivered episode remains visible while another title resolves. Selecting it
+            // explicitly supersedes that pending title, without releasing the accepted lease.
+            val differentRequest = _recommendationOpening.value || _search.value.opening ||
+                (resolveJob?.isActive == true && (resolvingGeneration != generation || resolvingSelection != selection))
+            if (differentRequest) {
+                generation++
+                resolveJob?.cancel()
+                resolveJob = null
+                if (pendingKey != current.item.sourceKey) {
+                    PlaybackSource.release(pendingKey)
+                    pendingKey = ""
+                }
+                resolvingSelection = selection
+                resolvingGeneration = generation
+                _recommendationOpening.value = false
+                _search.value = _search.value.copy(opening = false)
+            }
+            // Before acceptance, resume still follows the latest exact-token history.
+            // Refresh metadata without re-resolving or releasing its pending source slot.
+            if (pendingKey.isNotBlank() && pendingKey == current.item.sourceKey)
+                _state.value = LoadState.Success(current.copy(item = current.item.copy(resumeMs = resumeFor(current.item.sourceId,
+                    current.item.vodId, groupIndex, episodeIndex, current.episodeToken))))
+            return
+        }
+        generation++
+        val gen = generation
+        resolveJob?.cancel()
+        _recommendationOpening.value = false
+        _search.value = _search.value.copy(opening = false)
+        PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        _groupIndex.value = groupIndex
+        _episodeIndex.value = episodeIndex
+        _state.value = LoadState.Loading
+        resolvingSelection = selection
+        resolvingGeneration = gen
+        resolveJob = viewModelScope.launch {
+            attempt(gen) { resolve(gen, vod, groups, groupIndex, episodeIndex, origin.sourceId, origin, force) }
+        }
+    }
+
+    private fun episodeRequest(origin: RecommendationSnapshot, vod: Vod, groups: List<PlayGroup>, group: Int, episode: Int): EpisodeRequest? {
+        val line = groups.getOrNull(group) ?: return null
+        val token = line.episodes.getOrNull(episode)?.url?.takeIf { it.isNotBlank() } ?: return null
+        return EpisodeRequest(origin, dev.yingzhou.app.player.PlaybackIdentity(origin.sourceId, vod.vodId, group, episode, token), line.name)
+    }
+
+    private fun episodeRequest(item: PlaybackItem) = EpisodeRequest(RecommendationSnapshot.from(item), item.identity,
+        item.groups.getOrNull(item.groupIndex)?.name.orEmpty())
+
+    fun nextEpisode(): Boolean {
+        val group = _groups.value.getOrNull(_groupIndex.value) ?: return false
+        if (_episodeIndex.value + 1 >= group.episodes.size) return false
+        switchEpisode(_groupIndex.value, _episodeIndex.value + 1)
+        return true
+    }
+
+    private suspend fun attempt(gen: Long, block: suspend () -> Unit) {
+        try { block() }
+        catch (e: CancellationException) { throw e }
+        catch (e: YingzhouException) {
+            if (gen == generation) _state.value = LoadState.Failure(e.message ?: "解析失败", e.detail)
+        } catch (e: Exception) {
+            if (gen == generation) _state.value = LoadState.Failure("解析失败：${e.javaClass.simpleName}", e.message.orEmpty())
+        }
+    }
+
+    private fun offerDirectory(gen: Long, vod: Vod, groups: List<PlayGroup>, origin: RecommendationSnapshot): Boolean {
+        val type = dev.yingzhou.app.reader.ReaderEntryRules.kind(vod, groups,
+            origin.pythonPath.ifBlank { origin.site?.name.orEmpty() })
+        if (type == ContentKind.VIDEO) return false
+        if (gen != generation) return true
+        loadedSourceId = origin.sourceId; pythonPath = origin.pythonPath; sourceExtend = origin.extend
+        site = origin.site; sourceKind = origin.kind
+        _vod.value = vod; _groups.value = groups; _groupIndex.value = 0; _episodeIndex.value = 0
+        val first = groups.firstOrNull()?.episodes?.firstOrNull()
+        val data = PlayerData(url = if (type == ContentKind.TEXT) "novel://" else "pics://",
+            contentType = if (type == ContentKind.TEXT) "novel" else "pics")
+        val item = PlaybackItem(vod.vodName, first?.name.orEmpty(), data, origin.sourceId, vod.vodId,
+            0, 0, first?.url.orEmpty(), 0, vod, groups, origin.extend, "", origin.pythonPath, origin.site, origin.kind)
+        _isFavorite.value = library.isFavorite(origin.sourceId, vod.vodId)
+        _state.value = LoadState.Success(Resolved(item, gen, directoryOnly = true))
+        return true
+    }
+
+    private suspend fun resolve(gen: Long, vod: Vod, groups: List<PlayGroup>, groupIndex: Int,
+                                episodeIndex: Int, sourceId: String,
+                                origin: RecommendationSnapshot = RecommendationSnapshot(sourceId, pythonPath, sourceExtend, sourceKind, site),
+                                force: Boolean = false) {
+        val pythonPath = origin.pythonPath
+        val sourceExtend = origin.extend
+        val sourceKind = origin.kind
+        val site = origin.site
+        val group = groups.getOrNull(groupIndex) ?: throw YingzhouException("没有可用的播放线路")
+        val episode = group.episodes.getOrNull(episodeIndex) ?: throw YingzhouException("没有该集")
+        if (episode.url.isBlank()) throw YingzhouException("该集没有播放地址", "详情返回的原始选集 token 为空。")
+        resolvingSelection = episodeRequest(origin, vod, groups, groupIndex, episodeIndex)
+        resolvingGeneration = gen
+        val traceId = dev.yingzhou.app.diagnostics.SessionDiagnostics.request()
+        fun stage(title: String, detail: String = "", level: String = "INFO") =
+            dev.yingzhou.app.diagnostics.SessionDiagnostics.stage(title, traceId, detail, level)
+        stage("手动选集开始解析", "第 ${episodeIndex + 1} 集 · $sourceKind")
+        val key = if (pythonPath.isNotBlank() || sourceKind == "JAR") PlaybackSource.newKey(sourceKind) else ""
+        var delivered = false
+        val data = try {
+            val result = PlaybackSource.resolve(sourceId, sourceExtend, group.name, episode.url, key, pythonPath, site, sourceKind, vod.vodId)
+            if (gen != generation) { stage("旧选集解析结果已丢弃"); return }
+            stage("手动选集解析完成", "第 ${episodeIndex + 1} 集")
+            pendingKey = key
+            delivered = true
+            result
+        } catch (e: CancellationException) { stage("手动选集已取消"); throw e }
+        catch (e: Throwable) { stage("手动选集解析失败", e.javaClass.simpleName, "ERROR"); throw e }
+        finally { if (!delivered) PlaybackSource.release(key) }
+        val resume = resumeFor(sourceId, vod.vodId, groupIndex, episodeIndex, episode.url)
+        _vod.value = vod
+        _groups.value = groups
+        _groupIndex.value = groupIndex
+        _episodeIndex.value = episodeIndex
+        _state.value = LoadState.Success(Resolved(PlaybackItem(vod.vodName, episode.name, data,
+            sourceId, vod.vodId, groupIndex, episodeIndex, episode.url, resume, vod, groups, sourceExtend, key, pythonPath, site, sourceKind), gen, force))
+    }
+
+    private fun resumeFor(sourceId: String, vodId: String, group: Int, episode: Int, token: String): Long {
+        val existing = library.findHistory(sourceId, vodId) ?: return 0L
+        return if (existing.episodeUrl == token && existing.groupIndex == group && existing.episodeIndex == episode &&
+            (existing.durationMs <= 0 || existing.positionMs < existing.durationMs - 1500)) existing.positionMs else 0L
+    }
+
+    /** Only service acceptance transfers source-slot ownership away from this ViewModel. */
+    fun markPrepared(item: Resolved) {
+        prepared = item
+        loadedSourceId = item.item.sourceId
+        sourceExtend = item.item.sourceExtend
+        pythonPath = item.item.pythonPath
+        site = item.item.subscriptionSite
+        sourceKind = item.item.sourceKind
+        if (pendingKey == item.item.sourceKey) pendingKey = ""
+        bindPane(item.item)
+    }
+
+    /** Page disposal invalidates late resolution; accepted keys belong to service/Reader owners. */
+    fun cancelPlaybackRequest() {
+        generation++
+        resolveJob?.cancel()
+        resolveJob = null
+        PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        _recommendationOpening.value = false
+        _search.value = _search.value.copy(opening = false)
+        _state.value = LoadState.Idle
+    }
+
+    fun closePage() {
+        cancelPlaybackRequest()
+        cancelSearch()
+        catalogJob?.cancel()
+        recommendationGeneration++
+        recommendationJob?.cancel()
+        recommendationResolver?.let { resolver -> cleanupScope.launch { resolver.close() } }
+        recommendationResolver = null
+        _recommendations.value = PlayerRecommendations()
+    }
+
+    fun reportProgress(positionMs: Long, durationMs: Long) {
+        // The service saves the actual playing identity, including when UI selection is loading.
+    }
+
+    override fun onCleared() {
+        cancelSearch()
+        catalogJob?.cancel()
+        searchResolver.close()
+        resolveJob?.cancel()
+        recommendationGeneration++
+        recommendationJob?.cancel()
+        recommendationResolver?.let { resolver -> cleanupScope.launch { resolver.close() } }
+        recommendationResolver = null
+        PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        super.onCleared()
+    }
+    fun resumePositionMs(): Long = (_state.value as? LoadState.Success<Resolved>)?.data?.resumeMs ?: 0L
+}

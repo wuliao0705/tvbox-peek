@@ -1,0 +1,63 @@
+package dev.yingzhou.app.ui.appearance
+
+/** Plain values keep palette resolution testable without Android or Compose caches. */
+internal data class AppearancePalette(
+    val primary: Long, val onPrimary: Long, val primaryContainer: Long, val onPrimaryContainer: Long,
+    val background: Long, val onBackground: Long, val surface: Long, val onSurface: Long,
+    val surfaceVariant: Long, val onSurfaceVariant: Long, val outline: Long, val outlineVariant: Long,
+)
+
+internal fun appearanceIsDark(mode: String, systemDark: Boolean): Boolean = when (mode) {
+    "dark" -> true
+    "light" -> false
+    else -> systemDark
+}
+
+internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalette {
+    val accent = when (palette) {
+        "teal" -> if (dark) listOf(0xFF80D8CF, 0xFF003833, 0xFF14564F, 0xFFB4F3EA)
+            else listOf(0xFF087F78, 0xFFFFFFFF, 0xFFD0F1EC, 0xFF073B36)
+        "slate" -> if (dark) listOf(0xFFC2D0E4, 0xFF253448, 0xFF3B4C63, 0xFFE0E9F6)
+            else listOf(0xFF526579, 0xFFFFFFFF, 0xFFDCE5EF, 0xFF233446)
+        else -> if (dark) listOf(0xFFA9C7FF, 0xFF0B2F6C, 0xFF183F80, 0xFFDDE9FF)
+            else listOf(0xFF2563EB, 0xFFFFFFFF, 0xFFE1EBFF, 0xFF12377F)
+    }
+    val neutrals = when (palette) {
+        "teal" -> if (dark) listOf(0xFF101C1B, 0xFFF1F7F5, 0xFF182725, 0xFFF1F7F5,
+            0xFF273B37, 0xFFC0D1CC, 0xFF829B94, 0xFF405952)
+            else listOf(0xFFF5FAF8, 0xFF172A26, 0xFFFFFFFF, 0xFF172A26,
+                0xFFE4F0EB, 0xFF435F56, 0xFF6D8A7F, 0xFFCCDCD5)
+        "slate" -> if (dark) listOf(0xFF151C25, 0xFFF0F4FA, 0xFF1D2733, 0xFFF0F4FA,
+            0xFF2E3B4B, 0xFFC5CFDC, 0xFF8999AD, 0xFF42556A)
+            else listOf(0xFFF5F7FA, 0xFF202B3A, 0xFFFFFFFF, 0xFF202B3A,
+                0xFFE7ECF2, 0xFF4D5D70, 0xFF7D8B9E, 0xFFD0D9E5)
+        else -> if (dark) listOf(0xFF101827, 0xFFF1F5FF, 0xFF192438, 0xFFF1F5FF,
+            0xFF293A55, 0xFFC4D2E9, 0xFF8499BC, 0xFF405677)
+            else listOf(0xFFF5F8FF, 0xFF172033, 0xFFFFFFFF, 0xFF172033,
+                0xFFEAF0FB, 0xFF465875, 0xFF7689A9, 0xFFD2DDEE)
+    }
+    return AppearancePalette(accent[0], accent[1], accent[2], accent[3],
+        neutrals[0], neutrals[1], neutrals[2], neutrals[3],
+        neutrals[4], neutrals[5], neutrals[6], neutrals[7])
+}
+
+/** A light root wash leaves the photo visible; local text panels supply their own contrast. */
+internal fun pageAppearanceAlpha(wallpaperActive: Boolean, dense: Boolean): Float = when {
+    !wallpaperActive -> 1f
+    dense -> .42f
+    else -> .06f
+}
+
+/** Missing preference keys only. Existing user-selected values must never be migrated. */
+internal const val DEFAULT_WALLPAPER_OPACITY = .78f
+internal const val DEFAULT_WALLPAPER_BLUR = 4f
+internal const val DEFAULT_WALLPAPER_SCRIM = .12f
+
+/** Compact geometry; each full-height selectable cell still exceeds 48dp. */
+internal data class BottomBarSpec(val style: String, val heightDp: Int, val radiusDp: Int,
+    val insetDp: Int, val elevationDp: Int, val borderDp: Float)
+internal fun bottomBarSpec(style: String): BottomBarSpec = when (style) {
+    "frosted" -> BottomBarSpec("frosted", 68, 18, 6, 1, .5f)
+    "minimal" -> BottomBarSpec("minimal", 68, 12, 6, 0, .5f)
+    else -> BottomBarSpec("liquid", 68, 20, 6, 2, .5f)
+}

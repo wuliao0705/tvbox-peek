@@ -1,0 +1,259 @@
+package dev.yingzhou.app.player
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.view.View
+import androidx.media3.common.Player
+
+/** Shared by the player and the color editor. Coordinates are local to one line of text. */
+internal class DanmakuInk {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val edge = Paint(fill).apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    fun size(px: Float) {
+        fill.textSize = px
+        edge.textSize = px
+        edge.strokeWidth = (px * .075f).coerceAtLeast(1f)
+    }
+
+    fun measure(text: String) = fill.measureText(text)
+    fun centerBaseline() = -(fill.ascent() + fill.descent()) / 2f
+
+    fun gradient(width: Float, o: PlaybackDisplayOptions): LinearGradient? {
+        if (o.danmakuColorMode != DanmakuColorMode.GRADIENT) return null
+        return LinearGradient(0f, 0f, width.coerceAtLeast(1f), 0f,
+            o.danmakuGradientStart or Color.BLACK, o.danmakuGradientEnd or Color.BLACK, Shader.TileMode.CLAMP)
+    }
+
+    fun draw(canvas: Canvas, text: String, x: Float, y: Float, original: Int,
+        shader: LinearGradient?, o: PlaybackDisplayOptions) {
+        val alpha = (255 * o.danmakuOpacity).toInt().coerceIn(0, 255)
+        edge.alpha = alpha
+        fill.shader = shader // null for original/solid, before applying color
+        fill.color = if (shader != null) Color.WHITE else if (o.useOriginalColors) original else o.danmakuColor
+        fill.alpha = alpha
+        val save = canvas.save()
+        canvas.translate(x, y)
+        canvas.drawText(text, 0f, 0f, edge)
+        canvas.drawText(text, 0f, 0f, fill)
+        canvas.restoreToCount(save)
+        if (shader != null) fill.shader = null
+    }
+}
+
+/** No full-screen bitmap layer. Only a moving comment needs a frame clock. */
+class DanmakuView(context: Context) : View(context) {
+    private class Flight(val comment: DanmakuComment, val lane: Int, val start: Long,
+        val width: Float, var shader: LinearGradient?) {
+        val fixed = comment.mode == 4 || comment.mode == 5
+    }
+
+    private val ink = DanmakuInk()
+    private var player: Player? = null
+    private var comments: List<DanmakuComment> = emptyList()
+    private val active = ArrayList<Flight>()
+    private val laneReady = LongArray(16)
+    private var index = 0
+    private var lastTime = -1L
+    private var options = PlaybackDisplayOptions()
+    private var controlsVisible = false
+    private var visible = false
+    private val enabledHere: Boolean get() = visible && player != null && comments.isNotEmpty() &&
+        options.showDanmaku && (!controlsVisible || options.danmakuBehindControls) &&
+        (options.showScrolling || options.showTop || options.showBottom)
+
+    private var scheduled = false
+    private val drawTick = Runnable {
+        scheduled = false
+        if (enabledHere) invalidate()
+    }
+    private fun cancelTick() {
+        if (scheduled) removeCallbacks(drawTick)
+        scheduled = false
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (player !== this@DanmakuView.player || !enabledHere) return
+            if (events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                restart()
+            } else if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+                events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
+                cancelTick()
+                invalidate()
+            }
+        }
+    }
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    fun bind(value: Player) {
+        if (player === value) return
+        if (isAttachedToWindow) player?.removeListener(listener)
+        player = value
+        if (isAttachedToWindow) value.addListener(listener)
+        restart()
+    }
+
+    fun unbind() {
+        if (isAttachedToWindow) player?.removeListener(listener)
+        player = null
+        comments = emptyList()
+        restart()
+    }
+
+    fun submit(value: List<DanmakuComment>) {
+        if (comments === value) return
+        comments = value
+        restart()
+    }
+
+    fun configure(value: PlaybackDisplayOptions, controls: Boolean = false) {
+        val prev = options
+        if (prev == value && controls == controlsVisible) return
+        val wasEnabled = enabledHere
+        controlsVisible = controls
+        options = value
+        if (wasEnabled != enabledHere) return restart()
+        if (!enabledHere) return
+        if (prev.danmakuTextSp != value.danmakuTextSp || prev.danmakuArea != value.danmakuArea ||
+            prev.danmakuSpeed != value.danmakuSpeed || prev.danmakuDensity != value.danmakuDensity ||
+            prev.showScrolling != value.showScrolling || prev.showTop != value.showTop ||
+            prev.showBottom != value.showBottom || prev.filterDuplicates != value.filterDuplicates) {
+            return restart()
+        }
+        // Recolor in flight without replaying the timeline or remeasuring text.
+        if (prev.danmakuColorMode != value.danmakuColorMode || prev.danmakuGradientStart != value.danmakuGradientStart ||
+            prev.danmakuGradientEnd != value.danmakuGradientEnd) {
+            active.forEach { it.shader = ink.gradient(it.width, value) }
+        } else if (prev.danmakuColor == value.danmakuColor && prev.danmakuOpacity == value.danmakuOpacity) return
+        if (active.isNotEmpty()) invalidate()
+    }
+
+    fun showComments(value: Boolean) { configure(options.copy(showDanmaku = value), controlsVisible) }
+
+    private fun restart() {
+        cancelTick()
+        val clearFrame = active.isNotEmpty()
+        active.clear()
+        lastTime = -1L
+        if (clearFrame || enabledHere) invalidate()
+    }
+
+    private fun reset(time: Long) {
+        active.clear()
+        laneReady.fill(0)
+        var low = 0
+        var high = comments.size
+        val from = (time - 500).coerceAtLeast(0)
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (comments[middle].timeMs < from) low = middle + 1 else high = middle
+        }
+        index = low
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (!enabledHere || width <= 0 || height <= 0) return
+        val playback = player ?: return
+        val now = playback.currentPosition
+        if (lastTime < 0 || now < lastTime - 250 || now - lastTime > 2000) reset(now)
+        lastTime = now
+        val lifespan = (8000 / options.danmakuSpeed).toLong().coerceAtLeast(1L)
+        val px = options.danmakuTextSp * resources.displayMetrics.scaledDensity
+        ink.size(px)
+        val lineHeight = px * 1.4f
+        val areaHeight = height * options.danmakuArea
+        val lanes = (areaHeight / lineHeight).toInt().coerceIn(1, laneReady.size)
+        for (i in active.lastIndex downTo 0) {
+            val f = active[i]
+            if (now - f.start >= (if (f.fixed) 3500L else lifespan)) active.removeAt(i)
+        }
+        while (index < comments.size && comments[index].timeMs <= now) {
+            val comment = comments[index++]
+            if (now - comment.timeMs > 900 || active.size >= options.danmakuDensity) continue
+            val allowed = when (comment.mode) {
+                4 -> options.showBottom
+                5 -> options.showTop
+                else -> options.showScrolling
+            }
+            if (!allowed || options.filterDuplicates && active.indices.any { active[it].comment.text == comment.text }) continue
+            val lane = (0 until lanes).firstOrNull { laneReady[it] <= now } ?: continue
+            val w = ink.measure(comment.text)
+            val flight = Flight(comment, lane, now, w, ink.gradient(w, options))
+            active.add(flight)
+            laneReady[lane] = now + if (flight.fixed) 3000 else
+                ((w + 50) / (width + w) * lifespan).toLong().coerceAtLeast(700)
+        }
+
+        var next = comments.getOrNull(index)?.timeMs ?: Long.MAX_VALUE
+        var moving = false
+        val save = canvas.save()
+        canvas.clipRect(0f, 0f, width.toFloat(), areaHeight)
+        for (i in active.indices) {
+            val f = active[i]
+            val x = if (f.fixed) {
+                next = minOf(next, f.start + 3500)
+                (width - f.width) / 2
+            } else {
+                moving = true
+                width - (width + f.width) * (now - f.start).toFloat() / lifespan
+            }
+            val y = if (f.comment.mode == 4) areaHeight - lineHeight * f.lane - 5
+                else lineHeight * (f.lane + 1)
+            ink.draw(canvas, f.comment.text, x, y, f.comment.color, f.shader, options)
+        }
+        canvas.restoreToCount(save)
+
+        // Parent draws may occur before our callback. Never build a second chain.
+        if (scheduled || !playback.isPlaying) return
+        if (moving) {
+            scheduled = true
+            postOnAnimation(drawTick)
+        } else if (next != Long.MAX_VALUE) {
+            val wait = ((next - now) / playback.playbackParameters.speed).toLong()
+            scheduled = postDelayed(drawTick, wait.coerceIn(1L, Int.MAX_VALUE.toLong()))
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // Keep the same timeline on layout changes; stale lane slots settle naturally.
+        laneReady.fill(0)
+        if (enabledHere) invalidate()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (visible == isVisible) return
+        visible = isVisible
+        restart()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        player?.addListener(listener)
+        visible = isShown && windowVisibility == VISIBLE
+        restart()
+    }
+
+    override fun onDetachedFromWindow() {
+        player?.removeListener(listener)
+        visible = false
+        restart()
+        super.onDetachedFromWindow()
+    }
+}

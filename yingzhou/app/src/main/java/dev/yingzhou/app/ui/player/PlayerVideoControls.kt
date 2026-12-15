@@ -1,0 +1,272 @@
+package dev.yingzhou.app.ui.player
+
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import dev.yingzhou.app.player.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+/** Compact transport controls; advanced features have exactly one function-panel entry. */
+@Composable
+fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean,
+    canPrevious: Boolean, canNext: Boolean, holdSpeed: Float, display: PlaybackDisplayOptions,
+    onBack: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onFullscreen: () -> Unit,
+    onOptions: () -> Unit, onAddress: () -> Unit, onDanmaku: () -> Unit, onEpisodes: () -> Unit,
+    onVisibleChanged: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
+    feedback: String? = null, feedbackLoading: Boolean = false,
+    progressAlwaysVisible: Boolean = false, onTimer: () -> Unit = {}, onReload: () -> Unit = {},
+    onSpeed: () -> Unit = {}, onRatio: () -> Unit = {}) {
+    val context = LocalContext.current
+    var visible by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var interaction by remember { mutableIntStateOf(0) }
+    var boosting by remember(player) { mutableStateOf(false) }
+    val boost = remember(player) { HoldSpeedSession({ player.playbackParameters.speed }, { player.setPlaybackSpeed(it) }) }
+    val hold by rememberUpdatedState(holdSpeed)
+    var position by remember { mutableLongStateOf(0) }
+    var duration by remember { mutableLongStateOf(0) }
+    var playing by remember { mutableStateOf(player.playWhenReady) }
+    var resolution by remember { mutableStateOf("") }
+    var clock by remember { mutableStateOf("") }
+    var battery by remember { mutableStateOf("") }
+    var seekable by remember(player) { mutableStateOf(false) }
+    var seek by remember(player, item?.identity, seekable, visible, locked) { mutableStateOf<Float?>(null) }
+    val sliderInteraction = remember(player) { MutableInteractionSource() }
+    val dragging by sliderInteraction.collectIsDraggedAsState()
+    val pressing by sliderInteraction.collectIsPressedAsState()
+    LaunchedEffect(player) {
+        var ticks = 0
+        while (isActive) {
+            position = player.currentPosition.coerceAtLeast(0)
+            duration = player.duration.coerceAtLeast(0)
+            seekable = duration > 0 && player.canSeekInItem()
+            playing = player.playWhenReady
+            val video = player.videoSize
+            resolution = if (video.width > 0 && video.height > 0) "${video.width} × ${video.height}" else ""
+            if (ticks++ % 40 == 0) {
+                clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date())
+                battery = runCatching {
+                    val b = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                    val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                    if (level < 0 || scale <= 0) "" else "${level * 100 / scale}%"
+                }.getOrDefault("")
+            }
+            delay(250)
+        }
+    }
+    LaunchedEffect(visible, interaction, playing, dragging, pressing) {
+        if (visible && playing && !dragging && !pressing) {
+            delay(4000)
+            visible = false
+        }
+    }
+    LaunchedEffect(visible, locked) { onVisibleChanged(visible && !locked) }
+    DisposableEffect(player) { onDispose { runCatching { boost.end() } } }
+    fun action(block: () -> Unit) { interaction++; block() }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val safePadding = WindowInsets.safeDrawing.asPaddingValues()
+        val available = maxHeight - safePadding.calculateTopPadding() - safePadding.calculateBottomPadding()
+        val compactFeedback = available < (if (fullscreen) 224.dp else 174.dp)
+        Box(Modifier.fillMaxSize().pointerInput(player, locked) {
+            detectTapGestures(onTap = { visible = !visible },
+                onDoubleTap = { if (!locked) { if (player.playWhenReady) player.pause() else player.play(); visible = true; interaction++ } },
+                onLongPress = { if (!locked) { boost.begin(hold); boosting = true; visible = false } },
+                onPress = { try { tryAwaitRelease() } finally { try { boost.end() } finally { boosting = false } } })
+        })
+        if (boosting) Text("${PlaybackSpeedRules.label(hold)} 加速中", color = Color.White, fontSize = 12.sp,
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(8.dp).background(Color.Black.copy(alpha = .6f), MaterialTheme.shapes.small).padding(8.dp))
+        if (visible && locked) TransportIcon(dev.yingzhou.app.ui.appGlyph("lock"), "解锁控件", { locked = false; interaction++ },
+            Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(12.dp))
+        if (feedback != null && (!visible || locked)) PlaybackFeedback(feedback, feedbackLoading,
+            Modifier.align(Alignment.Center).padding(horizontal = 24.dp))
+        if (visible && !locked) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = .80f), .44f to Color.Black.copy(alpha = .56f),
+                .56f to Color.Black.copy(alpha = .56f), 1f to Color.Black.copy(alpha = .84f)
+            )))
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = if (fullscreen) 10.dp else 4.dp)) {
+                Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("left"), "返回", { action(onBack) }, iconSize = 26.dp)
+                    Column(Modifier.weight(1f)) {
+                        if (display.showTitle) Text(item?.let { "${it.title} · ${it.episodeName}" } ?: "正在加载…", color = Color.White, fontSize = if (fullscreen) 16.sp else 14.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val info = listOfNotNull(resolution.takeIf { display.showResolution && it.isNotBlank() },
+                            clock.takeIf { display.showClock }, battery.takeIf { display.showBattery }).filter { it.isNotBlank() }
+                        if (compactFeedback && feedback != null) Text(feedback, color = Color.White, fontSize = 11.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        else if (info.isNotEmpty()) Text(info.joinToString("  "), color = Color.White.copy(alpha = .8f),
+                            fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("link"), "播放地址信息", { action(onAddress) },
+                        iconSize = 25.dp, angle = -45f)
+                    if (fullscreen) TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                        if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) })
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) })
+                }
+                Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (feedback != null && !compactFeedback) PlaybackFeedback(feedback, feedbackLoading,
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("previous"), "上一集", { action(onPrevious) },
+                            enabled = canPrevious, iconSize = 26.dp)
+                        Spacer(Modifier.width(if (fullscreen) 32.dp else 20.dp))
+                        TransportIcon(if (playing) dev.yingzhou.app.ui.appGlyph("pause") else dev.yingzhou.app.ui.appGlyph("play"),
+                            if (playing) "暂停" else "播放", {
+                                action { if (player.playWhenReady) player.pause() else player.play() }
+                            }, iconSize = if (fullscreen) 38.dp else 34.dp, target = 48.dp)
+                        Spacer(Modifier.width(if (fullscreen) 32.dp else 20.dp))
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("next"), "下一集", { action(onNext) },
+                            enabled = canNext, iconSize = 26.dp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 8.dp, end = if (fullscreen) 8.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val preview = seek?.let { seekPosition(it, duration) } ?: position
+                    val elapsed = videoTime(preview)
+                    val total = videoTime(duration)
+                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                    if (display.showProgress) {
+                        PlaybackSeekBar(
+                            fraction = seek ?: progressFraction(position, duration),
+                            enabled = seekable, description = "$elapsed / $total", interactions = sliderInteraction,
+                            onChange = { seek = it; interaction++ },
+                            onFinish = {
+                                val fraction = seek
+                                seek = null
+                                val length = player.duration
+                                if (fraction != null && length > 0 && player.canSeekInItem()) {
+                                    position = seekPosition(fraction, length)
+                                    player.seekTo(position)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                        )
+                    } else Spacer(Modifier.weight(1f))
+                    if (display.showTime) Text(total, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                    if (!fullscreen) TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, iconSize = 26.dp)
+                }
+                if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(item?.episodeName.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item?.vod?.vodRemarks.orEmpty(), color = Color.White.copy(alpha = .7f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(Modifier.widthIn(max = 336.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ })
+                    }
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) }, iconSize = 26.dp)
+                }
+            }
+        }
+        if (progressAlwaysVisible && !visible && duration > 0) {
+            val fraction = progressFraction(position, duration)
+            ProgressLine(fraction, Modifier.align(Alignment.BottomCenter).height(2.dp).progressSemantics(fraction))
+        }
+    }
+}
+
+private fun Player.canSeekInItem(): Boolean =
+    isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) && isCurrentMediaItemSeekable
+
+private fun progressFraction(position: Long, duration: Long): Float =
+    if (duration > 0) (position.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
+
+private fun seekPosition(fraction: Float, duration: Long): Long =
+    (fraction.coerceIn(0f, 1f).toDouble() * duration.coerceAtLeast(0)).toLong()
+
+// Customize only the visuals: Slider keeps tap/drag, keyboard and accessibility actions.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaybackSeekBar(
+    fraction: Float, enabled: Boolean, description: String, interactions: MutableInteractionSource,
+    onChange: (Float) -> Unit, onFinish: () -> Unit, modifier: Modifier = Modifier
+) {
+    val focused by interactions.collectIsFocusedAsState()
+    Slider(
+        value = fraction, onValueChange = onChange, onValueChangeFinished = onFinish,
+        enabled = enabled, interactionSource = interactions,
+        modifier = modifier.height(48.dp).semantics {
+            contentDescription = "播放进度"
+            stateDescription = description
+        },
+        thumb = {
+            Box(Modifier.wrapContentSize().size(10.dp).then(if (focused) Modifier.graphicsLayer {
+                scaleX = 1.35f
+                scaleY = 1.35f
+            } else Modifier).background(
+                Color.White.copy(alpha = if (enabled) 1f else .5f), CircleShape
+            ))
+        },
+        track = { ProgressLine(fraction, Modifier.wrapContentHeight().height(3.dp)) }
+    )
+}
+
+@Composable
+private fun ProgressLine(fraction: Float, modifier: Modifier) {
+    Box(modifier.fillMaxWidth().background(Color.White.copy(alpha = .28f), CircleShape)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color.White.copy(alpha = .92f), CircleShape))
+    }
+}
+
+@Composable
+private fun TransportIcon(
+    icon: ImageVector, label: String, click: () -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, iconSize: Dp = 22.dp, target: Dp = 48.dp, angle: Float = 0f
+) {
+    IconButton(onClick = click, enabled = enabled, modifier = modifier.size(target)) {
+        Icon(icon, label, Modifier.size(iconSize).rotate(angle),
+            tint = Color.White.copy(alpha = if (enabled) 1f else .36f))
+    }
+}
+
+@Composable
+private fun PlaybackFeedback(text: String, loading: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.heightIn(min = 26.dp).background(Color.Black.copy(alpha = .68f), MaterialTheme.shapes.small)
+        .padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically) {
+        if (loading) {
+            CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+private fun videoTime(ms: Long): String = "%02d:%02d".format(java.util.Locale.ROOT, ms.coerceAtLeast(0) / 60000, ms.coerceAtLeast(0) / 1000 % 60)

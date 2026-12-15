@@ -1,0 +1,358 @@
+package dev.yingzhou.app.subscription
+
+import android.content.Context
+import dev.yingzhou.app.data.SettingsStore
+import dev.yingzhou.app.data.YingzhouException
+import dev.yingzhou.app.python.PythonSourceRepository
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipFile
+
+data class SubscriptionState(
+    val configs: List<SubscriptionConfig> = emptyList(),
+    val selectedConfigId: String = "local",
+    val selectedSiteId: String = "",
+    val lastChildren: Map<String, String> = emptyMap(),
+    val errors: Map<String, String> = emptyMap(),
+    val revision: Long = 0,
+    val loaded: Boolean = false,
+)
+
+/** Named interfaces own child sites; selection never owns a playback resource lease. */
+class SubscriptionRepository(private val context: Context, private val settings: SettingsStore,
+    private val python: PythonSourceRepository) {
+    private val dir = File(context.filesDir, "subscriptions")
+    private val index = File(dir, "index.json")
+    private val mutex = Mutex()
+    private val guard = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _state = MutableStateFlow(SubscriptionState())
+    val state: StateFlow<SubscriptionState> = _state.asStateFlow()
+    val resources = ResourceCache(File(dir, "resources"))
+    // A site captured by a player must continue resolving its original parent after edits/removal.
+    private val owners = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<SubscriptionSite, SubscriptionConfig>())
+    private var payloads = emptyMap<String, String>()
+    private val loaded = scope.async {
+        mutex.withLock {
+            val restored = readIndex()
+            synchronized(guard) { publish(restored) }
+            persistLatest()
+        }
+    }
+    suspend fun awaitLoaded() { loaded.await() }
+    fun all(): List<SubscriptionConfig> = _state.value.configs
+    fun sites(): List<SubscriptionSite> = all().flatMap { it.sites }
+    fun site(id: String = settings.activeSubscriptionSiteId): SubscriptionSite? = sites().firstOrNull { it.id == id }
+    fun config(site: SubscriptionSite): SubscriptionConfig =
+        all().firstOrNull { it.id == site.groupId && it.sites.any { child -> child === site } }
+            ?: owners[site] ?: all().firstOrNull { it.id == site.groupId } ?: throw YingzhouException("接口已不存在")
+    fun selectedConfigId(): String = site()?.groupId
+        ?: _state.value.selectedConfigId.takeIf { settings.activeSubscriptionSiteId.isNotBlank() || _state.value.selectedSiteId.isBlank() }
+        ?: "local"
+    fun select(id: String) = synchronized(guard) {
+        val child = site(id) ?: throw YingzhouException("站点已不存在，请更新接口")
+        if (!child.runtimeSupported) throw YingzhouException("此站点已识别，运行适配尚未支持")
+        val s = _state.value
+        publish(s.copy(selectedConfigId = child.groupId, selectedSiteId = id,
+            lastChildren = s.lastChildren + (child.groupId to id), revision = s.revision + 1))
+        persistAsync()
+    }
+    fun selectConfig(id: String) = synchronized(guard) {
+        if (id == "local") { deactivate(); return@synchronized }
+        val s = _state.value
+        val c = s.configs.firstOrNull { it.id == id } ?: throw YingzhouException("接口已不存在")
+        val child = preferred(c, s.lastChildren[id])
+        publish(s.copy(selectedConfigId = id, selectedSiteId = child?.id.orEmpty(),
+            lastChildren = if (child == null) s.lastChildren else s.lastChildren + (id to child.id), revision = s.revision + 1))
+        persistAsync()
+    }
+    fun deactivate() = synchronized(guard) {
+        val s = _state.value
+        publish(s.copy(selectedConfigId = "local", selectedSiteId = "", revision = s.revision + 1))
+        persistAsync()
+    }
+    private fun preferred(c: SubscriptionConfig, last: String?): SubscriptionSite? =
+        c.sites.firstOrNull { it.id == last && it.runtimeSupported }
+            ?: c.sites.firstOrNull { it.runtimeSupported && it.kind !in setOf(AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT) }
+            ?: c.sites.firstOrNull { it.runtimeSupported }
+    private fun publish(s: SubscriptionState) {
+        s.configs.forEach { c ->
+            // Values must not retain the weak keys; cloned child objects preserve the full snapshot.
+            val snapshot = c.copy(sites = c.sites.map { it.copy() })
+            c.sites.forEach { child -> if (!owners.containsKey(child)) owners[child] = snapshot }
+        }
+        settings.activeInterfaceId = s.selectedConfigId
+        settings.activeSubscriptionSiteId = s.selectedSiteId
+        settings.activeSubscriptionSignature = s.configs.firstOrNull { it.id == s.selectedConfigId }?.let {
+            SubscriptionParser.hash(it.url + "\n" + it.raw.toString())
+        }.orEmpty()
+        settings.subscriptionRevision = s.revision
+        _state.value = s
+    }
+    private fun persistAsync() { scope.launch { loaded.await(); mutex.withLock { persistLatest() } } }
+    suspend fun flush() { awaitLoaded(); mutex.withLock { persistLatest() } }
+    private fun persistLatest() { val s = synchronized(guard) { _state.value }; writeIndex(s) }
+
+    suspend fun importUrl(url: String, label: String = ""): SubscriptionConfig {
+        awaitLoaded()
+        return edit("", label, url)
+    }
+    suspend fun update(id: String): SubscriptionConfig {
+        awaitLoaded()
+        val c = all().firstOrNull { it.id == id } ?: throw YingzhouException("接口已不存在")
+        if (c.importedFromFile) throw SubscriptionFailure("文件", "FILE_RESELECT", "此配置来自文件，请重新选择文件更新")
+        return edit(id, c.label, c.url)
+    }
+    suspend fun rename(id: String, label: String): SubscriptionConfig {
+        awaitLoaded()
+        return withContext(Dispatchers.IO) { mutex.withLock {
+            synchronized(guard) {
+                val s = _state.value
+                val c = s.configs.firstOrNull { it.id == id } ?: throw YingzhouException("接口已不存在")
+                val next = c.copy(label = checkedLabel(label))
+                val changed = s.copy(configs = s.configs.map { if (it.id == id) next else it }, revision = s.revision + 1)
+                writeIndex(changed); publish(changed); next
+            }
+        } }
+    }
+    suspend fun importFile(bytes: ByteArray, label: String, id: String = "", baseUrl: String = ""): SubscriptionConfig {
+        awaitLoaded()
+        if (bytes.size > SubscriptionDocument.MAX_BYTES) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过8 MiB大小限制")
+        val old = all().firstOrNull { it.id == id }
+        if (id.isNotBlank() && old?.importedFromFile != true)
+            throw SubscriptionFailure("文件", "INVALID_TARGET", "只能替换已有文件配置")
+        val origin = old?.url ?: "file:///subscriptions/${java.util.UUID.randomUUID()}/config.json"
+        // Replacing a file must retain its original resource origin unless explicitly changed.
+        val base = baseUrl.trim().ifBlank { old?.baseUrl ?: origin }
+        if (base != origin) {
+            val uri = runCatching { java.net.URI(base) }.getOrNull()
+            if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank())
+                throw SubscriptionFailure("地址", "INVALID_URL", "资源基址须为完整HTTP(S)地址")
+        }
+        return editDocument(id, label, origin, SubscriptionDownload(bytes, base))
+    }
+    suspend fun edit(id: String, label: String, url: String): SubscriptionConfig = editDocument(id, label, url, null)
+    private suspend fun editDocument(id: String, label: String, url: String, document: SubscriptionDownload?): SubscriptionConfig {
+        awaitLoaded()
+        return withContext(Dispatchers.IO) { mutex.withLock {
+            var stage = "地址"
+            try {
+                val target = url.trim()
+                val uri = runCatching { java.net.URI(target) }.getOrNull()
+                if (document == null && (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()))
+                    throw SubscriptionFailure(stage, "INVALID_URL", "地址须为完整的HTTP(S)链接，请检查空格与拼写")
+                if (all().any { it.id != id && it.url == target })
+                    throw SubscriptionFailure("重复", "DUPLICATE", "该地址已存在，请编辑或更新已有接口")
+                val name = checkedLabel(label)
+                stage = "下载"
+                val downloaded = document ?: resources.download(target, emptyMap(), SubscriptionDocument.MAX_BYTES)
+                val bytes = downloaded.bytes
+                stage = "格式"
+                val parsed = SubscriptionParser.parse(downloaded.url, downloaded.text(), name).copy(
+                    id = SubscriptionParser.hash(target).take(24), url = target, importedFromFile = document != null)
+                if (document != null) {
+                    if (parsed.sites.any { child ->
+                        (child.api.startsWith("file:") && child.raw.optString("yzPlaylistText").isBlank()) ||
+                            (child.spider.isNotBlank() && ResourceSpec.parse(downloaded.url, child.spider).url.startsWith("file:")) ||
+                            ((child.raw.opt("ext") as? String)?.let { ext ->
+                                ext.isNotBlank() && !ext.trimStart().startsWith("{") && !ext.trimStart().startsWith("[") &&
+                                    !ext.contains("://") && (ext.startsWith(".") || ext.contains('/') || ext.substringBefore('?').endsWith(".json")) &&
+                                    SubscriptionParser.resolve(downloaded.url, ext).startsWith("file:")
+                            } == true)
+                    }) throw SubscriptionFailure("格式", "FILE_BASE_REQUIRED", "文件包含相对资源，请填写原配置HTTP(S)资源基址")
+                    parsed.sites.forEach { child ->
+                        child.raw.optString("yzPlaylistText").takeIf { it.isNotBlank() }?.let {
+                            SubscriptionFormats.validatePlaylist(downloaded.url, it)
+                        }
+                    }
+                }
+                val stable = id.ifBlank { parsed.id }
+                val next = parsed.copy(id = stable, sites = parsed.sites.map { child ->
+                    child.copy(id = "sub:$stable:${SubscriptionParser.hash(child.key).take(20)}", groupId = stable)
+                })
+                // Content-addressed payload is staged before the single index commit; old bytes stay intact.
+                stage = "保存"
+                val payload = "${SubscriptionParser.digest(bytes)}.payload"
+                if (!File(dir, payload).exists()) atomic(File(dir, payload), bytes)
+                synchronized(guard) {
+                    val s = _state.value
+                    require(id.isBlank() || s.configs.any { it.id == id })
+                    val updated = if (id.isBlank()) s.configs + next else s.configs.map { if (it.id == id) next else it }
+                    val child = if (s.selectedConfigId == stable) preferred(next, s.lastChildren[stable]) else null
+                    val changed = s.copy(configs = updated,
+                        selectedSiteId = if (s.selectedConfigId == stable) child?.id.orEmpty() else s.selectedSiteId,
+                        lastChildren = if (child == null) s.lastChildren else s.lastChildren + (stable to child.id),
+                        errors = s.errors - stable, revision = s.revision + 1)
+                    val oldPayloads = payloads
+                    payloads = payloads + (stable to payload)
+                    try { writeIndex(changed) } catch (e: Exception) { payloads = oldPayloads; throw e }
+                    publish(changed)
+                }
+                next
+            } catch (e: CancellationException) { throw e }
+            catch (e: SubscriptionLineSelection) { throw e }
+            catch (e: Exception) {
+                val failure = SubscriptionFailure.from(e, stage)
+                synchronized(guard) {
+                    val s = _state.value
+                    if (id.isNotBlank()) {
+                        val failed = s.copy(errors = s.errors + (id to "${failure.message}；原配置已保留"))
+                        runCatching { writeIndex(failed) }; _state.value = failed
+                    }
+                }
+                throw failure
+            }
+        } }
+    }
+    suspend fun remove(id: String) {
+        awaitLoaded()
+        withContext(Dispatchers.IO) { mutex.withLock {
+            synchronized(guard) {
+                val s = _state.value
+                require(s.configs.any { it.id == id }) { "接口已不存在" }
+                val remaining = s.configs.filterNot { it.id == id }
+                val affected = s.selectedConfigId == id || s.configs.firstOrNull { it.id == id }?.sites?.any { it.id == settings.activeSubscriptionSiteId } == true
+                val fallback = if (affected) remaining.firstOrNull { preferred(it, s.lastChildren[it.id]) != null } else null
+                val child = fallback?.let { preferred(it, s.lastChildren[it.id]) }
+                val changed = s.copy(configs = remaining,
+                    selectedConfigId = if (affected) fallback?.id ?: "local" else s.selectedConfigId,
+                    selectedSiteId = if (affected) child?.id.orEmpty() else s.selectedSiteId,
+                    lastChildren = (s.lastChildren - id).let { if (child == null) it else it + (child.groupId to child.id) },
+                    errors = s.errors - id, revision = s.revision + 1)
+                writeIndex(changed); publish(changed)
+                // Keep immutable payloads/resource cache for existing playback snapshots.
+            }
+        } }
+    }
+    private fun checkedLabel(label: String): String = label.trim().also {
+        if (it.length > 80 || '\n' in it || '\r' in it)
+            throw SubscriptionFailure("名称", "INVALID_LABEL", "名称最多80字，不能包含换行")
+    }
+    private fun writeIndex(s: SubscriptionState) {
+        val entries = JSONArray()
+        s.configs.forEach { c -> entries.put(JSONObject().put("id", c.id).put("url", c.url)
+            .put("label", c.label).put("stamp", c.updatedAt).put("raw", c.raw).put("baseUrl", c.baseUrl)
+            .put("payload", payloads[c.id] ?: "${c.id}.payload").put("importedFromFile", c.importedFromFile)) }
+        val json = JSONObject().put("version", 2).put("configs", entries)
+            .put("selectedConfigId", s.selectedConfigId).put("selectedSiteId", s.selectedSiteId)
+            .put("lastChildren", JSONObject(s.lastChildren)).put("errors", JSONObject(s.errors)).put("revision", s.revision)
+            .put("safeDiagnostics", 1)
+        atomic(index, json.toString().toByteArray())
+    }
+    private fun readIndex(): SubscriptionState {
+        if (!index.exists()) return SubscriptionState(revision = settings.subscriptionRevision, loaded = true)
+        return try {
+            val text = index.readText()
+            val legacy = text.trimStart().startsWith("[")
+            val root = if (legacy) JSONObject() else JSONObject(text)
+            val entries = if (legacy) JSONArray(text) else root.getJSONArray("configs")
+            val refs = mutableMapOf<String, String>()
+            val configs = (0 until entries.length()).mapNotNull { i -> runCatching {
+                val e = entries.getJSONObject(i); val url = e.getString("url")
+                val id = e.optString("id").ifBlank { SubscriptionParser.hash(url).take(24) }
+                val ref = e.optString("payload").ifBlank { "$id.payload" }
+                require(ref.matches(Regex("[a-f0-9]+\\.payload")))
+                val file = File(dir, ref)
+                // The normalized raw snapshot is authoritative; payload stays byte-exact evidence.
+                // This also restores non-UTF8 subscriptions and relative URLs after redirects.
+                val base = e.optString("baseUrl").ifBlank { url }
+                val source = e.optJSONObject("raw")?.takeIf { it.length() > 0 }?.toString() ?: file.readText()
+                val c = SubscriptionParser.parse(base, source, e.optString("label"), e.optLong("stamp")).copy(url = url, importedFromFile = e.optBoolean("importedFromFile"))
+                refs[id] = ref
+                c.copy(id = id, sites = c.sites.map { it.copy(id = "sub:$id:${SubscriptionParser.hash(it.key).take(20)}", groupId = id) })
+            }.getOrNull() }
+            payloads = refs
+            val last = root.optJSONObject("lastChildren")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty().toMutableMap()
+            val selected = if (legacy) settings.activeSubscriptionSiteId else root.optString("selectedSiteId")
+            val child = configs.flatMap { it.sites }.firstOrNull { it.id == selected }
+            if (child != null) last[child.groupId] = child.id
+            val group = child?.groupId ?: root.optString("selectedConfigId", "local").takeIf { id -> configs.any { it.id == id } } ?: "local"
+            val errors = root.optJSONObject("errors")?.let { o -> o.keys().asSequence().associateWith {
+                val saved = o.optString(it)
+                if (root.optInt("safeDiagnostics") == 1 && saved.length <= 600 && saved.contains("诊断号 ") &&
+                    !saved.contains(Regex("https?://|token[=:]|authorization[=:]", RegexOption.IGNORE_CASE))) saved
+                else "更新失败，原配置已保留；历史错误无诊断号，请重新更新获取详细阶段"
+            } }.orEmpty()
+            SubscriptionState(configs, group, child?.id.orEmpty(), last, errors,
+                maxOf(root.optLong("revision"), settings.subscriptionRevision), true)
+        } catch (_: Exception) { SubscriptionState(revision = settings.subscriptionRevision, loaded = true) }
+    }
+    suspend fun jarFile(site: SubscriptionSite): File = withContext(Dispatchers.IO) {
+        awaitLoaded()
+        val config = config(site)
+        require(site.spider.isNotBlank()) { "站点声明了 CatVod，但没有 spider/JAR" }
+        val spec = ResourceSpec.parse(config.baseUrl, site.spider)
+        resources.resource(spec, SubscriptionParser.scopedHeaders(config.url, spec.url, site.headers), "jar", 32 * 1024 * 1024).also { file ->
+            ZipFile(file).use { zip ->
+                require(zip.entries().asSequence().any { it.name.matches(Regex("classes[0-9]*\\.dex")) }) {
+                    "JAR 中没有 classes.dex；纯 JVM class JAR 不能直接在 Android 执行"
+                }
+            }
+        }
+    }
+    suspend fun pythonPath(site: SubscriptionSite): String = withContext(Dispatchers.IO) {
+        awaitLoaded()
+        val parent = config(site)
+        val spec = ResourceSpec.parse(parent.baseUrl, site.api)
+        val file = resources.resource(spec, SubscriptionParser.scopedHeaders(parent.url, spec.url, site.headers), "py", 4 * 1024 * 1024)
+        python.validateSource(file.absolutePath)
+        file.absolutePath
+    }
+    companion object {
+        internal fun atomic(file: File, bytes: ByteArray) {
+            file.parentFile!!.mkdirs()
+            val temp = File.createTempFile(".stage-", ".tmp", file.parentFile)
+            try { FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }; check(temp.renameTo(file)) { "原子写入失败" } }
+            finally { temp.delete() }
+        }
+    }
+}
+
+class ResourceCache(private val dir: File) {
+    private val transport = SubscriptionTransport()
+    @Synchronized fun resource(spec: ResourceSpec, headers: Map<String, String>, suffix: String, limit: Int): File {
+        dir.mkdirs()
+        val ref = File(dir, SubscriptionParser.hash(spec.url + headers.toSortedMap().toString() + spec.digest) + ".ref")
+        if (ref.exists() && System.currentTimeMillis() - ref.lastModified() < 86_400_000) {
+            val file = File(dir, ref.readText().trim())
+            if (file.isFile && file.name == "${SubscriptionParser.digest(file.readBytes())}.$suffix") {
+                validate(spec, file.readBytes()); return file
+            }
+        }
+        val bytes = fetch(spec.url, headers, limit)
+        validate(spec, bytes)
+        if (suffix == "jar") require(bytes.size >= 4 && bytes[0] == 80.toByte() && bytes[1] == 75.toByte()) { "spider 下载结果不是 ZIP/JAR" }
+        val file = File(dir, "${SubscriptionParser.digest(bytes)}.$suffix")
+        if (!file.exists()) {
+            // Open first, mark read-only BEFORE writing for Android 14+ dynamic-code policy.
+            val stage = File.createTempFile(".code-", ".tmp", dir)
+            try {
+                FileOutputStream(stage).use { output -> check(stage.setReadOnly()) { "无法将动态代码设为只读" }; output.write(bytes); output.fd.sync() }
+                check(stage.renameTo(file)) { "动态代码发布失败" }
+            } finally { stage.delete() }
+        }
+        SubscriptionRepository.atomic(ref, file.name.toByteArray())
+        // Bound cache to 128 MiB; never remove the freshly returned file.
+        var size = dir.listFiles()?.sumOf { it.length() } ?: 0
+        dir.listFiles()?.filter { it != file && !it.name.endsWith(".ref") }?.sortedBy { it.lastModified() }?.forEach {
+            if (size > 128L * 1024 * 1024) { val n = it.length(); if (it.delete()) size -= n }
+        }
+        return file
+    }
+    private fun validate(spec: ResourceSpec, bytes: ByteArray) {
+        if (spec.algorithm.isNotBlank()) require(SubscriptionParser.digest(bytes, spec.algorithm.replace("sha", "SHA-")) == spec.digest) { "资源完整性校验失败（${spec.algorithm}）" }
+    }
+    fun fetch(url: String, headers: Map<String, String>, limit: Int): ByteArray = download(url, headers, limit).bytes
+    fun download(url: String, headers: Map<String, String>, limit: Int): SubscriptionDownload =
+        transport.download(url, headers, limit)
+}

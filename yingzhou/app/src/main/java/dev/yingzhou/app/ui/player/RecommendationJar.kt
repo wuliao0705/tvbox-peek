@@ -1,0 +1,132 @@
+package dev.yingzhou.app.ui.player
+
+import android.content.Context
+import com.github.catvod.crawler.Spider
+import com.github.catvod.crawler.SpiderApi
+import com.github.catvod.crawler.SpiderDebug
+import com.google.gson.JsonArray
+import dalvik.system.DexClassLoader
+import dev.yingzhou.app.AppGraph
+import dev.yingzhou.app.YingzhouApp
+import dev.yingzhou.app.data.*
+import dev.yingzhou.app.jar.JarProxyRegistry
+import dev.yingzhou.app.subscription.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.lang.reflect.Modifier
+import java.util.UUID
+
+/** Independent browse Spider; retains the parent even after subscription edits/removal. */
+internal class RecommendationJar(private val site: SubscriptionSite) {
+    private val subscriptions = AppGraph.content.subscriptions
+    private val parent = subscriptions.config(site)
+    private val key = "jar:player-browse:${UUID.randomUUID()}"
+    private val lock = Any()
+    private var spider: Any? = null
+    private var loader: DexClassLoader? = null
+    private var closed = false
+    private fun base() = "http://127.0.0.1:${AppGraph.pythonBridge.gatewayPort}"
+    private fun normalize(url: String) = JarProxyRegistry.normalize(url, key, base())
+    private suspend fun ensure() {
+        if (spider != null) return
+        val context = YingzhouApp.instance.applicationContext
+        // jarFile uses the retained owner of this exact site, never current selected site.
+        val file = subscriptions.jarFile(site)
+        val trusted = File(context.filesDir, "subscriptions/resources").canonicalFile
+        require(file.canonicalFile.parentFile == trusted) { "JAR不在可信私有目录" }
+        check(file.setReadOnly()) { "动态代码只读策略失败" }
+        val optimized = File(context.codeCacheDir, "catvod-recommendations").apply { mkdirs() }
+        val dex = DexClassLoader(file.absolutePath, optimized.absolutePath, null, context.classLoader)
+        val init = try { dex.loadClass("com.github.catvod.spider.Init") } catch (_: ClassNotFoundException) { null }
+        init?.getMethod("init", Context::class.java)?.invoke(null, context)
+        val name = if (site.api.startsWith("csp_")) "com.github.catvod.spider.${site.api.removePrefix("csp_")}" else site.api
+        val klass = dex.loadClass(name)
+        val instance = klass.getDeclaredConstructor().newInstance()
+        loader = dex
+        spider = instance // Keep failures reachable for close().
+        runCatching { klass.getField("siteKey").set(instance, site.key) }
+        if (instance is Spider) instance.initApi(object : SpiderApi() {
+            override fun getAddress(local: Boolean) = base()
+            override fun getPort() = AppGraph.pythonBridge.gatewayPort.toString()
+            override fun log(message: String) = SpiderDebug.log(message)
+            override fun multiReq(requests: JsonArray): String = throw UnsupportedOperationException("JAR依赖未提供的multiReq")
+            override fun webParse(url: String, headers: String): String = throw UnsupportedOperationException("JAR依赖未提供的网页嗅探")
+        })
+        val extend = if (site.ext is String && (site.extend.startsWith("./") || site.extend.startsWith("../") || site.extend.startsWith("/")))
+            SubscriptionParser.resolve(parent.url, site.extend) else site.extend
+        val initializer = klass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java)) }
+        if (initializer != null) initializer.invoke(instance, context, extend)
+        else klass.getMethod("init", Context::class.java).invoke(instance, context)
+        JarProxyRegistry.bind(key) { params -> synchronized(lock) {
+            check(!closed)
+            val own = klass.methods.firstOrNull { it.name in setOf("localProxy", "proxyLocal", "proxy") && it.parameterCount == 1 &&
+                Map::class.java.isAssignableFrom(it.parameterTypes[0]) && it.declaringClass != Spider::class.java }
+            if (own != null) own.invoke(instance, HashMap(params)) as? Array<*>
+            else {
+                val proxy = dex.loadClass("com.github.catvod.spider.Proxy").methods.firstOrNull {
+                    it.name == "proxy" && Modifier.isStatic(it.modifiers) && it.parameterCount == 1 && Map::class.java.isAssignableFrom(it.parameterTypes[0])
+                } ?: throw UnsupportedOperationException("JAR未提供代理")
+                proxy.invoke(null, HashMap(params)) as? Array<*>
+            }
+        } }
+    }
+    private suspend fun call(name: String, vararg args: Any): JSONObject = withContext(Dispatchers.IO) {
+        ensure()
+        synchronized(lock) {
+            check(!closed)
+            val instance = checkNotNull(spider)
+            val method = instance.javaClass.methods.firstOrNull { m -> m.name == name && m.parameterCount == args.size &&
+                m.parameterTypes.indices.all { i -> m.parameterTypes[i].isAssignableFrom(args[i].javaClass) ||
+                    (m.parameterTypes[i] == Boolean::class.javaPrimitiveType && args[i] is Boolean) ||
+                    (m.parameterTypes[i] == Int::class.javaPrimitiveType && args[i] is Int) } }
+                ?: throw YingzhouException("JAR未实现$name")
+            val result = method.invoke(instance, *args)?.toString().orEmpty()
+            require(result.isNotBlank() && result.length <= 8 * 1024 * 1024) { "JAR响应无效或过大" }
+            JSONObject(result)
+        }
+    }
+    suspend fun home(): HomeData {
+        var home = TvBoxJson.home(call("homeContent", true), ::normalize)
+        if (home.list.isEmpty()) {
+            val videos = try { TvBoxJson.list(call("homeVideoContent"), ::normalize) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { emptyList() }
+            home = home.copy(list = videos)
+        }
+        return home
+    }
+    var nextCursor: String? = null
+        private set
+    suspend fun category(id: String): List<Vod> = categoryPage(id, 1).list
+    suspend fun categoryPage(id: String, page: Int, cursor: String? = null, filters: Map<String,String> = emptyMap()): PageData {
+        val data = call("categoryContent", id, cursor ?: page.toString(), true, HashMap(filters))
+        nextCursor = data.optString("next").ifBlank { data.optString("next_page") }.takeIf { it.isNotBlank() && it != "null" }
+        return TvBoxJson.page(data, page, id, ::normalize)
+    }
+    suspend fun search(keyword: String, page: Int, quick: Boolean): PageData {
+        ensure()
+        val methods = checkNotNull(spider).javaClass.methods
+        val paged = methods.any { it.name == "searchContent" && it.parameterCount == 3 && it.declaringClass != Spider::class.java }
+        val data = if (paged) call("searchContent", keyword, quick, page.toString())
+            else if (page == 1) call("searchContent", keyword, quick) else return PageData(page = page, pageCount = page)
+        val parsed = TvBoxJson.page(data, page, normalize = ::normalize)
+        return if (paged) parsed else parsed.copy(pageCount = 1)
+    }
+    suspend fun detail(id: String): Vod? = TvBoxJson.list(call("detailContent", listOf(id)), ::normalize).firstOrNull()
+    fun close() = synchronized(lock) {
+        if (!closed) {
+            closed = true
+            JarProxyRegistry.unbind(key)
+            spider?.let { value -> runCatching {
+                val methods = value.javaClass.methods
+                val destroy = methods.firstOrNull { it.name == "destroy" && it.parameterCount == 0 && it.declaringClass != Spider::class.java }
+                val release = methods.firstOrNull { it.name == "release" && it.parameterCount == 0 }
+                (destroy ?: release)?.invoke(value)
+            } }
+            spider = null
+            loader = null
+        }
+    }
+}

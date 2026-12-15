@@ -1,0 +1,322 @@
+package dev.yingzhou.app.gateway
+
+// 作者：无聊
+import android.util.Base64
+import dev.yingzhou.app.python.PythonBridge
+import dev.yingzhou.app.jar.JarProxyRegistry
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.BufferedInputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.LinkedHashMap
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/** App-owned loopback HTTP gateway. Python JSON/base64 ends here; clients receive bytes. */
+class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
+    private val server = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
+    val port: Int get() = server.localPort
+    val baseUrl: String get() = "http://127.0.0.1:$port"
+    @Volatile private var running = true
+    private val workers = ThreadPoolExecutor(2, 8, 30, TimeUnit.SECONDS,
+        ArrayBlockingQueue<Runnable>(40), ThreadPoolExecutor.AbortPolicy())
+    private val client = OkHttpClient.Builder()
+        .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("网络"))
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+    private data class Upstream(val url: String, val headers: Map<String, String>, val stamp: Long)
+    private data class Fetched(val response: Response, val effectiveHeaders: Map<String, String>, val crossedOrigin: Boolean)
+    private val upstreams = object : LinkedHashMap<String, Upstream>(128, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Upstream>?): Boolean = size > 4096
+    }
+    init {
+        thread(name = "yingzhou-gateway", isDaemon = true) {
+            while (running) {
+                try {
+                    val socket = server.accept().apply { soTimeout = 40_000 }
+                    try { workers.execute { socket.use { serve(it) } } }
+                    catch (_: java.util.concurrent.RejectedExecutionException) { socket.close() }
+                } catch (_: java.io.IOException) { if (!running) break }
+            }
+        }
+    }
+
+    fun relay(url: String, headers: Map<String, String> = emptyMap()): String {
+        if (url.startsWith("$baseUrl/")) return url
+        val uri = URI(url)
+        require(uri.scheme?.lowercase() in setOf("http", "https")) { "媒体代理仅接受 HTTP(S) 地址" }
+        val key = MessageDigest.getInstance("SHA-256")
+            .digest((url + "\n" + headers.toSortedMap().toString()).toByteArray())
+            .take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
+        synchronized(upstreams) { upstreams[key] = Upstream(url, headers.toMap(), System.currentTimeMillis()) }
+        // Keep suffix: Media3 determines HLS from the extension before the query.
+        val suffix = if (uri.path.orEmpty().endsWith(".m3u8", true)) "/index.m3u8" else "/media"
+        return "$baseUrl/relay/$key$suffix"
+    }
+
+    fun normalize(url: String, sourceKey: String): String {
+        if (!url.startsWith("proxy://")) return url
+        val query = url.removePrefix("proxy://").removePrefix("?")
+        val parsed = parseQuery(query).toMutableMap()
+        parsed["do"] = parsed["do"] ?: "py"
+        parsed["sourceKey"] = sourceKey
+        return "$baseUrl/proxy?" + parsed.entries.joinToString("&") {
+            java.net.URLEncoder.encode(it.key, "UTF-8") + "=" + java.net.URLEncoder.encode(it.value, "UTF-8")
+        }
+    }
+
+    private fun serve(socket: Socket) {
+        var committed = false
+        var head = false
+        val output = socket.getOutputStream()
+        try {
+            if (!socket.inetAddress.isLoopbackAddress) { send(output, 403, "text/plain", byteArrayOf()); return }
+            val input = BufferedInputStream(socket.getInputStream())
+            val first = readLine(input, 8192).split(' ', limit = 3)
+            require(first.size >= 2) { "无效 HTTP 请求" }
+            val method = first[0].uppercase()
+            head = method == "HEAD"
+            val headers = linkedMapOf<String, String>()
+            var size = 0
+            while (true) {
+                val line = readLine(input, 8192)
+                size += line.length
+                require(size <= 32768) { "HTTP 请求头过长" }
+                if (line.isEmpty()) break
+                val at = line.indexOf(':')
+                if (at > 0) headers[line.substring(0, at).trim().lowercase()] = line.substring(at + 1).trim()
+            }
+            if (method !in setOf("GET", "HEAD", "POST", "OPTIONS")) { send(output, 405, "text/plain", byteArrayOf()); return }
+            if (method == "OPTIONS") { send(output, 204, "text/plain", byteArrayOf()); return }
+            require(headers["transfer-encoding"].isNullOrBlank()) { "请求正文采用固定长度传输" }
+            val length = headers["content-length"]?.toIntOrNull() ?: 0
+            require(length in 0..1_048_576) { "HTTP 请求体过长" }
+            val requestBody = ByteArray(length)
+            var position = 0
+            while (position < length) {
+                val n = input.read(requestBody, position, length - position)
+                require(n > 0) { "HTTP 请求体截断" }; position += n
+            }
+            val uri = URI(first[1])
+            val query = parseQuery(uri.rawQuery.orEmpty()).toMutableMap()
+            when {
+                uri.path == "/health" -> send(output, 200, "application/json", "{\"ok\":true,\"app\":\"映舟\"}".toByteArray(), head = head)
+                uri.path == "/proxy" -> {
+                    val sourceKey = query["sourceKey"] ?: query["siteKey"] ?: ""
+                    if (sourceKey.isBlank()) { send(output, 400, "text/plain", "缺少源实例标识".toByteArray(), head = head); return }
+                    if (requestBody.isNotEmpty()) query["body"] = String(requestBody, StandardCharsets.UTF_8)
+                    if (sourceKey.startsWith("jar:")) {
+                        require(JarProxyRegistry.canHandle(sourceKey)) { "JAR播放实例已过期，请重新加载站点" }
+                        val response = JarProxyRegistry.dispatch(sourceKey, query,
+                            headers.filterKeys { it !in setOf("host", "connection", "content-length") }, method)
+                        response.body.use { body ->
+                            val length = response.headers.entries.firstOrNull { it.key.equals("content-length", true) }
+                                ?.value?.toLongOrNull() ?: -1L
+                            writeHead(output, response.status, response.mime, response.headers, length)
+                            committed = true
+                            if (!head && response.status !in setOf(204, 304)) body.copyTo(output, 64 * 1024)
+                        }
+                        output.flush()
+                        return
+                    }
+                    val data = runBlocking { bridge.call("proxy", mapOf(
+                        "sourceKey" to sourceKey, "params" to query,
+                        "headers" to headers.filterKeys { it !in setOf("host", "connection", "content-length") },
+                        "method" to method)) }
+                    val encoded = data.optString("body")
+                    require(encoded.length <= 90_000_000) { "源代理响应超过内存上限" }
+                    val bytes = if (data.optBoolean("base64", false) || data.optString("bodyEncoding") == "base64")
+                        Base64.decode(encoded, Base64.DEFAULT) else encoded.toByteArray(StandardCharsets.UTF_8)
+                    val responseHeaders = mutableMapOf<String, String>()
+                    data.optJSONObject("headers")?.let { h -> h.keys().forEach { responseHeaders[it] = h.optString(it) } }
+                    send(output, data.optInt("status", 200), data.optString("mime", "application/octet-stream"), bytes, responseHeaders, head)
+                }
+                uri.path.startsWith("/relay/") -> {
+                    if (method !in setOf("GET", "HEAD")) {
+                        send(output, 405, "text/plain", byteArrayOf(), mapOf("Allow" to "GET, HEAD"), head); return
+                    }
+                    val key = uri.path.removePrefix("/relay/").substringBefore('/')
+                    val upstream = synchronized(upstreams) { upstreams[key] }
+                    if (upstream == null || System.currentTimeMillis() - upstream.stamp > 7_200_000) {
+                        send(output, 410, "text/plain", "媒体代理上下文已过期，请重新播放".toByteArray(), head = head); return
+                    }
+                    val requestHeaders = upstream.headers.toMutableMap()
+                    for (keyHeader in listOf("range", "if-range", "if-none-match", "if-modified-since"))
+                        headers[keyHeader]?.let { incoming ->
+                            requestHeaders.keys.filter { it.equals(keyHeader, true) }.toList().forEach { requestHeaders.remove(it) }
+                            requestHeaders[keyHeader] = incoming
+                        }
+                    val fetched = fetchUpstream(upstream.url, requestHeaders, head)
+                    fetched.response.use { response ->
+                        val body = response.body
+                        val mime = response.header("Content-Type").orEmpty().ifBlank { "application/octet-stream" }
+                        val isHls = response.request.url.encodedPath.endsWith(".m3u8", true) || mime.contains("mpegurl", true)
+                        if (isHls && response.code == 200 && !head) {
+                            require((body?.contentLength() ?: 0) <= 4_194_304) { "HLS 清单过大" }
+                            val raw = body?.byteStream()?.use { readBounded(it, 4_194_304) }.orEmpty()
+                            require(raw.length <= 4_194_304) { "HLS 清单过大" }
+                            val rewritten = rewritePlaylist(raw, response.request.url.toString(), fetched.effectiveHeaders)
+                            send(output, response.code, "application/vnd.apple.mpegurl", rewritten.toByteArray(), mapOf("Cache-Control" to "no-store"))
+                        } else {
+                            val outHeaders = response.headers.toMap().filterKeys { it.lowercase() !in HOP_HEADERS + setOf("content-length", "content-type") }
+                            val contentLength = response.header("Content-Length")?.toLongOrNull() ?: body?.contentLength() ?: -1L
+                            writeHead(output, response.code, mime, outHeaders, contentLength)
+                            committed = true
+                            if (!head) body?.byteStream()?.use { it.copyTo(output, 64 * 1024) }
+                        }
+                    }
+                }
+                else -> send(output, 404, "text/plain", byteArrayOf(), head = head)
+            }
+            output.flush()
+        } catch (e: Exception) {
+            if (!committed) try {
+                val status = if (e is IllegalArgumentException) 400 else 502
+                send(output, status, "text/plain; charset=utf-8", (e.message ?: "媒体代理请求失败").take(500).toByteArray(), head = head)
+            } catch (_: Exception) { }
+        }
+    }
+
+    /** Follow redirects explicitly: a stripped credential never returns on A -> B -> A. */
+    private fun fetchUpstream(url: String, headers: Map<String, String>, head: Boolean): Fetched {
+        var target = url
+        var effective = headers.filter { (key, value) -> validHeader(key, value) }
+        var crossedOrigin = false
+        for (hop in 0..5) {
+            val request = Request.Builder().url(target)
+            effective.forEach { (key, value) -> request.header(key, value) }
+            if (head) request.head()
+            val response = client.newCall(request.build()).execute()
+            val location = response.header("Location")
+            if (response.code !in setOf(301, 302, 303, 307, 308) || location == null)
+                return Fetched(response, effective.toMap(), crossedOrigin)
+            try {
+                if (hop >= 5) throw java.io.IOException("媒体重定向超过 5 次")
+                val next = response.request.url.resolve(location)
+                    ?: throw java.io.IOException("媒体重定向地址无效")
+                if (next.scheme !in setOf("http", "https"))
+                    throw java.io.IOException("媒体重定向只接受 HTTP(S)")
+                val from = response.request.url.toString()
+                val to = next.toString()
+                if (!sameOrigin(from, to)) crossedOrigin = true
+                effective = scopedHeaders(from, to, effective)
+                target = to
+            } finally { response.close() }
+        }
+        throw java.io.IOException("媒体重定向处理结束")
+    }
+
+    internal fun rewritePlaylist(text: String, finalUrl: String, headers: Map<String, String>): String {
+        val origin = URI(finalUrl)
+        val attribute = Regex("URI=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        fun absolute(value: String): String {
+            val target = origin.resolve(value).toString()
+            return if (target.startsWith("http://") || target.startsWith("https://"))
+                relay(target, scopedHeaders(finalUrl, target, headers)) else value
+        }
+        return text.removePrefix("\uFEFF").lineSequence().joinToString("\n") { line ->
+            val clean = line.trim()
+            when {
+                clean.isEmpty() -> line
+                clean.startsWith("#") -> attribute.replace(line) { "URI=\"${absolute(it.groupValues[1])}\"" }
+                else -> absolute(clean)
+            }
+        } + "\n"
+    }
+
+    private fun sameOrigin(from: String, to: String): Boolean {
+        val origin = URI(from)
+        val target = URI(to)
+        fun normalizedPort(uri: URI) = if (uri.port >= 0) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+        return origin.scheme.equals(target.scheme, true) && origin.host.equals(target.host, true) &&
+            normalizedPort(origin) == normalizedPort(target)
+    }
+
+    private fun scopedHeaders(from: String, to: String, headers: Map<String, String>): Map<String, String> =
+        if (sameOrigin(from, to)) headers else headers.filterKeys {
+            it.lowercase() !in setOf("authorization", "cookie", "proxy-authorization", "host")
+        }
+
+    private fun send(output: OutputStream, code: Int, mime: String, bytes: ByteArray,
+                     headers: Map<String, String> = emptyMap(), head: Boolean = false) {
+        val declared = if (head) headers.entries.firstOrNull { it.key.equals("Content-Length", true) }?.value?.toLongOrNull() else null
+        val bodyAllowed = code !in setOf(204, 304) && code >= 200
+        writeHead(output, code, mime, headers, if (bodyAllowed) declared ?: bytes.size.toLong() else 0L)
+        if (!head && bodyAllowed) output.write(bytes)
+    }
+    private fun writeHead(output: OutputStream, code: Int, mime: String,
+                          headers: Map<String, String>, length: Long) {
+        val status = code.takeIf { it in 100..599 } ?: 502
+        val reason = when (status) {
+            200 -> "OK"; 204 -> "No Content"; 206 -> "Partial Content"; 301 -> "Moved Permanently"
+            302 -> "Found"; 304 -> "Not Modified"; 400 -> "Bad Request"; 403 -> "Forbidden"
+            404 -> "Not Found"; 405 -> "Method Not Allowed"; 410 -> "Gone"
+            416 -> "Range Not Satisfiable"; 500 -> "Internal Server Error"; 502 -> "Bad Gateway"
+            503 -> "Service Unavailable"; else -> "Response"
+        }
+        val text = buildString {
+            append("HTTP/1.1 $status $reason\r\n")
+            append("Content-Type: ${mime.replace("\r", "").replace("\n", "")}\r\n")
+            append("Connection: close\r\n")
+            if (length >= 0) append("Content-Length: $length\r\n")
+            headers.forEach { (key, value) ->
+                if (key.lowercase() !in HOP_HEADERS + setOf("content-type", "content-length") && validHeader(key, value))
+                    append("$key: $value\r\n")
+            }
+            append("\r\n")
+        }
+        output.write(text.toByteArray(StandardCharsets.ISO_8859_1))
+    }
+    private fun validHeader(name: String, value: String): Boolean =
+        name.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) && '\r' !in value && '\n' !in value
+
+    private fun parseQuery(raw: String): Map<String, String> = raw.split('&').filter { it.isNotEmpty() }
+        .associate { field ->
+            val at = field.indexOf('=')
+            val key = if (at >= 0) field.substring(0, at) else field
+            val value = if (at >= 0) field.substring(at + 1) else ""
+            URLDecoder.decode(key, "UTF-8") to URLDecoder.decode(value, "UTF-8")
+        }
+    private fun readLine(input: BufferedInputStream, limit: Int): String {
+        val bytes = java.io.ByteArrayOutputStream()
+        while (true) {
+            val value = input.read()
+            if (value < 0 || value == 10) break
+            if (value != 13) bytes.write(value)
+            require(bytes.size() <= limit) { "HTTP 请求行过长" }
+        }
+        return bytes.toString("ISO-8859-1")
+    }
+    private fun readBounded(input: java.io.InputStream, limit: Int): String {
+        val result = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            require(result.size() + n <= limit) { "HLS 清单过大" }
+            result.write(buffer, 0, n)
+        }
+        return result.toString("UTF-8")
+    }
+    override fun close() {
+        running = false
+        try { server.close() } catch (_: Exception) { }
+        workers.shutdownNow()
+        synchronized(upstreams) { upstreams.clear() }
+    }
+    companion object {
+        private val HOP_HEADERS = setOf("connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+            "te", "trailer", "transfer-encoding", "upgrade")
+    }
+}

@@ -1,0 +1,237 @@
+package dev.yingzhou.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import dev.yingzhou.app.AppGraph
+import dev.yingzhou.app.data.*
+import dev.yingzhou.app.player.*
+import dev.yingzhou.app.push.PushPlayback
+import dev.yingzhou.app.ui.home.*
+import dev.yingzhou.app.ui.player.PlayerScreen
+import dev.yingzhou.app.ui.library.*
+import dev.yingzhou.app.ui.settings.*
+import dev.yingzhou.app.ui.push.PushPlaySheet
+import dev.yingzhou.app.ui.appearance.*
+import dev.yingzhou.app.ui.reader.ReadingWorkspaceScreen
+import dev.yingzhou.app.ui.reader.ReadingHubViewModel
+import dev.yingzhou.app.ui.player.SearchPlaybackTarget
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import dev.yingzhou.app.reader.ReadingSourceClassifier
+
+private enum class RootTab { HOME, RECOMMEND, DRAMA, READING, SETTINGS;
+    val hasRootBar get() = this == HOME || this == RECOMMEND || this == SETTINGS
+}
+private sealed interface UiRoute {
+    data class Player(val id: String, val group: Int = -1, val episode: Int = -1) : UiRoute
+    data class Interfaces(val urlDraft: String? = null) : UiRoute
+    data object Custom : UiRoute
+    data object Search : UiRoute
+    data object SearchResults : UiRoute
+    data object Logs : UiRoute
+    data object Appearance : UiRoute
+    data object HomeTheme : UiRoute
+    data object PlaybackSettings : UiRoute
+    data class Library(val tab: LibraryTab) : UiRoute
+}
+
+/** Routes own their view-model lifetime; a popped player never finishes resolving in the background. */
+@Composable
+fun RefinedNavHost() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(RootTab.HOME) }
+    var route by remember { mutableStateOf<UiRoute?>(null) }
+    var stack by remember { mutableStateOf(emptyList<UiRoute>()) }
+    var showPush by remember { mutableStateOf(false) }
+    var showSites by remember { mutableStateOf(false) }
+    var reload by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf("") }
+    var beforeManage by remember { mutableStateOf(AppGraph.settings.sourceFingerprint()) }
+    var sourceBeforeManage by remember { mutableStateOf(AppGraph.library.currentSourceId()) }
+    val holder = rememberSaveableStateHolder()
+    // Keep the home ViewModel alive without painting Home beneath other destinations.
+    val homeVm: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val readingVm: ReadingHubViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val searchVm: SearchViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "global-search")
+    val local = AppGraph.content.local
+    val localState by local.state.collectAsState()
+    val navigationStyle = LocalThemeNavigation.current
+    val push: (UiRoute) -> Unit = { next ->
+        if (next == UiRoute.Search && route != UiRoute.Search && route != UiRoute.SearchResults) searchVm.beginSession()
+        if (next is UiRoute.Interfaces || next is UiRoute.Custom) {
+            beforeManage = AppGraph.settings.sourceFingerprint()
+            sourceBeforeManage = AppGraph.library.currentSourceId()
+        }
+        if (route != next) { route?.let { stack = stack + it }; route = next }
+    }
+    val pop: () -> Unit = {
+        if (route == UiRoute.SearchResults) searchVm.leaveResults()
+        if (route == UiRoute.Search) searchVm.cancelSearch()
+        if (AppGraph.settings.sourceFingerprint() != beforeManage && (route is UiRoute.Interfaces || route is UiRoute.Custom)) reload++
+        route = stack.lastOrNull(); stack = stack.dropLast(if (stack.isEmpty()) 0 else 1)
+    }
+    val selectSites: (String) -> Unit = { id -> AppGraph.content.subscriptions.selectConfig(id); showSites = true }
+    val openPlayback by PlaybackNavigation.open.collectAsState()
+    LaunchedEffect(openPlayback) {
+        openPlayback?.let { item -> push(UiRoute.Player(item.vodId, item.groupIndex, item.episodeIndex)); PlaybackNavigation.consumed() }
+    }
+    LaunchedEffect(Unit) { AppGraph.content.awaitReady() }
+    val openRecorded: (String, String, Boolean) -> Unit = { sourceId, vodId, resume ->
+        scope.launch {
+            try {
+                if (sourceId.startsWith("push:")) {
+                    val history = AppGraph.library.findHistory(sourceId, vodId)
+                    PushPlayback.restore(context, sourceId, if (resume) history?.positionMs ?: 0 else 0)
+                } else {
+                    restoreBrowsingSource(sourceId); reload++
+                    push(UiRoute.Player(vodId))
+                }
+            } catch (e: Exception) { error = e.message ?: "记录恢复失败，请重新选择站源" }
+        }
+    }
+    BackHandler(enabled = route != null || tab != RootTab.HOME || showPush || showSites) {
+        when { showPush -> showPush = false; showSites -> showSites = false; route != null -> pop(); else -> tab = RootTab.HOME }
+    }
+    if (error.isNotBlank()) AlertDialog(onDismissRequest = { error = "" }, title = { Text("操作未完成") },
+        text = { Text(error) }, confirmButton = { TextButton(onClick = { error = "" }) { Text("关闭") } })
+    if (showPush) PushPlaySheet(onDismiss = { showPush = false }, onOpenPlayer = {},
+        onImportInterface = { url -> showPush = false; push(UiRoute.Interfaces(url)) })
+    if (showSites) SitePicker(onDismiss = { showSites = false }, onSelected = { showSites = false; reload++ },
+        onManage = { showSites = false; push(UiRoute.Custom) }, onContentsChanged = { reload++ })
+
+    Box(Modifier.fillMaxSize()) {
+        val library by remember(context) { dev.yingzhou.app.themes.ThemeLibrary.get(context) }.state.collectAsState()
+        val activeTheme = if (route == null && tab == RootTab.HOME) library.themes.firstOrNull { it.key == library.active } else null
+        val allowPersonal = route != UiRoute.Appearance && route != UiRoute.HomeTheme
+        HomePresentation(activeTheme, allowPersonal = allowPersonal) {
+        if (allowPersonal) HomeBackground(activeTheme)
+        // One full-window treatment: the content and bar share the same wallpaper.
+        PageAppearanceSurface(Modifier.fillMaxSize()) {
+        val clearance = if (route == null && tab.hasRootBar) bottomBarClearance() else 0.dp
+        CompositionLocalProvider(LocalBottomBarClearance provides clearance) {
+        Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
+            Box(Modifier.fillMaxSize()) {
+                if (route == null && tab == RootTab.HOME) holder.SaveableStateProvider("home") {
+                    HomeScreen(onOpenDetail = { push(UiRoute.Player(it.vodId)) }, onOpenSettings = { push(UiRoute.Interfaces()) },
+                        onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
+                        onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
+                        onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
+                        onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm)
+                }
+                if (route == null && tab == RootTab.RECOMMEND) holder.SaveableStateProvider("recommend") {
+                    dev.yingzhou.app.ui.recommend.RecommendScreen(onPlay = { result ->
+                        SearchPlaybackTarget.offer(result); push(UiRoute.Player(result.vod.vodId))
+                    })
+                }
+                if (route == null && tab == RootTab.DRAMA) holder.SaveableStateProvider("drama") {
+                    dev.yingzhou.app.ui.drama.DramaWorkspace(onExit = { tab = RootTab.HOME })
+                }
+                if (route == null && tab == RootTab.READING) holder.SaveableStateProvider("reading") {
+                    ReadingWorkspaceScreen(readingVm, onExit = { tab = RootTab.HOME }, onOpen = { result, group, chapter ->
+                        SearchPlaybackTarget.offer(result); push(UiRoute.Player(result.vod.vodId, group, chapter))
+                    }, onInterfaces = { push(UiRoute.Interfaces()) }, revision = localState.entries)
+                }
+                if (route == null && tab == RootTab.SETTINGS) {
+                    SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
+                        onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
+                        onAppearance = { push(UiRoute.Appearance) }, onLogs = { push(UiRoute.Logs) },
+                        onHomeTheme = { push(UiRoute.HomeTheme) })
+                }
+                route?.let { current -> key(current) {
+                    DestinationScope {
+                        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
+                            when (current) {
+                                is UiRoute.Player -> PlayerScreen(current.id, current.group, current.episode, pop)
+                                is UiRoute.Interfaces -> SettingsScreen(onBack = pop, isRoot = true,
+                                    onSelectSites = selectSites, onLocalManage = { push(UiRoute.Custom) },
+                                    customSourceCount = localState.entries.size, initialSubscriptionUrl = current.urlDraft)
+                                UiRoute.Custom -> CustomSourcesScreen(onBack = pop, onSelected = {
+                                    val selected = local.active()
+                                    scope.launch {
+                                        val novel = selected?.kind == LocalSourceKind.PYTHON && withContext(Dispatchers.IO) {
+                                            ReadingSourceClassifier.local(selected.name, selected.path) == ReadingSourceClassifier.Group.NOVEL
+                                        }
+                                        if (novel && selected != null) {
+                                            if (sourceBeforeManage != "py:${selected.path}") runCatching { restoreBrowsingSource(sourceBeforeManage) }
+                                                .onFailure { error = "首页原站源已变更，稍后可重新选择；小说书库仍可打开。" }
+                                            readingVm.refreshSources(preferredSourceId = "py:${selected.path}")
+                                            tab = RootTab.READING
+                                        } else {
+                                            AppGraph.content.subscriptions.selectConfig("local")
+                                            selected?.let { local.activate(it.id) }; reload++
+                                            tab = RootTab.HOME
+                                        }
+                                        route = null; stack = emptyList()
+                                    }
+                                })
+                                UiRoute.Search -> SearchScreen(onBack = pop, vm = searchVm,
+                                    onOpenSourceResult = { result -> push(UiRoute.Player(result.vod.vodId)) },
+                                    onStartResults = { push(UiRoute.SearchResults) })
+                                UiRoute.SearchResults -> SearchResultsScreen(vm = searchVm, onBack = pop,
+                                    onOpenSourceResult = { result -> push(UiRoute.Player(result.vod.vodId)) })
+                                UiRoute.Logs -> LogScreen(pop)
+                                UiRoute.Appearance -> AppearanceCenter(pop, homeVm)
+                                UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm)
+                                UiRoute.PlaybackSettings -> PlaybackPreferencesScreen(pop)
+                                is UiRoute.Library -> LibraryScreen(current.tab,
+                                    { source, id -> openRecorded(source, id, false) },
+                                    { source, id -> openRecorded(source, id, true) }, { push(UiRoute.Interfaces()) })
+                            }
+                        }
+                    }
+                } }
+            }
+        }
+        if (route == null && tab.hasRootBar) GlassBottomBar(tab.ordinal, { index ->
+            if (tab == RootTab.SETTINGS && index == 0) reload++
+            tab = RootTab.entries[index]
+        }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(), navigationStyle, rootFive = true)
+        }
+        }
+        }
+    }
+}
+
+@Composable
+private fun DestinationScope(content: @Composable () -> Unit) {
+    val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = content)
+}
+
+private suspend fun restoreBrowsingSource(source: String) {
+    val repo = AppGraph.content
+    repo.awaitReady()
+    when {
+        source.startsWith("sub:") -> repo.subscriptions.select(source)
+        source.startsWith("custom:") -> { repo.subscriptions.selectConfig("local"); repo.local.activate(source) }
+        source.startsWith("py:") -> {
+            repo.subscriptions.selectConfig("local")
+            val path = source.removePrefix("py:")
+            val record = repo.local.recordByPath(path)
+            if (record != null) repo.local.activate(record.id) else {
+                AppGraph.settings.activeCustomSourceId = ""; AppGraph.settings.activeSourcePath = path
+            }
+        }
+        source.startsWith("cms:") -> {
+            repo.subscriptions.selectConfig("local")
+            val url = source.removePrefix("cms:")
+            val entry = repo.local.state.value.entries.firstOrNull { it.kind == LocalSourceKind.HTTP && it.url == url }
+            if (entry != null) repo.local.activate(entry.id) else {
+                AppGraph.settings.activeCustomSourceId = ""; AppGraph.settings.activeSourcePath = ""; AppGraph.settings.cmsApiUrl = url
+            }
+        }
+    }
+}

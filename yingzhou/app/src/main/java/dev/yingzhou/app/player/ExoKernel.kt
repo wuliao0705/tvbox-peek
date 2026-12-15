@@ -1,0 +1,153 @@
+package dev.yingzhou.app.player
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import dev.yingzhou.app.data.PlayerData
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+/**
+ * Media3 ExoPlayer 内核（首版唯一真实内核）。
+ *
+ * 关键点：
+ *  - 用 OkHttpDataSource 以便把 playerContent 返回的 header 原样带上（UA/Referer）。
+ *  - 构建时 DataSource.Factory 已绑定 header，因此每次 prepare 重建 MediaSource，
+ *    保证不同线路的 header 不串。
+ *  - 错误通过 Player.Listener.onPlayerError 抛给上层，不做静默重试。
+ */
+@OptIn(UnstableApi::class)
+class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.kernel.KernelOptions = dev.yingzhou.app.player.kernel.KernelOptionsStore(context).read()) : VideoKernel {
+
+    override val id: String = "exo"
+
+    private val appContext = context.applicationContext
+
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("播放"))
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    // Only PlaybackService constructs this kernel. UI views never own/release it.
+    private val player: ExoPlayer = ExoPlayer.Builder(appContext)
+        .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(appContext)
+            .setEnableDecoderFallback(true).setMediaCodecSelector { mime, secure, tunneling ->
+                val codecs = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                    .getDecoderInfos(mime, secure, tunneling)
+                when (options.decoderMode) {
+                    dev.yingzhou.app.player.kernel.DecoderMode.AUTO -> codecs
+                    dev.yingzhou.app.player.kernel.DecoderMode.HARDWARE -> codecs.sortedBy { it.softwareOnly }
+                    dev.yingzhou.app.player.kernel.DecoderMode.SOFTWARE -> codecs.sortedByDescending { it.softwareOnly }
+                }
+            })
+        .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(options.buffer.minMs, options.buffer.maxMs, options.buffer.startMs, options.buffer.startMs).build())
+        .build().apply {
+        setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
+            .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+            .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(), options.audioFocus)
+        setHandleAudioBecomingNoisy(true)
+        setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
+    }
+    private var released = false
+
+    override var listener: Player.Listener? = null
+        set(value) {
+            field?.let { player.removeListener(it) }
+            field = value
+            value?.let { player.addListener(it) }
+        }
+
+    override fun isAvailable(): Boolean = true
+
+    override fun prepare(data: PlayerData) = prepare(data, "", "", "", 0)
+
+    override fun prepare(data: PlayerData, mediaId: String, title: String, episode: String, resumeMs: Long) {
+        check(!released) { "播放器已停止，请重新打开播放页" }
+        if (data.url.isBlank()) {
+            throw IllegalArgumentException("播放地址为空")
+        }
+        val okHttpFactory = OkHttpDataSource.Factory(httpClient)
+            .setUserAgent(USER_AGENT)
+            .setDefaultRequestProperties(data.header.filterKeys { it.isNotBlank() })
+        val factory = DefaultDataSource.Factory(appContext, okHttpFactory)
+        val mediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                .setTitle(title).setSubtitle(episode).setArtist(episode).setDisplayTitle("$title · $episode").build())
+        when (data.format.lowercase()) {
+            "m3u8", "hls", "application/vnd.apple.mpegurl", "application/x-mpegurl" -> mediaItem.setMimeType("application/x-mpegURL")
+            "mpd", "dash", "application/dash+xml" -> mediaItem.setMimeType("application/dash+xml")
+            "mp4", "video/mp4" -> mediaItem.setMimeType("video/mp4")
+        }
+        if (data.subtitle.isNotBlank()) {
+            val extension = data.subtitle.substringBefore('?').substringAfterLast('.').lowercase()
+            val mime = when (extension) {
+                "vtt" -> "text/vtt"
+                "ass", "ssa" -> "text/x-ssa"
+                "ttml", "xml" -> "application/ttml+xml"
+                else -> "application/x-subrip"
+            }
+            val subtitle = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(data.subtitle))
+                .setMimeType(mime).setLanguage("zh")
+                .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
+            mediaItem.setSubtitleConfigurations(listOf(subtitle))
+        }
+        val mediaSource = DefaultMediaSourceFactory(factory).createMediaSource(mediaItem.build())
+        player.setMediaSource(mediaSource, resumeMs.coerceAtLeast(0))
+        player.prepare()
+    }
+
+    override fun play() {
+        player.playWhenReady = true
+        player.play()
+    }
+
+    override fun pause() {
+        player.pause()
+    }
+
+    override fun seekTo(positionMs: Long) {
+        player.seekTo(positionMs)
+    }
+
+    override fun stop() {
+        player.stop()
+        player.clearMediaItems()
+    }
+
+    /** Service destruction only; detaching a PlayerView must not call this. */
+    override fun release() {
+        if (released) return
+        released = true
+        listener = null
+        player.release()
+        httpClient.dispatcher.cancelAll()
+        httpClient.connectionPool.evictAll()
+    }
+
+    override val positionMs: Long get() = player.currentPosition
+    override val durationMs: Long get() = if (player.duration > 0) player.duration else 0L
+    override val isPlaying: Boolean get() = player.isPlaying
+
+    /** 供 Compose 的 PlayerView 绑定。 */
+    override fun exoPlayer(): Player = player
+    override fun setSubtitlesEnabled(enabled: Boolean): Boolean {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, !enabled).build()
+        return true
+    }
+
+    companion object {
+        const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    }
+}

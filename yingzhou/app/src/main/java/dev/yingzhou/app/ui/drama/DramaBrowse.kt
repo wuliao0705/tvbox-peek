@@ -1,0 +1,207 @@
+package dev.yingzhou.app.ui.drama
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import dev.yingzhou.app.AppGraph
+import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.ui.home.VideoFilterPanel
+import dev.yingzhou.app.ui.medialist.MediaQuery
+import kotlinx.coroutines.*
+
+internal class DramaPosition {
+    // History promotes a played card to the front. Restore the viewport, not that card's new rank.
+    var index = 0
+    var offset = 0
+}
+
+internal class DramaBrowseState {
+    val history = DramaPosition()
+    val collection = DramaPosition()
+    val categories = LazyListState()
+    val shelfTabs = LazyListState()
+    var favorites by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var filters by mutableStateOf(false)
+}
+
+@Composable
+internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean, search: Boolean,
+    browsing: DramaBrowseState, theater: DramaPosition,
+    onSearch: (Boolean) -> Unit, onSites: () -> Unit, open: (Vod) -> Unit, explore: () -> Unit) {
+    val data = catalog.list
+    val favorites = browsing.favorites
+    val position = if (!shelf) theater else if (favorites) browsing.collection else browsing.history
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    var attempt by remember { mutableIntStateOf(0) }
+    val saved by key(site, shelf, favorites, attempt) {
+        produceState<Result<List<Vod>>?>(null) {
+            if (shelf) value = try {
+                Result.success(withContext(Dispatchers.IO) {
+                    val library = AppGraph.library
+                    val id = site.origin.sourceId
+                    val rows = if (favorites) library.favorites().filter { it.sourceId == id }.map {
+                        Vod(it.vodId, it.vodName, it.vodPic, it.vodRemarks) }
+                    else library.history().filter { it.sourceId == id }.map {
+                        Vod(it.vodId, it.vodName, it.vodPic, "看到${it.episodeName.ifBlank { "第${it.episodeIndex + 1}集" }}") }
+                    DramaRules.cards(rows)
+                })
+            } catch (e: CancellationException) { throw e }
+              catch (e: Exception) { Result.failure(e) }
+        }
+    }
+    val cards = if (shelf) saved?.getOrNull().orEmpty() else data.cards
+    fun category(id: String) {
+        focus.clearFocus()
+        browsing.query = ""; browsing.filters = false; onSearch(false)
+        catalog.category(id)
+        if (id.isEmpty()) scope.launch { browsing.categories.scrollToItem(0) }
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().padding(horizontal = 12.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (shelf) "追剧" else "剧场", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.width(10.dp))
+            Row(Modifier.weight(1f).clickable(onClick = onSites).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(site.record.name.substringAfterLast('·').ifBlank { "短剧源" }, Modifier.weight(1f, false), color = Pearl,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择短剧源", Modifier.size(18.dp), tint = Pearl)
+            }
+            if (!shelf) {
+                IconButton(catalog::refresh, enabled = !data.busy) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新剧场") }
+                IconButton({ onSearch(!search) }) {
+                    if (search) Icon(dev.yingzhou.app.ui.appGlyph("close"), "收起搜索") else Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索剧名")
+                }
+            }
+        }
+        if (!shelf && search) {
+            MediaQuery(browsing.query, { browsing.query = it.take(80) }, "搜索短剧", onSubmit = {
+                focus.clearFocus(); browsing.filters = false
+                catalog.search(browsing.query)
+            })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(Modifier.weight(1f), state = if (shelf) browsing.shelfTabs else browsing.categories,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (shelf) {
+                    item { DramaTab("继续看", !favorites) { browsing.favorites = false } }
+                    item { DramaTab("我的收藏", favorites) { browsing.favorites = true } }
+                } else {
+                    item { DramaTab("精选", data.category.isEmpty() && data.keyword.isEmpty()) { category("") } }
+                    items(catalog.classes, key = { it.typeId }) { item ->
+                        DramaTab(item.typeName, item.typeId == data.category) { category(item.typeId) }
+                    }
+                }
+            }
+            if (!shelf && data.filters.isNotEmpty()) IconButton({
+                browsing.filters = !browsing.filters
+                if (browsing.filters) { position.index = 0; position.offset = 0 }
+            }) {
+                Icon(dev.yingzhou.app.ui.appGlyph("settings"), "展开或收起筛选", tint = if (browsing.filters || data.picks.isNotEmpty()) Spark else Pearl)
+            }
+        }
+        val loading = if (shelf) saved == null else data.busy
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+        else Spacer(Modifier.height(2.dp))
+        // Never attach the saved position to the temporary, single-row loading state.
+        if (shelf && saved == null) return@Column
+        val panel = !shelf && browsing.filters && data.filters.isNotEmpty()
+        val grid = remember(position, panel) { LazyGridState(position.index, position.offset) }
+        DisposableEffect(grid) {
+            onDispose {
+                position.index = grid.firstVisibleItemIndex
+                position.offset = grid.firstVisibleItemScrollOffset
+            }
+        }
+        LazyVerticalGrid(GridCells.Adaptive(100.dp), state = grid, modifier = Modifier.fillMaxWidth().weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp)) {
+            if (panel) item(span = { GridItemSpan(maxLineSpan) }) {
+                VideoFilterPanel(data.filters, data.picks, catalog::filter) { catalog.category(data.category) }
+            }
+            if (!shelf && data.keyword.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("“${data.keyword}” 的搜索结果", Modifier.weight(1f), color = Pearl, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    TextButton({ category("") }) { Text("返回精选") }
+                }
+            }
+            items(cards, key = { "show:${it.vodId}" }) { card -> DramaPoster(card) { open(card) } }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                when {
+                    loading -> Text(if (cards.isEmpty()) "正在加载剧目…" else "正在加载更多…",
+                        Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center, color = Pearl)
+                    shelf && saved?.isFailure == true -> DramaNotice("读取追剧记录失败", "请稍后再试。", "重新读取", { attempt++ })
+                    shelf && cards.isEmpty() -> DramaNotice(if (favorites) "还没有收藏" else "还没有观看记录",
+                        if (favorites) "播放时点「追剧」，就能在这里找到它。" else "看过的短剧会按最近观看时间排列。", "去剧场", explore)
+                    !shelf && data.error.isNotBlank() && cards.isNotEmpty() ->
+                        TextButton(catalog::retry, Modifier.fillMaxWidth()) { Text("加载更多失败，点此重试") }
+                    !shelf && data.error.isNotBlank() -> DramaNotice("剧目加载失败", data.error, "重新加载", catalog::retry, onSites)
+                    !shelf && data.more -> TextButton(catalog::more, Modifier.fillMaxWidth()) { Text("更多短剧") }
+                    cards.isEmpty() && data.keyword.isNotEmpty() -> DramaNotice("没找到这部剧", "换个关键词，或只输入剧名的一部分。", "修改关键词", { onSearch(true) })
+                    cards.isEmpty() && data.picks.isNotEmpty() -> DramaNotice("没有符合条件的剧目", "试试减少筛选条件。", "重置筛选", { category(data.category) })
+                    cards.isEmpty() && data.category.isNotEmpty() -> DramaNotice("这个分类暂无剧目", "换个分类，或看看精选短剧。", "返回精选", { category("") })
+                    cards.isEmpty() -> DramaNotice("暂无精选短剧", "试试其他来源，或稍后重新加载。", "重新加载", catalog::refresh, onSites)
+                }
+            }
+        }
+    }
+}
+
+// This is an item in a lazy grid. The grid alone owns vertical scrolling.
+@Composable
+private fun DramaNotice(title: String, note: String, label: String, action: () -> Unit, sites: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(36.dp), tint = Spark)
+        Text(title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(note, Modifier.padding(vertical = 10.dp), color = Pearl, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        Button(action, Modifier.heightIn(min = 48.dp)) { Text(label) }
+        if (sites != null) TextButton(sites) { Text("切换短剧源") }
+    }
+}
+
+@Composable
+private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
+    Column(Modifier.clickable(onClick = choose).widthIn(min = 48.dp, max = 168.dp).heightIn(min = 48.dp).padding(top = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(name, color = if (active) Color.White else Pearl, style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (active) Spacer(Modifier.padding(top = 5.dp).size(18.dp, 3.dp).background(Spark, RoundedCornerShape(2.dp)))
+    }
+}
+
+@Composable
+private fun DramaPoster(card: Vod, open: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(RoundedCornerShape(10.dp)).background(Slate)) {
+            Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
+            AsyncImage(card.vodPic, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks, Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.9f))))
+                .padding(start = 7.dp, end = 5.dp, top = 22.dp, bottom = 6.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 16.sp, color = Color.White)
+        }
+        Text(card.vodName, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, color = Color.White,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}

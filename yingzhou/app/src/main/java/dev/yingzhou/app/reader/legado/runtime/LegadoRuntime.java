@@ -1,0 +1,467 @@
+package dev.yingzhou.app.reader.legado.runtime;
+
+import org.json.*;
+import org.mozilla.javascript.*;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
+import java.util.*;
+import java.util.regex.*;
+import java.nio.charset.Charset;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
+
+/** One fresh safe Rhino scope per call. Only explicit JSON functions cross the sandbox boundary. */
+public final class LegadoRuntime {
+    private final String sourceId;
+    private final JSONObject definition;
+    private final RuntimeState state;
+    private final RuntimeHttp.Transport transport;
+    public LegadoRuntime(String id,String json,RuntimeState state,RuntimeHttp.Transport transport) throws JSONException {
+        this.sourceId=id;this.definition=new JSONObject(json);this.state=state;this.transport=transport;
+    }
+    public static boolean needsJavascript(String json) {
+        try { JSONObject d=new JSONObject(json);return !d.optString("jsLib").isEmpty()||json.contains("@js:")||json.contains("<js>")||json.contains("{{"); }
+        catch(Exception e){return true;}
+    }
+    public JSONObject call(String op,String id,int page,Map<String,String> filters,String keyword,String bookId,String nextToken) throws Exception {
+        String stage="home".equals(op) ? "menu" : ("category".equals(op) || "search".equals(op)) ? "list" : null;
+        return run(stage, s -> {
+            s.set("key",keyword);s.set("page",page);s.set("book",new JSONObject().put("bookUrl",bookId.isEmpty()?id:bookId));
+            switch(op) {case "home":return s.home();case "loginUi":return s.loginUi();case "search":case "category":return s.listing(op,id,page,filters,keyword);case "detail":return s.detail(id.isEmpty()?bookId:id);case "content":return s.content(id,bookId,nextToken);default:throw new IllegalArgumentException("不支持该阅读操作");}
+        });
+    }
+    public JSONObject explore(String action,Map<String,String> selection) throws Exception {
+        return run("menu", s -> {
+            boolean dispatch = !action.trim().isEmpty();
+            if (dispatch) s.assertAction(action);
+            s.info(selection);
+            if (dispatch) s.evalAction(action);
+            s.readInfo();
+            return s.withEvents(s.home());
+        });
+    }
+    public JSONObject action(String script,Map<String,?> context) throws Exception {
+        return run(null,s -> {s.loginScript();for(Map.Entry<String,?> e:context.entrySet())if(e.getKey().matches("[A-Za-z_][A-Za-z0-9_]{0,63}")&&!Arrays.asList("java","source","cookie","cache","Packages","globalThis","Object","Function","eval","constructor","prototype","__proto__").contains(e.getKey())){s.set(e.getKey(),e.getValue());if(e.getKey().equals("baseUrl"))s.currentUrl=s.actionBase(String.valueOf(e.getValue()));if(e.getKey().equals("result"))s.current=s.mutableMap(e.getValue());}Object value=s.evalAction(script);s.check();if(s.selectionDirty)s.saveSelection();return s.withEvents(new JSONObject().put("value",value==null?JSONObject.NULL:value));});
+    }
+    /** Safe stage/code only: never contains a source URL, header, script or response. */
+    public static final class Failure extends IllegalArgumentException {
+        public final String stage,code;
+        Failure(String stage,String code){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":"书源列表规则执行失败"));this.stage=stage;this.code=code;}
+    }
+    private interface Work { JSONObject run(Session session) throws Exception; }
+    private static final class SourceGate {final java.util.concurrent.locks.ReentrantLock lock=new java.util.concurrent.locks.ReentrantLock();int users;}
+    private static final Map<String,SourceGate> SOURCE_GATES=new HashMap<>();
+    private JSONObject run(String stage,Work work) throws Exception {
+        SourceGate gate;synchronized(SOURCE_GATES){gate=SOURCE_GATES.get(sourceId);if(gate==null){gate=new SourceGate();SOURCE_GATES.put(sourceId,gate);}gate.users++;}
+        boolean locked=false;try{gate.lock.lockInterruptibly();locked=true;if(Thread.currentThread().isInterrupted())throw new InterruptedException();return runLocked(stage,work);}finally{if(locked)gate.lock.unlock();synchronized(SOURCE_GATES){if(--gate.users==0)SOURCE_GATES.remove(sourceId);}}
+    }
+    private JSONObject runLocked(String stage,Work work) throws Exception {
+        BudgetFactory factory=new BudgetFactory(); Context cx=factory.enterContext();
+        try {
+            Session s=new Session(cx,stage);
+            s.check();
+            JSONObject value=work.run(s);
+            s.check();
+            return value;
+        } catch (Failure | InterruptedException | java.util.concurrent.CancellationException e) {
+            throw e;
+        } catch (Limit e) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (stage!=null) throw new Failure(stage,"budget");
+            throw new IllegalArgumentException("书源脚本超过执行预算");
+        } catch (Exception e) {
+            if (stage!=null) throw new Failure(stage, e instanceof RhinoException ? scriptFailureCode((RhinoException)e) :
+                    e instanceof JSONException ? "format" : e instanceof UiRequired ? "interaction" : "rule");
+            if (e instanceof RhinoException) throw new IllegalArgumentException("书源 JavaScript 执行失败");
+            throw e;
+        } finally { Context.exit(); }
+    }
+    // Only these exact, already-known gate messages are classified; no raw script or response reaches the UI.
+    static String scriptFailureCode(RhinoException error) {
+        if (error instanceof JavaScriptException) {
+            String value=error.details();
+            if (value.startsWith("Error: ")) value=value.substring(7);
+            if (value.equals("请先到书源登录设置，用自己的番茄账号完成官方登录")) return "login_required";
+            if (value.equals("官方设备注册未返回有效身份，已停止")) return "device_identity";
+        }
+        return "js";
+    }
+    private static final class Limit extends Error { }
+    private static final class BudgetFactory extends ContextFactory {
+        final long deadline=System.nanoTime()+20_000_000_000L;
+        protected Context makeContext(){Context c=super.makeContext();c.setOptimizationLevel(-1);c.setLanguageVersion(Context.VERSION_ES6);c.setClassShutter(name -> false);c.setInstructionObserverThreshold(10000);c.setMaximumInterpreterStackDepth(160);return c;}
+        protected void observeInstructionCount(Context cx,int count){if(Thread.currentThread().isInterrupted()||System.nanoTime()>deadline)throw new Limit();}
+    }
+    private interface Handler { Object call(Object[] args) throws Exception; }
+    private static final class UiRequired extends RuntimeException { }
+    private final class Session {
+        final Context cx; final ScriptableObject scope; final RuleEvaluator rules;
+        final JSONArray events=new JSONArray(); final Map<String,String> selection=new LinkedHashMap<>();
+        final long deadline=System.nanoTime()+20_000_000_000L;
+        int requests=0,received=0;boolean refresh=false,click=false,selectionDirty=false;JSONArray renderedMenu=null;
+        Object current="";String base=definition.optString("bookSourceUrl"), currentUrl=base;
+        final Set<String> stopUrls=new HashSet<>();
+        final String phase;
+        String readState(String key) {
+            try {return state.get(sourceId,key);}
+            catch (java.util.concurrent.CancellationException e) {throw e;}
+            catch (Exception e) {throw new Failure(phase,"storage_read");}
+        }
+        void writeState(String key,String value) {
+            try {state.put(sourceId,key,value);}
+            catch (java.util.concurrent.CancellationException e) {throw e;}
+            catch (Exception e) {throw new Failure(phase,"storage_write");}
+        }
+        Session(Context cx,String stage) throws Exception {
+            phase=stage==null?"library":stage;
+            this.cx=cx;scope=cx.initSafeStandardObjects();
+            for(String key:Arrays.asList("Packages","java","javax","org","com","edu","net","JavaAdapter","JavaImporter","getClass"))ScriptableObject.deleteProperty(scope,key);
+            rules=new RuleEvaluator((code,input)->{try{return eval(code,input);}catch(RuntimeException e){throw e;}catch(Exception e){throw new IllegalArgumentException("JS 规则执行失败");}});
+            set("baseUrl",base);set("sourceUrl",base);set("result","");set("key","");set("page",1);set("book",new JSONObject());set("chapter",new JSONObject());
+            sourceBridge();javaBridge();cacheBridge();cookieBridge();loadSelection(Collections.emptyMap());new SafeCompat(cx,scope).install();
+            function(scope,"refreshExplore",a->{refresh=true;return null;});
+            String lib=definition.optString("jsLib");if(lib.length()>1024*1024)throw new IllegalArgumentException("JS 库过大");if(!lib.trim().isEmpty()) {
+                try { cx.evaluateString(scope,lib,"source-library",1,null); }
+                catch (RhinoException e) { throw new Failure("library","js"); }
+            }
+        }
+        void check(){if(Thread.currentThread().isInterrupted()||System.nanoTime()>deadline)throw new Limit();}
+        void set(String key,Object value){ScriptableObject.putProperty(scope,key,js(value));}
+        ScriptableObject object(){return (ScriptableObject)cx.newObject(scope);}
+        void function(ScriptableObject target,String name,Handler handler){
+            BaseFunction f=new BaseFunction(){public Object call(Context c,Scriptable sc,Scriptable self,Object[] args){check();try{return js(handler.call(args));}catch(Limit|UiRequired e){throw e;}catch(Exception e){if(Thread.currentThread().isInterrupted()||e instanceof InterruptedException){Thread.currentThread().interrupt();throw new Limit();}throw Context.reportRuntimeError("书源桥接操作失败："+name);}}};
+            f.setParentScope(scope);f.setPrototype(ScriptableObject.getFunctionPrototype(scope));target.defineProperty(name,f,ScriptableObject.READONLY|ScriptableObject.PERMANENT);
+        }
+        Object js(Object value){
+            if(value==null||value==JSONObject.NULL)return null;if(value instanceof Scriptable)return value;
+            if(value instanceof JSONObject){ScriptableObject o=object();JSONObject v=(JSONObject)value;for(Iterator<String> i=v.keys();i.hasNext();){String k=i.next();ScriptableObject.putProperty(o,k,js(v.opt(k)));}return o;}
+            if(value instanceof Map){ScriptableObject o=object();for(Map.Entry<?,?> e:((Map<?,?>)value).entrySet())ScriptableObject.putProperty(o,String.valueOf(e.getKey()),js(e.getValue()));return o;}
+            if(value instanceof JSONArray){JSONArray a=(JSONArray)value;Object[] values=new Object[a.length()];for(int i=0;i<a.length();i++)values[i]=js(a.opt(i));return cx.newArray(scope,values);}
+            if(value instanceof Collection){Object[] a=((Collection<?>)value).toArray();for(int i=0;i<a.length;i++)a[i]=js(a[i]);return cx.newArray(scope,a);}
+            if(value instanceof Element)return ((Element)value).outerHtml();
+            if(value instanceof String||value instanceof Number||value instanceof Boolean)return value;
+            throw new IllegalArgumentException("不允许暴露 Java 对象");
+        }
+        Object plain(Object value) throws JSONException {return plain(value,new IdentityHashMap<>(),0);}
+        Object plain(Object value,IdentityHashMap<Object,Boolean> seen,int depth) throws JSONException {
+            if(depth>64)throw new IllegalArgumentException("脚本结果嵌套过深");
+            if(value instanceof Scriptable&&seen.put(value,true)!=null)throw new IllegalArgumentException("脚本结果包含循环对象");
+            if(value==null||value==Undefined.instance||value==Scriptable.NOT_FOUND)return null;
+            if(value instanceof CharSequence){if(((CharSequence)value).length()>8*1024*1024)throw new IllegalArgumentException("脚本结果过大");return value.toString();}if(value instanceof Number||value instanceof Boolean)return value;
+            if(value instanceof NativeArray){NativeArray a=(NativeArray)value;if(a.getLength()>20000)throw new IllegalArgumentException("脚本数组过大");JSONArray out=new JSONArray();for(int i=0;i<a.getLength();i++)out.put(plain(a.get(i,a),seen,depth+1));return out;}
+            if(value instanceof Scriptable){Scriptable s=(Scriptable)value;JSONObject o=new JSONObject();for(Object id:s.getIds()){String k=String.valueOf(id);Object v=id instanceof Number?s.get(((Number)id).intValue(),s):s.get(k,s);if(!(v instanceof Function))o.put(k,plain(v,seen,depth+1));}return o;}
+            throw new IllegalArgumentException("脚本返回了不支持的对象");
+        }
+        String actionBase(String value)throws Exception {
+            String spec=RuntimeHttp.joinSpec(base,value);Matcher m=Pattern.compile(",\\s*\\{").matcher(spec);
+            return m.find()?spec.substring(0,m.start()):spec;
+        }
+        ScriptableObject mutableMap(Object value)throws Exception {
+            ScriptableObject out=value instanceof ScriptableObject?(ScriptableObject)value:
+                value instanceof String?(ScriptableObject)js(jsonObject((String)value)):(ScriptableObject)js(value);
+            function(out,"get",a->{Object v=ScriptableObject.getProperty(out,arg(a,0));return v==Scriptable.NOT_FOUND?null:v;});
+            function(out,"put",a->{String k=arg(a,0);Object old=ScriptableObject.getProperty(out,k);if(!Arrays.asList("get","put","containsKey","__proto__","constructor","prototype").contains(k))ScriptableObject.putProperty(out,k,a.length>1?a[1]:null);return old==Scriptable.NOT_FOUND?null:old;});
+            function(out,"containsKey",a->ScriptableObject.hasProperty(out,arg(a,0)));return out;
+        }
+        String arg(Object[] a,int n){return n<a.length&&a[n]!=null&&a[n]!=Undefined.instance?Context.toString(a[n]):"";}
+        String jsonArg(Object[] a,int n)throws JSONException{if(n>=a.length)return "";Object p=plain(a[n]);return p instanceof String?(String)p:RuleEvaluator.text(p);}
+        JSONObject jsonObject(String s){try{return new JSONObject(s);}catch(Exception e){return new JSONObject();}}
+        Object eval(String script,Object input) throws Exception {
+            check();if(script.length()>1024*1024)throw new IllegalArgumentException("脚本过长");current=input;set("result",input);set("baseUrl",currentUrl);
+            String code=script.trim();if(code.startsWith("@js:"))code=code.substring(4);if(code.startsWith("<js>")&&code.endsWith("</js>"))code=code.substring(4,code.length()-5);
+            Object result=cx.evaluateString(scope,code,"source-rule",1,null);check();return plain(result);
+        }
+        Object evalAction(String script) throws Exception {click=true;try{return eval(script,current);}catch(UiRequired e){return null;}finally{click=false;renderedMenu=null;}}
+        void loginScript() throws Exception {String code=definition.optString("loginUrl").trim();if(!code.isEmpty()&&!code.matches("(?is)^https?://.*")){eval(code,"");}}
+        JSONObject loginUi() throws Exception {loginScript();Object items=definition.opt("loginUi");if(items instanceof String){String s=((String)items).trim();items=s.isEmpty()?new JSONArray():s.startsWith("@js:")||s.startsWith("<js>")?eval(s,""):s;if(items instanceof String){String value=((String)items).trim();items=value.isEmpty()?new JSONArray():new JSONTokener(value).nextValue();}}return withEvents(new JSONObject().put("items",items==null?new JSONArray():items));}
+        String cookieUrl(String value){return RuntimeHttp.join(base,value.matches("(?i)^[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:[/:].*)?$")&&!value.contains("://")?"https://"+value:value);}
+        void loadSelection(Map<String,String> values){selection.clear();JSONObject saved=jsonObject(readState("runtime.exploreSelection"));for(Iterator<String> i=saved.keys();i.hasNext();){String k=i.next();selection.put(k,saved.optString(k));}info(values);}
+        void readInfo(){Object value=ScriptableObject.getProperty(scope,"infoMap");if(value instanceof Scriptable){Scriptable info=(Scriptable)value;for(Object id:info.getIds()){String k=String.valueOf(id);if(k.equals("get")||k.equals("put"))continue;Object v=info.get(k,info);if(v!=null&&v!=Undefined.instance&&v!=Scriptable.NOT_FOUND&&!(v instanceof Function))selection.put(k,Context.toString(v));}}}
+        void saveSelection(){readInfo();writeState("runtime.exploreSelection",new JSONObject(selection).toString());}
+        void info(Map<String,String> values){selection.putAll(values);ScriptableObject info=object();for(Map.Entry<String,String> e:selection.entrySet())if(!e.getKey().equals("get")&&!e.getKey().equals("put"))ScriptableObject.putProperty(info,e.getKey(),e.getValue());function(info,"get",a->{if(a.length==0){syncInfo(info);return info;}String key=arg(a,0);syncInfo(info);return selection.getOrDefault(key,"");});function(info,"put",a->{syncInfo(info);String key=arg(a,0),value=arg(a,1),old=selection.put(key,value);selectionDirty=true;if(!key.equals("get")&&!key.equals("put"))ScriptableObject.putProperty(info,key,value);return old;});set("infoMap",info);}
+        void syncInfo(Scriptable info){for(Object id:info.getIds()){String key=String.valueOf(id);if(key.equals("get")||key.equals("put"))continue;Object value=info.get(key,info);if(value==null||value==Undefined.instance||value==Scriptable.NOT_FOUND)selection.remove(key);else {String text=Context.toString(value);if(!text.equals(selection.get(key))){selection.put(key,text);selectionDirty=true;}}}}
+        JSONObject withEvents(JSONObject result)throws JSONException{return result.put("events",events).put("refresh",refresh);}
+        void event(String type,Object[] args)throws JSONException{JSONObject e=new JSONObject().put("type",type);if(type.equals("showBrowser")||type.equals("showReadingBrowser")){e.put("url",arg(args,0)).put("html",arg(args,1)).put("webJs",arg(args,2)).put("script",arg(args,2));if(args.length>3)e.put("config",arg(args,3));}else{if(args.length>0)e.put(type.equals("toast")?"title":"url",arg(args,0));if(args.length>1)e.put("title",arg(args,1));if(args.length>2)e.put("script",arg(args,2));}events.put(e);}
+        void sourceBridge()throws Exception {
+            ScriptableObject source=object();set("source",source);
+            function(source,"get",a->state.get(sourceId,arg(a,0)));function(source,"put",a->{state.put(sourceId,arg(a,0),arg(a,1));return arg(a,1);});
+            function(source,"getVariable",a->state.variable(sourceId));function(source,"setVariable",a->{state.setVariable(sourceId,arg(a,0));return null;});function(source,"putVariable",a->{state.setVariable(sourceId,arg(a,0));return null;});
+            function(source,"getLoginInfo",a->state.loginInfo(sourceId));function(source,"getLoginInfoMap",a->mutableMap(jsonObject(state.loginInfo(sourceId))));
+            function(source,"putLoginInfo",a->{state.putLoginInfo(sourceId,jsonArg(a,0));return true;});
+            function(source,"getLoginHeader",a->state.loginHeaders(sourceId));function(source,"getLoginHeaderMap",a->jsonObject(state.loginHeaders(sourceId)));
+            function(source,"loginCookies",a->state.cookie(sourceId,a.length==0?base:cookieUrl(arg(a,0))));
+            function(source,"putLoginHeader",a->{String value=jsonArg(a,0);state.putLoginHeader(sourceId,value.trim().isEmpty()?"{}":value);return true;});function(source,"removeLoginHeader",a->{state.putLoginHeader(sourceId,"{}");return null;});
+            function(source,"getKey",a->base);function(source,"getTag",a->definition.optString("bookSourceName"));function(source,"getJsLib",a->definition.optString("jsLib"));
+            function(source,"refreshExplore",a->{refresh=true;return null;});
+        }
+        void cacheBridge(){ScriptableObject cache=object();set("cache",cache);
+            function(cache,"put",a->{long ttl=a.length>2?(long)Context.toNumber(a[2]):3600;ttl=Math.max(1,Math.min(86400,ttl));state.put(sourceId,"runtime.cache."+arg(a,0),new JSONObject().put("expires",System.currentTimeMillis()+ttl*1000).put("value",jsonArg(a,1)).toString());return null;});
+            function(cache,"get",a->{JSONObject row=jsonObject(state.get(sourceId,"runtime.cache."+arg(a,0)));return row.optLong("expires")>System.currentTimeMillis()?row.optString("value"):"";});function(cache,"delete",a->{state.put(sourceId,"runtime.cache."+arg(a,0),"");return null;});
+            Map<String,Object> memory=new HashMap<>();function(cache,"putMemory",a->{memory.put(arg(a,0),a.length>1?plain(a[1]):null);return null;});function(cache,"getFromMemory",a->memory.get(arg(a,0)));function(cache,"deleteMemory",a->memory.remove(arg(a,0)));
+        }
+        void cookieBridge(){ScriptableObject cookie=object();set("cookie",cookie);
+            function(cookie,"getCookie",a->state.cookie(sourceId,cookieUrl(arg(a,0))));function(cookie,"getKey",a->RuntimeHttp.origin(cookieUrl(arg(a,0))));
+            function(cookie,"setCookie",a->{state.setCookie(sourceId,cookieUrl(arg(a,0)),arg(a,1));return null;});function(cookie,"setWebCookie",a->{state.setCookie(sourceId,cookieUrl(arg(a,0)),arg(a,1));return null;});function(cookie,"removeCookie",a->{state.removeCookie(sourceId,cookieUrl(arg(a,0)));return null;});
+        }
+        void javaBridge()throws Exception {
+            ScriptableObject java=object();set("java",java);
+            function(java,"ajax",a->request(arg(a,0),"", "",null).body);
+            function(java,"connect",a->response(request(arg(a,0),"","",a.length>1?jsonObject(jsonArg(a,1)):null)));
+            function(java,"get",a->a.length==1&&!arg(a,0).matches("(?is)^(https?://|/|@js:).*?")?state.get(sourceId,"rule."+arg(a,0)):response(request(arg(a,0),"GET","",a.length>1?jsonObject(jsonArg(a,1)):null)));
+            function(java,"post",a->response(request(arg(a,0),"POST",arg(a,1),a.length>2?jsonObject(jsonArg(a,2)):null)));
+            function(java,"ajaxAll",a->{JSONArray out=new JSONArray();Object p=a.length>0?plain(a[0]):null;for(Object u:RuleEvaluator.flat(p))out.put(request(RuleEvaluator.text(u),"","",null).body);return out;});
+            function(java,"joinUrl",a->RuntimeHttp.join(a.length>1?arg(a,0):currentUrl,a.length>1?arg(a,1):arg(a,0)));
+            function(java,"initUrl",a->cookieUrl(arg(a,0)));
+            function(java,"getString",a->rules.string(a.length>1?plain(a[1]):current,arg(a,0)));
+            function(java,"getStringList",a->rules.values(a.length>1?plain(a[1]):current,arg(a,0),false));
+            function(java,"getElements",a->rules.values(a.length>1?plain(a[1]):current,arg(a,0),true));
+            function(java,"getElement",a->{List<Object> out=rules.values(a.length>1?plain(a[1]):current,arg(a,0),true);return out.isEmpty()?null:out.get(0);});
+            function(java,"setContent",a->{current=a.length>0?plain(a[0]):"";if(a.length>1)currentUrl=RuntimeHttp.join(base,arg(a,1));return null;});
+            function(java,"put",a->{state.put(sourceId,"rule."+arg(a,0),arg(a,1));return arg(a,1);});function(java,"getVariable",a->state.get(sourceId,"rule."+arg(a,0)));
+            function(java,"base64Encode",a->RuntimeBase64.encode(arg(a,0).getBytes(Charset.forName(a.length>1?arg(a,1):"UTF-8")),false));
+            function(java,"base64Decode",a->new String(RuntimeBase64.decode(arg(a,0)),Charset.forName(a.length>1?arg(a,1):"UTF-8")));
+            function(java,"encodeURI",a->URLEncoder.encode(arg(a,0),a.length>1?arg(a,1):"UTF-8").replace("+","%20"));
+            function(java,"md5Encode",a->digest(arg(a,0),"MD5"));function(java,"md5Encode16",a->digest(arg(a,0),"MD5").substring(8,24));function(java,"digestHex",a->digest(arg(a,0),arg(a,1).replace("SHA256","SHA-256")));
+            function(java,"hexDecodeToString",a->{String hex=arg(a,0);byte[] bytes=new byte[hex.length()/2];for(int i=0;i<bytes.length;i++)bytes[i]=(byte)Integer.parseInt(hex.substring(i*2,i*2+2),16);return new String(bytes,Charset.forName(a.length>1?arg(a,1):"UTF-8"));});
+            function(java,"randomUUID",a->UUID.randomUUID().toString());
+            function(java,"getSource",a->ScriptableObject.getProperty(scope,"source"));
+            function(java,"getThemeMode",a->state.get(sourceId,"__ui_dark").equals("true")?2:1);
+            function(java,"getThemeConfig",a->new JSONObject().put("isNightTheme",state.get(sourceId,"__ui_dark").equals("true")));
+            function(java,"hexDecodeToByteArray",a->{String hex=arg(a,0);if(hex.length()>RuntimeHttp.MAX_BODY*2||hex.length()%2!=0)throw new IllegalArgumentException();List<Integer> out=new ArrayList<>();for(int i=0;i<hex.length();i+=2)out.add((int)(byte)Integer.parseInt(hex.substring(i,i+2),16));return out;});
+            function(java,"strToBytes",a->{List<Integer> out=new ArrayList<>();for(byte b:arg(a,0).getBytes(Charset.forName(a.length>1?arg(a,1):"UTF-8")))out.add((int)b);return out;});
+            function(java,"upConfig",a->{events.put(new JSONObject().put("type","upConfig").put("config",jsonArg(a,0)));return null;});
+            for(String name:Arrays.asList("getUserAgent","getWebViewUA"))function(java,name,a->"Mozilla/5.0 (Linux; Android) YingzhouReader/0.9");
+            for(String name:Arrays.asList("log","toast","longToast"))function(java,name,a->{if(!name.equals("log"))event("toast",a);return null;});
+            for(String name:Arrays.asList("refreshExplore","refreshContent","refreshBookToc","refreshBookInfo","refreshTocUrl"))function(java,name,a->{refresh=true;return null;});
+            for(String name:Arrays.asList("startBrowser","startBrowserAwait","startBrowserDp","showBrowser","showReadingBrowser","open","openUrl","reLoginView","webView","webview","openVideoPlayer","copyText","showPhoto"))function(java,name,a->{event(name,a);if(name.equals("webView")||name.equals("webview")||name.equals("startBrowserAwait"))throw new UiRequired();return null;});
+            function(java,"getCookie",a->state.cookie(sourceId,cookieUrl(arg(a,0))));
+            function(java,"setCookie",a->{state.setCookie(sourceId,cookieUrl(arg(a,0)),arg(a,1));return null;});function(java,"removeCookie",a->{state.removeCookie(sourceId,cookieUrl(arg(a,0)));return null;});
+            for(String name:Arrays.asList("getVerificationCode","reLoginView","upLoginData"))if(!ScriptableObject.hasProperty(java,name))function(java,name,a->{events.put(new JSONObject().put("type",name).put("title",arg(a,0)).put("required",true));throw new UiRequired();});
+            function(java,"t2s",a->{throw new IllegalArgumentException("繁简转换尚未适配");});function(java,"s2t",a->{throw new IllegalArgumentException("繁简转换尚未适配");});
+        }
+        Object response(RuntimeHttp.Response r){ScriptableObject o=object();function(o,"body",a->r.body);function(o,"code",a->r.code);function(o,"url",a->r.url);function(o,"header",a->{for(Map.Entry<String,List<String>> h:r.headers.entrySet())if(h.getKey()!=null&&h.getKey().equalsIgnoreCase(arg(a,0)))return RuntimeText.join("; ",h.getValue());return "";});return o;}
+        String template(String raw)throws Exception {Matcher m=Pattern.compile("\\{\\{([\\s\\S]*?)}} ".trim()).matcher(raw);StringBuffer b=new StringBuffer();while(m.find()){Object result=eval(m.group(1),current);m.appendReplacement(b,Matcher.quoteReplacement(RuleEvaluator.text(result)));}m.appendTail(b);return b.toString();}
+        String urlTemplate(String raw,Object input)throws Exception {Matcher m=Pattern.compile("\\{\\{([\\s\\S]*?)}}").matcher(raw);StringBuffer b=new StringBuffer();while(m.find()){String rule=m.group(1).trim();Object value=rule.startsWith("$")||rule.startsWith("@Json:")||rule.startsWith("@json:")?rules.string(input,rule):eval(rule,input);m.appendReplacement(b,Matcher.quoteReplacement(RuleEvaluator.text(value)));}m.appendTail(b);return b.toString();}
+        // Inline book feeds are UTF-8 text only. No transport, headers, cookies or URL scheme relaxation.
+        RuntimeHttp.Response inline(String spec) throws Exception {
+            int comma=spec.indexOf(',');
+            if (comma<5 || spec.length()>4*RuntimeHttp.MAX_BODY) throw new Failure("list","data");
+            String meta=spec.substring(5,comma).toLowerCase(Locale.ROOT);
+            if (!meta.matches("(?:application/json|text/plain)(?:;charset=utf-8)?(?:;base64)?"))
+                throw new Failure("list","data_type");
+            String payload=spec.substring(comma+1);
+            String value;
+            try {
+                byte[] bytes;
+                if (meta.endsWith(";base64")) {
+                    if(payload.replaceAll("\\s", "").length()>4*((RuntimeHttp.MAX_BODY+2)/3))
+                        throw new Failure("list","data_size");
+                    bytes=RuntimeBase64.decode(payload);
+                } else {
+                    bytes=java.net.URLDecoder.decode(payload.replace("+","%2B"),"UTF-8").getBytes("UTF-8");
+                }
+                if (bytes.length>RuntimeHttp.MAX_BODY) throw new Failure("list","data_size");
+                value=new String(bytes,"UTF-8");
+                if (meta.startsWith("application/json")) {
+                    JSONTokener tokener=new JSONTokener(value);
+                    Object json=tokener.nextValue();
+                    if (!(json instanceof JSONObject || json instanceof JSONArray) || tokener.nextClean()!=0)
+                        throw new Failure("list","data_format");
+                }
+            } catch (Failure e) { throw e; }
+            catch (Exception e) { throw new Failure("list","data_format"); }
+            received+=value.length();
+            if(received>8*1024*1024) throw new Failure("list","data_size");
+            return new RuntimeHttp.Response(currentUrl,200,value,Collections.emptyMap());
+        }
+        RuntimeHttp.Response request(String raw,String method,String body,JSONObject extra)throws Exception {
+            check();String spec=raw.trim();if(spec.startsWith("@js:")||spec.startsWith("<js>")){Object out=eval(spec,current);spec=RuleEvaluator.text(out);}spec=template(spec);
+            JSONObject options=new JSONObject();int comma=spec.indexOf(",{");if(comma<0){Matcher m=Pattern.compile(",\\s*\\{").matcher(spec);if(m.find())comma=m.start();}if(comma>=0){options=new JSONObject(spec.substring(comma+1).trim());spec=spec.substring(0,comma).trim();}
+            if(options.optBoolean("webView")||options.has("webJs"))throw new IllegalArgumentException("此规则需要浏览器交互");
+            if(spec.startsWith("data:"))return transform(inline(spec),options);
+            if(++requests>32)throw new IllegalArgumentException("书源请求次数超限");
+            String url=RuntimeHttp.join(currentUrl,spec);String urlJs=options.optString("js");if(!urlJs.trim().isEmpty())url=RuntimeHttp.join(currentUrl,RuleEvaluator.text(eval(urlJs,url)));if(stopUrls.contains(url))throw new IllegalArgumentException("已到下一章节边界");String charset=options.optString("charset","UTF-8");if(method.isEmpty())method=options.optString("method","GET").toUpperCase(Locale.ROOT);if(!Arrays.asList("GET","POST","PUT","DELETE","HEAD").contains(method))throw new IllegalArgumentException("HTTP 方法不支持");if(body.isEmpty())body=options.optString("body","");
+            Map<String,String> headers=new LinkedHashMap<>();String h=definition.optString("header");if(h.startsWith("@js:"))h=RuleEvaluator.text(eval(h,current));if(RuntimeHttp.origin(base).equals(RuntimeHttp.origin(url)))headers.putAll(RuntimeHttp.headers(jsonObject(h)));
+            headers.putAll(state.headersFor(sourceId,url));headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie=state.cookie(sourceId,url);if(!cookie.isEmpty())headers.put("Cookie",cookie);
+            if(!body.isEmpty()&&headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("Content-Type")))headers.put("Content-Type","application/x-www-form-urlencoded");
+            int remain=(int)((deadline-System.nanoTime())/1000000L);if(remain<=0)throw new Limit();RuntimeHttp.Response response;
+            try {
+                response=transport.execute(new RuntimeHttp.Request(url,method,body,charset,headers,remain,new HashSet<>(stopUrls)));
+            } catch (InterruptedException | java.util.concurrent.CancellationException e) { throw e; }
+            catch (Exception e) { throw new Failure("network",e instanceof java.net.SocketTimeoutException ? "timeout" : "transport"); }
+            check();received+=response.body.length();if(received>8*1024*1024)throw new IllegalArgumentException("本次读取总量过大");
+            if(definition.optBoolean("enabledCookieJar",true)&&RuntimeHttp.origin(url).equals(RuntimeHttp.origin(response.url)))for(Map.Entry<String,List<String>> e:response.headers.entrySet())if(e.getKey()!=null&&e.getKey().equalsIgnoreCase("Set-Cookie"))for(String value:e.getValue())state.setCookie(sourceId,url,value);
+            return transform(response,options);
+        }
+        RuntimeHttp.Response transform(RuntimeHttp.Response response,JSONObject options)throws Exception {
+            String value=response.body;
+            // Archive returns hex octets when UrlOption.type is declared, including type=json.
+            if(!options.optString("type").isEmpty()){char[] alphabet="0123456789abcdef".toCharArray();StringBuilder out=new StringBuilder(response.bytes.length*2);for(byte b:response.bytes){out.append(alphabet[(b&255)>>>4]);out.append(alphabet[b&15]);}value=out.toString();}
+            String script=options.optString("bodyJs");if(!script.trim().isEmpty()){String savedUrl=currentUrl;Object saved=current;try{currentUrl=response.url;value=RuleEvaluator.text(eval(script,value));}finally{currentUrl=savedUrl;current=saved;}}
+            return value.equals(response.body)?response:new RuntimeHttp.Response(response.url,response.code,value,response.headers);
+        }
+        void book(String url,String name,String author)throws Exception {ScriptableObject b=object();ScriptableObject.putProperty(b,"bookUrl",url);ScriptableObject.putProperty(b,"url",url);ScriptableObject.putProperty(b,"origin",base);ScriptableObject.putProperty(b,"name",name);ScriptableObject.putProperty(b,"author",author);function(b,"getVariable",a->state.get(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0)));function(b,"putVariable",a->{state.put(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0),arg(a,1));return null;});set("book",b);}
+        String absoluteSpec(String baseUrl,String ref)throws Exception {String value=ref.trim();if(value.startsWith("@js:")||value.startsWith("<js>"))value=RuleEvaluator.text(eval(value,current));return RuntimeHttp.joinSpec(baseUrl,template(value));}
+        JSONObject rules(String name){Object o=definition.opt("rule"+name);return o instanceof JSONObject?(JSONObject)o:jsonObject(RuleEvaluator.text(o));}
+        String menuKey()throws Exception {return "runtime.menu.v1."+digest(definition.toString(),"SHA-256");}
+        String selectionVersion()throws Exception {JSONArray pairs=new JSONArray();for(Map.Entry<String,String> e:new TreeMap<>(selection).entrySet())pairs.put(new JSONArray().put(e.getKey()).put(e.getValue()));return digest(pairs.toString(),"SHA-256");}
+        JSONArray displayedMenu()throws Exception {if(renderedMenu!=null)return renderedMenu;JSONObject saved=jsonObject(readState(menuKey()));if(selectionVersion().equals(saved.optString("selection"))&&saved.optJSONArray("items")!=null)return renderedMenu=saved.getJSONArray("items");return menuItems();}
+        void saveMenu(JSONArray items)throws Exception {check();writeState(menuKey(),new JSONObject().put("selection",selectionVersion()).put("items",items).toString());}
+        JSONArray menuItems()throws Exception {if(renderedMenu!=null)return renderedMenu;return renderedMenu=generateMenu();}
+        JSONArray generateMenu()throws Exception {
+            Object data=definition.opt("exploreUrl");if(data==null||data==JSONObject.NULL)return new JSONArray();
+            if(data instanceof String){String value=((String)data).trim();if(value.startsWith("@js:")||value.startsWith("<js>"))data=eval(value,"");else data=value;}
+            if(data instanceof JSONArray)return (JSONArray)data;
+            String value=RuleEvaluator.text(data).trim();if(value.isEmpty()||value.equalsIgnoreCase("null")||value.equalsIgnoreCase("undefined"))return new JSONArray();if(value.startsWith("["))return new JSONArray(value);
+            JSONArray rows=new JSONArray();for(String line:value.split("\\r?\\n|&&")){if(line.trim().isEmpty())continue;String[] item=line.split("::",2);rows.put(new JSONObject().put("title",item[0]).put("url",item.length>1?item[1]:""));}return rows;
+        }
+        void flatten(JSONArray in,List<JSONObject> out){for(int i=0;i<in.length();i++){JSONObject row=in.optJSONObject(i);if(row!=null){out.add(row);JSONArray children=row.optJSONArray("items");if(children!=null)flatten(children,out);}}}
+        void displayNames(JSONArray items)throws Exception {List<JSONObject> all=new ArrayList<>();flatten(items,all);for(JSONObject row:all){String view=row.optString("viewName").trim();if(view.isEmpty())continue;try{Object name;if(view.matches("(?s)^'(?:[^'\\\\]|\\\\.)*'$"))name=view.substring(1,view.length()-1);else if(view.matches("(?s)^\"(?:[^\"\\\\]|\\\\.)*\"$"))name=new JSONTokener(view).nextValue();else name=eval(view,row);row.put("displayTitle",RuleEvaluator.text(name));}catch(Exception ignored){row.put("displayTitle",row.optString("title"));}}}
+        // Rebuild on every home/explicit action. Categories keep the exact last rendered URL order.
+        JSONObject home() throws Exception {
+            JSONArray items=menuItems(), classes=new JSONArray();
+            List<JSONObject> controls=new ArrayList<>();
+            flatten(items,controls);
+            readInfo();
+            JSONObject visible=new JSONObject();
+            for (JSONObject row:controls) {
+                String type=row.optString("type"), title=row.optString("title",row.optString("name"));
+                if (!Arrays.asList("select","toggle","text","password").contains(type)) continue;
+                JSONArray choices=row.optJSONArray("chars");
+                String fallback=row.optString("default",choices==null ? "" : choices.optString(0));
+                String selected=selection.get(title);
+                if (selected==null) selected=row.optString("currentValue",fallback);
+                if ("select".equals(type) && choices!=null && choices.length()>0) {
+                    boolean valid=false, validDefault=false;
+                    for(int i=0;i<choices.length();i++) {
+                        valid|=selected.equals(choices.optString(i));
+                        validDefault|=fallback.equals(choices.optString(i));
+                    }
+                    if (!valid) selected=validDefault?fallback:choices.optString(0);
+                }
+                selection.put(title,selected);
+                visible.put(title,selected);
+                row.put("currentValue",selected);
+            }
+            info(Collections.emptyMap());
+            displayNames(items);
+            saveSelection();
+            saveMenu(items);
+            JSONObject filters=new JSONObject();
+            String section="";
+            for (JSONObject item:controls) {
+                String title=item.optString("title",item.optString("name"));
+                if (!linkedItem(item)) {
+                    if (!title.isEmpty() && item.optString("action").isEmpty() &&
+                            !Arrays.asList("select","toggle","text","password","button").contains(item.optString("type"))) section=title;
+                    continue;
+                }
+                String tid="cat:"+classes.length();
+                classes.put(new JSONObject().put("type_id",tid).put("type_name",title)
+                        .put("section",item.optString("section",section)).put("channel","").put("block","分类"));
+                JSONArray f=item.optJSONArray("filters");
+                if(f!=null) {
+                    JSONArray choices=new JSONArray();
+                    for(int j=0;j<f.length();j++) {
+                        JSONObject d=f.optJSONObject(j);if(d==null)continue;
+                        String key=d.optString("key");
+                        if(validFilter(key))choices.put(d);
+                    }
+                    filters.put(tid,choices);
+                }
+            }
+            return new JSONObject().put("class",classes).put("list",new JSONArray()).put("filters",filters)
+                    .put("exploreItems",items).put("controlValues",visible);
+        }
+        boolean validFilter(String key) {
+            return key.matches("[\\p{L}\\p{N}_-]+") && !key.equals("page") && !key.equals("key");
+        }
+        boolean linkedItem(JSONObject item) {
+            String url=item.optString("url");
+            for(int i=0;i<url.length();i++) if(!Character.isWhitespace(url.charAt(i))&&!Character.isSpaceChar(url.charAt(i)))return true;
+            return false;
+        }
+        void assertAction(String script)throws Exception {List<JSONObject> all=new ArrayList<>();flatten(displayedMenu(),all);for(JSONObject row:all)if(script.equals(row.optString("action")))return;throw new IllegalArgumentException("发现动作已变更，请刷新后重试");}
+        JSONObject listing(String op,String id,int page,Map<String,String> filters,String keyword)throws Exception {
+            if(page<1||page>10000)throw new IllegalArgumentException("页码无效");String link;JSONObject rule=rules("Search");
+            if(op.equals("search")){if(keyword.trim().isEmpty()||keyword.length()>128)throw new IllegalArgumentException("搜索词无效");link=definition.optString("searchUrl");}
+            else {List<JSONObject> all=new ArrayList<>();flatten(displayedMenu(),all);List<JSONObject> linked=new ArrayList<>();for(JSONObject row:all)if(linkedItem(row))linked.add(row);if(!id.matches("cat:\\d+"))throw new Failure("list","category_changed");int i=Integer.parseInt(id.substring(4));if(i>=linked.size())throw new Failure("list","category_changed");JSONObject item=linked.get(i);link=item.optString("url");JSONObject exp=rules("Explore");if(!exp.optString("bookList").trim().isEmpty())rule=exp;for(Map.Entry<String,String> f:filters.entrySet()){if(!validFilter(f.getKey()))throw new Failure("list","filter");set(f.getKey(),f.getValue());}}
+            if(link.isEmpty())throw new IllegalArgumentException("缺少列表 URL");boolean paged=link.contains("page")||link.startsWith("@js:");if(page>1&&!paged)return pageResult(new JSONArray(),page,false);
+            RuntimeHttp.Response response=request(link,"","",null);
+            if(response.code>=400) throw new Failure("network",response.code<=599?"status_"+response.code:"status");
+            currentUrl=response.url;current=response.body;
+            List<Object> rows=rules.values(current,rule.optString("bookList"),true);JSONArray books=new JSONArray();Set<String> seen=new HashSet<>();Object listingInput=current;int badLinks=0;
+            for(Object row:rows){check();if(books.length()>=200)break;String ref=rules.string(row,rule.optString("bookUrl","href"));if(ref.isEmpty()||ref.startsWith("#"))continue;String url;
+                try {url=absoluteSpec(currentUrl,ref);}
+                catch(Failure e){throw e;}
+                catch(IllegalArgumentException invalid){if(!op.equals("category"))throw invalid;badLinks++;continue;}
+                if(seen.add(url)){JSONObject book=vod(row,rule,url);if(!book.optString("vod_name").isEmpty()){String media=declaredMedia(row,rule);
+                    // Ordinary books inherit the source kind. An empty override has no effect.
+                    if(!media.isEmpty())writeState(mediaKey(url),media);
+                    books.put(book);}}}
+            if(books.length()==0&&badLinks>0)throw new Failure("list","book_url");
+            boolean more=paged&&books.length()>0&&page<10000;if(rule.has("nextPageUrl"))more=more&&!rules.string(listingInput,rule.optString("nextPageUrl")).isEmpty();return pageResult(books,page,more);
+        }
+        JSONObject pageResult(JSONArray books,int page,boolean more)throws JSONException{return new JSONObject().put("list",books).put("page",page).put("pagecount",page+(more?1:0)).put("limit",Math.max(1,books.length()));}
+        String kind(){switch(definition.optInt("bookSourceType")){case 0:return "novel";case 1:return "audio";case 2:return "pics";case 3:return "file";case 4:return "video";default:throw new IllegalArgumentException("未知书源媒体类型");}}
+        String rowKind(Object row,JSONObject rule,String url){String declared=rules.string(row,rule.optString("contentType"));if(declared.isEmpty()&&row instanceof JSONObject)declared=((JSONObject)row).optString("contentType");if(Arrays.asList("audio","video","pics","file","novel").contains(declared))return declared;String path=url.toLowerCase(Locale.ROOT).split("[?,]",2)[0];if(path.matches(".*\\.(mp3|m4a|aac|flac|wav|ogg|opus)$"))return "audio";if(path.matches(".*\\.(mp4|m3u8|mpd|mkv|webm)$"))return "video";if(path.matches(".*\\.(epub|pdf|mobi|azw3)$"))return "file";return kind();}
+        String mediaKey(String url)throws Exception {return "runtime.media.v1."+digest(url,"SHA-256");}
+        String declaredMedia(Object row,JSONObject rule){String value=rules.string(row,rule.optString("contentType"));if(value.isEmpty()&&row instanceof JSONObject)value=((JSONObject)row).optString("contentType");return Arrays.asList("novel","pics","audio","video","file").contains(value)?value:"";}
+        String field(Object row,JSONObject rule,String name){String value=rules.string(row,rule.optString(name));return Jsoup.parse(value).text().trim();}
+        JSONArray htmlActions(String html)throws Exception {JSONArray actions=new JSONArray();for(Element marker:Jsoup.parse(html).select("button,a,span")){String label=marker.ownText();int at=label.indexOf("@onclick:");if(at>=0){String script=label.substring(at+9).trim(),title=label.substring(0,at).trim();if(!script.isEmpty())actions.put(new JSONObject().put("title",title).put("script",script));}}for(Element marker:Jsoup.parse(html).select("a[href],*[onclick],img[src]")){String ref=marker.hasAttr("src")?marker.attr("src"):marker.attr("href"),script=marker.attr("onclick");if(ref.startsWith("javascript:"))script=ref.substring(11);if(ref.contains(",{\""))try{JSONObject meta=new JSONObject(ref.substring(ref.indexOf(",{\"")+1));if(meta.has("click"))script=meta.optString("click");}catch(Exception ignored){}if(!script.isEmpty())actions.put(new JSONObject().put("title",marker.text().isEmpty()?marker.attr("alt"):marker.text()).put("script",script));}return actions;}
+        JSONObject vod(Object row,JSONObject rule,String id)throws Exception {
+            String cover=rules.string(row,rule.optString("coverUrl")),pic="";if(!cover.isEmpty())try{pic=RuntimeHttp.join(currentUrl,cover);}catch(IllegalArgumentException ignored){}
+            String title=field(row,rule,"name"),author=field(row,rule,"author"),genre=field(row,rule,"kind"),words=field(row,rule,"wordCount"),introHtml=rules.string(row,rule.optString("intro"));
+            return new JSONObject().put("vod_id",id).put("vod_name",title).put("vod_actor",author).put("vod_author",author).put("vod_pic",pic).put("type_name",genre).put("vod_content",Jsoup.parse(introHtml).text()).put("detailHtml",introHtml).put("actions",htmlActions(introHtml)).put("vod_remarks",genre+(words.isEmpty()?"":" · "+words)).put("wordCount",words).put("vod_latest",field(row,rule,"lastChapter")).put("contentType",rowKind(row,rule,id));
+        }
+        JSONObject detail(String bid)throws Exception {
+            bid=absoluteSpec(base,bid);book(bid,"","");JSONObject info=rules("BookInfo"),toc=rules("Toc");String init=info.optString("init"),startUrl=bid;Object early=null;
+            if((init.startsWith("<js>")||init.startsWith("@js:"))&&!init.contains("result")){List<Object> values=rules.values("",init,true);if(!values.isEmpty())early=values.get(0);if(early instanceof String&&((String)early).matches("(?is)^https?://.*"))startUrl=(String)early;}
+            RuntimeHttp.Response response=request(startUrl,"","",null);currentUrl=response.url;current=response.body;Object node=current,originalDetail=current;
+            if(!init.isEmpty()&&early==null){List<Object> initial=rules.values(node,init,true);if(!initial.isEmpty()){Object value=initial.get(0);if(value instanceof String&&((String)value).matches("(?is)^https?://.*")){response=request((String)value,"","",null);currentUrl=response.url;node=response.body;originalDetail=response.body;}else node=value;}}
+            JSONObject book=vod(node,info,bid);String bookMedia=declaredMedia(node,info);if(bookMedia.isEmpty())bookMedia=state.get(sourceId,mediaKey(bid));if(!Arrays.asList("novel","pics","audio","video","file").contains(bookMedia))bookMedia="";if(!bookMedia.isEmpty())book.put("contentType",bookMedia);book(bid,book.optString("vod_name"),book.optString("vod_actor"));
+            String tocRule=info.optString("tocUrl").trim();current=node;
+            String tocRef=tocRule.matches("(?is)^(https?://|/|\\.\\.?/).*" )?urlTemplate(tocRule,node):rules.string(node,tocRule),start=tocRef.isEmpty()?currentUrl:RuntimeHttp.joinSpec(currentUrl,tocRef);
+            Map<String,String> chapters=new LinkedHashMap<>();Set<String> seen=new HashSet<>();Deque<String> todo=new ArrayDeque<>();todo.add(start);String selector=toc.optString("chapterList");if(selector.isEmpty())throw new IllegalArgumentException("缺少目录规则");boolean reverse=selector.startsWith("-");if(selector.startsWith("-")||selector.startsWith("+"))selector=selector.substring(1);
+            while(!todo.isEmpty()){check();String url=todo.remove();if(!seen.add(url))continue;if(seen.size()>16)throw new IllegalArgumentException("目录分页过多");Object doc;if(url.equals(response.url)&&seen.size()==1)doc=tocRef.isEmpty()?originalDetail:node;else{RuntimeHttp.Response r=request(url,"","",null);currentUrl=r.url;doc=r.body;}currentUrl=url;
+                for(Object row:rules.values(doc,selector,true)){if(truth(rules.string(row,toc.optString("isVolume"))))continue;String title=rules.string(row,toc.optString("chapterName","text")),ref=rules.string(row,toc.optString("chapterUrl","href"));if(title.isEmpty()||ref.isEmpty()||ref.startsWith("#")||ref.startsWith("javascript:"))continue;chapters.putIfAbsent(absoluteSpec(url,ref),title);if(chapters.size()>10000)throw new IllegalArgumentException("目录过大");}
+                for(Object ref:rules.values(doc,toc.optString("nextTocUrl"),false)){String next=RuntimeHttp.join(url,RuleEvaluator.text(ref));if(!seen.contains(next))todo.add(next);}
+            }
+            if(chapters.isEmpty())throw new IllegalArgumentException("未识别到可公开阅读的章节");List<Map.Entry<String,String>> ordered=new ArrayList<>(chapters.entrySet());if(reverse)Collections.reverse(ordered);List<String> entries=new ArrayList<>();int length=0;
+            for(int i=0;i<ordered.size();i++){Map.Entry<String,String> e=ordered.get(i);String title=e.getValue().replace('$','＄').replace('#','＃');String token=token(bid,e.getKey(),e.getValue(),i+1<ordered.size()?ordered.get(i+1).getKey():"",bookMedia);String entry=title+"$"+token;length+=entry.length();if(length>RuntimeHttp.MAX_BODY)throw new IllegalArgumentException("目录过大");entries.add(entry);}
+            book.put("vod_play_from","正文").put("vod_play_url",RuntimeText.join("#",entries));return new JSONObject().put("list",new JSONArray().put(book));
+        }
+        JSONObject mediaResult(String spec,String media,JSONObject rule)throws Exception {
+            Matcher split=Pattern.compile(",\\s*\\{").matcher(spec);JSONObject options=new JSONObject();String url=spec;if(split.find()){url=spec.substring(0,split.start()).trim();options=new JSONObject(spec.substring(split.start()+1).trim());}url=RuntimeHttp.checkedUrl(url);
+            String method=options.optString("method","GET");if(!method.equalsIgnoreCase("GET")||!options.optString("body").isEmpty())throw new IllegalArgumentException("播放器尚不支持媒体 POST 请求");
+            Map<String,String> headers=new LinkedHashMap<>();if(RuntimeHttp.origin(base).equals(RuntimeHttp.origin(url))){String raw=definition.optString("header");if(raw.startsWith("@js:"))raw=RuleEvaluator.text(eval(raw,current));headers.putAll(RuntimeHttp.headers(jsonObject(raw)));}headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(state.headersFor(sourceId,url));String scopedCookie=state.cookie(sourceId,url);if(!scopedCookie.isEmpty())headers.put("Cookie",scopedCookie);
+            String format=options.optString("format",options.optString("mimeType",options.optString("type")));if(format.isEmpty())format=rule.optString("format");if(format.equalsIgnoreCase("m3u8")||format.equalsIgnoreCase("hls"))format="application/vnd.apple.mpegurl";if(format.equalsIgnoreCase("mpd")||format.equalsIgnoreCase("dash"))format="application/dash+xml";
+            JSONObject out=new JSONObject().put("url",url).put("parse",0).put("contentType",media).put("header",new JSONObject(headers));if(!format.isEmpty())out.put("format",format);String sub=options.optString("subContent",options.optString("subtitle"));if(sub.isEmpty()&&!rule.optString("subContent").isEmpty())sub=rules.string(current,rule.optString("subContent"));if(!sub.isEmpty()){out.put("subContent",sub);if(sub.matches("(?is)^https?://.*"))out.put("subtitle",RuntimeHttp.checkedUrl(sub));}return out;
+        }
+        JSONArray parseToken(String token)throws Exception {if(!token.matches("[A-Za-z0-9_-]{1,8192}"))throw new IllegalArgumentException("章节标识无效");JSONArray a=new JSONArray(new String(RuntimeBase64.decode(token),Charset.forName("UTF-8")));if((a.length()!=3&&a.length()!=4&&a.length()!=5)||!a.optString(0).matches("[a-f0-9]{16}")||(a.length()==5&&!Arrays.asList("novel","pics","audio","video","file").contains(a.optString(4))))throw new IllegalArgumentException("章节标识无效");return a;}
+        JSONObject content(String token,String bid,String nextToken)throws Exception {
+            JSONArray t=parseToken(token);String checksum=t.getString(0),link=RuntimeHttp.joinSpec(base,t.getString(1)),title=t.getString(2);boolean boundary=t.length()>=4;
+            if(!bid.isEmpty()&&!digest(bid,"SHA-256").substring(0,16).equals(checksum))throw new IllegalArgumentException("章节不属于当前书籍");if(boundary&&!t.optString(3).isEmpty())stopUrls.add(RuntimeHttp.joinSpec(link,t.getString(3)));
+            if(!nextToken.isEmpty()){JSONArray n=parseToken(nextToken);if(!n.getString(0).equals(checksum))throw new IllegalArgumentException("分页边界不属于当前书籍");if(!n.getString(1).equals(link)){stopUrls.add(RuntimeHttp.joinSpec(base,n.getString(1)));boundary=true;}}
+            if(stopUrls.contains(link))throw new IllegalArgumentException("章节分页边界无效");set("chapter",new JSONObject().put("title",title).put("url",link));book(bid,"","");JSONObject r=rules("Content");String media=declaredMedia(null,r);if(media.isEmpty())media=t.length()==5?t.getString(4):rowKind(null,r,link);if(media.equals("file"))throw new IllegalArgumentException("此章节是下载文件，文件阅读尚未适配");if(media.equals("audio")||media.equals("video")){String target=link;if(!r.optString("content").isEmpty()){RuntimeHttp.Response loaded=request(link,"","",null);currentUrl=loaded.url;target=rules.string(loaded.body,r.optString("content"));}target=absoluteSpec(currentUrl,target);return mediaResult(target,media,r);}Deque<String> todo=new ArrayDeque<>();Set<String> seen=new HashSet<>();todo.add(link);List<String> text=new ArrayList<>(),htmlParts=new ArrayList<>();JSONArray actions=new JSONArray();Set<String> images=new LinkedHashSet<>();int length=0;
+            while(!todo.isEmpty()){check();String url=todo.remove();if(stopUrls.contains(url)||!seen.add(url))continue;if(seen.size()>16)throw new IllegalArgumentException("正文分页过多");RuntimeHttp.Response response=request(url,"","",null);currentUrl=response.url;if(stopUrls.contains(currentUrl))continue;Object doc=response.body;
+                if(seen.size()==1&&!r.optString("title").isEmpty()){String value=rules.string(doc,r.optString("title"));if(!value.isEmpty())title=value;}
+                for(Object v:rules.values(doc,r.optString("content"),false)){String value=RuleEvaluator.text(v);if(media.equals("pics")){List<String> refs=new ArrayList<>();if(value.contains("<img"))for(Element e:Jsoup.parse(value).select("img"))refs.add(e.hasAttr("data-src")?e.attr("data-src"):e.attr("src"));else refs.addAll(Arrays.asList(value.split("\\r?\\n")));for(String ref:refs)if(!ref.trim().isEmpty())images.add(RuntimeHttp.join(currentUrl,ref));if(images.size()>300)throw new IllegalArgumentException("本章图片过多");}
+                    else {htmlParts.add(value);for(Element marker:Jsoup.parse(value).select("img[src],a[href]")){String ref=marker.hasAttr("src")?marker.attr("src"):marker.attr("href");if(ref.contains(",{\"")){try{JSONObject meta=new JSONObject(ref.substring(ref.indexOf(",{\"")+1));if(meta.has("click"))actions.put(new JSONObject().put("type","script").put("script",meta.optString("click")).put("image",ref.substring(0,ref.indexOf(",{\""))));}catch(Exception ignored){}}else if(ref.startsWith("javascript:"))actions.put(new JSONObject().put("type","script").put("script",ref.substring(11)).put("title",marker.text()));}String plain=Jsoup.parse(value.replaceAll("(?i)<br\\s*/?>","\n").replaceAll("(?i)</p>","\n")).wholeText().trim();length+=plain.length();if(length>RuntimeHttp.MAX_BODY)throw new IllegalArgumentException("本章正文过长");if(!plain.isEmpty())text.add(plain);}}
+                for(Object v:rules.values(doc,r.optString("nextContentUrl"),false)){String ref=RuleEvaluator.text(v);if(ref.startsWith("#"))continue;String next=RuntimeHttp.join(currentUrl,ref);if(seen.contains(next)||stopUrls.contains(next))continue;if(!boundary)throw new IllegalArgumentException("旧章节缺少分页边界，请刷新目录");todo.add(next);}
+            }
+            for(int i=0;i<events.length();i++){JSONObject ev=events.optJSONObject(i);if(ev!=null&&ev.optString("type").equals("openVideoPlayer"))return mediaResult(absoluteSpec(currentUrl,ev.optString("url")),"video",r);}
+            String uri;if(!images.isEmpty())uri="pics://"+new JSONArray(images);else if(!text.isEmpty()){String result=RuntimeText.join("\n",text),replace=r.optString("replaceRegex");if(!replace.isEmpty()){String[] p=replace.split("##",-1);int i=p[0].isEmpty()?1:0;if(i<p.length&&!p[i].isEmpty())result=result.replaceAll(p[i],i+1<p.length?p[i+1]:"");}if(result.trim().isEmpty())throw new IllegalArgumentException("本章没有可读正文");uri="novel://"+new JSONObject().put("title",title).put("content",result);}else throw new IllegalArgumentException("本章没有可公开读取的内容");return new JSONObject().put("url",uri).put("contentType",media).put("parse",0).put("html",RuntimeText.join("\n",htmlParts)).put("actions",actions);
+        }
+    }
+    static boolean truth(String s){return !s.isEmpty()&&!s.equals("0")&&!s.equalsIgnoreCase("false");}
+    static String digest(String value,String algorithm)throws Exception {byte[] bytes=MessageDigest.getInstance(algorithm).digest(value.getBytes(Charset.forName("UTF-8")));StringBuilder b=new StringBuilder();for(byte v:bytes)b.append(String.format(Locale.ROOT,"%02x",v&255));return b.toString();}
+    static String token(String bid,String url,String title,String next)throws Exception {JSONArray row=new JSONArray().put(digest(bid,"SHA-256").substring(0,16)).put(url).put(title).put(next);return RuntimeBase64.encode(row.toString().getBytes(Charset.forName("UTF-8")),true);}
+    /** Fifth field carries item media; the historical 3/4-field decoder remains accepted. */
+    static String token(String bid,String url,String title,String next,String media)throws Exception {
+        if(media==null||media.isEmpty())return token(bid,url,title,next);
+        if(!Arrays.asList("novel","pics","audio","video","file").contains(media))throw new IllegalArgumentException("未知书源媒体类型");
+        JSONArray row=new JSONArray().put(digest(bid,"SHA-256").substring(0,16)).put(url).put(title).put(next).put(media);
+        return RuntimeBase64.encode(row.toString().getBytes(Charset.forName("UTF-8")),true);
+    }
+}

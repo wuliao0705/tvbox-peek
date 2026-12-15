@@ -1,0 +1,70 @@
+package dev.yingzhou.app.reader
+
+/** UTF-16 offsets into the untouched resolved chapter. Ranges are contiguous and end-exclusive. */
+data class TextPage(val start: Int, val end: Int)
+
+object TextPagination {
+    /** The measuring caller supplies the end of the last complete visual line that fits. */
+    fun page(text: String, start: Int, measuredEnd: Int): TextPage {
+        require(start in 0 until text.length)
+        var end = measuredEnd.coerceIn(start + 1, text.length)
+        // Never bisect a surrogate pair even if a platform line breaker returns a bad boundary.
+        if (end < text.length && Character.isLowSurrogate(text[end]) && Character.isHighSurrogate(text[end - 1])) end--
+        if (end <= start) end = (start + Character.charCount(text.codePointAt(start))).coerceAtMost(text.length)
+        return TextPage(start, end)
+    }
+
+    /** A layout ending in LF creates a phantom final line. The next page owns that line. */
+    fun displayText(text: String, page: TextPage): String {
+        val raw = text.substring(page.start, page.end)
+        return if (page.end < text.length) raw.removeSuffix("\n") else raw
+    }
+
+    /** Fitting lines come from the real text layout; never use character-count page sizes. */
+    fun measuredPage(text: String, start: Int, lineEnds: IntArray, lineBottoms: FloatArray, height: Int): TextPage {
+        require(lineEnds.isNotEmpty() && lineEnds.size == lineBottoms.size)
+        var line = 0
+        while (line + 1 < lineEnds.size && lineBottoms[line + 1] <= height) line++
+        return page(text, start, start + lineEnds[line])
+    }
+
+    fun pageAt(pages: List<TextPage>, offset: Int): Int {
+        if (pages.isEmpty()) return 0
+        var low = 0
+        var high = pages.lastIndex
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (pages[mid].start <= offset) low = mid else high = mid - 1
+        }
+        return low
+    }
+
+    fun legacyIndex(text: String, offset: Int): Int {
+        var index = 0
+        var start = 0
+        val target = offset.coerceIn(0, text.length)
+        while (start < target) {
+            val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            val chunks = ((end - start + 2047) / 2048).coerceAtLeast(1)
+            if (target <= end) return index + ((target - start) / 2048).coerceAtMost(chunks - 1)
+            index += chunks
+            start = end + 1
+        }
+        return index
+    }
+
+    /** Matches the former paragraph/chunk representation solely for migrating existing progress. */
+    fun legacyOffset(text: String, paragraphIndex: Int): Int {
+        var index = 0
+        var start = 0
+        while (start < text.length) {
+            val newline = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            val length = newline - start
+            val chunks = ((length + 2047) / 2048).coerceAtLeast(1)
+            if (paragraphIndex < index + chunks) return (start + (paragraphIndex - index).coerceAtLeast(0) * 2048).coerceAtMost(newline)
+            index += chunks
+            start = newline + 1
+        }
+        return text.length
+    }
+}

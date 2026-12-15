@@ -1,0 +1,47 @@
+package dev.yingzhou.app.data
+
+/**
+ * vod_play_from / vod_play_url 解析。
+ *
+ * 约定（与 CMS / TVBox 一致）：
+ *   vod_play_from = "线路A$$$线路B"
+ *   vod_play_url  = "第1集$url1#第2集$url2$$$第1集$url3"
+ * 即：`$$$` 分隔线路，`#` 分隔剧集，`$` 分隔「剧集名」与「地址」。
+ *
+ * 边界处理：
+ *   - 线路数与剧集组数不一致时按较少者对齐，并给缺名字的线路生成「线路N」。
+ *   - 剧集段没有 `$`（例如只有裸地址）时，名字用「第N集」，地址为整段。
+ *   - 空地址的剧集会被保留但标记为空 url，播放时给出明确错误而不是静默失败。
+ */
+object PlayUrlParser {
+
+    private const val GROUP_SEP = "$$$"
+    private const val EP_SEP = "#"
+    private const val NAME_SEP = "$"
+
+    fun parse(from: String, url: String): List<PlayGroup> {
+        if (url.isBlank()) return emptyList()
+        val names = from.split(GROUP_SEP).map { it.trim() }
+        val groups = url.split(GROUP_SEP).map { it.trim() }.filter { it.isNotEmpty() }
+        val out = ArrayList<PlayGroup>(groups.size)
+        groups.forEachIndexed { index, rawGroup ->
+            val eps = rawGroup.split(EP_SEP)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .mapIndexed { epIndex, raw ->
+                    val cut = raw.indexOf(NAME_SEP)
+                    if (cut < 0) {
+                        Episode("第${epIndex + 1}集", raw)
+                    } else {
+                        val name = raw.substring(0, cut).trim()
+                        val link = raw.substring(cut + 1).trim()
+                        Episode(if (name.isEmpty()) "第${epIndex + 1}集" else name, link)
+                    }
+                }
+            if (eps.isEmpty()) return@forEachIndexed
+            val lineName = names.getOrNull(index)?.takeIf { it.isNotBlank() } ?: "线路${index + 1}"
+            out.add(PlayGroup(lineName, eps))
+        }
+        return out
+    }
+}
