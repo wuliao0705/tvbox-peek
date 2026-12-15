@@ -29,6 +29,12 @@ public class LegadoFailureCodeTest {
         assertEquals("device_identity",LegadoRuntime.scriptFailureCode(thrown("官方设备注册未返回有效身份，已停止")));
         assertTrue(new LegadoRuntime.Failure("list","device_identity").getMessage().contains("设备身份"));
     }
+    @Test public void deviceCooldownAndCacheMismatchAreClassified() {
+        assertEquals("device_cooldown",LegadoRuntime.scriptFailureCode(thrown("设备初始化刚尝试过，请10分钟后手动再试")));
+        assertEquals("device_identity",LegadoRuntime.scriptFailureCode(thrown("官方设备注册返回空响应，已停止")));
+        assertEquals("cache_mismatch",LegadoRuntime.scriptFailureCode(thrown("书单缓存不匹配，请刷新发现")));
+        assertTrue(new LegadoRuntime.Failure("list","device_cooldown").getMessage().contains("10分钟"));
+    }
     @Test public void arbitraryScriptTextNeverReachesPublicFailure() {
         String raw="https://private.example/path?token=fixture-only-value";
         String code=LegadoRuntime.scriptFailureCode(thrown(raw));

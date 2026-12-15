@@ -51,9 +51,19 @@ public final class RuntimeHttp {
             String ascii=u.toASCIIString();int hash=ascii.indexOf('#');return hash<0?ascii:ascii.substring(0,hash);
         } catch(Exception e) { throw new IllegalArgumentException("仅允许普通公开 HTTP 地址"); }
     }
-    public static void checkAddress(InetAddress a) {
+    public static boolean isBlockedAddress(InetAddress a) {
         byte[] b=a.getAddress();
-        if(a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||a.isMulticastAddress() || (b.length==16&&(b[0]&254)==252) || (b.length==4&&((b[0]&255)==0 || (b[0]&255)>=224 || ((b[0]&255)==100 && (b[1]&255)>=64 && (b[1]&255)<=127)))) throw new IllegalArgumentException("不允许访问本地或私有网络");
+        return a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||a.isMulticastAddress() || (b.length==16&&(b[0]&254)==252) || (b.length==4&&((b[0]&255)==0 || (b[0]&255)>=224 || ((b[0]&255)==100 && (b[1]&255)>=64 && (b[1]&255)<=127)));
+    }
+    public static void checkAddress(InetAddress a) {
+        if(isBlockedAddress(a)) throw new IllegalArgumentException("不允许访问本地或私有网络");
+    }
+    /** Phone DNS often returns a private/ULA address beside public ones; keep the public set instead of failing every source. */
+    public static List<InetAddress> publicAddresses(List<InetAddress> addresses) {
+        List<InetAddress> out=new ArrayList<>();
+        for(InetAddress a:addresses) if(!isBlockedAddress(a)) out.add(a);
+        if(out.isEmpty()) throw new IllegalArgumentException("不允许访问本地或私有网络");
+        return out;
     }
     public static String join(String base,String ref) {
         try {java.util.regex.Matcher options=java.util.regex.Pattern.compile(",\\s*\\{").matcher(base);if(options.find())base=base.substring(0,options.start());return checkedUrl(new URI(base.trim()).resolve(ref.trim().replace(" ","%20")).toString()); }
@@ -76,7 +86,7 @@ public final class RuntimeHttp {
             for(int redirect=0;redirect<=5;redirect++) {
                 if(r.stopUrls.contains(url)) throw new IllegalStateException("已到下一章节边界");
                 int remaining=(int)((deadline-System.nanoTime())/1000000L); if(remaining<=0) throw new SocketTimeoutException();
-                URL target=new URL(checkedUrl(url)); for(InetAddress a:InetAddress.getAllByName(target.getHost())) checkAddress(a);
+                URL target=new URL(checkedUrl(url)); publicAddresses(Arrays.asList(InetAddress.getAllByName(target.getHost())));
                 HttpURLConnection c=(HttpURLConnection)target.openConnection(); c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(remaining); c.setReadTimeout(remaining); c.setRequestMethod(method);
                 try {

@@ -46,7 +46,7 @@ public final class LegadoRuntime {
     /** Safe stage/code only: never contains a source URL, header, script or response. */
     public static final class Failure extends IllegalArgumentException {
         public final String stage,code;
-        Failure(String stage,String code){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":code.equals("upstream")?"书源上游返回异常，请稍后重试或切换分类":"书源列表规则执行失败"));this.stage=stage;this.code=code;}
+        Failure(String stage,String code){super("["+stage+"/"+code+"] "+(code.equals("login_required")?"此分类需要登录，请在当前书源的登录设置中完成账号登录":code.equals("device_identity")?"书源设备身份初始化失败，请检查网络后重试":code.equals("device_cooldown")?"书源设备初始化刚失败，约10分钟后点重试":code.equals("cache_mismatch")?"书单缓存已失效，点刷新书单与菜单后重试":stage.equals("network")?"书源网络请求失败":stage.equals("library")?"书源脚本初始化失败":stage.equals("menu")?"发现菜单生成失败":code.equals("upstream")?"书源上游返回异常，请稍后重试或切换分类":"书源列表规则执行失败"));this.stage=stage;this.code=code;}
     }
     private interface Work { JSONObject run(Session session) throws Exception; }
     // Compiled jsLib cache: large source libraries (400KB+) recompile on every call otherwise.
@@ -92,6 +92,9 @@ public final class LegadoRuntime {
             if (value.startsWith("Error: ")) value=value.substring(7);
             if (value.equals("请先到书源登录设置，用自己的番茄账号完成官方登录")) return "login_required";
             if (value.equals("官方设备注册未返回有效身份，已停止")) return "device_identity";
+            if (value.equals("官方设备注册返回空响应，已停止")) return "device_identity";
+            if (value.equals("设备初始化刚尝试过，请10分钟后手动再试")) return "device_cooldown";
+            if (value.equals("本地书单格式异常，请刷新菜单")||value.equals("书单缓存不匹配，请刷新发现")) return "cache_mismatch";
             // Known gates above match exactly only: a similar untrusted message with extra
             // data appended must not be treated as the known login/device gate.
             if (value.contains("非JSON")||value.contains("上游错误")||value.contains("结构不匹配")||value.contains("验证页")) return "upstream";

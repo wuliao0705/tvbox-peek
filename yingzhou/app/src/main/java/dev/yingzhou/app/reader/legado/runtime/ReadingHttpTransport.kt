@@ -11,8 +11,8 @@ import java.util.concurrent.TimeUnit
 /** Production DNS and socket use the same checked address list; redirects are handled explicitly. */
 object ReadingHttpTransport : RuntimeHttp.Transport {
     private val client = OkHttpClient.Builder()
-        .dns(object : Dns { override fun lookup(hostname: String) = Dns.SYSTEM.lookup(hostname).onEach(RuntimeHttp::checkAddress) })
-        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .dns(object : Dns { override fun lookup(hostname: String) = RuntimeHttp.publicAddresses(Dns.SYSTEM.lookup(hostname)) })
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true)
         .build()
 
     override fun execute(request: RuntimeHttp.Request): RuntimeHttp.Response {
