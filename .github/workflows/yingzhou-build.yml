@@ -1,0 +1,40 @@
+name: yingzhou-build
+on:
+  push:
+    branches: [yingzhou-build]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: yingzhou
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode binary files
+        run: |
+          cat app/libs/libtorrent4j-arm64.aar.b64.part-* > app/libs/libtorrent4j-arm64.aar.b64
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            base64 -d "$f.b64" > "$f"
+          done < .github-binaries.txt
+          chmod +x gradlew
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Android SDK 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+      - name: Chaquopy pip online in CI
+        run: sed -i '/--no-index/d' app/build.gradle.kts
+      - name: Test and assemble
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yingzhou-0.13.0-debug
+          path: yingzhou/app/build/outputs/apk/debug/*.apk
