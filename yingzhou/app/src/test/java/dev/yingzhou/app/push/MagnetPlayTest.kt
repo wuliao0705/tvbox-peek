@@ -1,0 +1,115 @@
+package dev.yingzhou.app.push
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class MagnetPlayTest {
+
+    private val hex = "0123456789abcdef0123456789abcdef01234567"
+
+    @Test fun `磁力hex解析含dn与tracker`() {
+        val info = MagnetLink.parse(
+            "magnet:?xt=urn:btih:$hex&dn=%E7%94%B5%E5%BD%B1.mkv&tr=udp%3A%2F%2Ftracker.example%3A80&xl=12345")!!
+        assertEquals(hex, info.infoHashV1Hex)
+        assertEquals("电影.mkv", info.displayName)
+        assertEquals(listOf("udp://tracker.example:80"), info.trackers)
+        assertEquals(12345L, info.exactLength)
+        assertEquals(hex, info.cacheKey)
+    }
+
+    @Test fun `磁力base32归一为hex`() {
+        val info = MagnetLink.parse("magnet:?xt=urn:btih:AERUKZ4JVPG66AJDIVTYTK6N54ASGRLH")!!
+        assertEquals(hex, info.infoHashV1Hex)
+    }
+
+    @Test fun `磁力v2与混合种子`() {
+        val v2 = "1220" + "ab".repeat(32)
+        val pure = MagnetLink.parse("magnet:?xt=urn:btmh:$v2")!!
+        assertNull(pure.infoHashV1Hex)
+        assertEquals("ab".repeat(32), pure.infoHashV2Hex)
+        assertTrue(pure.cacheKey.startsWith("v2-"))
+        val hybrid = MagnetLink.parse("magnet:?xt=urn:btih:$hex&xt=urn:btmh:$v2")!!
+        assertEquals(hex, hybrid.infoHashV1Hex)
+        assertNotNull(hybrid.infoHashV2Hex)
+    }
+
+    @Test fun `非法磁力拒绝并给具体原因`() {
+        assertNull(MagnetLink.parse("magnet:?xt=urn:btih:xyz"))
+        assertNull(MagnetLink.parse("magnet:?dn=only-name"))
+        assertNull(MagnetLink.parse("https://example.com/a.mkv"))
+        assertTrue(MagnetLink.errorMessage("magnet:?xt=urn:btih:xyz").contains("infohash"))
+        assertTrue(MagnetLink.errorMessage("ed2k://|file|a.mkv|1|ABC|/").contains("电驴"))
+    }
+
+    @Test fun `整段文本抽取合法磁力`() {
+        val text = "分享给你 magnet:?xt=urn:btih:$hex&dn=x 好看"
+        assertEquals("magnet:?xt=urn:btih:$hex&dn=x", MagnetLink.extract(text))
+        assertNull(MagnetLink.extract("magnet:?xt=urn:btih:bad"))
+    }
+
+    @Test fun `thunder解内层与识别分流`() {
+        val thunder = "thunder://QUFtYWduZXQ6P3h0PXVybjpidGloOjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1NjdaWg=="
+        assertEquals("magnet:?xt=urn:btih:$hex", MagnetLink.decodeThunder(thunder))
+        val hit = PushRecognizer.recognize(thunder)!!
+        assertEquals(PushMode.MAGNET, hit.mode)
+        assertEquals("magnet:?xt=urn:btih:$hex", hit.extracted)
+    }
+
+    @Test fun `ed2k不误路由为可播磁力`() {
+        val hit = PushRecognizer.recognize("ed2k://|file|movie.mkv|123|ABCDEF|/")!!
+        assertTrue(hit.reason.contains("暂不支持"))
+    }
+
+    @Test fun `种子文件嗅探`() {
+        val good = ("d8:announce12:http://x/ann4:infod6:lengthi123e4:name5:a.mkv" +
+            "12:piece lengthi16384e6:pieces20:01234567890123456789ee").toByteArray()
+        assertTrue(MagnetLink.isTorrentBytes(good))
+        assertFalse(MagnetLink.isTorrentBytes("not a torrent at all, plain text here".toByteArray()))
+        assertFalse(MagnetLink.isTorrentBytes(ByteArray(0)))
+    }
+
+    @Test fun `磁力状态文案含进度速度peers`() {
+        val text = TorrentStatus(0.42f, 1536 * 1024, peers = 12, seeds = 3).text()
+        assertTrue(text.contains("42%"))
+        assertTrue(text.contains("1.5 MB/s"))
+        assertTrue(text.contains("12 个连接"))
+        assertTrue(TorrentStatus(1f, 0, 0, finished = true).text().contains("已下载完成"))
+    }
+
+    @Test fun `缓存清理跳过活动目录`() {
+        val root = Files.createTempDirectory("torrent-cache-test").toFile()
+        try {
+            val active = File(root, "active").apply { mkdirs() }
+            File(active, "a.mkv").writeBytes(ByteArray(100))
+            val stale = File(root, "stale").apply { mkdirs() }
+            File(stale, "b.mkv").writeBytes(ByteArray(50))
+            assertEquals(150L, TorrentCacheManager.totalBytes(root))
+            val freed = TorrentCacheManager.clear(root, setOf("active"))
+            assertEquals(50L, freed)
+            assertTrue(active.exists())
+            assertFalse(stale.exists())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun `Range解析后缀与越界`() {
+        assertEquals(0L to 99L, TorrentRangeServer.byteRange(null, 100))
+        assertEquals(10L to 99L, TorrentRangeServer.byteRange("bytes=10-", 100))
+        assertEquals(90L to 99L, TorrentRangeServer.byteRange("bytes=-10", 100))
+        assertEquals(0L to 99L, TorrentRangeServer.byteRange("bytes=0-999", 100))
+        assertNull(TorrentRangeServer.byteRange("bytes=100-", 100))
+        assertNull(TorrentRangeServer.byteRange("bytes=50-40", 100))
+        assertNull(TorrentRangeServer.byteRange("items=0-1", 100))
+    }
+
+    @Test fun `字节格式化`() {
+        assertEquals("512 B", TorrentCacheManager.formatBytes(512))
+        assertEquals("1.5 KB", TorrentCacheManager.formatBytes(1536))
+        assertEquals("2.00 GB", TorrentCacheManager.formatBytes(2L * 1024 * 1024 * 1024))
+    }
+}

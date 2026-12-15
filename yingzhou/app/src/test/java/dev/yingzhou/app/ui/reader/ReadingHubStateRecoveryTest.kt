@@ -82,6 +82,108 @@ class ReadingHubStateRecoveryTest {
         assertEquals(true, cleared.ready)
     }
 
+    @Test fun clearingSearchRestoresPreviousSourceFiltersAndPage() {
+        val source = syntheticSource()
+        val discovery = ReadingHubState(selected = source, ready = true, loaded = true,
+            category = "cat:1", classes = listOf(VodClass("cat:1", "A")),
+            books = listOf(Vod(vodId = "old-book")), page = 4, hasMore = true,
+            selections = mapOf("sort" to "new"))
+        val searching = discovery.copy(keyword = "keyword", books = listOf(Vod(vodId = "search-book")),
+            page = 1, loading = true)
+        val restored = requireNotNull(searching.restoreDiscovery(discovery))
+        assertEquals("", restored.keyword)
+        assertEquals(discovery.books, restored.books)
+        assertEquals(4, restored.page)
+        assertEquals(discovery.selections, restored.selections)
+        assertEquals(true, restored.hasMore)
+        assertEquals(false, restored.loading)
+    }
+
+    @Test fun searchSnapshotsCannotCrossSourcesOrChangedMenus() {
+        val source = syntheticSource()
+        val old = ReadingHubState(selected = source, ready = true,
+            category = "cat:1", classes = listOf(VodClass("cat:1", "A")))
+        assertEquals(null, old.copy(selected = source.copy(snapshot = source.snapshot.copy(sourceId = "other"))).restoreDiscovery(old))
+        assertEquals(null, old.copy(classes = listOf(VodClass("cat:1", "B"))).restoreDiscovery(old))
+        assertEquals(null, old.copy(category = "cat:2").restoreDiscovery(old))
+        assertEquals(null, old.restoreDiscovery(old.copy(keyword = "foreign-search")))
+        assertEquals(null, old.restoreDiscovery(null))
+    }
+
+    @Test fun cancelledAppendRetainsCursorForAppendRetry() {
+        val old = ReadingHubState(selected = syntheticSource(), ready = true, loaded = true,
+            category = "cat:1", page = 5, hasMore = true, loadingMore = true,
+            books = listOf(Vod(vodId = "old-book")))
+        val stopped = old.cancelledRequest(menu = false)
+        assertEquals(5, stopped.page)
+        assertEquals(old.books, stopped.books)
+        assertEquals("已取消加载", stopped.listError)
+        assertEquals(ReadingHubRetry.LIST, readingHubRetry(stopped))
+        assertEquals(true, stopped.retryAppend())
+        assertEquals(false, stopped.loadingMore)
+    }
+
+    @Test fun cancelledMenuRetriesMenuAndCatalogueHasSeparateCancellation() {
+        val menu = ReadingHubState(loading = true, selected = syntheticSource()).cancelledRequest(menu = true)
+        assertEquals("已取消加载", menu.menuError)
+        assertEquals(ReadingHubRetry.MENU, readingHubRetry(menu))
+        val catalog = ReadingHubState(refreshing = true).cancelledRequest(menu = false)
+        assertEquals("读取书源已取消", catalog.catalogError)
+        assertEquals(ReadingHubRetry.SOURCES, readingHubRetry(catalog))
+    }
+
+    @Test fun failedMenuDoesNotBlockQueryAppendOrChangeRetryTarget() {
+        val old = ReadingHubState(selected = syntheticSource(), ready = true, loaded = true,
+            category = "cat:3", books = listOf(Vod(vodId = "book")), page = 3, hasMore = true)
+        for (start in listOf(old.requestError(true, "菜单失败"), old.copy(loading = true).cancelledRequest(true))) {
+            val query = start.copy(keyword = "雨", page = 1).requestError(false)
+            assertEquals("", query.error)
+            assertEquals(true, query.canAppendDiscovery())
+            assertEquals(false, query.copy(loadingMore = true).canAppendDiscovery())
+            assertEquals(ReadingHubRetry.QUERY, readingHubRetry(query))
+            val failed = query.requestError(false, "下一页超时").copy(catalogError = "书源刷新失败")
+            assertEquals("下一页超时", failed.error)
+            assertEquals(ReadingHubRetry.LIST, readingHubRetry(failed))
+            assertEquals(false, failed.canAppendDiscovery())
+            assertEquals(true, failed.retryAppend())
+            assertEquals(start.menuError, query.restoreDiscovery(old)?.error)
+        }
+    }
+
+    @Test fun interruptedMenuRefreshReturnsToExactMultiPageDiscoveryAfterTwoQueries() {
+        val base = ReadingHubState(selected = syntheticSource(), ready = true, loaded = true,
+            classes = listOf(VodClass("cat:1", "连载")), category = "cat:1",
+            books = (1..60).map { Vod(vodId = "book-$it") }, page = 3, hasMore = true,
+            filters = listOf(VodFilter(key = "order")), selections = mapOf("order" to "new"))
+        val snapshot = readingDiscoverySnapshotForSearch(base, null)
+        val pending = base.copy(loading = true)
+        val saved = readingDiscoverySnapshotForSearch(pending, snapshot)
+        val query = pending.copy(keyword = "雨", books = emptyList(), page = 0)
+        val after = query.copy(keyword = "月", books = listOf(Vod(vodId = "hit")), loading = false, page = 1)
+        val restored = requireNotNull(after.restoreDiscovery(readingDiscoverySnapshotForSearch(query, saved)))
+        assertEquals(base, restored)
+        assertEquals(true, restored.canAppendDiscovery())
+    }
+
+    @Test fun olderCatalogResponsePreservesNewerQueryOnlyForAnUnchangedSource() {
+        val source = syntheticSource()
+        val searching = ReadingHubState(selected = source, ready = true, keyword = "月")
+        fun keep(next: SearchSource, generation: Long) =
+            preserveReadingSelectionAfterCatalogRefresh(searching, next, 3L, generation)
+        assertEquals(true, keep(source, 4L))
+        assertEquals(false, keep(source, 3L))
+        assertEquals(false, keep(source.copy(snapshot = source.snapshot.copy(extend = "changed")), 4L))
+        assertEquals(false, keep(source.copy(snapshot = source.snapshot.copy(sourceId = "other")), 4L))
+    }
+
+    @Test fun loginCheckFailureAndManualLoginDoNotExposeOriginalExceptions() {
+        fun message(stage: String) = readingHubFailureMessage("搜索", false, false, stage, "internal-data", false)
+        assertEquals(true, message("login/check_failed").contains("书源规则"))
+        assertEquals(true, message("login/login_required").contains("账号入口"))
+        assertEquals(false, message("login/check_failed").contains("internal-data"))
+        assertEquals(false, message("login/login_required").contains("internal-data"))
+    }
+
     private fun syntheticSource() = SearchSource(
         snapshot = RecommendationSnapshot("source", "", "", "LEGADO", null),
         name = "Fixture", groupId = "group", groupName = "Group",

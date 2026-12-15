@@ -1,0 +1,49 @@
+{
+  "bookSourceComment": "速读谷 sudugu.org - 正文修复+JS网格发现页(2026-07-27)（无聊自制书源）",
+  "bookSourceGroup": "G 小说合集,K 正经合集,A 正经小说",
+  "bookSourceName": "速读谷·无聊",
+  "bookSourceType": 0,
+  "bookSourceUrl": "https://www.shudugu.org/",
+  "bookUrlPattern": "^https?://www\\.sudugu\\.org/\\d+/$",
+  "customButton": false,
+  "customOrder": 59,
+  "enabled": true,
+  "enabledCookieJar": false,
+  "enabledExplore": true,
+  "eventListener": false,
+  "exploreUrl": "@js:(function(){var R=[['🔥 热门排行','https://www.sudugu.org/paihang/{{page}}.html'],['⚡ 最近更新','https://www.sudugu.org/zuixin/{{page}}.html'],['✅ 完结精品','https://www.sudugu.org/wanjie/{{page}}.html']];var C=[['🐉 玄幻','https://www.sudugu.org/xuanhuan/{{page}}.html'],['🌌 奇幻','https://www.sudugu.org/qihuan/{{page}}.html'],['🗡️ 武侠','https://www.sudugu.org/wuxia/{{page}}.html'],['☁️ 仙侠','https://www.sudugu.org/xianxia/{{page}}.html'],['🏙️ 都市','https://www.sudugu.org/dushi/{{page}}.html'],['📜 历史','https://www.sudugu.org/lishi/{{page}}.html'],['⚔️ 军事','https://www.sudugu.org/junshi/{{page}}.html'],['🚀 科幻','https://www.sudugu.org/kehuan/{{page}}.html'],['🎮 游戏','https://www.sudugu.org/youxi/{{page}}.html'],['🏃 体育','https://www.sudugu.org/tiyu/{{page}}.html'],['🔍 悬疑','https://www.sudugu.org/xuanyi/{{page}}.html'],['💕 言情','https://www.sudugu.org/yanqing/{{page}}.html'],['📖 轻小说','https://www.sudugu.org/qing/{{page}}.html'],['🌌 诸天无限','https://www.sudugu.org/zhutianwuxian/{{page}}.html']];var r=[];r.push({title:'🏆 ─── 精选榜单 ───',url:'',style:{layout_flexGrow:1,layout_flexBasisPercent:1}});R.forEach(function(x){r.push({title:x[0],url:x[1],style:{layout_flexGrow:1,layout_flexBasisPercent:0.32}})});r.push({title:'📚 ─── 全部分类 ───',url:'',style:{layout_flexGrow:1,layout_flexBasisPercent:1}});C.forEach(function(x){r.push({title:x[0],url:x[1],style:{layout_flexGrow:1,layout_flexBasisPercent:0.24}})});return JSON.stringify(r)})()",
+  "header": "{\"User-Agent\":\"Mozilla/5.0 (Linux; Android 13; V2148A Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/128.0.6613.146 Mobile Safari/537.36\"}",
+  "lastUpdateTime": 1788787926555,
+  "respondTime": 180000,
+  "ruleBookInfo": {
+    "author": ".itemtxt@p.1@a@text",
+    "coverUrl": ".item@a.0@img@src",
+    "intro": "更新时间:{{@@.itemtxt@ul@li.0@i@text}}\n简介:{{@@.bb@p@text}}",
+    "kind": ".itemtxt@p.0@span@text",
+    "lastChapter": ".itemtxt@ul@li.0@a@text",
+    "name": ".itemtxt@a.0@text",
+    "wordCount": ".itemtxt@i.0@text"
+  },
+  "ruleContent": {
+    "content": ".con@p@html",
+    "nextContentUrl": "text.下一页@href"
+  },
+  "ruleExplore": {},
+  "ruleSearch": {
+    "author": "p.1@a@text",
+    "bookList": ".item",
+    "bookUrl": "a.0@href",
+    "coverUrl": "a.0@img@src",
+    "kind": "p.0@span@text",
+    "lastChapter": "{{@@ul@li.0@a@text}}_{{@@ul@li.0@i@text}}",
+    "name": "h3@a@text"
+  },
+  "ruleToc": {
+    "chapterList": "#list@ul@li@a",
+    "chapterName": "text",
+    "chapterUrl": "href",
+    "nextTocUrl": "text.下一页@href"
+  },
+  "searchUrl": "https://www.shudugu.org/i/sor.aspx?key={{key}}",
+  "weight": 0
+}

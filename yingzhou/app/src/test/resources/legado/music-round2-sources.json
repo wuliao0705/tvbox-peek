@@ -1,0 +1,61 @@
+[
+  {
+    "bookSourceName": "轻音潇社",
+    "bookSourceType": 1,
+    "bookSourceUrl": "http://fuciyuanbang.ciyuans.com",
+    "exploreUrl": "[{\"title\":\"推荐\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusichotlist&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}},\n{\"title\":\"流行\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=liuxing&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"片段\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=pianduan&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"英文\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=yingwen&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"纯音\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=chunyinyue&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"广播剧\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=guangbo&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"古风\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=gufeng&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"最新\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusicrecentlistv&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"日系\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=rixi&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"电音\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=dianzi&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}}]",
+    "ruleExplore": {},
+    "ruleSearch": {
+      "author": "uname",
+      "bookList": "result.list",
+      "bookUrl": "/fuciyuanphp/getmusiclist.php?act=getmusiclyric&musicid={{$.id}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=0&loginuid=0",
+      "coverUrl": "thumb",
+      "intro": "des",
+      "kind": "pubtime",
+      "lastChapter": "@js:java.put('json',JSON.stringify(result));''",
+      "name": "title",
+      "wordCount": "♡ {{$.prefer}}"
+    }
+  },
+  {
+    "bookSourceName": "潇社",
+    "bookSourceType": 1,
+    "bookSourceUrl": "http://fuciyuanbang.ciyuans.com/",
+    "exploreUrl": "[{\"title\":\"推荐\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusichotlist&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}},\n{\"title\":\"流行\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=liuxing&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"片段\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=pianduan&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"英文\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=yingwen&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"纯音\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=chunyinyue&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"广播剧\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=guangbo&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"古风\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=gufeng&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"最新\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusicrecentlistv&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"日系\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=rixi&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"电音\",\"url\":\"/fuciyuanphp/getmusiclist.php?act=getmusictaglist&tag=dianzi&pagenum={{page}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=9&loginuid=0\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}}]",
+    "ruleExplore": {},
+    "ruleSearch": {
+      "author": "uname",
+      "bookList": "result.list",
+      "bookUrl": "/fuciyuanphp/getmusiclist.php?act=getmusiclyric&musicid={{$.id}}&plat=ar&ver=1.5.7.0&did=&sid=&channel=vivo&app=FuCiYuan&source=kon&iscover=false&forb=0&newu=1&appt=0&loginuid=0",
+      "coverUrl": "thumb",
+      "intro": "des",
+      "kind": "pubtime",
+      "lastChapter": "@js:java.put('json',JSON.stringify(result));''",
+      "name": "title",
+      "wordCount": "♡ {{$.prefer}}"
+    }
+  },
+  {
+    "bookSourceName": "五丁音乐",
+    "bookSourceType": 1,
+    "bookSourceUrl": "http://5sing.kugou.com",
+    "exploreUrl": "最新 ⇨::/yc/list?t=-1&l=&s=&p={{page}}\n原创::/yc/list?t=1&s=&p={{page}}\n⇦ 推荐::/yc/list?t=1&s=&p={{page}}\n华语::/yc/list?t=1&s=&l=华语&p={{page}}\n欧美::/yc/list?t=1&s=&l=欧美&p={{page}}\n日语::/yc/list?t=1&s=&l=日语&p={{page}}\n韩语::/yc/list?t=1&s=&l=韩语&p={{page}}\n俄语::/yc/list?t=1&s=&l=俄语&p={{page}}\n法语::/yc/list?t=1&s=&l=法语&p={{page}}\n德语::/yc/list?t=1&s=&l=德语&p={{page}}\n粤语::/yc/list?t=1&s=&l=粤语&p={{page}}\n方言::/yc/list?t=1&s=&l=方言&p={{page}}\n闽南语::/yc/list?t=1&s=&l=闽南语&p={{page}}\n西班牙语::/yc/list?t=1&s=&l=西班牙语&p={{page}}\n其它语::/yc/list?t=1&s=&l=其它&p={{page}}\n候选::/yc/list?t=2&l=&s=&p={{page}}\n传播榜::/yc/spread/more_1.shtml\n分享榜::/yc/share/more_1.shtml\n最新 ⇨::/fc/list?t=-1&l=&s=&p={{page}}\n翻唱::/fc/list?t=1&s=&p={{page}}\n⇦ 推荐::/fc/list?t=1&s=&p={{page}}\n华语::/fc/list?t=1&s=&l=华语&p={{page}}\n欧美::/fc/list?t=1&s=&l=欧美&p={{page}}\n日语::/fc/list?t=1&s=&l=日语&p={{page}}\n韩语::/fc/list?t=1&s=&l=韩语&p={{page}}\n俄语::/fc/list?t=1&s=&l=俄语&p={{page}}\n法语::/fc/list?t=1&s=&l=法语&p={{page}}\n德语::/fc/list?t=1&s=&l=德语&p={{page}}\n粤语::/fc/list?t=1&s=&l=粤语&p={{page}}\n方言::/fc/list?t=1&s=&l=方言&p={{page}}\n闽南语::/fc/list?t=1&s=&l=闽南语&p={{page}}\n西班牙语::/fc/list?t=1&s=&l=西班牙语&p={{page}}\n其它语::/fc/list?t=1&s=&l=其它&p={{page}}\n候选::/fc/list?t=2&l=&s=&p={{page}}\n传播榜::/fc/spread/more_1.shtml\n分享榜::/fc/share/more_1.shtml",
+    "ruleExplore": {
+      "author": ".m_z@text##音乐人：",
+      "bookList": ".lists dl",
+      "bookUrl": ".l_info@tag.a@href",
+      "coverUrl": "img@src@js:result||'http://1t.click/HNK'",
+      "kind": ".l_rq@text##^##🔥",
+      "lastChapter": ".l_time@text",
+      "name": ".l_info a@text"
+    },
+    "ruleSearch": {
+      "author": "singer@js:(String(result).split(\">\")[1] ? String(result).split(\">\")[1] : String(result).split(\">\")[0]).split(\"<\")[0]",
+      "bookList": "list",
+      "bookUrl": "songurl",
+      "coverUrl": "@js:'http://1t.click/HNK'",
+      "kind": "typeName",
+      "name": "songName@js:(String(result).split(\">\")[1] ? String(result).split(\">\")[1] : String(result).split(\">\")[0]).split(\"<\")[0]"
+    }
+  }
+]

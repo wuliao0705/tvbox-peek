@@ -1,0 +1,91 @@
+package dev.yingzhou.app.ui.reader
+
+import dev.yingzhou.app.data.VodClass
+import dev.yingzhou.app.reader.ReadingMode
+import dev.yingzhou.app.reader.legado.DiscoverItem
+import dev.yingzhou.app.reader.parseSearchHistory
+import dev.yingzhou.app.subscription.TvBoxJson
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReadingUiUpgradeTest {
+    @Test fun railGroupsFacetsIntoArchiveBuckets() {
+        val widgets = listOf(
+            DiscoverItem("control:0", "频道", width = 1f),
+            DiscoverItem("cat:0", "男生", "u1"),
+            DiscoverItem("cat:1", "女生", "u2"),
+            DiscoverItem("control:3", "浏览分类", width = 1f),
+            DiscoverItem("cat:2", "玄幻", "u3"),
+            DiscoverItem("control:5", "标签", width = 1f),
+            DiscoverItem("cat:3", "校花", "u4"),
+            DiscoverItem("cat:4", "系统", "u5"),
+        )
+        val filters = discoveryFilters(widgets, emptyList())
+        val sections = discoveryRailSections(filters)
+        assertEquals(listOf("频道", "浏览", "标签"), sections.map { it.title })
+        assertEquals(5, discoveryTagTotal(filters))
+    }
+
+    @Test fun railFallsBackToBrowseForUnknownFacets() {
+        val filters = discoveryFilters(
+            listOf(DiscoverItem("cat:0", "玄幻", "u1")), emptyList())
+        assertEquals(listOf("浏览"), discoveryRailSections(filters).map { it.title })
+        assertTrue(discoveryRailSections(DiscoveryFilters(emptyList(), emptyList())).isEmpty())
+    }
+
+    @Test fun discoverParseSalvagesWrapperAndStringRowsKeepingOrdinals() {
+        val wrapped = DiscoverItem.parse(
+            """{"items":[{"title":"玄幻","url":"a"},{"title":"都市","url":"b"}]}""")
+        assertEquals(listOf("cat:0", "cat:1"), wrapped.map { it.id })
+        val mixed = DiscoverItem.parse(
+            """[{"title":"玄幻","url":"a"},"都市::b",{"name":"历史","href":"c"}]""")
+        assertEquals("cat:0", mixed[0].id)
+        assertEquals("都市", mixed[1].title)
+        assertFalse(mixed[1].id.startsWith("cat:"))
+        assertEquals("cat:1", mixed[2].id)
+        assertEquals("历史", mixed[2].title)
+        assertTrue(DiscoverItem.parse("not json at all").isNotEmpty())
+        assertTrue(DiscoverItem.parse("").isEmpty())
+    }
+
+    @Test fun bookListSalvagesContainersAndAliases() {
+        val data = JSONObject(
+            """{"data":{"books":[{"bookUrl":"u1","bookName":"书一","author":"甲","coverUrl":"c1","kind":"玄幻","wordCount":"10万字"}]}}""")
+        val books = TvBoxJson.list(data)
+        assertEquals(1, books.size)
+        assertEquals("u1", books[0].vodId)
+        assertEquals("书一", books[0].vodName)
+        assertEquals("甲", books[0].author)
+        assertEquals("玄幻", books[0].typeName)
+        val canonical = TvBoxJson.list(JSONObject(
+            """{"list":[{"vod_id":"v1","vod_name":"影视"}]}"""))
+        assertEquals("v1", canonical[0].vodId)
+        assertTrue(TvBoxJson.list(JSONObject("""{"msg":"x"}""")).isEmpty())
+    }
+
+    @Test fun structureMismatchBecomesDiagnosticWithNextStep() {
+        val message = readingHubFailureMessage("分类加载", timeout = false, cancelled = false,
+            stage = null, detail = "发现列表结构不匹配 line 275", loginCategory = false)
+        assertTrue(message.contains("结构与规则不匹配"))
+        assertTrue(message.contains("275"))
+        assertTrue(message.contains("切换书源"))
+        assertNull(readingStructureDiagnostic("HTTP 500"))
+        assertNull(readingStructureDiagnostic(null))
+    }
+
+    @Test fun readingModeAndSearchHistoryRoundTrip() {
+        assertEquals(ReadingMode.FAST, ReadingMode.from(null))
+        assertEquals(ReadingMode.FAST, ReadingMode.from("bogus"))
+        assertEquals(ReadingMode.COREAD, ReadingMode.from("COREAD"))
+        assertEquals(listOf("斗破", "凡人"), parseSearchHistory("斗破\n凡人\n斗破\n"))
+        assertTrue(parseSearchHistory(null).isEmpty())
+    }
+
+    @Test fun classesStillFeedFacetsWhenNoWidgets() {
+        val filters = discoveryFilters(emptyList(),
+            listOf(VodClass("1", "玄幻", section = "分类"), VodClass("2", "都市", section = "分类")))
+        assertEquals(1, filters.facets.size)
+        assertEquals(2, filters.facets[0].entries.size)
+    }
+}
