@@ -1,0 +1,14 @@
+app/libs/jsoup-1.15.3.jar
+app/libs/libtorrent4j-arm64.aar
+app/libs/rhino-1.8.0.jar
+app/src/main/assets/demo/demo.mp4
+app/src/main/assets/demo/poster.jpg
+app/src/main/assets/themes/studio.film.yzpack
+app/src/main/assets/themes/studio.grove.yzpack
+app/src/main/assets/themes/studio.mist.yzpack
+app/src/main/assets/themes/studio.neon.yzpack
+app/src/main/assets/themes/studio.orbit.yzpack
+app/src/main/assets/themes/studio.paper.yzpack
+app/src/main/assets/themes/studio.tide.yzpack
+app/src/main/assets/themes/studio.vinyl.yzpack
+gradle/wrapper/gradle-wrapper.jar
