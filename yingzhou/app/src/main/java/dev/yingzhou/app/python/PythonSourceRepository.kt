@@ -216,6 +216,14 @@ class PythonSourceRepository(private val bridge: PythonBridge) {
                     vodPlayFrom = o.optString("vod_play_from"),
                     vodPlayUrl = o.optString("vod_play_url"),
                     contentType = o.optString("contentType", o.optString("content_type", o.optString("vod_type"))),
+                    vodActor = o.optString("vod_actor"),
+                    vodDirector = o.optString("vod_director"),
+                    vodScore = o.optString("vod_score"),
+                    vodDoubanScore = o.optString("vod_douban_score"),
+                    vodBackdrop = bridge.normalizeProxyUrl(o.optString("vod_pic_slide"), PythonBridge.sourceKey(path)),
+                    vodLang = o.optString("vod_lang"),
+                    vodDuration = o.optString("vod_duration"),
+                    vodClass = o.optString("vod_class"),
                 )
             )
         }

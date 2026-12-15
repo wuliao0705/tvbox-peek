@@ -15,7 +15,10 @@ internal class TorrentRangeServer(private val lease: TorrentLease, private val f
         java.util.concurrent.ArrayBlockingQueue(8), java.util.concurrent.ThreadPoolExecutor.AbortPolicy())
     private val clients = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
     private val token = UUID.randomUUID().toString()
-    val url = "http://127.0.0.1:${socket.localPort}/$token/${file.index}"
+    // URL 带真实扩展名：ExoPlayer 靠它判定字幕/容器格式（.ass/.vtt/.mkv 等）。
+    private val extension = file.name.substringAfterLast('.', "").lowercase()
+    private val pathSuffix = if (extension.isBlank()) "${file.index}" else "${file.index}.$extension"
+    val url = "http://127.0.0.1:${socket.localPort}/$token/$pathSuffix"
     init {
         Thread({
             while (!socket.isClosed) {
@@ -36,7 +39,7 @@ internal class TorrentRangeServer(private val lease: TorrentLease, private val f
                 while (true) { val line = input.readLine() ?: break; if (line.isEmpty()) break
                     total += line.length; require(total <= 16_384); val colon = line.indexOf(':')
                     if (colon > 0) headers[line.substring(0, colon).lowercase()] = line.substring(colon + 1).trim() }
-                if (target != "/$token/${file.index}" || method !in setOf("GET", "HEAD")) { reply(connection, 404, "Not Found", emptyMap()); return }
+                if (target != "/$token/$pathSuffix" || method !in setOf("GET", "HEAD")) { reply(connection, 404, "Not Found", emptyMap()); return }
                 val range = headers["range"]
                 val bounds = byteRange(range, file.size)
                 if (bounds == null) { reply(connection, 416, "Range Not Satisfiable", mapOf("Content-Range" to "bytes */${file.size}")); return }
@@ -44,7 +47,14 @@ internal class TorrentRangeServer(private val lease: TorrentLease, private val f
                 if (method != "HEAD") try { lease.awaitPiece(file.offset + start) } catch (_: Exception) {
                     reply(connection, 503, "Piece Unavailable", mapOf("Retry-After" to "2")); return
                 }
-                val mime = if (file.name.endsWith(".mp4", true)) "video/mp4" else "application/octet-stream"
+                val mime = when (extension) {
+                    "mp4", "m4v" -> "video/mp4"; "mkv" -> "video/x-matroska"; "webm" -> "video/webm"
+                    "mov" -> "video/quicktime"; "ts", "m2ts" -> "video/mp2t"
+                    "mp3" -> "audio/mpeg"; "m4a", "aac" -> "audio/mp4"; "flac" -> "audio/flac"
+                    "ogg" -> "audio/ogg"; "wav" -> "audio/wav"
+                    "srt" -> "application/x-subrip"; "ass", "ssa" -> "text/x-ssa"; "vtt" -> "text/vtt"
+                    else -> "application/octet-stream"
+                }
                 val responseHeaders = linkedMapOf("Accept-Ranges" to "bytes", "Content-Type" to mime, "Content-Length" to "${end - start + 1}")
                 if (range != null) responseHeaders["Content-Range"] = "bytes $start-$end/${file.size}"
                 reply(connection, if (range == null) 200 else 206, if (range == null) "OK" else "Partial Content", responseHeaders, false)

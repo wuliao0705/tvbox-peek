@@ -14,6 +14,9 @@ class PlaybackAdvancedPreferences(context: Context) {
         subtitleBottomPadding = number("subtitle-padding", .08f),
         subtitleColor = integer("subtitle-color", -1), subtitleBackground = integer("subtitle-background", 0),
         progressAlwaysVisible = bool("progress-always", false),
+        autoSwitchSource = bool("auto-switch-source", true),
+        adFilter = bool("ad-filter", true),
+        backgroundPlay = bool("background-play", false),
     ).normalized()
 
     fun write(value: PlaybackAdvancedOptions) {
@@ -22,7 +25,11 @@ class PlaybackAdvancedPreferences(context: Context) {
             .putBoolean("audio-mode", safe.audioMode).putFloat("subtitle-size", safe.subtitleSizeSp)
             .putFloat("subtitle-padding", safe.subtitleBottomPadding).putInt("subtitle-color", safe.subtitleColor)
             .putInt("subtitle-background", safe.subtitleBackground)
-            .putBoolean("progress-always", safe.progressAlwaysVisible).apply()
+            .putBoolean("progress-always", safe.progressAlwaysVisible)
+            .putBoolean("auto-switch-source", safe.autoSwitchSource)
+            .putBoolean("ad-filter", safe.adFilter)
+            .putBoolean("background-play", safe.backgroundPlay).apply()
+        PlaybackUpgradeFlags.sync(safe)
     }
 }
 

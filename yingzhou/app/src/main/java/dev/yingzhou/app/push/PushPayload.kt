@@ -9,11 +9,11 @@ import java.util.Base64
 
 /** Wire decoding is independent of UI, current browsing source and Android WebView. */
 data class PushPayload(val url: String, val title: String = "", val format: String = "",
-    val headers: Map<String, String> = emptyMap(), val parse: Int = 0) {
-    fun playerData() = PlayerData(url = url, header = headers, format = format)
+    val headers: Map<String, String> = emptyMap(), val parse: Int = 0, val subtitle: String = "") {
+    fun playerData() = PlayerData(url = url, header = headers, format = format, subtitle = subtitle)
 }
 
-enum class PushMode(val label: String) { DIRECT("直链"), PARSE("解析"), INTERFACE("接口"), MAGNET("磁力") }
+enum class PushMode(val label: String) { DIRECT("直链"), PARSE("解析"), INTERFACE("接口"), MAGNET("磁力"), CLOUD("网盘") }
 enum class InterfaceAction { MEDIA_JSON, IMPORT_CONFIG }
 
 object PushPayloadCodec {

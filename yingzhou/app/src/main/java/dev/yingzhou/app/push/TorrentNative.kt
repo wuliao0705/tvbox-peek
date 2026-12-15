@@ -1,41 +1,100 @@
 package dev.yingzhou.app.push
 
+import dev.yingzhou.app.cloudpan.CloudPanFile
+import dev.yingzhou.app.cloudpan.SubtitleMatcher
 import kotlinx.coroutines.*
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
 data class TorrentMedia(val index: Int, val name: String, val size: Long, val offset: Long)
 
-/** Session and HTTP server are transferred to a PlaybackSource lease, never tied to a sheet. */
-class TorrentLease private constructor(private val manager: Any, val info: Any, val handle: Any, val directory: File) : AutoCloseable {
+/**
+ * 磁力/种子会话租约：边下边播的唯一持有者，交给 PlaybackService 生命周期，
+ * 不绑推送面板。下载目录按 infohash 命名并在关播后保留为缓存（重开复用 piece、
+ * 断点续播），超配额由 [TorrentCacheManager] 淘汰；同资源并发打开时第二路用
+ * 临时目录，关播即删，互不干扰。
+ */
+class TorrentLease private constructor(
+    private val manager: Any, val info: Any, val handle: Any, val directory: File,
+    private val keepCache: Boolean,
+) : AutoCloseable {
     @Volatile var closed = false; private set
-    private var server: TorrentRangeServer? = null
+    private val servers = mutableListOf<TorrentRangeServer>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var statusJob: Job? = null
+    private var deadlineWindow: IntRange = IntRange.EMPTY
     val files: List<TorrentMedia>
+    val subtitleFiles: List<TorrentMedia>
     private val pieceLength = (TorrentNative.call(info, "pieceLength") as Number).toLong()
+    private val numPieces = runCatching { (TorrentNative.call(info, "numPieces") as Number).toInt() }.getOrDefault(0)
+
     init {
         val storage = TorrentNative.call(info, "files")!!
-        files = (0 until (TorrentNative.call(storage, "numFiles") as Number).toInt()).map { i ->
+        val all = (0 until (TorrentNative.call(storage, "numFiles") as Number).toInt()).map { i ->
             TorrentMedia(i, TorrentNative.call(storage, "filePath", i) as String,
-                (TorrentNative.call(storage, "fileSize", i) as Number).toLong(), (TorrentNative.call(storage, "fileOffset", i) as Number).toLong())
-        }.filter { it.size > 0 && Regex("(?i)\\.(mp4|mkv|m4v|webm|mov|mp3|m4a|aac|flac|ogg|wav)$").containsMatchIn(it.name) }
+                (TorrentNative.call(storage, "fileSize", i) as Number).toLong(),
+                (TorrentNative.call(storage, "fileOffset", i) as Number).toLong())
+        }.filter { it.size > 0 }
+        files = all.filter { MEDIA_EXT.containsMatchIn(it.name) }
+        subtitleFiles = all.filter { SUBTITLE_EXT.containsMatchIn(it.name) }
     }
+
+    /** 同目录字幕匹配：与 AList 共用同一套打分（同名>集数>中文）。 */
+    fun matchedSubtitle(file: TorrentMedia): TorrentMedia? {
+        val dir = file.name.substringBeforeLast('/', "")
+        val siblings = subtitleFiles.filter { it.name.substringBeforeLast('/', "") == dir }
+        if (siblings.isEmpty()) return null
+        val hit = SubtitleMatcher.match(
+            file.name.substringAfterLast('/'),
+            siblings.map { CloudPanFile(it.name.substringAfterLast('/'), it.name, it.size) },
+        ) ?: return null
+        return siblings.firstOrNull { it.name == hit.path }
+    }
+
     fun select(file: TorrentMedia): String {
         check(!closed)
+        val subtitle = matchedSubtitle(file)
         val count = (TorrentNative.call(info, "numFiles") as Number).toInt()
         val priorityType = TorrentNative.type("Priority")
         val priorities = java.lang.reflect.Array.newInstance(priorityType, count)
-        (0 until count).forEach { java.lang.reflect.Array.set(priorities, it, TorrentNative.constant("Priority", if (it == file.index) "DEFAULT" else "IGNORE")) }
+        (0 until count).forEach {
+            java.lang.reflect.Array.set(priorities, it, TorrentNative.constant(
+                "Priority", if (it == file.index || it == subtitle?.index) "DEFAULT" else "IGNORE"))
+        }
         TorrentNative.call(handle, "prioritizeFiles", priorities)
         TorrentNative.call(handle, "setFlags", TorrentNative.constant("TorrentFlags", "SEQUENTIAL_DOWNLOAD"))
         TorrentNative.call(handle, "unsetFlags", TorrentNative.constant("TorrentFlags", "UPLOAD_MODE"))
         TorrentNative.call(handle, "resume")
+        // 预取尾部 piece：mp4 的 moov 常在文件尾，ExoPlayer 开播先读尾部索引。
+        if (file.size > pieceLength) {
+            val tailPiece = ((file.offset + file.size - 1) / pieceLength).toInt()
+            runCatching { TorrentNative.call(handle, "setPieceDeadline", tailPiece, 0) }
+        }
+        val url = serve(file)
+        startStatusPolling()
+        return url
+    }
+
+    /** 已匹配字幕的本地 Range 地址（字幕文件与视频同等优先下载）。 */
+    fun subtitleUrl(file: TorrentMedia): String? {
+        if (closed) return null
+        val subtitle = matchedSubtitle(file) ?: return null
+        return runCatching { serve(subtitle) }.getOrNull()
+    }
+
+    private fun serve(file: TorrentMedia): String {
         val path = File(directory, file.name).canonicalFile
         require(path.path.startsWith(directory.canonicalPath + File.separator)) { "种子文件路径无效" }
-        server?.close()
-        return TorrentRangeServer(this, file, path).also { server = it }.url
+        return TorrentRangeServer(this, file, path).also { servers += it }.url
     }
-    /** Prioritize the requested piece; never expose unverified sparse bytes. */
+
+    /**
+     * 优先下载请求位置的 piece 窗口（当前片立即、后续片递增期限），
+     * seek 时清掉旧窗口 deadline，避免旧位置继续抢带宽。永不暴露未校验字节。
+     */
     fun awaitPiece(absoluteOffset: Long, timeoutMs: Long = 18_000) {
         val piece = (absoluteOffset / pieceLength).toInt()
-        TorrentNative.call(handle, "setPieceDeadline", piece, 0)
+        prioritizeWindow(piece)
         val end = System.nanoTime() + timeoutMs * 1_000_000
         while (!closed && System.nanoTime() < end) {
             if (TorrentNative.call(handle, "havePiece", piece) == true) return
@@ -43,40 +102,99 @@ class TorrentLease private constructor(private val manager: Any, val info: Any, 
         }
         check(!closed) { "磁力会话已停止" }; error("等待下载片段超时，当前资源可能没有可用做种者")
     }
+
+    @Synchronized
+    private fun prioritizeWindow(piece: Int) {
+        val window = piece..minOf(piece + 2, maxOf(piece, numPieces - 1))
+        if (window == deadlineWindow) return
+        deadlineWindow.filter { it !in window }.forEach {
+            runCatching { TorrentNative.call(handle, "resetPieceDeadline", it) }
+        }
+        window.forEachIndexed { i, p ->
+            runCatching { TorrentNative.call(handle, "setPieceDeadline", p, i * 1000) }
+        }
+        deadlineWindow = window
+    }
+
     fun bytesUntilPieceEnd(absoluteOffset: Long): Long = pieceLength - absoluteOffset % pieceLength
-    fun progressText(): String {
-        val status = TorrentNative.call(handle, "status")!!
-        val pct = ((TorrentNative.call(status, "progress") as Number).toFloat() * 100).toInt()
-        return "已下载 $pct% · ${(TorrentNative.call(status, "downloadPayloadRate") as Number).toInt() / 1024} KB/s · ${TorrentNative.call(status, "numPeers")} 个连接"
+
+    fun status(): TorrentStatus = runCatching {
+        val s = TorrentNative.call(handle, "status")!!
+        fun num(method: String): Long =
+            runCatching { (TorrentNative.call(s, method) as Number).toLong() }.getOrDefault(0)
+        TorrentStatus(
+            progress = runCatching { (TorrentNative.call(s, "progress") as Number).toFloat() }.getOrDefault(0f),
+            downloadRate = num("downloadPayloadRate"),
+            peers = num("numPeers").toInt(),
+            seeds = num("numSeeds").toInt(),
+            finished = runCatching { TorrentNative.call(s, "isFinished") == true }.getOrDefault(false),
+        )
+    }.getOrDefault(TorrentStatus())
+
+    fun progressText(): String = status().text()
+
+    private fun startStatusPolling() {
+        if (statusJob?.isActive == true) return
+        statusJob = scope.launch {
+            while (!closed) {
+                TorrentStatusBus.publish(progressText())
+                delay(1_000)
+            }
+        }
     }
+
     @Synchronized override fun close() {
-        if (closed) return; closed = true; server?.close(); server = null
-        try { TorrentNative.call(manager, "stop") } finally { directory.deleteRecursively() }
+        if (closed) return; closed = true
+        statusJob?.cancel(); scope.cancel()
+        servers.forEach { runCatching { it.close() } }; servers.clear()
+        TorrentStatusBus.clear()
+        try { TorrentNative.call(manager, "stop") } catch (_: Throwable) { }
+        activeDirs.remove(directory.name)
+        if (!keepCache) directory.deleteRecursively()
+        else runCatching { TorrentCacheManager.evict(directory.parentFile!!, activeDirs.toSet()) }
     }
+
     suspend fun awaitReady(offset: Long, progress: (String) -> Unit) = withTimeout(18_000) {
         val piece = (offset / pieceLength).toInt()
-        TorrentNative.call(handle, "setPieceDeadline", piece, 0)
+        prioritizeWindow(piece)
         while (!closed && TorrentNative.call(handle, "havePiece", piece) != true) {
             ensureActive(); progress(progressText()); delay(250)
         }
         check(!closed) { "磁力会话已停止" }
     }
+
     companion object {
+        private val MEDIA_EXT = Regex("(?i)\\.(mp4|mkv|m4v|webm|mov|ts|m2ts|mp3|m4a|aac|flac|ogg|wav)$")
+        private val SUBTITLE_EXT = Regex("(?i)\\.(srt|ass|ssa|vtt|sub|smi)$")
+        private val activeDirs: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** 正在播放/下载的缓存目录名（清理与淘汰时跳过）。 */
+        fun activeCacheNames(): Set<String> = activeDirs.toSet()
+
+        /**
+         * [input] 为合法 magnet 链接，或本地 .torrent 文件路径（导入时已复制到私有目录）。
+         * [root] 为磁力缓存根目录（cacheDir/push-torrent）。
+         */
         suspend fun open(input: String, root: File, progress: (String) -> Unit): TorrentLease = withContext(Dispatchers.IO) {
+            val magnet = if (input.startsWith("magnet:", true)) {
+                MagnetLink.parse(input) ?: error(MagnetLink.errorMessage(input))
+            } else null
             var manager: Any? = null
-            var ownedDir: File? = null
+            var dir: File? = null
+            var keep = false
             try {
                 manager = try { TorrentNative.create("SessionManager") } catch (e: Throwable) {
                     throw IllegalStateException("此构建未打包 ARM64 磁力引擎，请安装包含 libtorrent4j 的构建", e)
                 }
                 TorrentNative.call(manager, "start")
-                val dir = File(root, java.util.UUID.randomUUID().toString()).apply { check(mkdirs()) { "无法创建磁力缓存目录" } }
-                ownedDir = dir
+                check(root.mkdirs() || root.isDirectory) { "无法创建磁力缓存目录" }
                 val hash: Any
                 val info: Any
-                if (input.startsWith("magnet:")) {
+                if (magnet != null) {
                     val params = TorrentNative.static("AddTorrentParams", "parseMagnetUri", input)
                     hash = TorrentNative.call(TorrentNative.call(params, "getInfoHashes")!!, "getBest")!!
+                    val claimed = claimDir(root, magnet.cacheKey)
+                    dir = claimed.first; keep = claimed.second
                     val flags = TorrentNative.call(TorrentNative.constant("TorrentFlags", "SEQUENTIAL_DOWNLOAD"),
                         "or_", TorrentNative.constant("TorrentFlags", "UPLOAD_MODE"))!!
                     TorrentNative.call(manager, "download", input, dir, flags)
@@ -85,13 +203,25 @@ class TorrentLease private constructor(private val manager: Any, val info: Any, 
                         var found: Any? = null
                         while (found == null) {
                             ensureActive(); val h = TorrentNative.call(manager, "find", hash)
-                            if (h != null && TorrentNative.call(h, "isValid") == true) found = TorrentNative.call(h, "torrentFile")
+                            if (h != null && TorrentNative.call(h, "isValid") == true) {
+                                found = TorrentNative.call(h, "torrentFile")
+                                if (found == null) runCatching {
+                                    val s = TorrentNative.call(h, "status")!!
+                                    progress("正在获取文件列表 · ${TorrentNative.call(s, "numPeers")} 个连接…")
+                                }
+                            }
                             if (found == null) delay(200)
                         }; found
                     }
                 } else {
-                    info = TorrentNative.create("TorrentInfo", File(input))
+                    val torrentFile = File(input)
+                    require(torrentFile.isFile) { "种子文件不存在，请重新导入 .torrent" }
+                    info = try { TorrentNative.create("TorrentInfo", torrentFile) } catch (e: Throwable) {
+                        throw IllegalArgumentException("种子文件损坏或不是有效的 .torrent", e)
+                    }
                     hash = TorrentNative.call(info, "infoHash")!!
+                    val claimed = claimDir(root, sanitize(hash.toString()))
+                    dir = claimed.first; keep = claimed.second
                     TorrentNative.call(manager, "download", info, dir)
                 }
                 val handle = withTimeout(8_000) {
@@ -99,11 +229,33 @@ class TorrentLease private constructor(private val manager: Any, val info: Any, 
                     while (h == null) { ensureActive(); val candidate = TorrentNative.call(manager, "find", hash)
                         if (candidate != null && TorrentNative.call(candidate, "isValid") == true) h = candidate else delay(100) }; h
                 }
-                TorrentLease(manager, info, handle, dir).also { require(it.files.isNotEmpty()) { "种子中没有可播放的视频或音频文件" } }
+                TorrentLease(manager, info, handle, dir!!, keep).also {
+                    require(it.files.isNotEmpty()) { "种子中没有可播放的视频或音频文件" }
+                }
             } catch (e: Throwable) {
                 if (manager != null) runCatching { TorrentNative.call(manager, "stop") }
-                ownedDir?.deleteRecursively(); throw e
+                dir?.let { activeDirs.remove(it.name); if (!keep) it.deleteRecursively() }
+                throw e
             }
         }
+
+        /** 认领缓存目录：未被占用则复用（保留缓存），占用中则用临时目录（关播删）。 */
+        private fun claimDir(root: File, cacheKey: String): Pair<File, Boolean> {
+            val key = sanitize(cacheKey)
+            if (activeDirs.add(key)) {
+                val dir = File(root, key)
+                check(dir.mkdirs() || dir.isDirectory) { "无法创建磁力缓存目录" }
+                dir.setLastModified(System.currentTimeMillis())
+                return dir to true
+            }
+            val tempName = "$key-${java.util.UUID.randomUUID()}"
+            activeDirs.add(tempName)
+            val dir = File(root, tempName)
+            check(dir.mkdirs()) { "无法创建磁力缓存目录" }
+            return dir to false
+        }
+
+        private fun sanitize(value: String): String =
+            value.lowercase().replace(Regex("[^a-z0-9-]"), "").take(80).ifBlank { "torrent" }
     }
 }

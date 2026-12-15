@@ -218,6 +218,9 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
     }
 
     internal fun rewritePlaylist(text: String, finalUrl: String, headers: Map<String, String>): String {
+        // m3u8 广告段过滤（播放器设置可关）：先剔除异源短广告段再重写地址。
+        val source = if (dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.adFilter)
+            runCatching { dev.yingzhou.app.player.M3u8AdFilter.filter(text) }.getOrDefault(text) else text
         val origin = URI(finalUrl)
         val attribute = Regex("URI=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
         fun absolute(value: String): String {
@@ -225,7 +228,7 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
             return if (target.startsWith("http://") || target.startsWith("https://"))
                 relay(target, scopedHeaders(finalUrl, target, headers)) else value
         }
-        return text.removePrefix("\uFEFF").lineSequence().joinToString("\n") { line ->
+        return source.removePrefix("\uFEFF").lineSequence().joinToString("\n") { line ->
             val clean = line.trim()
             when {
                 clean.isEmpty() -> line

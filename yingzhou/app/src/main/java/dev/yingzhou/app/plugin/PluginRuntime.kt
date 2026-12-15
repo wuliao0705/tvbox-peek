@@ -1,0 +1,156 @@
+package dev.yingzhou.app.plugin
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.ContextFactory
+import org.mozilla.javascript.Function
+import org.mozilla.javascript.ScriptableObject
+import java.net.InetAddress
+import java.net.URI
+import java.util.concurrent.TimeUnit
+
+// 作者：无聊
+// 插件沙箱运行时：Rhino fresh scope、ClassShutter 全拒、指令预算+墙钟超时。
+// 宿主 API 只有 yz.*：httpGet（公网 https/http、限大小、拒内网）、storage、log、settings。
+// 插件只返回 JSON 描述取流，宿主原生播放；未声明 capability 的函数不给调用。
+
+object PluginRuntime {
+    private const val TIMEOUT_MS = 15_000L
+    private const val MAX_HTTP_BYTES = 2 * 1024 * 1024
+
+    private class Limit : RuntimeException("插件执行超时")
+
+    private class BudgetFactory(private val deadlineNanos: Long) : ContextFactory() {
+        override fun makeContext(): Context = super.makeContext().apply {
+            optimizationLevel = -1
+            languageVersion = Context.VERSION_ES6
+            setClassShutter { false }
+            instructionObserverThreshold = 10_000
+            maximumInterpreterStackDepth = 1000
+        }
+        override fun observeInstructionCount(cx: Context, instructionCount: Int) {
+            if (Thread.currentThread().isInterrupted || System.nanoTime() > deadlineNanos) throw Limit()
+        }
+    }
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true).followSslRedirects(true).build()
+
+    /** SSRF 防护：只公网地址，拒环回/私网/链路本地/云元数据。 */
+    fun isPublicHttpUrl(url: String): Boolean {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
+        if (uri.scheme !in setOf("http", "https")) return false
+        val host = uri.host ?: return false
+        if (host.equals("localhost", true) || host.endsWith(".local")) return false
+        val addresses = runCatching { InetAddress.getAllByName(host) }.getOrNull() ?: return false
+        return addresses.isNotEmpty() && addresses.none {
+            it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress ||
+                it.isMulticastAddress || it.isAnyLocalAddress
+        }
+    }
+
+    fun httpGet(url: String, headersJson: String = ""): String {
+        require(isPublicHttpUrl(url)) { "插件只能访问公网 http/https 地址" }
+        val builder = Request.Builder().url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android) Yingzhou")
+        if (headersJson.isNotBlank()) {
+            val headers = runCatching { JSONObject(headersJson) }.getOrNull()
+            headers?.keys()?.forEach { key ->
+                if (key.lowercase() !in setOf("host", "cookie", "authorization", "content-length")) {
+                    builder.header(key, headers.optString(key).take(512))
+                }
+            }
+        }
+        http.newCall(builder.build()).execute().use { response ->
+            val body = response.body ?: return ""
+            val bytes = body.byteStream().use { input ->
+                val out = java.io.ByteArrayOutputStream(); val block = ByteArray(16384)
+                while (true) {
+                    val n = input.read(block); if (n < 0) break
+                    require(out.size() + n <= MAX_HTTP_BYTES) { "插件响应超过 2 MiB" }
+                    out.write(block, 0, n)
+                }
+                out.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8)
+        }
+    }
+
+    /**
+     * 调用插件函数：script 顶层定义 function <capability>(argsJson) 返回 JSON 字符串。
+     * capability 必须在清单声明内。kv 读写经回调落 PluginStore。
+     */
+    fun call(
+        plugin: InstalledPlugin,
+        script: String,
+        capability: String,
+        argsJson: String,
+        kv: MutableMap<String, String>,
+        onKvChanged: (Map<String, String>) -> Unit,
+        settings: Map<String, String> = emptyMap(),
+    ): String {
+        require(plugin.enabled) { "插件已禁用" }
+        require(capability in plugin.manifest.capabilities) { "插件未声明能力 $capability" }
+        require(capability.matches(Regex("[a-zA-Z][a-zA-Z0-9_]{0,31}"))) { "能力名无效" }
+        val factory = BudgetFactory(System.nanoTime() + TIMEOUT_MS * 1_000_000)
+        val cx = factory.enterContext()
+        try {
+            val scope = cx.initSafeStandardObjects()
+            val yz = cx.newObject(scope)
+            ScriptableObject.putProperty(yz, "httpGet", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any =
+                    httpGet(Context.toString(args.getOrNull(0)),
+                        args.getOrNull(1)?.let { Context.toString(it) } ?: "")
+            })
+            ScriptableObject.putProperty(yz, "log", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
+                    android.util.Log.i("YzPlugin", "${plugin.manifest.id}: " +
+                        Context.toString(args.getOrNull(0)).take(500))
+                    return org.mozilla.javascript.Undefined.instance
+                }
+            })
+            val storage = cx.newObject(scope)
+            ScriptableObject.putProperty(storage, "get", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any =
+                    kv[Context.toString(args.getOrNull(0))] ?: org.mozilla.javascript.Undefined.instance
+            })
+            ScriptableObject.putProperty(storage, "set", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
+                    kv[Context.toString(args.getOrNull(0)).take(64)] =
+                        Context.toString(args.getOrNull(1)).take(4096)
+                    onKvChanged(kv)
+                    return org.mozilla.javascript.Undefined.instance
+                }
+            })
+            ScriptableObject.putProperty(yz, "storage", storage)
+            val settingsObj = cx.newObject(scope)
+            settings.forEach { (k, v) -> ScriptableObject.putProperty(settingsObj, k, v) }
+            ScriptableObject.putProperty(yz, "settings", settingsObj)
+            ScriptableObject.putProperty(scope, "yz", yz)
+            cx.evaluateString(scope, script, plugin.manifest.entry, 1, null)
+            val fn = ScriptableObject.getProperty(scope, capability) as? Function
+                ?: error("插件未实现函数 $capability")
+            val result = fn.call(cx, scope, scope, arrayOf(argsJson))
+            val text = Context.toString(result)
+            require(text.length <= MAX_HTTP_BYTES) { "插件返回过大" }
+            // 返回必须是 JSON，宿主只认结构化描述。
+            runCatching { JSONObject(text) }.getOrElse {
+                runCatching { org.json.JSONArray(text) }.getOrElse {
+                    error("插件返回不是 JSON")
+                }
+            }
+            return text
+        } catch (e: Limit) {
+            throw IllegalStateException("插件执行超时（15 秒）")
+        } finally {
+            Context.exit()
+        }
+    }
+}

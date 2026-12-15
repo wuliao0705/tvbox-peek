@@ -11,7 +11,17 @@ import java.io.File
 data class PushPlayState(val input: String = "", val mode: PushMode = PushMode.DIRECT,
     val interfaceAction: InterfaceAction = InterfaceAction.MEDIA_JSON, val busy: Boolean = false,
     val progress: String = "", val error: String = "", val files: List<TorrentMedia> = emptyList(),
-    val selected: Int = -1, val parseService: String = "", val opened: Long = 0)
+    val selected: Int = -1, val parseService: String = "", val opened: Long = 0,
+    /** 网盘模式：文件列表对应的 AList 路径（与 files 下标对齐）。 */
+    val cloudPaths: List<String> = emptyList(),
+    /** 网盘模式：已配置供应商摘要，如「AList 服务、夸克网盘」。 */
+    val cloudConfigured: String = "",
+    /** 已导入的 .torrent 显示名（input 为 torrent-file:<文件名> 标记）。 */
+    val torrentName: String = "",
+    /** 手动选择的同目录字幕 content:// 地址（本地文件/直链用）。 */
+    val subtitleUri: String = "",
+    /** 磁力缓存占用与种子数（关播保留、超配额自动淘汰）。 */
+    val cacheBytes: Long = 0, val cacheEntries: Int = 0)
 
 class PushPlayViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(PushPlayState())
@@ -19,8 +29,90 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
     private var job: Job? = null
     private var torrent: TorrentLease? = null
     val services: List<Pair<String, String>> get() = runCatching { PushResolver(getApplication()).parseServices() }.getOrDefault(emptyList())
-    fun input(value: String) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(input = value, error = "", files = emptyList(), selected = -1) } }
-    fun mode(value: PushMode) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(mode = value, error = "", files = emptyList(), selected = -1) } }
+    init { refreshCache() }
+    private fun cacheRoot() = File(getApplication<Application>().cacheDir, "push-torrent")
+    fun refreshCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entries = TorrentCacheManager.entries(cacheRoot())
+            _state.value = _state.value.copy(
+                cacheBytes = entries.sumOf { it.bytes }, cacheEntries = entries.size)
+        }
+    }
+    /** 清理磁力缓存（正在播放的种子不删）。 */
+    fun clearCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val freed = TorrentCacheManager.clear(cacheRoot(), TorrentLease.activeCacheNames())
+            val entries = TorrentCacheManager.entries(cacheRoot())
+            _state.value = _state.value.copy(cacheBytes = entries.sumOf { it.bytes },
+                cacheEntries = entries.size,
+                progress = if (freed > 0) "已清理磁力缓存 ${TorrentCacheManager.formatBytes(freed)}" else "没有可清理的磁力缓存")
+        }
+    }
+    /**
+     * 导入 .torrent：限长复制到私有目录（filesDir/push-torrents/<sha256>.torrent），
+     * 历史恢复不依赖 SAF 授权；损坏/超限文件当场拒绝。
+     */
+    fun importTorrent(uri: android.net.Uri) {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(busy = true, error = "", progress = "正在导入种子文件…")
+            try {
+                val app = getApplication<Application>()
+                val (marker, display) = withContext(Dispatchers.IO) {
+                    val bytes = app.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024)
+                        while (true) { val n = input.read(buf); if (n < 0) break
+                            require(out.size() + n <= MagnetLink.MAX_TORRENT_BYTES) { "种子文件超过 16 MiB，不是有效的 .torrent" }
+                            out.write(buf, 0, n) }
+                        out.toByteArray()
+                    } ?: error("无法读取所选种子文件")
+                    require(MagnetLink.isTorrentBytes(bytes)) { "所选文件不是有效的 .torrent 种子" }
+                    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                        .joinToString("") { "%02x".format(it) }
+                    val dir = File(app.filesDir, "push-torrents").apply { mkdirs() }
+                    File(dir, "$digest.torrent").writeBytes(bytes)
+                    val name = runCatching {
+                        app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull().orEmpty().ifBlank { "种子文件.torrent" }
+                    "torrent-file:$digest.torrent" to name
+                }
+                discard()
+                _state.value = _state.value.copy(busy = false, mode = PushMode.MAGNET, input = marker,
+                    torrentName = display, files = emptyList(), selected = -1,
+                    progress = "已导入种子「$display」，点击获取文件列表")
+            } catch (e: Throwable) {
+                _state.value = _state.value.copy(busy = false, progress = "",
+                    error = e.message?.take(180) ?: "种子导入失败")
+            }
+        }
+    }
+    fun attachSubtitle(uri: android.net.Uri) {
+        runCatching {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
+                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        _state.value = _state.value.copy(subtitleUri = uri.toString(),
+            progress = "已附加字幕文件，播放时自动加载")
+    }
+    fun input(value: String) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(input = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), torrentName = if (value.startsWith("torrent-file:")) _state.value.torrentName else "") } }
+    fun mode(value: PushMode) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(mode = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), cloudConfigured = cloudSummary()) } }
+    private fun cloudStore() = dev.yingzhou.app.cloudpan.CloudPanStore(getApplication())
+    private fun cloudSummary(): String =
+        cloudStore().configuredProviders().joinToString("、") { it.label }
+    /** 网盘一键配置：粘贴 JSON/键值导入，返回结果说明。 */
+    fun importCloudConfig(text: String): String {
+        val result = dev.yingzhou.app.cloudpan.CloudPanConfigImport.parse(text)
+        if (result.values.isEmpty())
+            return "未识别到网盘配置，请粘贴含 alist_server/alist_token 或各网盘凭据的 JSON"
+        cloudStore().putAll(result.values)
+        _state.value = _state.value.copy(cloudConfigured = cloudSummary(), error = "")
+        val names = result.values.keys.mapNotNull {
+            dev.yingzhou.app.cloudpan.CloudPanProvider.credentialKeyToProvider[it]?.label
+        }.distinct()
+        return "已配置：${names.joinToString("、")}" +
+            if (result.unknownKeys.isNotEmpty()) "（忽略未知键 ${result.unknownKeys.joinToString(",")}）" else ""
+    }
     fun interfaceAction(value: InterfaceAction) { _state.value = _state.value.copy(interfaceAction = value, error = "") }
     fun parseService(value: String) { _state.value = _state.value.copy(parseService = value) }
     fun select(index: Int) { if (!_state.value.busy) _state.value = _state.value.copy(selected = index) }
@@ -34,11 +126,43 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
             _state.value = _state.value.copy(busy = true, error = "", progress = "正在准备…")
             try {
                 val payload: PushPayload; var selected: TorrentMedia? = null
-                if (request.mode == PushMode.MAGNET) {
-                    require(request.input.trim().startsWith("magnet:")) { "请输入 magnet:?xt=urn:btih:… 磁力链接" }
+                if (request.mode == PushMode.CLOUD) {
+                    val selectedPath = request.cloudPaths.getOrNull(request.selected).orEmpty()
+                    when (val result = dev.yingzhou.app.cloudpan.CloudPanResolver.resolve(
+                        request.input, cloudStore(), selectedPath) { text ->
+                        _state.value = _state.value.copy(progress = text) }) {
+                        is dev.yingzhou.app.cloudpan.CloudPanResolver.Result.FileList -> {
+                            _state.value = _state.value.copy(busy = false, progress = "请选择要播放的文件",
+                                files = result.files.mapIndexed { index, file ->
+                                    TorrentMedia(index, file.name, file.size, 0) },
+                                cloudPaths = result.files.map { it.path },
+                                selected = if (result.files.size == 1) 0 else -1)
+                            return@launch
+                        }
+                        is dev.yingzhou.app.cloudpan.CloudPanResolver.Result.Playable ->
+                            payload = result.payload
+                    }
+                } else if (request.mode == PushMode.MAGNET) {
+                    val raw = request.input.trim()
+                    val source = when {
+                        raw.startsWith("torrent-file:") -> {
+                            val file = File(File(getApplication<Application>().filesDir, "push-torrents"),
+                                raw.removePrefix("torrent-file:"))
+                            require(file.isFile) { "种子文件已被清理，请重新导入 .torrent" }
+                            file.absolutePath
+                        }
+                        raw.startsWith("thunder://", true) ->
+                            MagnetLink.decodeThunder(raw)?.takeIf { MagnetLink.isValid(it) }
+                                ?: error("迅雷链接内层不是磁力链接，请粘贴 magnet 链接或导入 .torrent")
+                        else -> {
+                            val magnet = MagnetLink.extract(raw) ?: error(MagnetLink.errorMessage(raw))
+                            magnet
+                        }
+                    }
                     if (torrent == null) {
-                        torrent = TorrentLease.open(request.input.trim(), File(getApplication<Application>().cacheDir, "push-torrent")) { text -> _state.value = _state.value.copy(progress = text) }
+                        torrent = TorrentLease.open(source, cacheRoot()) { text -> _state.value = _state.value.copy(progress = text) }
                         _state.value = _state.value.copy(files = torrent!!.files, selected = if (torrent!!.files.size == 1) torrent!!.files.first().index else -1)
+                        refreshCache()
                     }
                     val lease = torrent!!
                     selected = lease.files.firstOrNull { it.index == _state.value.selected }
@@ -49,8 +173,16 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                     val url = withContext(Dispatchers.IO) { lease.select(selected) }
                     _state.value = _state.value.copy(progress = "正在缓冲首个片段（最多 18 秒）…")
                     withContext(Dispatchers.IO) { lease.awaitReady(selected.offset) { text -> _state.value = _state.value.copy(progress = text) } }
-                    payload = PushPayload(url, selected.name.substringAfterLast('/'), selected.name.substringAfterLast('.'))
-                } else payload = PushResolver(getApplication()).resolve(request.input, request.mode, request.parseService) { text -> _state.value = _state.value.copy(progress = text) }
+                    // 同目录字幕（种子内）优先，其次手动附加的字幕文件。
+                    val subtitle = withContext(Dispatchers.IO) { lease.subtitleUrl(selected) }
+                        ?: request.subtitleUri
+                    payload = PushPayload(url, selected.name.substringAfterLast('/'),
+                        selected.name.substringAfterLast('.'), subtitle = subtitle)
+                } else {
+                    val resolved = PushResolver(getApplication()).resolve(request.input, request.mode, request.parseService) { text -> _state.value = _state.value.copy(progress = text) }
+                    payload = if (resolved.subtitle.isBlank() && request.subtitleUri.isNotBlank())
+                        resolved.copy(subtitle = request.subtitleUri) else resolved
+                }
                 ensureActive()
                 val lease = torrent
                 torrent = null // PushPlayback owns cleanup from this point, even if binding fails.
@@ -63,6 +195,8 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
             } catch (e: Throwable) {
                 discard()
                 val message = when {
+                    e is dev.yingzhou.app.cloudpan.CloudPanException ->
+                        "${e.message}\n${e.diagnosis.advice}".take(900)
                     e is java.io.IOException -> "网络读取失败，请检查地址后重试"
                     e.message?.contains("http", true) == true && !e.message.orEmpty().startsWith("请求失败 HTTP") -> "解析失败，请检查地址或选择其他解析服务"
                     else -> e.message?.takeIf { it.isNotBlank() }?.take(180) ?: "推送失败，请检查输入后重试"

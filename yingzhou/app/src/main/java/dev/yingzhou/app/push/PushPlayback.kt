@@ -52,7 +52,10 @@ object PushPlayback {
         withContext(NonCancellable + Dispatchers.IO) {
             val obj = JSONObject().put("id", id).put("token", token).put("mode", mode.name).put("title", title)
                 .put("url", if (torrent != null) "" else payload.url).put("format", payload.format)
-                .put("headers", JSONObject(payload.headers)).put("fileIndex", selected?.index ?: -1)
+                .put("subtitle", payload.subtitle)
+                // 鉴权头（网盘/WebDAV）不落盘，历史恢复时直链失效会明确报错重新推送。
+                .put("headers", JSONObject(payload.headers.filterKeys { !it.equals("Authorization", true) }))
+                .put("fileIndex", selected?.index ?: -1)
             val p = prefs(context); val old = p.all.keys.toList()
             val edit = p.edit().putString(source, obj.toString())
             if (old.size > 150) old.take(old.size - 150).forEach { edit.remove(it) }
@@ -72,13 +75,25 @@ object PushPlayback {
             val file: TorrentMedia?
             val payload: PushPayload
             if (mode == PushMode.MAGNET) {
-                lease = TorrentLease.open(token, java.io.File(context.cacheDir, "push-torrent")) { }
+                // token 或为 magnet 链接，或为 torrent-file:<sha256>.torrent 标记
+                // （种子已复制到私有目录，恢复不依赖 SAF 授权）。
+                val source = if (token.startsWith("torrent-file:")) {
+                    val torrentFile = java.io.File(
+                        java.io.File(context.filesDir, "push-torrents"),
+                        token.removePrefix("torrent-file:"))
+                    require(torrentFile.isFile) { "种子文件已被清理，请重新导入 .torrent" }
+                    torrentFile.absolutePath
+                } else token
+                lease = TorrentLease.open(source, java.io.File(context.cacheDir, "push-torrent")) { }
                 file = lease.files.firstOrNull { it.index == obj.optInt("fileIndex", -1) } ?: error("原媒体文件已不存在")
-                payload = PushPayload(lease.select(file), obj.optString("title"), obj.optString("format"))
+                val subtitle = lease.subtitleUrl(file) ?: obj.optString("subtitle")
+                payload = PushPayload(lease.select(file), obj.optString("title"),
+                    obj.optString("format"), subtitle = subtitle)
             } else {
                 file = null
                 payload = PushPayloadCodec.decode(JSONObject().put("url", obj.getString("url")).put("title", obj.optString("title"))
                     .put("format", obj.optString("format")).put("headers", obj.optJSONObject("headers") ?: JSONObject()).toString())
+                    .copy(subtitle = obj.optString("subtitle"))
                 if (payload.url.startsWith("content:")) {
                     val uri = android.net.Uri.parse(payload.url)
                     require(context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }) {

@@ -1,0 +1,78 @@
+package dev.yingzhou.app.plugin
+
+// 作者：无聊
+// 映舟插件清单规范 yz-plugin v1：借鉴 JieBuDiao idj1 的 manifest+单脚本思路（GPL 只学架构），
+// 统一 TVBox/书源/音源/助眠/视频插件的身份、类型、能力与完整性校验。
+
+enum class YzPluginType { VIDEO, SHORTDRAMA, COMIC, LIVE, MUSIC, NOVEL, AUDIOBOOK, SLEEP }
+
+data class YzPluginManifest(
+    val schema: Int = 1,
+    val id: String = "",
+    val name: String = "",
+    val version: String = "",
+    val author: String = "",
+    val type: YzPluginType? = null,
+    val minAppVersion: String = "",
+    val entry: String = "main.js",
+    val capabilities: Set<String> = emptySet(),
+    val homeGroup: String = "",
+    val settingKeys: List<String> = emptyList(),
+    val secretKeys: List<String> = emptyList(),
+    val updateUrl: String = "",
+    val integrity: Map<String, String> = emptyMap(),
+)
+
+object YzPluginManifestRules {
+    private val ID_RE = Regex("""^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$""")
+    private val VERSION_RE = Regex("""^\d+\.\d+\.\d+$""")
+    private val GROUP_RE = Regex("""^[a-z0-9_-]{1,32}$""")
+
+    /** 各类型最低能力：缺了装了也用不了，直接拒装并说明。 */
+    fun requiredCapabilities(type: YzPluginType): Set<String> = when (type) {
+        YzPluginType.VIDEO, YzPluginType.SHORTDRAMA, YzPluginType.LIVE ->
+            setOf("detail", "play")
+        YzPluginType.COMIC -> setOf("detail", "pages")
+        YzPluginType.NOVEL -> setOf("detail", "chapters", "content")
+        YzPluginType.MUSIC, YzPluginType.AUDIOBOOK, YzPluginType.SLEEP ->
+            setOf("search", "play")
+    }
+
+    fun validate(m: YzPluginManifest, appVersion: String): List<String> {
+        val errors = mutableListOf<String>()
+        if (m.schema != 1) errors += "schema 必须为 1"
+        if (!ID_RE.matches(m.id)) errors += "id 须为反向域名"
+        if (m.name.isBlank()) errors += "name 不能为空"
+        if (!VERSION_RE.matches(m.version)) errors += "version 须为 x.y.z"
+        if (m.author.isBlank()) errors += "author 不能为空"
+        val type = m.type ?: run { errors += "type 未知"; null }
+        if (m.entry.isBlank() || '/' in m.entry || '\\' in m.entry) errors += "entry 须为单文件名"
+        if (m.minAppVersion.isNotBlank() && compareVersion(appVersion, m.minAppVersion) < 0)
+            errors += "需要映舟 ${m.minAppVersion} 以上"
+        if (type != null) {
+            val missing = requiredCapabilities(type) - m.capabilities
+            if (missing.isNotEmpty()) errors += "缺最低能力: ${missing.joinToString()}"
+        }
+        if (m.updateUrl.isNotBlank() && !m.updateUrl.startsWith("https://"))
+            errors += "update.url 必须 https"
+        if (m.secretKeys.any { it !in m.settingKeys }) errors += "secret 必须是已声明的 setting"
+        return errors
+    }
+
+    /** homeGroup 归一化：非法按未声明处理，不拒装。 */
+    fun normalizeHomeGroup(raw: String): String =
+        raw.trim().lowercase().takeIf { GROUP_RE.matches(it) }.orEmpty()
+
+    fun compareVersion(a: String, b: String): Int {
+        val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val d = (pa.getOrElse(i) { 0 }).compareTo(pb.getOrElse(i) { 0 })
+            if (d != 0) return d
+        }
+        return 0
+    }
+
+    fun isUpgrade(old: YzPluginManifest, new: YzPluginManifest): Boolean =
+        old.id == new.id && compareVersion(new.version, old.version) > 0
+}
