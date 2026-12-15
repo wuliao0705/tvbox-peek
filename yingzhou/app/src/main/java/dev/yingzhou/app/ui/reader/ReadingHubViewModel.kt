@@ -228,7 +228,7 @@ class ReadingHubViewModel : ViewModel() {
         currentCoroutineContext().ensureActive()
         // A transient metadata/menu error must not hide a known login entry for this source.
         _state.value = state.value.copy(hasLogin = hasLogin)
-        val home = withTimeout(32_000) { resolver.catalogHome() }
+        val home = withTimeout(65_000) { resolver.catalogHome() }
         currentCoroutineContext().ensureActive()
         applyMenu(home, old.takeIf { it.selected?.id == source.id })
     }
@@ -269,7 +269,7 @@ class ReadingHubViewModel : ViewModel() {
         }
         val values = if (value == null) old.controlValues else old.controlValues + (item.title to value)
         request(old.copy(loading = true, loadingMore = false), "发现设置", menu = true) {
-            val data = withTimeout(32_000) { BookRules.explore(source.id, item.action, values) }
+            val data = withTimeout(65_000) { BookRules.explore(source.id, item.action, values) }
             currentCoroutineContext().ensureActive()
             ReadingActions.accept(source.id, data, propagateRefresh = false)
             applyMenu(TvBoxJson.home(data), old, values)
@@ -327,7 +327,7 @@ class ReadingHubViewModel : ViewModel() {
         val start = if (append) old.copy(loadingMore = true) else old.copy(loading = true,
             loadingMore = false, hasMore = false, page = 0, books = emptyList())
         request(start, if (append) "加载下一页" else if (search) "搜索" else "分类加载") {
-            val page = withTimeout(32_000) {
+            val page = withTimeout(65_000) {
                 if (search) resolver.search(old.keyword, number)
                 else resolver.catalogCategory(old.category, number, old.selections)
             }

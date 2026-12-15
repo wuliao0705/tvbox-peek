@@ -15,8 +15,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.13.1"
+        versionCode = 21
+        versionName = "0.14.0"
 
         // Chaquopy：首版只打包真机主流 ABI，减少体积并避开已停供的 32 位解释器
         ndk {

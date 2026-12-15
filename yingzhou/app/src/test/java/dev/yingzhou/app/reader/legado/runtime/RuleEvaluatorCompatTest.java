@@ -25,6 +25,24 @@ public class RuleEvaluatorCompatTest {
         assertEquals(2, out.size());
         assertEquals("/x", rules.string(out.get(0), "//a/@href"));
     }
+    @Test public void stringReturnsFirstMatchOnly() {
+        // A discovery row with several anchors: joining every href with newlines
+        // made bookUrl invalid and emptied the whole list (鸟鸟韩漫 regression).
+        List<Object> rows = rules.values(
+            "<div class='itemBox'><a href='/comic/1.html' title='甲'>甲</a>" +
+            "<a href='/comic/1/chapter-1.html'>第1话</a></div>", ".itemBox", true);
+        assertEquals(1, rows.size());
+        assertEquals("/comic/1.html", rules.string(rows.get(0), "a@href"));
+        assertEquals("甲", rules.string(rows.get(0), "a@title"));
+    }
+    @Test public void templateRuleExpandsToLiteral() {
+        RuleEvaluator templating = new RuleEvaluator((code, input) ->
+            code.startsWith("@@") ? rules.string(input, code) : "");
+        List<Object> rows = rules.values(
+            "<li><a href='/comic/1/chapter-1.html'>第1话</a></li>", "li", true);
+        assertEquals("https://example.com/comic/1/chapter-1.html",
+            templating.string(rows.get(0), "https://example.com{{@@a@href}}"));
+    }
     @Test public void bareJsonPathOnJsonBody() {
         // elements=true flattens a matched JSON array into its elements (Archive
         // getElements semantics; bookList rules like "$.data" rely on this), so the

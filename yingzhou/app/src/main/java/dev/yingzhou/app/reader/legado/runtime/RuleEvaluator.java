@@ -11,11 +11,26 @@ public final class RuleEvaluator {
     public interface Scripts { Object eval(String code,Object input); }
     private final Scripts scripts;
     public RuleEvaluator(Scripts scripts) { this.scripts=scripts; }
-    public String string(Object input,String rule) { List<Object> a=values(input,rule,false); List<String> out=new ArrayList<>(); for(Object v:a) if(v!=null&&v!=JSONObject.NULL) out.add(text(v));return RuntimeText.join("\n",out); }
+    // Archive getString returns the first match; joining every match corrupts
+    // bookUrl/name when a row contains several anchors (multi-line href rejected).
+    public String string(Object input,String rule) { for(Object v:values(input,rule,false)) if(v!=null&&v!=JSONObject.NULL&&!text(v).trim().isEmpty()) return text(v); return ""; }
     public List<Object> values(Object input,String raw,boolean elements) {
         if(raw==null||raw.trim().isEmpty()) return Collections.emptyList();
         if(raw.length()>128*1024) throw new IllegalArgumentException("规则过长");
         String rule=raw.trim();
+        // Archive interpolates {{...}} inside field rules (e.g. chapterUrl
+        // "https://host{{@@a@href}}"); without this the template reaches Jsoup as CSS.
+        if(rule.contains("{{")&&!rule.startsWith("<js>")&&!rule.startsWith("@js:")) {
+            Matcher tm=Pattern.compile("\\{\\{([^{}]+)}}").matcher(rule);
+            StringBuffer expanded=new StringBuffer();boolean any=false;
+            while(tm.find()){any=true;Object v=scripts.eval(tm.group(1).trim(),input);
+                tm.appendReplacement(expanded,Matcher.quoteReplacement(text(v)));}
+            if(any){tm.appendTail(expanded);String literal=expanded.toString();
+                // A rule with literal text around {{}} is a template, not a selector:
+                // the expanded text itself is the value (chapterUrl, coverUrl, ...).
+                boolean hasLiteral=!rule.replaceAll("\\{\\{[^{}]+}}","").trim().isEmpty();
+                return hasLiteral?flat(literal):values(input,literal,elements);}
+        }
         if(rule.startsWith("<js>")) {int end=rule.indexOf("</js>"); if(end<0) throw new IllegalArgumentException("JS 规则未闭合"); Object v=scripts.eval(rule.substring(4,end),input);String tail=rule.substring(end+5);return tail.trim().isEmpty()?flat(v):values(v,tail,elements);}
         if(rule.startsWith("@js:")||rule.startsWith("@js:")) return flat(scripts.eval(rule.substring(4),input));
         int js=rule.indexOf("@js:"); if(js>=0) return flat(scripts.eval(rule.substring(js+4),string(input,rule.substring(0,js))));

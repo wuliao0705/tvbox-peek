@@ -120,16 +120,16 @@ public final class LegadoRuntime {
     }
     private static final class Limit extends Error { }
     private static final class BudgetFactory extends ContextFactory {
-        final long deadline=System.nanoTime()+20_000_000_000L;
+        final long deadline=System.nanoTime()+55_000_000_000L;
         protected Context makeContext(){Context c=super.makeContext();c.setOptimizationLevel(-1);c.setLanguageVersion(Context.VERSION_ES6);c.setClassShutter(name -> false);c.setInstructionObserverThreshold(10000);c.setMaximumInterpreterStackDepth(160);return c;}
         protected void observeInstructionCount(Context cx,int count){if(Thread.currentThread().isInterrupted()||System.nanoTime()>deadline)throw new Limit();}
     }
     private interface Handler { Object call(Object[] args) throws Exception; }
     private static final class UiRequired extends RuntimeException { }
     private final class Session {
-        final Context cx; final ScriptableObject scope; final RuleEvaluator rules;
+        final Context cx; final ScriptableObject scope; RuleEvaluator rules;
         final JSONArray events=new JSONArray(); final Map<String,String> selection=new LinkedHashMap<>();
-        final long deadline=System.nanoTime()+20_000_000_000L;
+        final long deadline=System.nanoTime()+55_000_000_000L;
         int requests=0,received=0;boolean refresh=false,click=false,selectionDirty=false;JSONArray renderedMenu=null;
         Object current="";String base=definition.optString("bookSourceUrl"), currentUrl=base;
         final Set<String> stopUrls=new HashSet<>();
@@ -148,7 +148,11 @@ public final class LegadoRuntime {
             phase=stage==null?"library":stage;
             this.cx=cx;scope=cx.initSafeStandardObjects();
             for(String key:Arrays.asList("Packages","java","javax","org","com","edu","net","JavaAdapter","JavaImporter","getClass"))ScriptableObject.deleteProperty(scope,key);
-            rules=new RuleEvaluator((code,input)->{try{return eval(code,input);}catch(RuntimeException e){throw e;}catch(Exception e){throw new IllegalArgumentException("JS 规则执行失败");}});
+            // {{@@css@attr}} templates evaluate as rules, not JS (Archive makeUpRule).
+            rules=new RuleEvaluator((code,input)->{String trimmed=code.trim();
+                if(trimmed.startsWith("@@")||trimmed.regionMatches(true,0,"@css:",0,5)||trimmed.startsWith("$"))
+                    return rules.string(input,trimmed);
+                try{return eval(code,input);}catch(RuntimeException e){throw e;}catch(Exception e){throw new IllegalArgumentException("JS 规则执行失败");}});
             set("baseUrl",base);set("sourceUrl",base);set("result","");set("key","");set("page",1);set("book",new JSONObject());set("chapter",new JSONObject());
             sourceBridge();javaBridge();cacheBridge();cookieBridge();loadSelection(Collections.emptyMap());new SafeCompat(cx,scope).install();
             function(scope,"refreshExplore",a->{refresh=true;return null;});
@@ -216,6 +220,19 @@ public final class LegadoRuntime {
         void event(String type,Object[] args)throws JSONException{JSONObject e=new JSONObject().put("type",type);if(type.equals("showBrowser")||type.equals("showReadingBrowser")){e.put("url",arg(args,0)).put("html",arg(args,1)).put("webJs",arg(args,2)).put("script",arg(args,2));if(args.length>3)e.put("config",arg(args,3));}else{if(args.length>0)e.put(type.equals("toast")?"title":"url",arg(args,0));if(args.length>1)e.put("title",arg(args,1));if(args.length>2)e.put("script",arg(args,2));}events.put(e);}
         void sourceBridge()throws Exception {
             ScriptableObject source=object();set("source",source);
+            // Archive exposes the BookSource entity itself: scripts read source.loginUrl,
+            // source.bookSourceName etc. and eval shared code from loginUrl. Mirror the
+            // scalar definition fields as properties (functions below stay authoritative).
+            for(String field:Arrays.asList("bookSourceName","bookSourceUrl","bookSourceGroup","bookSourceComment",
+                    "bookSourceType","bookUrlPattern","loginUrl","loginUi","exploreUrl","searchUrl","header",
+                    "jsLib","concurrentRate","respondTime","weight","customOrder","enabled","enabledExplore",
+                    "enabledCookieJar","variableComment","lastUpdateTime")) {
+                Object v=definition.opt(field);
+                if(v!=null&&v!=JSONObject.NULL&&!(v instanceof JSONObject)&&!(v instanceof JSONArray))
+                    ScriptableObject.putProperty(source,field,v);
+            }
+            ScriptableObject.putProperty(source,"key",base);
+            ScriptableObject.putProperty(source,"tag",definition.optString("bookSourceName"));
             function(source,"get",a->state.get(sourceId,arg(a,0)));function(source,"put",a->{state.put(sourceId,arg(a,0),arg(a,1));return arg(a,1);});
             function(source,"getVariable",a->state.variable(sourceId));function(source,"setVariable",a->{state.setVariable(sourceId,arg(a,0));return null;});function(source,"putVariable",a->{state.setVariable(sourceId,arg(a,0));return null;});
             function(source,"getLoginInfo",a->state.loginInfo(sourceId));function(source,"getLoginInfoMap",a->mutableMap(jsonObject(state.loginInfo(sourceId))));
@@ -271,6 +288,26 @@ public final class LegadoRuntime {
             function(java,"setCookie",a->{state.setCookie(sourceId,cookieUrl(arg(a,0)),arg(a,1));return null;});function(java,"removeCookie",a->{state.removeCookie(sourceId,cookieUrl(arg(a,0)));return null;});
             for(String name:Arrays.asList("getVerificationCode","reLoginView","upLoginData"))if(!ScriptableObject.hasProperty(java,name))function(java,name,a->{events.put(new JSONObject().put("type",name).put("title",arg(a,0)).put("required",true));throw new UiRequired();});
             function(java,"t2s",a->{throw new IllegalArgumentException("繁简转换尚未适配");});function(java,"s2t",a->{throw new IllegalArgumentException("繁简转换尚未适配");});
+            // Archive JsExtensions surface that sources call during discovery; a missing
+            // method is a TypeError that kills the whole list, so cover the pure ones.
+            function(java,"getTag",a->definition.optString("bookSourceName"));
+            function(java,"androidId",a->digest(sourceId,"MD5").substring(0,16));
+            function(java,"head",a->response(request(arg(a,0),"HEAD","",a.length>1?jsonObject(jsonArg(a,1)):null)));
+            function(java,"base64DecodeToByteArray",a->{List<Integer> out=new ArrayList<>();for(byte b:RuntimeBase64.decode(arg(a,0)))out.add((int)b);return out;});
+            function(java,"bytesToStr",a->{Object p=a.length>0?plain(a[0]):null;List<Object> flat=RuleEvaluator.flat(p);byte[] bytes=new byte[flat.size()];for(int i=0;i<flat.size();i++)bytes[i]=(byte)((Number)flat.get(i)).intValue();return new String(bytes,Charset.forName(a.length>1?arg(a,1):"UTF-8"));});
+            function(java,"hexEncodeToString",a->{StringBuilder out=new StringBuilder();for(byte b:arg(a,0).getBytes(Charset.forName(a.length>1?arg(a,1):"UTF-8")))out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();});
+            function(java,"htmlFormat",a->Jsoup.parse(arg(a,0)).wholeText().replaceAll("[ \\t]+"," ").trim());
+            function(java,"timeFormat",a->{long t=a.length>0?(long)Context.toNumber(a[0]):System.currentTimeMillis();String pattern=a.length>1&&!arg(a,1).isEmpty()?arg(a,1):"yyyy-MM-dd HH:mm:ss";return new java.text.SimpleDateFormat(pattern,Locale.ROOT).format(new Date(t));});
+            function(java,"timeFormatUTC",a->{long t=a.length>0?(long)Context.toNumber(a[0]):System.currentTimeMillis();String pattern=a.length>1&&!arg(a,1).isEmpty()?arg(a,1):"yyyy-MM-dd HH:mm:ss";java.text.SimpleDateFormat f=new java.text.SimpleDateFormat(pattern,Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(t));});
+            function(java,"toNumChapter",a->{Matcher m=Pattern.compile("\\d+").matcher(arg(a,0));return m.find()?Integer.parseInt(m.group()):0;});
+            function(java,"toURL",a->RuntimeHttp.join(currentUrl,arg(a,0)));
+            function(java,"getThemeConfigMap",a->new JSONObject().put("isNightTheme",state.get(sourceId,"__ui_dark").equals("true")));
+            function(java,"importScript",a->"");
+            function(java,"cacheFile",a->"");function(java,"downloadFile",a->"");
+            function(java,"getReadBookConfig",a->"{}");function(java,"getReadBookConfigMap",a->new JSONObject());
+            function(java,"queryTTF",a->"");function(java,"queryBase64TTF",a->"");
+            function(java,"UTF8ToGBK",a->new String(arg(a,0).getBytes(Charset.forName("UTF-8")),Charset.forName("GBK")));
+            function(java,"encodeURIComponent",a->URLEncoder.encode(arg(a,0),"UTF-8").replace("+","%20"));
         }
         Object response(RuntimeHttp.Response r){ScriptableObject o=object();function(o,"body",a->r.body);function(o,"code",a->r.code);function(o,"url",a->r.url);function(o,"header",a->{for(Map.Entry<String,List<String>> h:r.headers.entrySet())if(h.getKey()!=null&&h.getKey().equalsIgnoreCase(arg(a,0)))return RuntimeText.join("; ",h.getValue());return "";});return o;}
         String template(String raw)throws Exception {Matcher m=Pattern.compile("\\{\\{([\\s\\S]*?)}} ".trim()).matcher(raw);StringBuffer b=new StringBuffer();while(m.find()){Object result=eval(m.group(1),current);m.appendReplacement(b,Matcher.quoteReplacement(RuleEvaluator.text(result)));}m.appendTail(b);return b.toString();}
@@ -323,7 +360,7 @@ public final class LegadoRuntime {
             try {
                 response=transport.execute(new RuntimeHttp.Request(url,method,body,charset,headers,remain,new HashSet<>(stopUrls)));
             } catch (InterruptedException | java.util.concurrent.CancellationException e) { throw e; }
-            catch (Exception e) { throw new Failure("network",e instanceof java.net.SocketTimeoutException ? "timeout" : "transport"); }
+            catch (Exception e) { throw new Failure("network",e instanceof java.net.SocketTimeoutException ? "timeout" : "transport",e); }
             check();received+=response.body.length();if(received>8*1024*1024)throw new IllegalArgumentException("本次读取总量过大");
             if(definition.optBoolean("enabledCookieJar",true)&&sameOrigin(url,response.url))for(Map.Entry<String,List<String>> e:response.headers.entrySet())if(e.getKey()!=null&&e.getKey().equalsIgnoreCase("Set-Cookie"))for(String value:e.getValue())try{state.setCookie(sourceId,url,value);}catch(Exception ignored){}
             return transform(response,options);
@@ -475,11 +512,11 @@ public final class LegadoRuntime {
             String tocRef=tocRule.matches("(?is)^(https?://|/|\\.\\.?/).*" )?urlTemplate(tocRule,node):rules.string(node,tocRule),start=tocRef.isEmpty()?currentUrl:RuntimeHttp.joinSpec(currentUrl,tocRef);
             Map<String,String> chapters=new LinkedHashMap<>();Set<String> seen=new HashSet<>();Deque<String> todo=new ArrayDeque<>();todo.add(start);String selector=toc.optString("chapterList");if(selector.isEmpty())throw new IllegalArgumentException("缺少目录规则");boolean reverse=selector.startsWith("-");if(selector.startsWith("-")||selector.startsWith("+"))selector=selector.substring(1);
             while(!todo.isEmpty()){check();String url=todo.remove();if(!seen.add(url))continue;if(seen.size()>16)throw new IllegalArgumentException("目录分页过多");Object doc;if(url.equals(response.url)&&seen.size()==1)doc=tocRef.isEmpty()?originalDetail:node;else{RuntimeHttp.Response r=request(url,"","",null);currentUrl=r.url;doc=r.body;}currentUrl=url;
-                for(Object row:rules.values(doc,selector,true)){if(truth(rules.string(row,toc.optString("isVolume"))))continue;String title=rules.string(row,toc.optString("chapterName","text")),ref=rules.string(row,toc.optString("chapterUrl","href"));if(title.isEmpty()||ref.isEmpty()||ref.startsWith("#")||ref.startsWith("javascript:"))continue;chapters.putIfAbsent(absoluteSpec(url,ref),title);if(chapters.size()>10000)throw new IllegalArgumentException("目录过大");}
+                for(Object row:rules.values(doc,selector,true)){if(truth(rules.string(row,toc.optString("isVolume"))))continue;String title=rules.string(row,toc.optString("chapterName","text")),ref=rules.string(row,toc.optString("chapterUrl","href"));if(title.isEmpty()||ref.isEmpty()||ref.startsWith("#")||ref.startsWith("javascript:"))continue;chapters.putIfAbsent(absoluteSpec(url,ref),title);if(chapters.size()>30000)throw new IllegalArgumentException("目录过大");}
                 for(Object ref:rules.values(doc,toc.optString("nextTocUrl"),false)){String next=RuntimeHttp.join(url,RuleEvaluator.text(ref));if(!seen.contains(next))todo.add(next);}
             }
             if(chapters.isEmpty())throw new IllegalArgumentException("未识别到可公开阅读的章节");List<Map.Entry<String,String>> ordered=new ArrayList<>(chapters.entrySet());if(reverse)Collections.reverse(ordered);List<String> entries=new ArrayList<>();int length=0;
-            for(int i=0;i<ordered.size();i++){Map.Entry<String,String> e=ordered.get(i);String title=e.getValue().replace('$','＄').replace('#','＃');String token=token(bid,e.getKey(),e.getValue(),i+1<ordered.size()?ordered.get(i+1).getKey():"",bookMedia);String entry=title+"$"+token;length+=entry.length();if(length>RuntimeHttp.MAX_BODY)throw new IllegalArgumentException("目录过大");entries.add(entry);}
+            for(int i=0;i<ordered.size();i++){Map.Entry<String,String> e=ordered.get(i);String title=e.getValue().replace('$','＄').replace('#','＃');String token=token(bid,e.getKey(),e.getValue(),i+1<ordered.size()?ordered.get(i+1).getKey():"",bookMedia);String entry=title+"$"+token;length+=entry.length();if(length>16*1024*1024)throw new IllegalArgumentException("目录过大");entries.add(entry);}
             book.put("vod_play_from","正文").put("vod_play_url",RuntimeText.join("#",entries));return new JSONObject().put("list",new JSONArray().put(book));
         }
         JSONObject mediaResult(String spec,String media,JSONObject rule)throws Exception {
