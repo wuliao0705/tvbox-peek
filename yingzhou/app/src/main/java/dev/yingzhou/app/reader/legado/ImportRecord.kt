@@ -28,7 +28,9 @@ private fun JsonObject.text(name: String): String = get(name)?.takeIf {
 internal data class ImportRecord private constructor(
     val source: SearchSource, val json: String, val url: String, val group: String,
     val type: String, val compatibility: String, val comment: String,
+    val hasLogin: Boolean = false,
 ) {
+    val host: String get() = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
     fun modified(name: String?, group: String?): ImportRecord {
         if ((name == null || name == source.name) && (group == null || group == this.group)) return this
         val obj = JsonParser.parseString(json).asJsonObject
@@ -62,7 +64,8 @@ internal data class ImportRecord private constructor(
                 ?: throw IllegalArgumentException("未知书源类型（bookSourceType）；支持 Archive 0文字、1音频、2图片、3下载、4视频")
             val type = ReadingMediaTypes.sourceLabel(sourceType)!!
             val compatibility = if (sourceType == "3") "$note · 下载源，文件阅读尚未适配" else note
-            return ImportRecord(source, json, url, group, type, compatibility, obj.text("bookSourceComment").take(1500))
+            return ImportRecord(source, json, url, group, type, compatibility, obj.text("bookSourceComment").take(1500),
+                hasLogin = listOf("loginUrl", "loginUi", "loginCheckJs").any { obj.text(it).isNotBlank() })
         }
     }
 }

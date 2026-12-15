@@ -4,10 +4,18 @@ import android.content.Context
 import dev.yingzhou.app.player.PlaybackItem
 
 /** Reader-only position/settings store: never writes video history or LibraryStore. */
-class ReaderProgressStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("reader_progress_v1", Context.MODE_PRIVATE)
+class ReaderProgressStore internal constructor(private val prefs: android.content.SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences("reader_progress_v1", Context.MODE_PRIVATE))
     data class Position(val index: Int = 0, val offset: Int = 0)
-    data class Settings(val size: Float = 20f, val spacing: Float = 1.8f, val theme: Int = 0, val serif: Boolean = true, val horizontal: Boolean = false)
+    data class Settings(val size: Float = 20f, val spacing: Float = 1.8f, val theme: Int = 0, val serif: Boolean = true, val horizontal: Boolean = false,
+        // 原生排版面板数值（截图口径）：段距/字距以 em 计，粗细 100-900，缩进以字计，边距为附加 dp。
+        val paragraphSpacing: Float = 0.5f, val letterSpacing: Float = 0.07f, val fontWeight: Int = 415,
+        val indent: Float = 2f, val marginDp: Float = 0f,
+        val pageMode: String = ReaderPageMode.SLIDE.name, val pageSpeed: String = ReaderPageSpeed.STANDARD.name,
+        val sharedLayout: Boolean = true, val infoVisible: Boolean = true) {
+        val mode get() = ReaderPageMode.from(pageMode)
+        val speed get() = ReaderPageSpeed.from(pageSpeed)
+    }
     fun position(item: PlaybackItem): Position {
         val stable = key(item)
         val old = "p_" + ReadingChapterIdentity.legacyHash(item)
@@ -18,6 +26,8 @@ class ReaderProgressStore(context: Context) {
         val value = prefs.getString(stable, "0,0").orEmpty().split(',')
         return Position(value.getOrNull(0)?.toIntOrNull()?.coerceAtLeast(0) ?: 0, value.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(0) ?: 0)
     }
+    fun hasPosition(item: PlaybackItem): Boolean = prefs.contains(key(item)) ||
+        prefs.contains("p_" + ReadingChapterIdentity.legacyHash(item))
     fun save(item: PlaybackItem, position: Position) {
         val key = key(item)
         val edit = prefs.edit().putString(key, "${position.index.coerceAtLeast(0)},${position.offset.coerceAtLeast(0)}")
@@ -27,19 +37,42 @@ class ReaderProgressStore(context: Context) {
             .drop(499).forEach { edit.remove(it.key).remove(it.key.removePrefix("time_")) }
         edit.apply()
     }
-    fun settings() = Settings(prefs.getFloat("font", 20f).coerceIn(14f, 34f), prefs.getFloat("line", 1.8f).coerceIn(1.2f, 2.5f),
-        prefs.getInt("theme", 0).coerceIn(0, 7), prefs.getBoolean("serif", true), prefs.getBoolean("horizontal", false))
-    fun save(s: Settings) { prefs.edit().putFloat("font", s.size).putFloat("line", s.spacing).putInt("theme", s.theme)
-        .putBoolean("serif", s.serif).putBoolean("horizontal", s.horizontal).apply() }
-    /** Preserve the old record and only fill an absent stable chapter key. */
-    fun migrateChapter(previous: PlaybackItem, current: PlaybackItem) {
-        if (previous.sourceId != current.sourceId || previous.vodId != current.vodId ||
-            !ReadingChapterIdentity.same(current.sourceKind, current.vodId, previous.episodeToken, current.episodeToken)) return
-        val stable = ReadingChapterIdentity.stableHash(current)?.let { "p_$it" } ?: return
-        if (prefs.contains(stable)) return
-        val old = "p_" + ReadingChapterIdentity.legacyHash(previous)
-        if (prefs.contains(old)) prefs.edit().putString(stable, prefs.getString(old, "0,0"))
-            .putLong("time_$stable", System.currentTimeMillis()).apply()
+    fun settings() = ReaderUpgradeRules.clamp(Settings(prefs.getFloat("font", 20f), prefs.getFloat("line", 1.8f),
+        prefs.getInt("theme", 0), prefs.getBoolean("serif", true), prefs.getBoolean("horizontal", false),
+        paragraphSpacing = prefs.getFloat("para", 0.5f), letterSpacing = prefs.getFloat("letter", 0.07f),
+        fontWeight = prefs.getInt("weight", 415), indent = prefs.getFloat("indent", 2f),
+        marginDp = prefs.getFloat("margin", 0f),
+        pageMode = prefs.getString("page_mode", ReaderPageMode.SLIDE.name) ?: ReaderPageMode.SLIDE.name,
+        pageSpeed = prefs.getString("page_speed", ReaderPageSpeed.STANDARD.name) ?: ReaderPageSpeed.STANDARD.name,
+        sharedLayout = prefs.getBoolean("shared_layout", true), infoVisible = prefs.getBoolean("info_visible", true)))
+    fun save(s: Settings) { val v = ReaderUpgradeRules.clamp(s); prefs.edit().putFloat("font", v.size).putFloat("line", v.spacing).putInt("theme", v.theme)
+        .putBoolean("serif", v.serif).putBoolean("horizontal", v.horizontal)
+        .putFloat("para", v.paragraphSpacing).putFloat("letter", v.letterSpacing).putInt("weight", v.fontWeight)
+        .putFloat("indent", v.indent).putFloat("margin", v.marginDp)
+        .putString("page_mode", v.pageMode).putString("page_speed", v.pageSpeed)
+        .putBoolean("shared_layout", v.sharedLayout).putBoolean("info_visible", v.infoVisible).apply() }
+
+    /** 共用布局开=全局设置；关=按书独立存一份（首次以全局为底）。 */
+    fun settingsFor(item: PlaybackItem): Settings {
+        val global = settings()
+        if (global.sharedLayout) return global
+        return ReaderUpgradeRules.decode(prefs.getString(bookKey(item), null), global)
+    }
+    fun saveFor(item: PlaybackItem, s: Settings) {
+        // 共用布局开关本身始终写全局，保证下次打开口径一致。
+        prefs.edit().putBoolean("shared_layout", s.sharedLayout).apply()
+        if (s.sharedLayout) save(s) else prefs.edit().putString(bookKey(item), ReaderUpgradeRules.encode(s)).apply()
+    }
+    private fun bookKey(item: PlaybackItem): String {
+        val raw = item.sourceId + "\u0000" + item.vodId
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return "book_layout_" + digest.joinToString("") { "%02x".format(it.toInt() and 255) }.take(32)
+    }
+    /** Copy the whole page/index and pixel pair before the reader can save its initial position. */
+    internal fun migrateChapter(plan: ReadingResumeRules.Migration) {
+        val key = ReadingResumeRules.missingKeys(plan, listOf("p_"), prefs::contains).singleOrNull() ?: return
+        val position = prefs.getString(key.from, null) ?: return
+        prefs.edit().putString(key.to, position).putLong("time_${key.to}", System.currentTimeMillis()).apply()
     }
     private fun key(item: PlaybackItem): String = "p_" + ReadingChapterIdentity.storageHash(item)
 }

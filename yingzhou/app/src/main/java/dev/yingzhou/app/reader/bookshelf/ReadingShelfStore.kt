@@ -6,6 +6,7 @@ import dev.yingzhou.app.data.ContentKind
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.reader.ReaderProtocol
+import dev.yingzhou.app.reader.ReadingResumeRules
 import dev.yingzhou.app.ui.player.RecommendationSnapshot
 import dev.yingzhou.app.ui.player.SourceSearchResult
 import kotlinx.coroutines.*
@@ -55,15 +56,17 @@ class ReadingShelfStore internal constructor(
     }
 
     suspend fun recordReading(item: PlaybackItem, sourceName: String = "") {
-        // Even ignored calls wait for loading; only resolved TEXT ever enters this shelf.
+        // Check membership inside the same transaction as the update, including after a removal.
         change { before ->
-            if (ReaderProtocol.kind(item) != ContentKind.TEXT) return@change before to Unit
+            val kind = ReaderProtocol.kind(item)
+            if (kind == ContentKind.VIDEO) return@change before to Unit
+            val key = ReadingShelfRules.key(item.sourceId, item.vodId)
+            val old = before.books.firstOrNull { it.key == key }
+            if (!ReadingResumeRules.shouldRecordShelfProgress(kind, old != null)) return@change before to Unit
             require(item.groupIndex >= 0 && item.episodeIndex >= 0) { "章节位置无效" }
             require(item.episodeToken.isNotBlank()) { "章节标识为空" }
             require(item.vod.vodId.isBlank() || item.vod.vodId == item.vodId) { "书籍标识不一致" }
             val origin = RecommendationSnapshot.from(item)
-            val key = ReadingShelfRules.key(item.sourceId, item.vodId)
-            val old = before.books.firstOrNull { it.key == key }
             checkCapacity(before, old)
             val now = stamp(old)
             val metadata = item.vod.copy(vodId = item.vodId,

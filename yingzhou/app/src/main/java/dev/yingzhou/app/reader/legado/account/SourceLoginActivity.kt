@@ -30,8 +30,10 @@ class SourceLoginActivity : Activity() {
         const val EXTRA_URL = "url"
         const val EXTRA_SUCCESS = "success"
         const val EXTRA_HAS_COOKIES = "hasCookies"
-        fun intent(context: Context, sourceId: String, url: String): Intent =
-            Intent(context, SourceLoginActivity::class.java).putExtra(EXTRA_SOURCE_ID, sourceId).putExtra(EXTRA_URL, url)
+        const val EXTRA_EVAL_JS = "evalJs"
+        fun intent(context: Context, sourceId: String, url: String, evalJs: String = ""): Intent =
+            Intent(context, SourceLoginActivity::class.java).putExtra(EXTRA_SOURCE_ID, sourceId)
+                .putExtra(EXTRA_URL, url).putExtra(EXTRA_EVAL_JS, evalJs.take(100_000))
     }
     private lateinit var sourceId: String
     private lateinit var status: TextView
@@ -45,6 +47,8 @@ class SourceLoginActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private var busy = false
+    private var evalJs = ""
+    private var evalDone = false
     private var ownsProcess = false
     private var leaving = false
 
@@ -52,6 +56,7 @@ class SourceLoginActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sourceId = intent.getStringExtra(EXTRA_SOURCE_ID).orEmpty()
+        evalJs = intent.getStringExtra(EXTRA_EVAL_JS).orEmpty().take(100_000)
         setResult(RESULT_CANCELED, result(false))
         val url = intent.getStringExtra(EXTRA_URL).orEmpty().toHttpUrlOrNull()
         if (sourceId.isBlank() || sourceId.length > 4096 || url == null || url.username.isNotEmpty() || url.password.isNotEmpty()) {
@@ -121,6 +126,7 @@ class SourceLoginActivity : Activity() {
                         if (busy || leaving || url == null || !allowed(url) || !load.finish(url)) return
                         visit(url)
                         complete.isEnabled = true
+                        if (evalJs.isNotBlank() && !evalDone) { evalDone = true; runEvalSync() }
                         val page = url.toHttpUrlOrNull() ?: return
                         status.text = "${page.scheme}://${page.host}:${page.port} · 确认域名，登录后点完成并保存。保存后仍需验证。"
                     }
@@ -176,17 +182,99 @@ class SourceLoginActivity : Activity() {
         } catch (_: Exception) { status.text = "本源会话准备失败，请取消后重试。" }
     }
     private fun result(success: Boolean) = Intent().putExtra(EXTRA_SOURCE_ID, sourceId).putExtra(EXTRA_SUCCESS, success)
+    /** Archive-style login bridge: many sources keep the session in localStorage
+     *  (access_token/refresh_token), not cookies. Capture it in this same-origin
+     *  WebView and store it source-scoped; only a success flag leaves the process. */
+    private fun captureTokens(done: (Boolean) -> Unit) {
+        val view = web
+        if (view == null) { done(false); return }
+        val script = "(function(){try{var o={};['access_token','refresh_token','token','auth_token','accessToken','refreshToken'].forEach(function(k){var v=localStorage.getItem(k);if(v)o[k]=v;});return JSON.stringify(o);}catch(e){return '{}';}})()"
+        view.evaluateJavascript(script) { raw ->
+            var saved = false
+            try {
+                val text = org.json.JSONTokener(raw ?: "\"{}""").nextValue() as? String ?: "{}"
+                val tokens = org.json.JSONObject(text)
+                val access = listOf("access_token", "accessToken", "token", "auth_token")
+                    .firstNotNullOfOrNull { tokens.optString(it).takeIf { v -> v.isNotBlank() } }
+                if (access != null && '\n' !in access && '\r' !in access) {
+                    val info = org.json.JSONObject().put("access_token", access)
+                    listOf("refresh_token", "refreshToken").firstNotNullOfOrNull {
+                        tokens.optString(it).takeIf { v -> v.isNotBlank() }
+                    }?.let { info.put("refresh_token", it) }
+                    worker.execute {
+                        runCatching {
+                            ReadingAccountStore.register(sourceId, web?.url.orEmpty())
+                            ReadingAccountStore.putLoginInfo(sourceId, info.toString())
+                            ReadingAccountStore.putLoginHeader(sourceId,
+                                org.json.JSONObject().put("Authorization", "Bearer $access").toString())
+                        }
+                        handler.post { done(true) }
+                    }
+                    saved = true
+                }
+            } catch (_: Exception) { }
+            if (!saved) done(false)
+        }
+    }
+    private fun runEvalSync() {
+        // java.webView(html,url,js): evaluate the source script on the same origin;
+        // its return value (or the localStorage token) becomes the login state.
+        val view = web ?: return
+        status.text = "正在同步登录态…"
+        view.evaluateJavascript(evalJs) { raw ->
+            var ok = false
+            try {
+                val text = org.json.JSONTokener(raw ?: "null").nextValue() as? String
+                val tokens = text?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                val access = tokens?.optString("access_token")?.takeIf { it.isNotBlank() }
+                if (access != null && tokens != null) {
+                    ok = true
+                    worker.execute {
+                        runCatching {
+                            ReadingAccountStore.register(sourceId, web?.url.orEmpty())
+                            ReadingAccountStore.putLoginInfo(sourceId, tokens.toString())
+                            ReadingAccountStore.putLoginHeader(sourceId,
+                                org.json.JSONObject().put("Authorization", "Bearer $access").toString())
+                        }
+                        handler.post {
+                            if (!leaving && !isFinishing) {
+                                leaving = true
+                                setResult(RESULT_OK, result(true).putExtra(EXTRA_HAS_COOKIES, true))
+                                cleanup()
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) { }
+            if (!ok) captureTokens { captured ->
+                if (captured && !leaving && !isFinishing) {
+                    leaving = true
+                    setResult(RESULT_OK, result(true).putExtra(EXTRA_HAS_COOKIES, true))
+                    cleanup()
+                } else if (!leaving) status.text = "尚未读取到登录态：请先在本页完成登录，再点完成并保存。"
+            }
+        }
+    }
     private fun save() {
         if (busy || leaving || !complete.isEnabled) return
         busy = true; complete.isEnabled = false
         status.text = "正在保存本源会话…"
+        captureTokens { tokenSaved -> saveCookies(tokenSaved) }
+    }
+    private fun saveCookies(tokenSaved: Boolean) {
         try {
             jar!!.flush()
             web?.url?.let(::visit)
             val snapshots = cookieTargets.snapshot().associateWith { jar!!.getCookie(it).orEmpty() }
             if (snapshots.values.all { it.isBlank() }) {
+                if (tokenSaved) {
+                    leaving = true
+                    setResult(RESULT_OK, result(true).putExtra(EXTRA_HAS_COOKIES, true))
+                    cleanup()
+                    return
+                }
                 busy = false; complete.isEnabled = true
-                status.text = "尚未读取到登录 Cookie。请确认已在官方页面登录后再保存；取消会保留原账号。"
+                status.text = "尚未读取到登录 Cookie 或登录态。请确认已在官方页面登录后再保存；取消会保留原账号。"
                 return
             }
             worker.execute {

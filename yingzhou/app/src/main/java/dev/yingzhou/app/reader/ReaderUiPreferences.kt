@@ -4,8 +4,14 @@ import android.content.Context
 import dev.yingzhou.app.player.PlaybackItem
 
 /** Reader UI state only. No resolved URLs, original tokens or source payloads are persisted. */
-class ReaderUiPreferences(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("reader_ui_v2", Context.MODE_PRIVATE)
+class ReaderUiPreferences internal constructor(
+    private val prefs: android.content.SharedPreferences,
+    private val legacy: android.content.SharedPreferences,
+) {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences("reader_ui_v2", Context.MODE_PRIVATE),
+        context.applicationContext.getSharedPreferences("reader_progress_v1", Context.MODE_PRIVATE),
+    )
     var useAppWallpaper: Boolean
         get() = prefs.getBoolean("use_app_wallpaper", true)
         set(value) { prefs.edit().putBoolean("use_app_wallpaper", value).apply() }
@@ -13,8 +19,32 @@ class ReaderUiPreferences(context: Context) {
         get() = prefs.getBoolean("text_paged", true)
         set(value) { prefs.edit().putBoolean("text_paged", value).apply() }
 
+    /** Archive-style reading mode: fast / paragraph-comment / co-read. Source support varies. */
+    var readingMode: ReadingMode
+        get() = ReadingMode.from(prefs.getString("reading_mode", null))
+        set(value) { prefs.edit().putString("reading_mode", value.name).apply() }
+
+    /** Left discovery filter rail visibility; null means follow the Archive default. */
+    var discoveryRail: Boolean?
+        get() = if (prefs.contains("discovery_rail")) prefs.getBoolean("discovery_rail", true) else null
+        set(value) {
+            val edit = prefs.edit()
+            if (value == null) edit.remove("discovery_rail") else edit.putBoolean("discovery_rail", value)
+            edit.apply()
+        }
+
+    var searchHistory: List<String>
+        get() = parseSearchHistory(prefs.getString("search_history", null))
+        set(value) { prefs.edit().putString("search_history",
+            value.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(20)
+                .joinToString("\n")).apply() }
+
+    fun recordSearch(keyword: String) {
+        val text = keyword.trim().take(80)
+        if (text.isNotEmpty()) searchHistory = listOf(text) + searchHistory.filter { it != text }
+    }
+
     // A previous explicit theme (including blue-white) wins over the new paper default.
-    private val legacy = context.applicationContext.getSharedPreferences("reader_progress_v1", Context.MODE_PRIVATE)
     fun initialSettings(store: ReaderProgressStore): ReaderProgressStore.Settings = store.settings().let {
         if (legacy.contains("theme")) it else it.copy(theme = 3)
     }
@@ -39,15 +69,15 @@ class ReaderUiPreferences(context: Context) {
         }
         return if (prefs.contains(stable)) prefs.getInt(stable, 0) else null
     }
-    /** Called while the old shelf snapshot still contains the original token, indexes and extend. */
-    fun migrateChapter(previous: PlaybackItem, current: PlaybackItem) {
-        if (previous.sourceId != current.sourceId || previous.vodId != current.vodId ||
-            !ReadingChapterIdentity.same(current.sourceKind, current.vodId, previous.episodeToken, current.episodeToken)) return
-        val stable = ReadingChapterIdentity.stableHash(current)?.let { "text_$it" } ?: return
-        if (prefs.contains(stable)) return
-        val old = "text_" + ReadingChapterIdentity.legacyHash(previous)
-        if (prefs.contains(old)) prefs.edit().putInt(stable, prefs.getInt(old, 0))
-            .putLong("time_$stable", System.currentTimeMillis()).apply()
+    /** Plain text and DOM anchors have independent destinations. An existing zero is intentional. */
+    internal fun migrateChapter(plan: ReadingResumeRules.Migration) {
+        val keys = ReadingResumeRules.missingKeys(plan, listOf("text_", "rich_"), prefs::contains)
+        if (keys.isEmpty()) return
+        val edit = prefs.edit()
+        for (key in keys) {
+            edit.putInt(key.to, prefs.getInt(key.from, 0)).putLong("time_${key.to}", System.currentTimeMillis())
+        }
+        edit.apply()
     }
     fun saveTextOffset(item: PlaybackItem, offset: Int) {
         val key = key(item)
@@ -59,6 +89,10 @@ class ReaderUiPreferences(context: Context) {
     /** Rich DOM UTF-16 anchors have their own namespace; never migrate/write plain-text offsets. */
     fun richOffset(item: PlaybackItem): Int? {
         val key = "rich_" + ReadingChapterIdentity.storageHash(item)
+        val old = "rich_" + ReadingChapterIdentity.legacyHash(item)
+        if (!prefs.contains(key) && prefs.contains(old)) {
+            prefs.edit().putInt(key, prefs.getInt(old, 0)).putLong("time_$key", System.currentTimeMillis()).apply()
+        }
         return if (prefs.contains(key)) prefs.getInt(key, 0).coerceAtLeast(0) else null
     }
     fun saveRichOffset(item: PlaybackItem, offset: Int) {
@@ -70,3 +104,16 @@ class ReaderUiPreferences(context: Context) {
     }
     private fun key(item: PlaybackItem): String = "text_" + ReadingChapterIdentity.storageHash(item)
 }
+
+/** 我的阅读空间里的阅读模式；段评/共读是否可用取决于书源是否提供对应数据。 */
+enum class ReadingMode(val label: String, val hint: String) {
+    FAST("快读", "只看正文，翻页最轻"),
+    COMMENT("段评互动", "正文旁显示段落评论（书源支持时）"),
+    COREAD("神评共读", "与他人共读与神评（书源支持时）");
+    companion object {
+        fun from(raw: String?): ReadingMode = entries.firstOrNull { it.name == raw } ?: FAST
+    }
+}
+
+internal fun parseSearchHistory(raw: String?): List<String> =
+    raw.orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(20)

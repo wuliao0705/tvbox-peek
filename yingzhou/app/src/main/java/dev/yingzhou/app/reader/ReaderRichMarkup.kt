@@ -118,10 +118,75 @@ internal object ReaderRichMarkup {
                 if (!element.hasAttr("title")) element.attr("title", "查看书源评论")
             }
         }
+        pruneEmptyBlocks(body)
         fun textSize(element: Element): Int = element.childNodes().sumOf {
             when (it) { is TextNode -> it.wholeText.length; is Element -> textSize(it); else -> 0 }
         }
         return ReaderRichDocument(body.html(), scripts.toMap(), images.toMap(), textSize(body))
+    }
+
+    private val emptyBlockTags = setOf("p", "div", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6",
+        "figcaption", "figure", "dt", "dd", "center", "pre", "ul", "ol", "dl")
+    private val visibleKeepTags = setOf("img", "table", "hr", "svg", "button")
+
+    private fun hasVisibleContent(element: Element): Boolean {
+        if (element.hasAttr("data-yz-action")) return true
+        val text = StringBuilder()
+        fun walk(node: Element) {
+            for (child in node.childNodes()) when (child) {
+                is TextNode -> text.append(child.wholeText)
+                is Element -> walk(child)
+                else -> Unit
+            }
+        }
+        walk(element)
+        if (TextPagination.hasVisibleText(text.toString())) return true
+        return element.getAllElements().any {
+            it !== element && (it.normalName() in visibleKeepTags || it.hasAttr("data-yz-action"))
+        }
+    }
+
+    /**
+     * Empty blocks (<p><br></p>, whitespace-only divs, ...) still take a line plus
+     * margins in the paged WebView, so a run of them becomes blank pages. Drop
+     * leading/trailing runs entirely and keep at most one consecutive empty block
+     * between real content as paragraph spacing. Blocks carrying an image, table,
+     * rule or a mapped action are content, never pruned. Runs bottom-up so nested
+     * wrappers collapse once their children are gone. Whitespace text nodes are
+     * left alone to keep rich-offset drift as small as the deletion allows.
+     */
+    private fun pruneEmptyBlocks(body: Element) {
+        for (parent in body.getAllElements().asReversed()) {
+            if (parent.parent() == null && parent !== body) continue
+            val children = parent.childNodes().toList()
+            if (children.none { it is Element }) continue
+            fun emptyBlock(node: org.jsoup.nodes.Node): Boolean =
+                node is Element && node.normalName() in emptyBlockTags && !hasVisibleContent(node)
+            fun spacer(node: org.jsoup.nodes.Node): Boolean = when (node) {
+                is Element -> node.normalName() == "br" || emptyBlock(node)
+                is TextNode -> !TextPagination.hasVisibleText(node.wholeText)
+                else -> true
+            }
+            var index = 0
+            while (index < children.size) {
+                if (!spacer(children[index])) { index++; continue }
+                var end = index
+                while (end < children.size && spacer(children[end])) end++
+                val run = children.subList(index, end)
+                val empties = run.filter { emptyBlock(it) }
+                val breaks = run.filter { it is Element && it.normalName() == "br" }
+                if (empties.isNotEmpty() || breaks.isNotEmpty()) {
+                    val interior = index > 0 && end < children.size
+                    // Interior runs keep one spacer (empty block preferred); edge runs keep none.
+                    val keep = if (interior) empties.firstOrNull() ?: breaks.first() else null
+                    for (node in run) {
+                        if (node === keep) continue
+                        if (node is Element && (emptyBlock(node) || node.normalName() == "br")) node.remove()
+                    }
+                }
+                index = end
+            }
+        }
     }
 
     /** JSON suffix belongs to the source image protocol; never send it to the image decoder. */

@@ -1,0 +1,259 @@
+package dev.yingzhou.app.recommendation
+
+import dev.yingzhou.app.data.Vod
+import java.util.Locale
+
+/**
+ * 影视详情补齐层（豆瓣样式详情页的数据面）。
+ *
+ * 数据优先级：站点 vod 数据优先展示，豆瓣公开接口按「标题 + 年份 + 季」严格匹配后
+ * 补评分 / 演员 / 剧照 / 短评 / 预告，TMDB（用户配置 token 时）补 backdrop / 预告。
+ * 匹配不到或网络失败时只剩站点数据，绝不编造评分、评论或图片。
+ * 本文件只含纯模型与纯函数，可在 JVM 单测中直接验证合并与匹配逻辑。
+ */
+
+data class RatingInfo(
+    /** 来源标注，如「豆瓣」「TMDB」「站点」。 */
+    val source: String,
+    /** 10 分制分数；<=0 表示无有效分数。 */
+    val score: Double,
+    /** 评分人数；0 表示未知。 */
+    val count: Int = 0,
+)
+
+data class CastMember(val name: String, val role: String = "", val photo: String = "")
+
+data class StillImage(val thumb: String, val full: String, val caption: String = "")
+
+data class TrailerInfo(
+    val title: String,
+    val cover: String = "",
+    /** 可直接打开的地址：豆瓣为 mp4 直链，TMDB 为 YouTube 观看页。 */
+    val url: String,
+    val runtime: String = "",
+    val source: String = "",
+)
+
+data class CommentInfo(
+    val author: String,
+    val avatar: String = "",
+    /** 0..5 星；0 表示该短评未打分。 */
+    val stars: Int = 0,
+    val text: String,
+    val time: String = "",
+    val votes: Int = 0,
+)
+
+/** 豆瓣 / TMDB 任一外部来源解析出的详情片段；字段为空表示该来源没有此项。 */
+data class ExternalDetail(
+    val source: String,
+    val title: String = "",
+    val originalTitle: String = "",
+    val year: String = "",
+    val poster: String = "",
+    val backdrop: String = "",
+    val overview: String = "",
+    val genres: List<String> = emptyList(),
+    val countries: List<String> = emptyList(),
+    val duration: String = "",
+    val directors: List<String> = emptyList(),
+    val cast: List<CastMember> = emptyList(),
+    val rating: RatingInfo? = null,
+    val stills: List<StillImage> = emptyList(),
+    val trailers: List<TrailerInfo> = emptyList(),
+    val comments: List<CommentInfo> = emptyList(),
+    val related: List<DiscoverTitle> = emptyList(),
+)
+
+/** 合并后的详情展示模型。所有列表为空即隐藏对应分区。 */
+data class EnrichedTitleDetail(
+    val backdrop: String = "",
+    val poster: String = "",
+    val year: String = "",
+    val area: String = "",
+    val genres: List<String> = emptyList(),
+    val duration: String = "",
+    val directors: List<String> = emptyList(),
+    val cast: List<CastMember> = emptyList(),
+    val overview: String = "",
+    val ratings: List<RatingInfo> = emptyList(),
+    val stills: List<StillImage> = emptyList(),
+    val trailers: List<TrailerInfo> = emptyList(),
+    val comments: List<CommentInfo> = emptyList(),
+    val related: List<DiscoverTitle> = emptyList(),
+    /** 实际命中的外部来源，如 ["豆瓣", "TMDB"]；空表示只有站点数据。 */
+    val matchedSources: List<String> = emptyList(),
+)
+
+/** 豆瓣搜索候选（search/movie 同时返回电影与剧集，target_type 区分）。 */
+data class DoubanCandidate(
+    val id: String,
+    val type: String, // movie / tv
+    val title: String,
+    val year: String = "",
+)
+
+object TitleDetailRules {
+
+    private val seasonPattern = Regex("""第\s*([0-9一二三四五六七八九十]+)\s*季""")
+    private val seasonEnPattern = Regex("""(?i)\bseason\s*(\d+)\b|\bs(\d{1,2})(?:e\d+)?\b""")
+    private val trailingNoise = Regex(
+        """(?i)[\s·・:：\-—_]*(\(?(19|20)\d{2}\)?|4k|1080p|720p|hd|bd|web-?dl|国语|粤语|中字|高清|完整版|未删减版?|导演剪辑版?)\s*$"""
+    )
+
+    private val chineseNumbers = mapOf(
+        '一' to 1, '二' to 2, '三' to 3, '四' to 4, '五' to 5,
+        '六' to 6, '七' to 7, '八' to 8, '九' to 9, '十' to 10,
+    )
+
+    /** 归一化标题用于精确匹配：小写、去空白与标点、统一全角。 */
+    fun normalizeTitle(raw: String): String = raw
+        .lowercase(Locale.ROOT)
+        .map { ch -> if (ch in '！'..'～') (ch.code - 0xFEE0).toChar() else ch }
+        .filter { it.isLetterOrDigit() }
+        .joinToString("")
+
+    /** 从标题提取季号；无季信息返回 null。 */
+    fun seasonOf(title: String): Int? {
+        seasonPattern.find(title)?.groupValues?.get(1)?.let { value ->
+            value.toIntOrNull()?.let { return it }
+            if (value.length == 1) chineseNumbers[value[0]]?.let { return it }
+            if (value.startsWith("十")) return 10 + (value.getOrNull(1)?.let { chineseNumbers[it] } ?: 0)
+            if (value.endsWith("十")) return (chineseNumbers[value[0]] ?: 1) * 10
+        }
+        seasonEnPattern.find(title)?.let { match ->
+            (match.groupValues[1].ifBlank { match.groupValues[2] }).toIntOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    /** 去掉季后缀与画质/年份等站点噪声，得到可搜索、可比较的主标题。 */
+    fun baseTitle(raw: String): String {
+        var title = raw.trim()
+        title = seasonPattern.replace(title, " ")
+        title = seasonEnPattern.replace(title, " ")
+        repeat(3) { title = trailingNoise.replace(title.trim(), "").trim() }
+        return title.trim(' ', '·', '・', ':', '：', '-', '—', '_')
+    }
+
+    /** 站点年份可能是「2024」「2024-2025」「2024年」；取首个四位年份。 */
+    fun yearOf(raw: String): Int? = Regex("""(19|20)\d{2}""").find(raw)?.value?.toIntOrNull()
+
+    /**
+     * 在豆瓣候选中挑唯一可信匹配；不确定就返回 null（只显示站点数据）。
+     * 规则：主标题归一化后必须完全相等；季号双方都有时必须一致，站点无季号时
+     * 优先无季号/第一季候选；年份双方都有时相差超过 1 年淘汰（首播与站点标注常差 1 年）。
+     */
+    fun pickDoubanMatch(
+        candidates: List<DoubanCandidate>,
+        siteTitle: String,
+        siteYear: String,
+        preferTv: Boolean? = null,
+    ): DoubanCandidate? {
+        val base = normalizeTitle(baseTitle(siteTitle))
+        if (base.isBlank()) return null
+        val siteSeason = seasonOf(siteTitle)
+        val siteYearInt = yearOf(siteYear)
+        val scored = candidates.mapNotNull { candidate ->
+            if (normalizeTitle(baseTitle(candidate.title)) != base) return@mapNotNull null
+            val candidateSeason = seasonOf(candidate.title)
+            if (siteSeason != null && candidateSeason != null && siteSeason != candidateSeason) {
+                return@mapNotNull null
+            }
+            // 站点写了第 N 季而候选无季号：只有 N==1 时才可能指同一条目。
+            if (siteSeason != null && siteSeason > 1 && candidateSeason == null) return@mapNotNull null
+            val candidateYear = yearOf(candidate.year)
+            if (siteYearInt != null && candidateYear != null &&
+                kotlin.math.abs(siteYearInt - candidateYear) > 1
+            ) return@mapNotNull null
+            var score = 0
+            if (siteYearInt != null && candidateYear == siteYearInt) score += 4
+            if (siteSeason != null && candidateSeason == siteSeason) score += 4
+            if (siteSeason == null && (candidateSeason == null || candidateSeason == 1)) score += 2
+            if (preferTv != null && (candidate.type == "tv") == preferTv) score += 1
+            candidate to score
+        }
+        if (scored.isEmpty()) return null
+        val best = scored.maxOf { it.second }
+        val winners = scored.filter { it.second == best }.map { it.first }
+        // 同分多条且指向不同条目时不猜，宁可只显示站点数据。
+        return winners.distinctBy { it.id }.singleOrNull()
+    }
+
+    /** 站点 typeName 推断剧集/电影倾向；判断不出返回 null（不参与加权）。 */
+    fun preferTv(typeName: String, remarks: String = ""): Boolean? {
+        val text = typeName + remarks
+        return when {
+            listOf("电影", "影片").any { it in text } -> false
+            listOf("剧", "综艺", "动漫", "动画", "番").any { it in text } -> true
+            else -> null
+        }
+    }
+
+    /** 站点演员/导演串拆名：兼容 / 、 , ， | 与空格分隔，去重保序。 */
+    fun splitNames(raw: String): List<String> = raw
+        .split('/', '、', ',', '，', '|', '·')
+        .map { it.trim() }
+        .filter { it.isNotBlank() && it != "未知" && it != "暂无" }
+        .distinct()
+
+    /** 解析站点分数字符串；0、空、非数字、越界都视为无分。 */
+    fun parseScore(raw: String): Double? {
+        val value = raw.trim().toDoubleOrNull() ?: return null
+        return value.takeIf { it > 0.0 && it <= 10.0 }
+    }
+
+    /**
+     * 合并站点 vod 与外部详情（豆瓣优先于 TMDB 补文字资料，backdrop 优先 TMDB 真大图）。
+     * 站点已有字段不被外部覆盖（海报、年份、地区、简介、演员、导演以站点为准），
+     * 外部只补空缺与站点没有的分区（评分人数、剧照、预告、短评、演员头像/角色）。
+     */
+    fun merge(vod: Vod, douban: ExternalDetail?, tmdb: ExternalDetail?): EnrichedTitleDetail {
+        val externals = listOfNotNull(douban, tmdb)
+        val siteCast = splitNames(vod.vodActor).map { CastMember(it) }
+        val externalCast = externals.firstOrNull { it.cast.isNotEmpty() }?.cast.orEmpty()
+        // 站点演员名单与外部同名时借用其头像/角色；外部有完整演员表时直接用外部表。
+        val cast = when {
+            externalCast.isNotEmpty() -> externalCast
+            siteCast.isNotEmpty() -> siteCast
+            else -> emptyList()
+        }
+        val ratings = buildList {
+            douban?.rating?.let { add(it) }
+            tmdb?.rating?.let { add(it) }
+            if (isEmpty()) {
+                parseScore(vod.vodDoubanScore)?.let { add(RatingInfo("豆瓣", it)) }
+                    ?: parseScore(vod.vodScore)?.let { add(RatingInfo("站点", it)) }
+            }
+        }
+        return EnrichedTitleDetail(
+            backdrop = tmdb?.backdrop?.takeIf { it.isNotBlank() }
+                ?: vod.vodBackdrop.takeIf { it.isNotBlank() }
+                ?: douban?.backdrop.orEmpty(),
+            poster = vod.vodPic.ifBlank { externals.firstOrNull { it.poster.isNotBlank() }?.poster.orEmpty() },
+            year = vod.vodYear.ifBlank { externals.firstOrNull { it.year.isNotBlank() }?.year.orEmpty() },
+            area = vod.vodArea.ifBlank {
+                externals.firstOrNull { it.countries.isNotEmpty() }?.countries?.joinToString(" / ").orEmpty()
+            },
+            genres = splitNames(vod.vodClass).ifEmpty {
+                externals.firstOrNull { it.genres.isNotEmpty() }?.genres.orEmpty()
+            },
+            duration = vod.vodDuration.ifBlank {
+                externals.firstOrNull { it.duration.isNotBlank() }?.duration.orEmpty()
+            },
+            directors = splitNames(vod.vodDirector).ifEmpty {
+                externals.firstOrNull { it.directors.isNotEmpty() }?.directors.orEmpty()
+            },
+            cast = cast,
+            overview = vod.vodContent.ifBlank {
+                externals.firstOrNull { it.overview.isNotBlank() }?.overview.orEmpty()
+            },
+            ratings = ratings,
+            stills = externals.firstOrNull { it.stills.isNotEmpty() }?.stills.orEmpty(),
+            trailers = externals.flatMap { it.trailers }.distinctBy { it.url },
+            comments = douban?.comments.orEmpty(),
+            related = tmdb?.related.orEmpty(),
+            matchedSources = externals.map { it.source },
+        )
+    }
+}

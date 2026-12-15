@@ -17,7 +17,7 @@ public final class RuntimeHttp {
         public final Set<String> stopUrls;
         public Request(String u,String m,String b,String c,Map<String,String> h,int t,Set<String> stops) {
             url=checkedUrl(u); method=m; body=b; charset=c; headers=Collections.unmodifiableMap(new LinkedHashMap<>(h));
-            timeoutMillis=Math.max(100,Math.min(12000,t)); stopUrls=stops;
+            timeoutMillis=Math.max(100,Math.min(30000,t)); stopUrls=stops;
         }
     }
     public static final class Response {
@@ -82,6 +82,32 @@ public final class RuntimeHttp {
             if(k.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")&&!v.contains("\r")&&!v.contains("\n")&&!k.equalsIgnoreCase("Host")&&!k.equalsIgnoreCase("Content-Length")&&!k.equalsIgnoreCase("Connection")) h.put(k,v);
         } return h;
     }
+    /** Some CDNs gzip even when the client did not ask; decode instead of feeding
+     *  compressed bytes to rule parsing (a real-device empty-list cause). */
+    public static byte[] decodeBody(byte[] raw,String encoding) throws IOException {
+        if(raw==null||raw.length==0||encoding==null) return raw==null?new byte[0]:raw;
+        String enc=encoding.toLowerCase(Locale.ROOT);
+        InputStream in=null;
+        if(enc.contains("gzip")||(raw.length>2&&(raw[0]&255)==0x1f&&(raw[1]&255)==0x8b))
+            in=new java.util.zip.GZIPInputStream(new ByteArrayInputStream(raw));
+        else if(enc.contains("deflate"))
+            in=new java.util.zip.InflaterInputStream(new ByteArrayInputStream(raw));
+        if(in==null) return raw;
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(InputStream stream=in){byte[] buf=new byte[8192];int n;while((n=stream.read(buf))!=-1){if(out.size()+n>MAX_BODY)throw new IllegalArgumentException("响应正文过大");out.write(buf,0,n);}}
+        return out.toByteArray();
+    }
+    /** BOM wins over a missing/wrong declared charset. */
+    public static String decodeText(byte[] raw,String charset) {
+        if(raw.length>=3&&(raw[0]&255)==0xef&&(raw[1]&255)==0xbb&&(raw[2]&255)==0xbf)
+            return new String(raw,3,raw.length-3,Charset.forName("UTF-8"));
+        if(raw.length>=2&&(raw[0]&255)==0xff&&(raw[1]&255)==0xfe)
+            return new String(raw,2,raw.length-2,Charset.forName("UTF-16LE"));
+        if(raw.length>=2&&(raw[0]&255)==0xfe&&(raw[1]&255)==0xff)
+            return new String(raw,2,raw.length-2,Charset.forName("UTF-16BE"));
+        try{return new String(raw,Charset.forName(charset));}
+        catch(Exception e){return new String(raw,Charset.forName("UTF-8"));}
+    }
     public static final class Network implements Transport {
         public Response execute(Request r) throws Exception {
             String url=r.url; Map<String,String> headers=new LinkedHashMap<>(r.headers); String method=r.method,body=r.body;
@@ -108,8 +134,8 @@ public final class RuntimeHttp {
                     ByteArrayOutputStream out=new ByteArrayOutputStream(); InputStream stream=code>=400?c.getErrorStream():c.getInputStream();
                     if(stream!=null) try(InputStream in=stream) { byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1){ if(System.nanoTime()>deadline) throw new SocketTimeoutException(); if(out.size()+n>MAX_BODY) throw new IllegalArgumentException("响应正文过大");out.write(buf,0,n); } }
                     String cs=r.charset; String ct=c.getContentType(); if(ct!=null) { java.util.regex.Matcher m=java.util.regex.Pattern.compile("charset=([^;\\s]+)",2).matcher(ct); if(m.find()) cs=m.group(1).replace("\"",""); }
-                    byte[] raw=out.toByteArray();
-                    return new Response(url,code,raw,new String(raw,Charset.forName(cs)),hs);
+                    byte[] raw=decodeBody(out.toByteArray(),c.getContentEncoding());
+                    return new Response(url,code,raw,decodeText(raw,cs),hs);
                 } finally { c.disconnect(); }
             } throw new IllegalArgumentException("HTTP 请求失败");
         }

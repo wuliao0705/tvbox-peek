@@ -61,6 +61,13 @@ object BookRules {
         catch (e: Exception) { throw YingzhouException(runtimeMessage(e)) }
     }
     suspend fun chapter(sourceId: String, bookId: String, token: String, nextChapterToken: String = ""): PlayerData {
+        // Alice exclusive line: rendered site prose instead of the source content rule.
+        // open() returns non-null PlayerData or throws, so no Elvis fallback is needed.
+        if (sourceId == dev.yingzhou.app.reader.legado.account.AliceSite.SOURCE) {
+            val raw = definition(sourceId)
+            if (dev.yingzhou.app.reader.legado.account.AliceSite.available(JSONObject(raw)))
+                return dev.yingzhou.app.reader.legado.account.AliceSite.open(bookId, token)
+        }
         val data = TvBoxJson.player(call(sourceId, "content", token, bookId = bookId, nextChapterToken = nextChapterToken))
         return ReadingMediaTypes.validateChapter(data)
     }

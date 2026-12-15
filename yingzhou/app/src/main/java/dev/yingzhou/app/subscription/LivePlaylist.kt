@@ -54,12 +54,15 @@ internal class LivePlaylistCache(private val download: (SubscriptionSite) -> Sub
 
 private const val LIMIT = 60
 private const val DEFAULT_GROUP = "直播"
-private data class Channel(val name: String, val url: String, val group: String, val logo: String) {
+private data class Channel(val name: String, val url: String, val group: String, val logo: String,
+    val headers: Map<String, String> = emptyMap()) {
     fun vod(): Vod {
         // PlayUrlParser treats # and $$$ as separators. Keep the display title intact.
         val label = name.replace('#', '＃').replace('$', '＄')
         val link = url.replace("$$$", "%24%24%24")
-        return Vod(vodId = url, vodName = name, vodPic = logo, typeName = group,
+        // 频道 header 先存备注字段不丢失；播放走 LivePlaylist.player() 带上。
+        val remarks = headers.entries.joinToString("; ") { (key, value) -> "$key=$value" }
+        return Vod(vodId = url, vodName = name, vodPic = logo, vodRemarks = remarks, typeName = group,
             vodPlayFrom = DEFAULT_GROUP, vodPlayUrl = "$label\$$link")
     }
 }
@@ -69,6 +72,9 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
     private val classes = groups.keys.map { VodClass(it, it) }
     fun home() = HomeData(classes, byUrl.values.take(LIMIT).map { it.vod() })
     fun detail(id: String) = byUrl[id]?.vod()
+    /** 播放通路：站点 header 打底，频道自己的 UA/Referer 覆盖。 */
+    fun player(id: String, siteHeaders: Map<String, String>): PlayerData? =
+        byUrl[id]?.let { PlayerData(url = it.url, header = siteHeaders + it.headers) }
     fun category(group: String, page: Int) = groups[group].orEmpty().page(page)
     fun search(key: String, page: Int) = byUrl.values.filter { it.name.contains(key, true) }.page(page)
 
@@ -85,6 +91,7 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
             val out = linkedMapOf<String, Channel>()
             var group = DEFAULT_GROUP
             var info: Info? = null
+            var pendingHeaders = linkedMapOf<String, String>()
             var m3u = false
             val context = currentCoroutineContext()
             for ((index, raw) in text.lineSequence().withIndex()) {
@@ -101,10 +108,30 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                         val current = info ?: Info()
                         if (current.group.isBlank()) info = current.copy(group = line.substringAfter(':').trim())
                     }
-                    line.startsWith('#') -> continue // No options, headers, includes or scripts.
+                    line.startsWith("#EXTVLCOPT:", true) -> {
+                        // #EXTVLCOPT:http-user-agent=.. / http-referrer=..
+                        val option = line.substringAfter(':')
+                        val key = option.substringBefore('=').trim().lowercase()
+                        val value = option.substringAfter('=', "").trim()
+                        val header = when (key) {
+                            "http-user-agent" -> "User-Agent"
+                            "http-referrer", "http-referer" -> "Referer"
+                            else -> null
+                        }
+                        if (header != null && value.isNotBlank()) pendingHeaders[header] = value
+                    }
+                    line.startsWith("#EXTHTTP:", true) -> {
+                        // #EXTHTTP:{"User-Agent":"..","Referer":".."}
+                        SubscriptionParser.headers(
+                            runCatching { org.json.JSONObject(line.substringAfter(':').trim()) }.getOrNull()
+                        ).forEach { (key, value) -> pendingHeaders[canonicalHeader(key)] = value }
+                    }
+                    line.startsWith('#') -> continue // No includes or scripts.
                     else -> {
                         val pending = info
                         info = null // Even a malformed URL consumes its EXTINF.
+                        val vlcHeaders = pendingHeaders
+                        pendingHeaders = linkedMapOf()
                         val comma = line.indexOfAny(charArrayOf(',', '，'))
                         val txt = pending == null && comma >= 0 && !line.startsWith("http://", true) &&
                             !line.startsWith("https://", true) && !line.startsWith("//")
@@ -116,10 +143,14 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                         }
                         if (!txt && !m3u && !line.startsWith('/') && !line.startsWith('.') &&
                             !line.contains("://") && !line.endsWith(".m3u8", true)) continue
-                        val url = resolve(base, value) ?: continue
+                        // 管道参数：url|User-Agent=..|Referer=..
+                        val pipeHeaders = pipeHeaders(value)
+                        val url = resolve(base, value.substringBefore('|')) ?: continue
                         if (url in out) continue
+                        val headers = vlcHeaders + pending?.headers.orEmpty() + pipeHeaders
                         out[url] = Channel(title.ifBlank { "频道${out.size + 1}" }, url,
-                            pending?.group.orEmpty().ifBlank { group }, resolve(base, pending?.logo.orEmpty()).orEmpty())
+                            pending?.group.orEmpty().ifBlank { group },
+                            resolve(base, pending?.logo.orEmpty()).orEmpty(), headers)
                         if (out.size == 20_000) break
                     }
                 }
@@ -129,7 +160,45 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
     }
 }
 
-private data class Info(val name: String = "", val group: String = "", val logo: String = "")
+private data class Info(val name: String = "", val group: String = "", val logo: String = "",
+    val headers: Map<String, String> = emptyMap())
+
+internal fun canonicalHeader(key: String): String = when (key.trim().lowercase()) {
+    "user-agent", "ua" -> "User-Agent"
+    "referer", "referrer" -> "Referer"
+    "origin" -> "Origin"
+    "cookie" -> "Cookie"
+    else -> key.trim()
+}
+
+/** 解析 URL 管道参数 |Key=Value|Key=Value，值做百分号解码（+ 保持原样）。 */
+internal fun pipeHeaders(value: String): Map<String, String> {
+    val pipe = value.substringAfter('|', "")
+    if (pipe.isBlank()) return emptyMap()
+    val out = linkedMapOf<String, String>()
+    for (part in pipe.split('|')) {
+        val key = part.substringBefore('=', "").trim()
+        val raw = part.substringAfter('=', "").trim()
+        if (key.isEmpty() || raw.isEmpty()) continue
+        if (!key.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+"))) continue
+        out[canonicalHeader(key)] = percentDecode(raw)
+    }
+    return out
+}
+
+private fun percentDecode(value: String): String {
+    if ('%' !in value) return value
+    val bytes = java.io.ByteArrayOutputStream(value.length)
+    var i = 0
+    while (i < value.length) {
+        if (value[i] == '%' && i + 2 < value.length) {
+            val hex = value.substring(i + 1, i + 3).toIntOrNull(16)
+            if (hex != null) { bytes.write(hex); i += 3; continue }
+        }
+        bytes.write(value[i].toString().toByteArray(Charsets.UTF_8)); i++
+    }
+    return String(bytes.toByteArray(), Charsets.UTF_8)
+}
 
 // Consume whole attribute values so commas in quoted names or logos are not title delimiters.
 private val token = Regex("""\b([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))|,""")
@@ -137,6 +206,7 @@ private fun metadata(line: String): Info {
     var name = ""
     var group = ""
     var logo = ""
+    val headers = linkedMapOf<String, String>()
     for (match in token.findAll(line)) {
         if (match.value == ",") {
             name = line.substring(match.range.last + 1).trim().ifBlank { name }
@@ -147,14 +217,16 @@ private fun metadata(line: String): Info {
             "tvg-name" -> name = value
             "group-title" -> group = value
             "tvg-logo" -> logo = value
+            "http-user-agent", "user-agent" -> if (value.isNotBlank()) headers["User-Agent"] = value
+            "http-referrer", "http-referer", "referer" -> if (value.isNotBlank()) headers["Referer"] = value
         }
     }
-    return Info(name, group, logo)
+    return Info(name, group, logo, headers)
 }
 
 private fun resolve(base: HttpUrl?, value: String): String? {
-    // Fragments are not part of the HTTP request. Never apply inline player/header options.
-    val path = value.substringBefore('#').substringBefore('|').trim()
+    // Fragments are not part of the HTTP request. Pipe headers are parsed by the caller.
+    val path = SubscriptionUrls.encodeLoose(value.substringBefore('#').substringBefore('|').trim())
     if (path.isEmpty() || path.any { it.isISOControl() || it == '\\' }) return null
     val url = when {
         path.startsWith("http://", true) || path.startsWith("https://", true) -> path.toHttpUrlOrNull()

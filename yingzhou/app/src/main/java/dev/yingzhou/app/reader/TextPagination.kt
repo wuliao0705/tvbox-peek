@@ -4,6 +4,30 @@ package dev.yingzhou.app.reader
 data class TextPage(val start: Int, val end: Int)
 
 object TextPagination {
+    /**
+     * A visibility check, not a sanitizer: source text and every UTF-16 offset stay unchanged.
+     * Unicode whitespace, controls, format characters and unattached marks cannot paint as prose.
+     */
+    fun hasVisibleText(text: String): Boolean {
+        var offset = 0
+        while (offset < text.length) {
+            val codePoint = text.codePointAt(offset)
+            offset += Character.charCount(codePoint)
+            when (Character.getType(codePoint)) {
+                Character.CONTROL.toInt(), Character.FORMAT.toInt(),
+                Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
+                Character.ENCLOSING_MARK.toInt(), Character.SURROGATE.toInt(),
+                Character.UNASSIGNED.toInt() -> continue
+            }
+            if (!Character.isWhitespace(codePoint) && !Character.isSpaceChar(codePoint)) return true
+        }
+        return false
+    }
+
+    /** Filter visually empty measured ranges while retaining original document offsets. */
+    fun visiblePages(text: String, pages: List<TextPage>): List<TextPage> =
+        pages.filter { hasVisibleText(displayText(text, it)) }
+
     /** The measuring caller supplies the end of the last complete visual line that fits. */
     fun page(text: String, start: Int, measuredEnd: Int): TextPage {
         require(start in 0 until text.length)
@@ -36,6 +60,8 @@ object TextPagination {
             val mid = (low + high + 1) ushr 1
             if (pages[mid].start <= offset) low = mid else high = mid - 1
         }
+        // Empty ranges may have been omitted. Resume into a gap at the next readable page.
+        if (low < pages.lastIndex && offset >= pages[low].end) return low + 1
         return low
     }
 

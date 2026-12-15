@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** Explicit source actions only. The current page keeps its exact source id throughout. */
 data class ReadingPage(val id: Long, val sourceId: String, val url: String, val title: String,
-    val html: String = "", val webJs: String = "", val config: String = "")
+    val html: String = "", val webJs: String = "", val config: String = "", val evalOnly: Boolean = false)
 object ReadingActions {
     private val ids = AtomicLong()
     private val history = java.util.ArrayDeque<ReadingPage>()
@@ -70,10 +70,12 @@ object ReadingActions {
                     if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
                         message("书源请求的页面地址格式暂不支持"); continue
                     }
+                    val evalOnly = event.optString("type") in setOf("webView", "webview")
                     open(ReadingPage(ids.incrementAndGet(), sourceId, url,
                         event.optString("title").takeIf { it.isNotBlank() && !it.contains('<') }?.take(80) ?: "书源阅读空间",
-                        event.optString("html").take(1_200_000), event.optString("webJs", event.optString("script")).take(100_000),
-                        event.optString("config").take(4000)))
+                        if (evalOnly) "" else event.optString("html").take(1_200_000),
+                        event.optString("webJs", event.optString("script")).take(100_000),
+                        event.optString("config").take(4000), evalOnly))
                 }
                 "reLoginView", "upLoginData" -> if (propagateRefresh) changed(sourceId)
                 "getVerificationCode" -> message("此书源需要验证码，请在书源登录页完成验证后重试")
@@ -86,6 +88,7 @@ object ReadingActions {
                 }
                 "openVideoPlayer" -> playMedia(sourceId, event)
                 "showPhoto" -> message("图片可在正文或图集阅读器中查看")
+                "searchBook" -> message("书源请求搜索："+event.optString("title").take(80)+"（请在阅读搜索中输入）")
             }
         }
         if (propagateRefresh && data.optBoolean("refresh")) changed(sourceId)

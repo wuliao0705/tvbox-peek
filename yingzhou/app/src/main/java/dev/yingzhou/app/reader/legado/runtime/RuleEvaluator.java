@@ -10,7 +10,13 @@ import java.util.regex.*;
 public final class RuleEvaluator {
     public interface Scripts { Object eval(String code,Object input); }
     private final Scripts scripts;
+    // Archive @put:{key:rule}/@get:{key} variables (20/288 corpus sources).
+    // The session swaps in a state-backed store so values survive search ->
+    // detail -> toc across sessions; the default keeps unit tests isolated.
+    private Map<String,String> variables=new HashMap<>();
     public RuleEvaluator(Scripts scripts) { this.scripts=scripts; }
+    public void setVariableStore(Map<String,String> store) { if(store!=null) variables=store; }
+    public String variable(String key) { String v=variables.get(key); return v==null?"":v; }
     // Archive getString returns the first match; joining every match corrupts
     // bookUrl/name when a row contains several anchors (multi-line href rejected).
     public String string(Object input,String rule) { for(Object v:values(input,rule,false)) if(v!=null&&v!=JSONObject.NULL&&!text(v).trim().isEmpty()) return text(v); return ""; }
@@ -18,17 +24,33 @@ public final class RuleEvaluator {
         if(raw==null||raw.trim().isEmpty()) return Collections.emptyList();
         if(raw.length()>128*1024) throw new IllegalArgumentException("规则过长");
         String rule=raw.trim();
+        // @put:{key:subRule,...} stores sub-rule results for later @get:{key}
+        // (often in a later stage: search name @put book_id, toc chapterUrl
+        // @get it). Without this the segment fell into CSS attr parsing and
+        // the whole field silently came back empty.
+        if(rule.contains("@put:{")) rule=extractPuts(input,rule);
+        if(rule.contains("@get:{")) {
+            Matcher whole=Pattern.compile("^@get:\\{([^{}]+)\\}$").matcher(rule);
+            if(whole.matches()) { String v=variable(whole.group(1).trim()); return v.isEmpty()?Collections.emptyList():flat(v); }
+            Matcher gm=Pattern.compile("@get:\\{([^{}]+)\\}").matcher(rule);
+            StringBuffer expanded=new StringBuffer();
+            while(gm.find()) gm.appendReplacement(expanded,Matcher.quoteReplacement(variable(gm.group(1).trim())));
+            gm.appendTail(expanded); rule=expanded.toString();
+            // A literal URL carrying @get is a template value, not a selector.
+            if(rule.contains("://")) return flat(rule);
+        }
+        if(rule.isEmpty()) return Collections.emptyList();
         // Archive interpolates {{...}} inside field rules (e.g. chapterUrl
         // "https://host{{@@a@href}}"); without this the template reaches Jsoup as CSS.
         if(rule.contains("{{")&&!rule.startsWith("<js>")&&!rule.startsWith("@js:")) {
-            Matcher tm=Pattern.compile("\\{\\{([^{}]+)}}").matcher(rule);
+            Matcher tm=Pattern.compile("\\{\\{([^{}]+)\\}\\}").matcher(rule);
             StringBuffer expanded=new StringBuffer();boolean any=false;
             while(tm.find()){any=true;Object v=scripts.eval(tm.group(1).trim(),input);
                 tm.appendReplacement(expanded,Matcher.quoteReplacement(text(v)));}
             if(any){tm.appendTail(expanded);String literal=expanded.toString();
                 // A rule with literal text around {{}} is a template, not a selector:
                 // the expanded text itself is the value (chapterUrl, coverUrl, ...).
-                boolean hasLiteral=!rule.replaceAll("\\{\\{[^{}]+}}","").trim().isEmpty();
+                boolean hasLiteral=!rule.replaceAll("\\{\\{[^{}]+\\}\\}","").trim().isEmpty();
                 return hasLiteral?flat(literal):values(input,literal,elements);}
         }
         if(rule.startsWith("<js>")) {int end=rule.indexOf("</js>"); if(end<0) throw new IllegalArgumentException("JS 规则未闭合"); Object v=scripts.eval(rule.substring(4,end),input);String tail=rule.substring(end+5);return tail.trim().isEmpty()?flat(v):values(v,tail,elements);}
@@ -44,30 +66,64 @@ public final class RuleEvaluator {
             if(!out.isEmpty()) return out;
         } return Collections.emptyList();
     }
-    // In default rules p.1:3 picks positions 1 and 3. Only bracket syntax denotes a slice.
-    private static final Pattern POSITIONS=Pattern.compile("([.!])(-?\\d+(?::-?\\d+)*|\\[[-0-9,: ]+\\])$");
+    private String extractPuts(Object input,String rule) {
+        StringBuilder out=new StringBuilder(); int at=0;
+        while(true) {
+            int start=rule.indexOf("@put:{",at); if(start<0) { out.append(rule.substring(at)); break; }
+            out.append(rule,at,start);
+            int depth=0,end=-1;
+            for(int i=start+5;i<rule.length();i++) { char c=rule.charAt(i); if(c=='{')depth++; else if(c=='}'&&--depth==0){end=i;break;} }
+            if(end<0) { out.append(rule.substring(start)); break; } // unbalanced: leave for the normal pipeline to reject/ignore
+            String body=rule.substring(start+6,end);
+            for(String entry:splitTopLevel(body)) {
+                int colon=entry.indexOf(':'); if(colon<=0) continue;
+                String key=entry.substring(0,colon).trim(), sub=entry.substring(colon+1).trim();
+                if(!key.matches("[A-Za-z0-9_\\-]{1,64}")||sub.isEmpty()) continue;
+                try { variables.put(key,string(input,sub)); } catch(RuntimeException ignored) { /* a bad sub-rule must not kill the field */ }
+            }
+            at=end+1;
+        }
+        return out.toString().trim();
+    }
+    private static List<String> splitTopLevel(String body) {
+        List<String> parts=new ArrayList<>(); int depth=0,from=0;
+        for(int i=0;i<body.length();i++) { char c=body.charAt(i);
+            if(c=='{'||c=='['||c=='(')depth++; else if(c=='}'||c==']'||c==')')depth--;
+            else if(c==','&&depth==0){parts.add(body.substring(from,i));from=i+1;} }
+        parts.add(body.substring(from)); return parts;
+    }
+    // In default rules p.1:3 selects positions 1 and 3; brackets add index lists and slices.
+    private static final Pattern POSITIONS=Pattern.compile("([.!])(-?\\d+(?::-?\\d+)*)$");
+    private static final Pattern BRACKET_POSITIONS=Pattern.compile("([.!])?(\\[!?[-0-9,: ]+\\])$");
+    private static final Pattern DOTTED_BRACKET_POSITIONS=Pattern.compile("\\.\\[(!?[-0-9,: ]+)\\]$");
 
     private static void addPositions(List<Element> items,String spec,boolean exclude,List<Element> out) {
         int size=items.size();
         if(size==0)return;
-        boolean bracket=spec.startsWith("[");
-        if(bracket)spec=spec.substring(1,spec.length()-1).replace(" ","");
-        if(!spec.matches("(-?\\d+)?(:(-?\\d+)?(:-?\\d+)?)?"))throw new IllegalArgumentException("无效的书源位置表达式");
-        Set<Integer> indices=new LinkedHashSet<>();
-        if(!bracket) {
-            for(String part:spec.split(":")) {
-                int n=Integer.parseInt(part);
-                if(n<0)n+=size;
-                if(n>=0&&n<size)indices.add(n);
-            }
-        } else {
+        boolean bracket=spec.startsWith("[") || spec.startsWith(".");
+        if(spec.startsWith("["))spec=spec.substring(1,spec.length()-1).replace(" ","");
+        else if(spec.startsWith("."))spec=spec.substring(2,spec.length()-1).replace(" ","");
+        if(!spec.matches(bracket?"(-?\\d+(?:,-?\\d+)*|(-?\\d+)?:(-?\\d+)?(:-?\\d+)?)":"-?\\d+(?::-?\\d+)*"))throw new IllegalArgumentException("无效的书源位置表达式");
+        LinkedHashSet<Integer> indices=new LinkedHashSet<>();
+        if(bracket && spec.contains(":")) {
             String[] bounds=spec.split(":",-1);
             if(bounds.length>3)throw new IllegalArgumentException("无效的书源切片");
             int step=bounds.length<3||bounds[2].isEmpty()?1:Integer.parseInt(bounds[2]);
             if(step==0)throw new IllegalArgumentException("无效的书源切片步长");
             int start=sliceBound(bounds[0],size,step,step>0?0:size-1);
-            int end=sliceBound(bounds[1],size,step,step>0?size:-1);
+            int end=step>0?size:-1;
+            if(!bounds[1].isEmpty()) {
+                end=Integer.parseInt(bounds[1]);
+                if(end<0)end+=size;
+                if(step>0) end=Math.max(0,Math.min(end,size)); else end=Math.max(-1,Math.min(end,size-1));
+            }
             for(long n=start;step>0?n<end:n>end;n+=step)indices.add((int)n);
+        } else {
+            for(String part:spec.split(bracket?",":":")) {
+                int n=Integer.parseInt(part);
+                if(n<0)n+=size;
+                if(n>=0&&n<size)indices.add(n);
+            }
         }
         if(exclude) {
             for(int n=0;n<size;n++)if(!indices.contains(n))out.add(items.get(n));
@@ -106,6 +162,24 @@ public final class RuleEvaluator {
                 positions=suffix.group(2);
                 exclude=suffix.group(1).equals("!");
                 css=css.substring(0,suffix.start()).trim();
+            } else {
+                Matcher dottedBracket=DOTTED_BRACKET_POSITIONS.matcher(css);
+                if(dottedBracket.find()) {
+                    positions=dottedBracket.group(1).trim();
+                    exclude=positions.startsWith("!");
+                    if(exclude) positions=positions.substring(1);
+                    css=css.substring(0,dottedBracket.start()).trim();
+                    positions="["+positions+"]";
+                } else {
+                    Matcher bracket=BRACKET_POSITIONS.matcher(css);
+                    if(bracket.find()) {
+                        positions=bracket.group(2).substring(1,bracket.group(2).length()-1).trim();
+                        exclude="!".equals(bracket.group(1))||positions.startsWith("!");
+                        if(positions.startsWith("!")) positions=positions.substring(1);
+                        css=css.substring(0,bracket.start()).trim();
+                        positions="["+positions+"]";
+                    }
+                }
             }
             if(css.startsWith("class.")) css="."+css.substring(6).trim().replace(" ","."); else if(css.startsWith("id.")) css="#"+css.substring(3); else if(css.startsWith("tag.")) css=css.substring(4);else if(css.startsWith("text.")) css=":containsOwn("+css.substring(5)+")";
             List<Element> found=new ArrayList<>();
@@ -140,8 +214,15 @@ public final class RuleEvaluator {
     private List<Object> json(Object value,String path) {
         if(value instanceof String) {try{value=new JSONTokener((String)value).nextValue();}catch(Exception e){return Collections.emptyList();}}
         List<Object> current=new ArrayList<>();current.add(value);String p=path.trim();if(p.startsWith("$"))p=p.substring(1);else if(!p.isEmpty()&&!p.startsWith(".")&&!p.startsWith("["))p="."+p;
-        Matcher tokens=Pattern.compile("\\.\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\[['\"]([^'\"]+)['\"]\\]|\\[(-?\\d+|\\*)\\]").matcher(p);int cursor=0;
+        Matcher tokens=Pattern.compile("\\.\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\.([A-Za-z_\\u0080-\\uffff][\\w\\u0080-\\uffff-]*|\\*)|\\[['\"]([^'\"]+)['\"]\\]|\\[(-?\\d+|\\*)\\]|\\[(-?\\d*)\\s*:\\s*(-?\\d*)\\]|\\[\\?\\(\\s*@\\.([A-Za-z_][\\w-]*)\\s*(==|!=|>=|<=|>|<)\\s*(?:'([^']*)'|\"([^\"]*)\"|(-?[0-9.]+))\\s*\\)\\]").matcher(p);int cursor=0;
         while(tokens.find()) {if(tokens.start()!=cursor)throw new IllegalArgumentException("暂不支持此 JSONPath 运算");cursor=tokens.end();boolean recursive=tokens.group(1)!=null;String key=recursive?tokens.group(1):tokens.group(2)!=null?tokens.group(2):tokens.group(3)!=null?tokens.group(3):tokens.group(4);List<Object> next=new ArrayList<>();
+            if(tokens.group(5)!=null||tokens.group(6)!=null){for(Object node:current)if(node instanceof JSONArray){JSONArray a=(JSONArray)node;int from=tokens.group(5).isEmpty()?0:Integer.parseInt(tokens.group(5));int to=tokens.group(6).isEmpty()?a.length():Integer.parseInt(tokens.group(6));if(from<0)from+=a.length();if(to<0)to+=a.length();for(int i=Math.max(0,from);i<Math.min(a.length(),to);i++)next.add(a.opt(i));}current=next;continue;}
+            if(tokens.group(7)!=null){String field=tokens.group(7),op=tokens.group(8);String expected=tokens.group(9)!=null?tokens.group(9):tokens.group(10)!=null?tokens.group(10):tokens.group(11);
+                for(Object node:current)for(Object item:flat(node))if(item instanceof JSONObject){Object actual=((JSONObject)item).opt(field);if(actual==null||actual==JSONObject.NULL)continue;boolean ok;
+                    if(actual instanceof Number&&expected.matches("-?[0-9.]+")){double x=((Number)actual).doubleValue(),y=Double.parseDouble(expected);ok=op.equals("==")?x==y:op.equals("!=")?x!=y:op.equals(">")?x>y:op.equals("<")?x<y:op.equals(">=")?x>=y:x<=y;}
+                    else {String x=text(actual);ok=op.equals("==")?x.equals(expected):op.equals("!=")?!x.equals(expected):false;}
+                    if(ok)next.add(item);}
+                current=next;continue;}
             for(Object node:current) {if(recursive)collect(node,key,next);
                 else if(key.equals("*")){if(node instanceof JSONArray)next.addAll(flat(node));else if(node instanceof JSONObject){JSONObject o=(JSONObject)node;for(Iterator<String> i=o.keys();i.hasNext();)next.add(o.opt(i.next()));}}
                 else if(node instanceof JSONObject){Object n=((JSONObject)node).opt(key);if(n!=null&&n!=JSONObject.NULL)next.add(n);}

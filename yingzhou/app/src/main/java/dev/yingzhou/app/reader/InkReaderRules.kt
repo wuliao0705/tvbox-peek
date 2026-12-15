@@ -15,12 +15,14 @@ internal object InkReaderRules {
 
     fun zone(x: Float, y: Float): Int = (y * 3).toInt().coerceIn(0, 2) * 3 + (x * 3).toInt().coerceIn(0, 2)
 
-    fun night(theme: Int) = theme in setOf(1, 2, 4, 6)
+    fun night(theme: Int) = theme in setOf(1, 2, 4, 6, 9, 11)
     fun toggleTheme(theme: Int, daylight: Int): Int = when (theme) {
         0 -> 4; 4 -> 0
         1 -> 5; 5 -> 1
         3 -> 6; 6 -> 3
         2 -> 7; 7 -> 2
+        8 -> 9; 9 -> 8
+        10 -> 11; 11 -> 10
         else -> daylight.takeIf { !night(it) } ?: 3
     }
 

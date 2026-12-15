@@ -28,6 +28,16 @@ class ReadingSourcePreferences private constructor(context: Context) {
     }
     suspend fun enabled(id: String, enabled: Boolean) = change { it.copy(disabled = if (enabled) it.disabled - id else it.disabled + id) }
     suspend fun select(id: String) = change { it.copy(selectedId = id) }
+    suspend fun setEnabled(ids: Collection<String>, enabled: Boolean) = change {
+        it.copy(disabled = if (enabled) it.disabled - ids.toSet() else it.disabled + ids)
+    }
+    /** Persist a full drag-reordered catalog order. */
+    suspend fun reorder(ids: List<String>) = change { it.copy(order = ids.distinct()) }
+    /** Drop preference traces of deleted sources. */
+    suspend fun forget(ids: Collection<String>) = change {
+        it.copy(disabled = it.disabled - ids.toSet(), order = it.order - ids.toSet(),
+            selectedId = if (it.selectedId in ids) "" else it.selectedId)
+    }
     suspend fun move(id: String, direction: Int, catalog: List<String>) = change { old ->
         val ids = catalog.distinct().sortedBy { old.order.indexOf(it).takeIf { n -> n >= 0 } ?: Int.MAX_VALUE }.toMutableList()
         val from = ids.indexOf(id); val to = (from + direction).coerceIn(0, (ids.size - 1).coerceAtLeast(0))

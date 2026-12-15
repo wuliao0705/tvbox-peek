@@ -94,7 +94,8 @@ object ReaderProtocol {
             incomplete = obj.optBoolean("incomplete", false) || (obj.has("complete") && !obj.optBoolean("complete", true))
         }
         content = ReaderHtml.text(content).replace("\r\n", "\n").replace('\r', '\n').trim('\n', ' ', '\t')
-        if (content.isBlank()) throw ReaderException("本章没有可阅读的正文")
+        if (content.isBlank() || !TextPagination.hasVisibleText(content))
+            throw ReaderException("本章没有可阅读的正文")
         if (name in setOf("错误", "参数错误", "加载失败", "获取失败") ||
             content in setOf("（本章内容为空或需登录）", "章节参数解析失败", "无法获取章节内容", "内容获取失败，请稍后重试"))
             throw ReaderException("源未提供可用正文，请重试或选择其他章节")

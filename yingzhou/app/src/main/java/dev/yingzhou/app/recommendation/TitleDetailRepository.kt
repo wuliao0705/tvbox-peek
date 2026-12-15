@@ -1,0 +1,367 @@
+package dev.yingzhou.app.recommendation
+
+import android.content.Context
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import dev.yingzhou.app.data.Vod
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.net.URLEncoder
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * 详情补齐抓取：豆瓣 rexxar 公开接口（免 key）+ TMDB（用户配置 token 时）。
+ *
+ * 端点结构已于 2026-12-16 本机实测：
+ * - 搜索 GET m.douban.com/rexxar/api/v2/search/movie?q= （同时返回电影/剧集，target_type 区分）
+ * - 详情 GET .../v2/{movie|tv}/{id}（评分/简介/导演演员名/类型/时长/预告 mp4）
+ * - 演职 GET .../{id}/celebrities（头像 + 饰演角色）、剧照 .../{id}/photos、短评 .../{id}/interests
+ * 任一请求失败只丢该分区；整体失败返回站点数据合并结果，永不抛给 UI、永不挡播放。
+ * 无账号 cookie、不带站点请求头、不跟随重定向（与 DiscoverRepository 同一纪律）。
+ */
+class TitleDetailRepository internal constructor(
+    private val config: DiscoverConfig,
+    private val client: OkHttpClient,
+) {
+    constructor(context: Context) : this(
+        DiscoverPreferences(context).read(),
+        DiscoverRepository.publicClient(),
+    )
+
+    /** 单分区失败只丢该分区；协程取消必须上抛。 */
+    private suspend fun <T> safe(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** 进程内缓存：同一片在详情/播放页反复进出不重复打豆瓣。 */
+    suspend fun enrich(vod: Vod): EnrichedTitleDetail {
+        val key = "${TitleDetailRules.normalizeTitle(vod.vodName)}|${vod.vodYear}|${config.token.isNotBlank()}"
+        cache[key]?.let { return TitleDetailRules.merge(vod, it.first, it.second) }
+        if (!config.enabled || vod.vodName.isBlank()) return TitleDetailRules.merge(vod, null, null)
+        val (douban, tmdb) = coroutineScope {
+            val doubanJob = async { safe { fetchDouban(vod) } }
+            val tmdbJob = async {
+                if (config.token.isBlank()) null else safe { fetchTmdb(vod) }
+            }
+            doubanJob.await() to tmdbJob.await()
+        }
+        if (cache.size > 64) cache.clear()
+        cache[key] = douban to tmdb
+        return TitleDetailRules.merge(vod, douban, tmdb)
+    }
+
+    // ---------- 豆瓣 ----------
+
+    private suspend fun fetchDouban(vod: Vod): ExternalDetail? {
+        val query = TitleDetailRules.baseTitle(vod.vodName).ifBlank { vod.vodName.trim() }
+        val search = get(
+            "https://m.douban.com/rexxar/api/v2/search/movie?q=" +
+                URLEncoder.encode(query.take(60), "UTF-8"),
+            referer = "https://movie.douban.com/",
+        )
+        val match = TitleDetailRules.pickDoubanMatch(
+            parseDoubanCandidates(search), vod.vodName, vod.vodYear,
+            TitleDetailRules.preferTv(vod.typeName, vod.vodRemarks),
+        ) ?: return null
+        val base = "https://m.douban.com/rexxar/api/v2/${match.type}/${match.id}"
+        return coroutineScope {
+            val detailJob = async { get(base, referer = "https://movie.douban.com/") }
+            val castJob = async { safe { get("$base/celebrities", referer = "https://movie.douban.com/") } }
+            val photosJob = async { safe { get("$base/photos?start=0&count=12", referer = "https://movie.douban.com/") } }
+            val commentsJob = async {
+                safe { get("$base/interests?start=0&count=10&order_by=hot", referer = "https://movie.douban.com/") }
+            }
+            parseDoubanDetail(
+                detailJob.await(), castJob.await(), photosJob.await(), commentsJob.await(),
+            )
+        }
+    }
+
+    // ---------- TMDB ----------
+
+    private suspend fun fetchTmdb(vod: Vod): ExternalDetail? {
+        val query = TitleDetailRules.baseTitle(vod.vodName).ifBlank { vod.vodName.trim() }
+        val search = obj(tmdb("/3/search/multi", mapOf("query" to query.take(120), "include_adult" to "false")))
+        val siteYear = TitleDetailRules.yearOf(vod.vodYear)
+        val siteSeason = TitleDetailRules.seasonOf(vod.vodName)
+        val hit = search.rows("results").firstOrNull { row ->
+            val media = row.text("media_type")
+            if (media !in listOf("movie", "tv") || row.number("id") <= 0) return@firstOrNull false
+            val titles = listOf(row.text("title"), row.text("name"), row.text("original_title"), row.text("original_name"))
+            val titleMatch = titles.any {
+                it.isNotBlank() &&
+                    TitleDetailRules.normalizeTitle(TitleDetailRules.baseTitle(it)) ==
+                    TitleDetailRules.normalizeTitle(query)
+            }
+            val year = TitleDetailRules.yearOf(row.text("release_date").ifBlank { row.text("first_air_date") })
+            val yearOk = siteYear == null || year == null || kotlin.math.abs(siteYear - year) <= 1
+            val seasonOk = siteSeason == null || siteSeason == 1 || media == "tv"
+            titleMatch && yearOk && seasonOk
+        } ?: return null
+        val media = hit.text("media_type")
+        val append = if (media == "tv") {
+            "aggregate_credits,videos,images,recommendations"
+        } else {
+            "credits,videos,images,recommendations"
+        }
+        val data = obj(tmdb("/3/$media/${hit.number("id")}", mapOf("append_to_response" to append)))
+        return parseTmdbExternal(data, media)
+    }
+
+    private suspend fun tmdb(path: String, params: Map<String, String>): String {
+        val base = config.apiBase.toHttpUrl()
+        require(base.isHttps && base.username.isEmpty() && base.password.isEmpty() &&
+            base.query == null && base.fragment == null)
+        val url = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path)
+            .addQueryParameter("language", "zh-CN")
+        params.forEach { (key, value) -> url.addQueryParameter(key, value) }
+        return get(url.build().toString(), bearer = config.token.trim())
+    }
+
+    private fun image(path: String, size: String = "w780"): String {
+        if (path.isBlank() || !path.startsWith('/')) return ""
+        return try {
+            val base = config.imageBase.toHttpUrl()
+            if (!base.isHttps || base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null) ""
+            else config.imageBase.trimEnd('/') + "/$size" + path
+        } catch (_: IllegalArgumentException) { "" }
+    }
+
+    internal fun parseTmdbExternal(data: JsonObject, media: String): ExternalDetail {
+        val credits = data.objectOrNull(if (media == "tv") "aggregate_credits" else "credits") ?: JsonObject()
+        val videos = data.objectOrNull("videos")?.rows("results").orEmpty()
+            .filter { it.text("site") == "YouTube" && it.text("key").isNotBlank() }
+            .sortedByDescending { it.text("type") == "Trailer" }
+            .take(4)
+            .map { video ->
+                TrailerInfo(
+                    title = video.text("name").ifBlank { "预告片" },
+                    cover = "https://i.ytimg.com/vi/${video.text("key")}/hqdefault.jpg",
+                    url = "https://www.youtube.com/watch?v=${video.text("key")}",
+                    source = "TMDB",
+                )
+            }
+        val stills = data.objectOrNull("images")?.rows("backdrops").orEmpty().take(12).mapNotNull { row ->
+            val path = row.text("file_path")
+            if (path.isBlank()) null else StillImage(image(path, "w500"), image(path, "original"))
+        }
+        val runtime = data.number("runtime").takeIf { it > 0 }?.let { "$it 分钟" }
+            ?: (data.get("episode_run_time") as? JsonArray)?.firstOrNull()
+                ?.let { runCatching { it.asInt }.getOrNull() }?.takeIf { it > 0 }?.let { "单集 $it 分钟" }
+            ?: ""
+        val vote = data.get("vote_average")?.let { runCatching { it.asDouble }.getOrNull() }
+        return ExternalDetail(
+            source = "TMDB",
+            title = data.text("title").ifBlank { data.text("name") },
+            originalTitle = data.text("original_title").ifBlank { data.text("original_name") },
+            year = data.text("release_date").ifBlank { data.text("first_air_date") }.take(4),
+            poster = image(data.text("poster_path"), "w500"),
+            backdrop = image(data.text("backdrop_path"), "w1280"),
+            overview = data.text("overview"),
+            genres = data.rows("genres").map { it.text("name") }.filter { it.isNotBlank() },
+            countries = data.rows("production_countries").map { it.text("name") }.filter { it.isNotBlank() },
+            duration = runtime,
+            directors = credits.rows("crew")
+                .filter { it.text("job") == "Director" || it.rows("jobs").any { job -> job.text("job") == "Director" } }
+                .map { it.text("name") }.filter { it.isNotBlank() }.distinct(),
+            cast = credits.rows("cast").take(24).map { person ->
+                CastMember(
+                    person.text("name"),
+                    person.text("character").ifBlank {
+                        person.rows("roles").joinToString(" / ") { it.text("character") }
+                    },
+                    image(person.text("profile_path"), "w185"),
+                )
+            }.filter { it.name.isNotBlank() },
+            rating = vote?.takeIf { it > 0 }?.let { RatingInfo("TMDB", it, data.number("vote_count")) },
+            stills = stills,
+            trailers = videos,
+            related = data.objectOrNull("recommendations")?.rows("results").orEmpty().take(12).mapNotNull { row ->
+                val title = row.text("title").ifBlank { row.text("name") }
+                if (title.isBlank()) null else DiscoverTitle(
+                    key = "tmdb:$media:${row.number("id")}", provider = "tmdb",
+                    providerId = row.text("id"), title = title,
+                    year = row.text("release_date").ifBlank { row.text("first_air_date") }.take(4),
+                    poster = image(row.text("poster_path"), "w342"),
+                    rating = row.get("vote_average")?.let { runCatching { it.asDouble }.getOrNull() }
+                        ?.takeIf { it > 0 }?.let { "%.1f".format(it) }.orEmpty(),
+                    tmdbId = row.number("id"), mediaType = media,
+                )
+            },
+        )
+    }
+
+    // ---------- HTTP（与 DiscoverRepository 同纪律：无 cookie、不重定向、限大小） ----------
+
+    private suspend fun get(url: String, referer: String = "", bearer: String = ""): String =
+        suspendCancellableCoroutine { continuation ->
+            val target = url.toHttpUrl()
+            require(target.isHttps && target.username.isEmpty() && target.password.isEmpty())
+            val builder = Request.Builder().url(target)
+                .header("User-Agent", "Yingzhou/0.13 (Android; public catalogue)")
+                .header("Accept", "application/json,text/plain,*/*")
+            if (referer.isNotEmpty()) builder.header("Referer", referer)
+            if (bearer.isNotEmpty()) {
+                val api = config.apiBase.toHttpUrl()
+                require(api.host == target.host && api.port == target.port) { "Credential origin mismatch" }
+                builder.header("Authorization", "Bearer $bearer")
+            }
+            val call = client.newCall(builder.build())
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val text = response.use { r ->
+                            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                            val body = r.body ?: throw IOException("empty body")
+                            val out = java.io.ByteArrayOutputStream()
+                            body.byteStream().use { stream ->
+                                val buffer = ByteArray(8192)
+                                while (continuation.isActive) {
+                                    val n = stream.read(buffer)
+                                    if (n < 0) break
+                                    if (out.size() + n > LIMIT) throw IOException("body too large")
+                                    out.write(buffer, 0, n)
+                                }
+                            }
+                            out.toString("UTF-8")
+                        }
+                        if (continuation.isActive) continuation.resume(text)
+                    } catch (e: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                }
+            })
+        }
+
+    companion object {
+        private const val LIMIT = 2 * 1024 * 1024
+        private val cache = mutableMapOf<String, Pair<ExternalDetail?, ExternalDetail?>>()
+
+        private fun obj(text: String): JsonObject = JsonParser.parseString(text).asJsonObject
+        private fun JsonObject.objectOrNull(key: String): JsonObject? = get(key) as? JsonObject
+        private fun JsonObject.text(key: String): String = get(key)?.takeUnless { it.isJsonNull }?.let {
+            if (it.isJsonPrimitive) it.asString else ""
+        }.orEmpty()
+        private fun JsonObject.number(key: String): Int =
+            get(key)?.let { runCatching { it.asInt }.getOrNull() } ?: text(key).toIntOrNull() ?: 0
+        private fun JsonObject.rows(key: String): List<JsonObject> =
+            (get(key) as? JsonArray)?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }.orEmpty()
+        private fun JsonObject.strings(key: String): List<String> =
+            (get(key) as? JsonArray)?.mapNotNull {
+                if (it.isJsonPrimitive) it.asString else null
+            }?.filter { it.isNotBlank() }.orEmpty()
+
+        internal fun parseDoubanCandidates(text: String): List<DoubanCandidate> =
+            obj(text).rows("items").mapNotNull { item ->
+                val target = item.objectOrNull("target") ?: return@mapNotNull null
+                val type = item.text("target_type").ifBlank { target.text("type") }
+                if (type !in listOf("movie", "tv")) return@mapNotNull null
+                val id = target.text("id").ifBlank { item.text("target_id") }
+                if (id.isBlank() || target.text("title").isBlank()) return@mapNotNull null
+                DoubanCandidate(id, type, target.text("title"), target.text("year"))
+            }
+
+        internal fun parseDoubanDetail(
+            detailText: String,
+            celebritiesText: String?,
+            photosText: String?,
+            interestsText: String?,
+        ): ExternalDetail {
+            val d = obj(detailText)
+            val ratingObj = d.objectOrNull("rating")
+            val ratingValue = ratingObj?.get("value")?.let { runCatching { it.asDouble }.getOrNull() }
+            val cast = celebritiesText?.let { text ->
+                runCatching {
+                    obj(text).rows("actors").take(24).map { person ->
+                        CastMember(
+                            name = person.text("name"),
+                            role = person.text("character").removePrefix("饰 ").trim(),
+                            photo = person.objectOrNull("avatar")?.text("large").orEmpty()
+                                .ifBlank { person.objectOrNull("avatar")?.text("normal").orEmpty() },
+                        )
+                    }.filter { it.name.isNotBlank() }
+                }.getOrNull()
+            }.orEmpty().ifEmpty {
+                d.rows("actors").map { CastMember(it.text("name")) }.filter { it.name.isNotBlank() }
+            }
+            val directors = celebritiesText?.let { text ->
+                runCatching { obj(text).rows("directors").map { it.text("name") } }.getOrNull()
+            }.orEmpty().filter { it.isNotBlank() }.distinct()
+                .ifEmpty { d.rows("directors").map { it.text("name") }.filter { it.isNotBlank() } }
+            val stills = photosText?.let { text ->
+                runCatching {
+                    obj(text).rows("photos").mapNotNull { photo ->
+                        val image = photo.objectOrNull("image") ?: return@mapNotNull null
+                        val large = image.objectOrNull("large")?.text("url").orEmpty()
+                        val normal = image.objectOrNull("normal")?.text("url").orEmpty()
+                        if (large.isBlank() && normal.isBlank()) null
+                        else StillImage(normal.ifBlank { large }, large.ifBlank { normal }, photo.text("description"))
+                    }
+                }.getOrNull()
+            }.orEmpty()
+            val comments = interestsText?.let { text ->
+                runCatching {
+                    obj(text).rows("interests").mapNotNull { interest ->
+                        val comment = interest.text("comment").trim()
+                        if (comment.isBlank()) return@mapNotNull null
+                        CommentInfo(
+                            author = interest.objectOrNull("user")?.text("name").orEmpty().ifBlank { "豆瓣用户" },
+                            avatar = interest.objectOrNull("user")?.text("avatar").orEmpty(),
+                            stars = interest.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
+                            text = comment,
+                            time = interest.text("create_time").take(10),
+                            votes = interest.number("vote_count"),
+                        )
+                    }
+                }.getOrNull()
+            }.orEmpty()
+            return ExternalDetail(
+                source = "豆瓣",
+                title = d.text("title"),
+                originalTitle = d.text("original_title"),
+                year = d.text("year"),
+                poster = d.objectOrNull("pic")?.text("large").orEmpty().ifBlank { d.text("cover_url") },
+                overview = d.text("intro"),
+                genres = d.strings("genres"),
+                countries = d.strings("countries"),
+                duration = d.strings("durations").firstOrNull().orEmpty(),
+                directors = directors,
+                cast = cast,
+                rating = ratingValue?.takeIf { it > 0 }?.let {
+                    RatingInfo("豆瓣", it, ratingObj?.number("count") ?: 0)
+                },
+                stills = stills,
+                trailers = d.rows("trailers").mapNotNull { trailer ->
+                    val url = trailer.text("video_url")
+                    if (!url.startsWith("https://")) null else TrailerInfo(
+                        title = trailer.text("title").ifBlank { "预告片" },
+                        cover = trailer.text("cover_url"),
+                        url = url,
+                        runtime = trailer.text("runtime"),
+                        source = "豆瓣",
+                    )
+                },
+                comments = comments,
+            )
+        }
+    }
+}

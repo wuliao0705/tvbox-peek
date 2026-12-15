@@ -51,7 +51,9 @@ object ReadingAccountStore {
     fun variable(sourceId: String) = get(sourceId, "__variable")
     fun setVariable(sourceId: String, value: String) = put(sourceId, "__variable", value)
     fun loginInfo(sourceId: String) = get(sourceId, "__loginInfo").ifBlank { "{}" }
+    fun hasLoginInfo(sourceId: String): Boolean = read(sourceId) { SourceLoginInfo.hasSaved(value(it, "__loginInfo")) }
     fun putLoginInfo(sourceId: String, json: String) { val normalized = json.ifBlank { "{}" }; JSONObject(normalized); put(sourceId, "__loginInfo", normalized) }
+    fun clearLoginInfo(sourceId: String) = change(sourceId) { SourceLoginInfo.clear(it) }
     /** Merge only user edits under the same file lock; a stale UI must not overwrite JS updates. */
     fun updateLoginInfo(sourceId: String, edits: Map<String, String>, defaults: Map<String, String> = emptyMap()): String {
         require(defaults.size <= 200 && defaults.all { (k, v) -> k.length <= 512 && v.length <= 700_000 })
@@ -138,6 +140,12 @@ object ReadingAccountStore {
     fun hasSession(sourceId: String): Boolean = read(sourceId) { hasSession(it) }
     private fun hasSession(root: JSONObject): Boolean =
         SourceCookiePolicy.hasCookies(root) || JSONObject(value(root, "__loginHeader").ifBlank { "{}" }).length() > 0
+    /**
+     * Clears only this store (cookies, login info, login header). It cannot reach the
+     * Alice exclusive window's own WebView profile in the :alice_reading process, so
+     * for AliceSite.SOURCE the site stays logged in and the next check re-syncs the
+     * token; use AliceSite.clearSiteSession() there, which clears both.
+     */
     fun clearSession(sourceId: String) = change(sourceId) { root ->
         root.remove("cookies")
         root.optJSONObject("values")?.apply { remove("__loginInfo"); remove("__loginHeader") }

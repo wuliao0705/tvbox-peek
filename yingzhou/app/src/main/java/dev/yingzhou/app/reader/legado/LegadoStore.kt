@@ -68,4 +68,44 @@ object LegadoStore {
         check(all[source.id]?.source?.snapshot?.extend == source.snapshot.extend) { "书源已变更，请刷新列表" }
         all.remove(source.id)
     }
+
+    internal suspend fun records(): Map<String, ImportRecord> = locked {
+        try { load() } catch (_: ImportArchiveException) { emptyMap() }
+    }
+
+    /**
+     * Replace one source with edited JSON. Changing bookSourceUrl changes the
+     * local id; the old entry is removed only when the new identity is free.
+     */
+    internal suspend fun replace(source: SearchSource, json: String): SearchSource {
+        val row = parseReadingJson(json).rows.single()
+        change { all ->
+            check(all[source.id]?.source?.snapshot?.extend == source.snapshot.extend) { "书源已变更，请重新打开" }
+            check(row.source.id == source.id || row.source.id !in all) {
+                "已有同地址书源「${all[row.source.id]?.source?.name}」，请改地址或先删除它"
+            }
+            all.remove(source.id)
+            all[row.source.id] = row
+        }
+        return row.source
+    }
+
+    internal suspend fun addCopy(source: SearchSource): SearchSource {
+        var created: SearchSource? = null
+        change { all ->
+            val old = all[source.id] ?: error("书源已移除，请刷新列表")
+            val row = parseReadingJson(SourceEditModel.duplicate(
+                old.json, all.values.map { it.url }.toSet(),
+                all.values.map { it.source.name }.toSet())).rows.single()
+            all[row.source.id] = row
+            created = row.source
+        }
+        return created!!
+    }
+
+    internal suspend fun deleteMany(ids: Set<String>): Int {
+        var removed = 0
+        change { all -> ids.forEach { if (all.remove(it) != null) removed++ } }
+        return removed
+    }
 }

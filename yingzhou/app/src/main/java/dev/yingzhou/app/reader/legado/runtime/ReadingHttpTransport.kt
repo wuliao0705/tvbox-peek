@@ -23,7 +23,7 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
         val deadline = System.nanoTime() + request.timeoutMillis * 1_000_000L
         repeat(6) { redirect ->
             require(url !in request.stopUrls) { "已到下一章节边界" }
-            val remaining = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtMost(12_000L)
+            val remaining = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtMost(30_000L)
             require(remaining > 0) { "书源请求超时" }
             val builder = Request.Builder().url(RuntimeHttp.checkedUrl(url))
             // Skip a single malformed header instead of failing the whole source request;
@@ -43,7 +43,22 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
                     if (response.code in 300..399 && next != null) {
                         require(redirect < 5) { "重定向过多" }
                         val target = RuntimeHttp.join(url, next)
-                        if (RuntimeHttp.origin(url) != RuntimeHttp.origin(target)) headers.clear()
+                        if (RuntimeHttp.origin(url) != RuntimeHttp.origin(target)) {
+                            headers.clear()
+                        } else {
+                            // Merge Set-Cookie into the explicit Cookie header instead of
+                            // dropping either side; login redirects depend on both.
+                            val jar = response.headers("Set-Cookie").mapNotNull {
+                                it.substringBefore(';').trim().takeIf { c -> c.contains('=') }
+                            }
+                            if (jar.isNotEmpty()) {
+                                val existing = headers.entries.firstOrNull { it.key.equals("Cookie", true) }?.value
+                                    ?.split(';')?.map { it.trim() }?.filter { it.contains('=') }.orEmpty()
+                                val merged = (existing + jar).associateBy { it.substringBefore('=').trim() }
+                                headers.keys.removeAll { it.equals("Cookie", true) }
+                                headers["Cookie"] = merged.values.joinToString("; ")
+                            }
+                        }
                         if (response.code == 303 || (response.code in setOf(301, 302) && method == "POST")) {
                             method = "GET"; body = ""
                         }
@@ -62,8 +77,10 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
                             }
                         }
                         val encoding = response.body?.contentType()?.charset(charset(request.charset)) ?: charset(request.charset)
-                        val raw = output.toByteArray()
-                        return RuntimeHttp.Response(url, response.code, raw, String(raw, encoding), response.headers.toMultimap())
+                        // OkHttp only auto-decodes gzip it negotiated itself; a source-set
+                        // Accept-Encoding leaves compressed bytes that must be decoded here.
+                        val raw = RuntimeHttp.decodeBody(output.toByteArray(), response.header("Content-Encoding"))
+                        return RuntimeHttp.Response(url, response.code, raw, RuntimeHttp.decodeText(raw, encoding.name()), response.headers.toMultimap())
                     }
                 }
         }
