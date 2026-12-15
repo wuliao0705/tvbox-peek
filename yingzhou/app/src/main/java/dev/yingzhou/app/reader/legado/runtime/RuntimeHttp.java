@@ -62,6 +62,9 @@ public final class RuntimeHttp {
     public static List<InetAddress> publicAddresses(List<InetAddress> addresses) {
         List<InetAddress> out=new ArrayList<>();
         for(InetAddress a:addresses) if(!isBlockedAddress(a)) out.add(a);
+        // Phones often get a global IPv6 address with no working IPv6 route; OkHttp tries
+        // addresses in order and one dead IPv6 connect can eat the whole request budget.
+        out.sort(Comparator.comparingInt(a -> a.getAddress().length));
         if(out.isEmpty()) throw new IllegalArgumentException("不允许访问本地或私有网络");
         return out;
     }
@@ -91,7 +94,7 @@ public final class RuntimeHttp {
                 c.setConnectTimeout(remaining); c.setReadTimeout(remaining); c.setRequestMethod(method);
                 try {
                     for(Map.Entry<String,String> h:headers.entrySet()) c.setRequestProperty(h.getKey(),h.getValue());
-                    c.setRequestProperty("Accept-Encoding","identity");
+                    
                     if(!body.isEmpty()&&!method.equals("GET")) { c.setDoOutput(true); byte[] bytes=body.getBytes(Charset.forName(r.charset)); if(bytes.length>MAX_BODY) throw new IllegalArgumentException("请求正文过大"); try(OutputStream o=c.getOutputStream()){o.write(bytes);} }
                     int code=c.getResponseCode(); Map<String,List<String>> hs=c.getHeaderFields();
                     if(code>=300&&code<=399&&c.getHeaderField("Location")!=null) {

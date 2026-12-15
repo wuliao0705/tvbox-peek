@@ -166,7 +166,7 @@ public final class LegadoRuntime {
         void set(String key,Object value){ScriptableObject.putProperty(scope,key,js(value));}
         ScriptableObject object(){return (ScriptableObject)cx.newObject(scope);}
         void function(ScriptableObject target,String name,Handler handler){
-            BaseFunction f=new BaseFunction(){public Object call(Context c,Scriptable sc,Scriptable self,Object[] args){check();try{return js(handler.call(args));}catch(Limit|UiRequired|Failure e){throw e;}catch(Exception e){if(Thread.currentThread().isInterrupted()||e instanceof InterruptedException){Thread.currentThread().interrupt();throw new Limit();}throw Context.reportRuntimeError("书源桥接操作失败："+name);}}};
+            BaseFunction f=new BaseFunction(){public Object call(Context c,Scriptable sc,Scriptable self,Object[] args){check();try{return js(handler.call(args));}catch(Limit|UiRequired|Failure e){throw e;}catch(Exception e){if(Thread.currentThread().isInterrupted()||e instanceof InterruptedException){Thread.currentThread().interrupt();throw new Limit();}throw Context.reportRuntimeError("书源桥接操作失败："+name+" <- "+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage()));}}};
             f.setParentScope(scope);f.setPrototype(ScriptableObject.getFunctionPrototype(scope));target.defineProperty(name,f,ScriptableObject.READONLY|ScriptableObject.PERMANENT);
         }
         Object js(Object value){

@@ -26,15 +26,18 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
             val remaining = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtMost(12_000L)
             require(remaining > 0) { "书源请求超时" }
             val builder = Request.Builder().url(RuntimeHttp.checkedUrl(url))
-            headers.forEach { (name, value) -> builder.header(name, value) }
-            builder.header("Accept-Encoding", "identity")
+            // Skip a single malformed header instead of failing the whole source request;
+            // OkHttp rejects non-ASCII/control values that curl and Archive tolerate.
+            headers.forEach { (name, value) -> runCatching { builder.header(name, value) } }
+            // No Accept-Encoding override: let OkHttp negotiate gzip like Archive.
+            // Identity encoding makes several CDNs return challenge/empty bodies on phones.
             val bytes = body.toByteArray(charset(request.charset))
             require(bytes.size <= RuntimeHttp.MAX_BODY) { "请求正文过大" }
             val contentType = headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value
             val payload = if (method in setOf("GET", "HEAD")) null else bytes.toRequestBody(contentType?.toMediaTypeOrNull())
             builder.method(method, payload)
             client.newBuilder().callTimeout(remaining, TimeUnit.MILLISECONDS)
-                .connectTimeout(remaining, TimeUnit.MILLISECONDS).readTimeout(remaining, TimeUnit.MILLISECONDS).build()
+                .connectTimeout(minOf(remaining, 10_000L), TimeUnit.MILLISECONDS).readTimeout(remaining, TimeUnit.MILLISECONDS).build()
                 .newCall(builder.build()).execute().use { response ->
                     val next = response.header("Location")
                     if (response.code in 300..399 && next != null) {

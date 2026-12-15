@@ -128,7 +128,7 @@ class RecommendationResolver(val snapshot: RecommendationSnapshot) {
     }
     suspend fun catalogCategory(id: String, page: Int, filters: Map<String, String> = emptyMap()): PageData = mutex.withLock {
         check(!closed)
-        withTimeout(30_000) {
+        withTimeout(60_000) {
             val previous = nextCursor
             if (page <= 1) nextCursor = null
             try { category(id, page, filters) } catch (e: Exception) { nextCursor = previous; throw e }
