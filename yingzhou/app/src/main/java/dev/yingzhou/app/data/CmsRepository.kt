@@ -135,6 +135,14 @@ class CmsRepository(private val settings: SettingsStore) {
                     vodContent = o.optString("vod_content"),
                     vodPlayFrom = o.optString("vod_play_from"),
                     vodPlayUrl = o.optString("vod_play_url"),
+                    vodActor = o.optString("vod_actor"),
+                    vodDirector = o.optString("vod_director"),
+                    vodScore = o.optString("vod_score"),
+                    vodDoubanScore = o.optString("vod_douban_score"),
+                    vodBackdrop = o.optString("vod_pic_slide"),
+                    vodLang = o.optString("vod_lang"),
+                    vodDuration = o.optString("vod_duration"),
+                    vodClass = o.optString("vod_class"),
                 )
             )
         }

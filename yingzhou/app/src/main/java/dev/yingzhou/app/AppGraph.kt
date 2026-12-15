@@ -44,6 +44,11 @@ object AppGraph {
             val app = context.applicationContext
             settings = SettingsStore(app)
             library = LibraryStore(app)
+            // 播放升级开关（去广告/自动换源/后台播放）同步给网关等无 Context 组件。
+            runCatching {
+                dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.sync(
+                    dev.yingzhou.app.player.advanced.PlaybackAdvancedPreferences(app).read())
+            }
             sourcesDir = File(app.filesDir, "sources").apply { mkdirs() }
             cacheDir = File(app.filesDir, "spider_cache").apply { mkdirs() }
             pythonBridge = PythonBridge(app)

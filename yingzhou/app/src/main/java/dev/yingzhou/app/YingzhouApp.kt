@@ -12,6 +12,10 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (dev.yingzhou.app.reader.legado.account.AliceSite.isProcess(this)) {
+            dev.yingzhou.app.reader.legado.account.AliceSite.prepare()
+            return
+        }
         if (dev.yingzhou.app.reader.legado.account.ReaderLoginProcess.isLoginProcess(this)) {
             dev.yingzhou.app.reader.legado.account.ReaderLoginProcess.prepare(this)
             return
@@ -23,6 +27,7 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (dev.yingzhou.app.reader.legado.account.ReaderLoginProcess.isLoginProcess(this)) return
+        if (dev.yingzhou.app.reader.legado.account.AliceSite.isProcess(this)) return
         dev.yingzhou.app.diagnostics.AppLog.record("应用", "系统内存通知", if (level == 20) "INFO" else "WARN", "等级 $level")
     }
 

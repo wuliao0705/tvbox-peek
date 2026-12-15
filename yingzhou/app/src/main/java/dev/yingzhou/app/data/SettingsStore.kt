@@ -96,7 +96,14 @@ class SettingsStore(context: Context) {
             return try {
                 val obj = org.json.JSONObject(raw)
                 obj.keys().asSequence().associateWith { obj.optString(it) }
-            } catch (_: Exception) { emptyMap() }
+            } catch (_: Exception) {
+                // 损坏隔离：extend 可能含源配置/凭据，下次写入前先保存原文防永久覆盖。
+                val corruptKey = "$KEY_EXTEND_MAP.corrupt"
+                if (prefs.getString(corruptKey, null) != raw) {
+                    prefs.edit().putString(corruptKey, raw).commit()
+                }
+                emptyMap()
+            }
         }
         return raw.split('\u0001').mapNotNull { pair ->
             val idx = pair.indexOf('\u0000')

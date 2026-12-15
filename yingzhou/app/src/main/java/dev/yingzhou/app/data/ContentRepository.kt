@@ -65,7 +65,17 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     private fun unsupported(): Nothing = throw YingzhouException("已识别此脚本，当前运行器尚未启用", "该脚本仍保留在自定义接口中，可编辑或更换。")
     private suspend fun pyPath(): String = selected()?.takeIf { it.kind == AdapterKind.REMOTE_PYTHON }
         ?.let { subscriptions.pythonPath(it) } ?: settings.activeSourcePath
-    private fun pyExtend(): String = selected()?.extend ?: local.recordByPath(settings.activeSourcePath)?.extString ?: settings.sourceExtend
+    private fun pyExtend(): String {
+        val raw = selected()?.extend ?: local.recordByPath(settings.activeSourcePath)?.extString ?: settings.sourceExtend
+        // 网盘一键登录凭据分发：源名命中某网盘时，把已登录凭据合并进 extend（源级配置优先）。
+        val sourceName = selected()?.name
+            ?: local.recordByPath(settings.activeSourcePath)?.name
+            ?: settings.activeSourcePath.substringAfterLast('/')
+        val needed = dev.yingzhou.app.cloudpan.CloudPanCredentialDistributor.providersForSource(sourceName)
+        if (needed.isEmpty()) return raw
+        return dev.yingzhou.app.cloudpan.CloudPanCredentialDistributor.distribute(
+            raw, dev.yingzhou.app.cloudpan.CloudPanStore(settings.applicationContext), needed)
+    }
 
     suspend fun home(): HomeData = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.home(it) } ?: withContext(Dispatchers.IO) { cms.home() }
@@ -99,7 +109,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         SourceKind.PYTHON -> python.player(pyPath(), pyExtend(), flag, id)
         SourceKind.JAR -> jar.player(selected()!!, flag, id)
         SourceKind.T4 -> http.player(selected()!!, flag, id)
-        SourceKind.LIVE -> PlayerData(url = id, header = selected()!!.headers)
+        SourceKind.LIVE -> live.player(selected()!!, id)
         SourceKind.CMS -> selected()?.let { http.player(it, flag, id) } ?: PlayerData(url = id)
         SourceKind.UNSUPPORTED -> unsupported()
     }

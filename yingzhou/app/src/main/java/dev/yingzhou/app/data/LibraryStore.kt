@@ -64,10 +64,34 @@ class LibraryStore(context: Context) {
     @Synchronized
     fun upsertHistory(entry: HistoryEntry) {
         val list = history().toMutableList()
+        val existing = list.firstOrNull { it.sourceId == entry.sourceId && it.vodId == entry.vodId }
+        // 备份导入带真实 updatedAt：旧备份不得覆盖本机更新的进度；
+        // 播放/详情路径 updatedAt=0，始终以当前时间为准。
+        if (entry.updatedAt > 0 && existing != null && existing.updatedAt > entry.updatedAt) return
         list.removeAll { it.sourceId == entry.sourceId && it.vodId == entry.vodId }
-        list.add(0, entry.copy(updatedAt = System.currentTimeMillis()))
+        val stamped = if (entry.updatedAt > 0) entry
+            else entry.copy(updatedAt = System.currentTimeMillis())
+        list.add(0, stamped)
+        list.sortByDescending { it.updatedAt }
         trimHistory(list)
         writeList(KEY_HISTORY, list, ::serializeHistory)
+    }
+
+    /**
+     * 备份批量合并导入：一次读、一次写（旧逐条 upsert 是 O(n²) 且刷时间戳）。
+     * 合并规则见 gapfix.LibraryMerge；commit 同步落盘，进程被杀不丢恢复结果。
+     */
+    @Synchronized
+    fun mergeImport(
+        incomingHistory: List<HistoryEntry>,
+        incomingFavorites: List<FavoriteEntry>,
+    ) {
+        writeList(KEY_HISTORY,
+            dev.yingzhou.app.gapfix.LibraryMerge.mergeHistory(history(), incomingHistory),
+            ::serializeHistory, commit = true)
+        writeList(KEY_FAVORITES,
+            dev.yingzhou.app.gapfix.LibraryMerge.mergeFavorites(favorites(), incomingFavorites),
+            ::serializeFavorite, commit = true)
     }
 
     @Synchronized
@@ -80,11 +104,15 @@ class LibraryStore(context: Context) {
         val list = history().toMutableList()
         val idx = list.indexOfFirst { it.sourceId == sourceId && it.vodId == vodId }
         if (idx >= 0) {
-            list[idx] = list[idx].copy(
-                positionMs = positionMs,
-                durationMs = durationMs,
+            val guard = dev.yingzhou.app.gapfix.BackupGuard
+            val duration = guard.duration(durationMs)
+            val updated = list.removeAt(idx).copy(
+                positionMs = guard.position(positionMs, duration),
+                durationMs = duration,
                 updatedAt = System.currentTimeMillis(),
             )
+            // 继续播放的老片回到历史首位，与「按时间倒序」口径一致。
+            list.add(0, updated)
             writeList(KEY_HISTORY, list, ::serializeHistory)
         }
     }
@@ -116,8 +144,13 @@ class LibraryStore(context: Context) {
     @Synchronized
     fun addFavorite(entry: FavoriteEntry) {
         val list = favorites().toMutableList()
+        val existing = list.firstOrNull { it.sourceId == entry.sourceId && it.vodId == entry.vodId }
         list.removeAll { it.sourceId == entry.sourceId && it.vodId == entry.vodId }
-        list.add(0, entry.copy(createdAt = System.currentTimeMillis()))
+        // 保留最早收藏时间：备份恢复不把收藏时间全刷成恢复时刻。
+        val createdAt = listOf(existing?.createdAt ?: 0, entry.createdAt)
+            .filter { it > 0 }.minOrNull() ?: System.currentTimeMillis()
+        list.add(0, entry.copy(createdAt = createdAt))
+        list.sortByDescending { it.createdAt }
         trimFavorites(list)
         writeList(KEY_FAVORITES, list, ::serializeFavorite)
     }
@@ -148,6 +181,9 @@ class LibraryStore(context: Context) {
         val arr = try {
             JSONArray(raw)
         } catch (e: Exception) {
+            // P0 防护：整体损坏时先隔离保存原文再返回空，
+            // 否则下一次正常收藏/进度写入会把损坏数据永久覆盖、无法挽回。
+            quarantineCorrupt(key, raw)
             return emptyList()
         }
         val out = ArrayList<T>(arr.length())
@@ -162,10 +198,27 @@ class LibraryStore(context: Context) {
         return out
     }
 
-    private fun <T> writeList(key: String, list: List<T>, serialize: (T) -> JSONObject) {
+    /** 损坏原文隔离：每键只保留最近一份，避免无限增长；commit 防进程被杀丢失。 */
+    private fun quarantineCorrupt(key: String, raw: String) {
+        val corruptKey = "$key.corrupt"
+        if (prefs.getString(corruptKey, null) != raw) {
+            prefs.edit().putString(corruptKey, raw)
+                .putLong("$key.corruptAt", System.currentTimeMillis()).commit()
+        }
+    }
+
+    /** 是否存在被隔离的损坏片库数据（供设置页提示/导出抢救）。 */
+    fun hasQuarantinedCorruption(): Boolean =
+        prefs.contains("$KEY_HISTORY.corrupt") || prefs.contains("$KEY_FAVORITES.corrupt")
+
+    private fun <T> writeList(
+        key: String, list: List<T>, serialize: (T) -> JSONObject, commit: Boolean = false,
+    ) {
         val arr = JSONArray()
         for (item in list) arr.put(serialize(item))
-        prefs.edit().putString(key, arr.toString()).apply()
+        val editor = prefs.edit().putString(key, arr.toString())
+        // 常规进度写入走 apply 省电；备份恢复等一次性关键写入 commit 防进程被杀丢失。
+        if (commit) editor.commit() else editor.apply()
     }
 
     private fun parseHistory(o: JSONObject): HistoryEntry = HistoryEntry(

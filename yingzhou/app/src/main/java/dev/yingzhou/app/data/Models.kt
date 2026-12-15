@@ -18,6 +18,12 @@ data class Vod(
     val contentType: String = "",
     val author: String = "", val latest: String = "", val wordCount: String = "",
     val actions: String = "", val detailHtml: String = "",
+    // 详情页字段（站点 vod_* 原样保留，缺失为空串，UI 据此隐藏分区）：
+    val vodActor: String = "", val vodDirector: String = "",
+    val vodScore: String = "", val vodDoubanScore: String = "",
+    /** 横版大图（vod_pic_slide 等）；无则详情页用海报模糊兜底。 */
+    val vodBackdrop: String = "",
+    val vodLang: String = "", val vodDuration: String = "", val vodClass: String = "",
 ) {
     val subtitle: String
         get() = listOf(vodRemarks, vodYear, vodArea).filter { it.isNotBlank() }.joinToString(" · ")
