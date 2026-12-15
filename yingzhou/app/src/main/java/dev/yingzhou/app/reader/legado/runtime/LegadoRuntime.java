@@ -58,10 +58,6 @@ public final class LegadoRuntime {
         if(LIBRARY_CACHE.size()>24)LIBRARY_CACHE.clear();
         LIBRARY_CACHE.put(key,script);return script;
     }
-    private static String digest(String value,String algorithm) throws Exception {
-        byte[] out=MessageDigest.getInstance(algorithm).digest(value.getBytes("UTF-8"));StringBuilder b=new StringBuilder();
-        for(byte x:out)b.append(String.format("%02x",x));return b.toString();
-    }
     private static final class SourceGate {final java.util.concurrent.locks.ReentrantLock lock=new java.util.concurrent.locks.ReentrantLock();int users;}
     private static final Map<String,SourceGate> SOURCE_GATES=new HashMap<>();
     private JSONObject run(String stage,Work work) throws Exception {
