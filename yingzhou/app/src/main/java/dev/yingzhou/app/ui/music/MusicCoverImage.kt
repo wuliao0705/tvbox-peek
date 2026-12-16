@@ -1,0 +1,73 @@
+package dev.yingzhou.app.ui.music
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import dev.yingzhou.app.music.MusicCover
+import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.imaging.CoverUrl
+
+// 作者：无聊
+// 封面真显示组件：按候选链逐条试（自带/raw picUrl -> 洛雪 pic ->
+// 酷我），单条先走 CoverUrl 的 Referer 重试（防盗链图床），仍失败
+// 自动切下一候选，全失败/无候选才显示占位图标，不再一片空白。
+// 以前各处裸 AsyncImage(song.cover)：picUrl 字段没解析到、死链、
+// 防盗链任何一环断了就是空白块。
+
+@Composable
+fun MusicCoverImage(
+    candidates: List<String>,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    placeholderIcon: String = "music-note",
+    placeholderSize: Dp = 36.dp,
+    /** 某候选确认加载失败时回调（播放器据此剔除死链并回写本地库）。 */
+    onCandidateFailed: ((String) -> Unit)? = null,
+) {
+    val urls = remember(candidates) {
+        candidates.map { MusicCover.normalize(it) }
+            .filter { it.isNotBlank() }.distinct()
+    }
+    // index = 当前候选，retry = 同候选的 Referer 重试档（CoverUrl attempt）。
+    var index by remember(urls) { mutableIntStateOf(0) }
+    var retry by remember(urls) { mutableIntStateOf(0) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val url = urls.getOrNull(index)
+        if (url == null) {
+            SvgIcon(placeholderIcon, null, Modifier.size(placeholderSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            val context = LocalContext.current
+            AsyncImage(
+                model = remember(context, url, retry) {
+                    CoverUrl.request(context, url, attempt = retry,
+                        onError = {
+                            if (retry == 0) {
+                                retry = 1
+                            } else {
+                                onCandidateFailed?.invoke(url)
+                                index += 1
+                                retry = 0
+                            }
+                        })
+                },
+                contentDescription = contentDescription,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+}

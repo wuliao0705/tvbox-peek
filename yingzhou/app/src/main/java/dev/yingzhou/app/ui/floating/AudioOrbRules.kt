@@ -63,6 +63,15 @@ object AudioOrbRules {
     /** 展开面板主按钮文案：播放中给「暂停」，暂停/加载完给「继续播放」。 */
     fun toggleLabel(playing: Boolean): String = if (playing) "暂停" else "继续播放"
 
+    /**
+     * 小圆框该显示「播放中」还是「已暂停」：以用户意图 wantPlay 为准。
+     * 取链/缓冲期实际 isPlaying=false，但用户没按暂停，显示已暂停会
+     * 让他以为暂停生效、再点又变成继续播放（暂停点击无效的观感来源）。
+     * 听书没有 wantPlay 概念时传 wantPlay=playing 即可。
+     */
+    fun effectivePlaying(isPlaying: Boolean, wantPlay: Boolean): Boolean =
+        isPlaying || wantPlay
+
     /** 时长文案 mm:ss；小时以上 h:mm:ss。负数按 0。 */
     fun timeLabel(ms: Long): String {
         val total = (ms.coerceAtLeast(0L) / 1000L).toInt()

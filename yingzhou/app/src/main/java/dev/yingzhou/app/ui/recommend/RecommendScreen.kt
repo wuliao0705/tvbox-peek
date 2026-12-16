@@ -18,8 +18,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.rotate
@@ -71,26 +74,37 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item(key = "search") {
-                OutlinedTextField(query, { vm.search(it) }, Modifier.fillMaxWidth(), singleLine = true,
-                    placeholder = { Text("搜索电影、剧集、动漫…") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton({ vm.search("") }) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("close"), "清除搜索")
-                    } }, shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedBorderColor = MaterialTheme.colorScheme.outlineVariant))
+                // 打字不搜索：只有点「搜索」或键盘搜索键才真正搜，平时只看榜单货架。
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(query, { vm.onQueryChange(it) }, Modifier.weight(1f), singleLine = true,
+                        placeholder = { Text("搜索电影、剧集、动漫…") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) },
+                        trailingIcon = { if (query.isNotEmpty()) IconButton({ vm.clearSearch() }) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("close"), "清除搜索")
+                        } }, shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { vm.submitSearch() }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = MaterialTheme.colorScheme.outlineVariant))
+                    Button(onClick = { vm.submitSearch() },
+                        enabled = query.isNotBlank() && !state.searching,
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(if (state.searching) "搜索中" else "搜索")
+                    }
+                }
                 if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (query.isNotBlank() && !state.searching && state.search.isEmpty()) {
+                if (state.submittedQuery.isNotBlank() && !state.searching && state.search.isEmpty()) {
                     InlineEmptyState(
                         "没有找到匹配影视", "换个片名或只输入关键词试试。",
                         icon = dev.yingzhou.app.ui.appGlyph("search"),
                         modifier = Modifier.padding(top = 12.dp),
-                        actionLabel = "清除搜索", onAction = { vm.search("") },
+                        actionLabel = "清除搜索", onAction = { vm.clearSearch() },
                     )
                 }
-                if (query.isBlank() && state.error.isNotBlank() && state.shelves.none { it.items.isNotEmpty() }) {
+                if (state.submittedQuery.isBlank() && state.error.isNotBlank() && state.shelves.none { it.items.isNotEmpty() }) {
                     InlineEmptyState(
                         "推荐加载失败", state.error,
                         icon = dev.yingzhou.app.ui.appGlyph("alert"),
@@ -98,14 +112,14 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
                         actionLabel = "重试", onAction = { vm.load(true) },
                     )
                 }
-                if (query.isBlank() && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (state.submittedQuery.isBlank() && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            if (query.isBlank()) item(key = "hero") {
+            if (state.submittedQuery.isBlank()) item(key = "hero") {
                 state.shelves.firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()?.let { HeroCard(it) { vm.open(it) } }
             }
             // 搜索结果走懒加载条目（旧版塞在 hero item 里 forEach 全量组合，敲字即整页重排卡顿）；
             // 搜索时不渲染货架，避免横滑行与结果抢主线程。
-            if (query.isNotBlank()) {
+            if (state.submittedQuery.isNotBlank()) {
                 items(state.search, key = { "search:${it.key}" }) { item -> TitleRow(item) { vm.open(item) } }
                 if (state.searchHasMore || state.searchLoadingMore) item(key = "search-more") {
                     TextButton(onClick = { vm.loadMoreSearch() }, enabled = !state.searchLoadingMore,
@@ -114,7 +128,7 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
                     }
                 }
             }
-            if (query.isBlank()) orderedShelves.forEach { shelf ->
+            if (state.submittedQuery.isBlank()) orderedShelves.forEach { shelf ->
                 item(key = shelf.key) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,7 +149,7 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
                     }
                 }
             }
-            if (query.isBlank()) item { TextButton(onClick = { vm.load(true) }, enabled = !state.refreshing) {
+            if (state.submittedQuery.isBlank()) item { TextButton(onClick = { vm.load(true) }, enabled = !state.refreshing) {
                 Text(if (state.refreshing) "正在更新…" else "刷新推荐")
             } }
         }
@@ -274,6 +288,10 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                         Button(onClick = if (searching) onCancel else onFind) {
                             Text(if (searching) "停止找源" else "按所选范围找源播放")
                         }
+                        if (!searching && groups.isEmpty() && error.isBlank() && state.playbackTotal == 0)
+                            Text("不会自动搜索播放源，点上方按钮才开始找源。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))

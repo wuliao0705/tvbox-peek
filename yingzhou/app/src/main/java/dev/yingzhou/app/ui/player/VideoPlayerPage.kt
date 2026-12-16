@@ -68,7 +68,6 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     var showFunctions by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showHold by remember { mutableStateOf(false) }
-    var showAddress by remember { mutableStateOf(false) }
     var showDecoder by remember { mutableStateOf(false) }
     var showEpisodes by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -222,7 +221,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     if (showFunctions) PlaybackFunctionPanel(display, updateDisplay, speed, hold, autoNext,
         onAutoNext = { autoNext = it; playback.autoNext = it },
         onSpeed = { showSpeed = true }, onHoldSpeed = { showHold = true },
-        onAddress = { showAddress = true }, onDecoder = { showDecoder = true },
+        onDecoder = { showDecoder = true },
         subtitlesAvailable = hasSubtitles, onDismiss = { showFunctions = false },
         advanced = advanced, onAdvanced = updateAdvanced,
         orderLabel = session.order.label, timerLabel = if (session.sleepDeadline > 0L)
@@ -253,7 +252,6 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     if (showHold) PlaybackSpeedDialog(hold, true, onApply = {
         hold = it; prefs.holdSpeed = it; showHold = false
     }, onDismiss = { showHold = false })
-    if (showAddress) PlaybackAddressDialog(item) { showAddress = false }
     if (showDecoder) ExoDecoderDialog(onApply = {
         playback.applyPlaybackOptions().onFailure { failure = "设置应用失败：${it.javaClass.simpleName}" }
         showDecoder = false
@@ -370,7 +368,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onPrevious = { previousIndex?.let { select(item.groupIndex, it) } },
                 onNext = { nextIndex?.let { select(item.groupIndex, it) } },
                 onFullscreen = { fullscreen = !fullscreen }, onOptions = { showFunctions = true },
-                onAddress = { showAddress = true }, onDanmaku = { updateDisplay(display.copy(showDanmaku = !display.showDanmaku)) },
+                onDanmaku = { updateDisplay(display.copy(showDanmaku = !display.showDanmaku)) },
                 onEpisodes = { showEpisodes = true }, onVisibleChanged = { controlsVisible = it },
                 feedback = if (showOverlay) null else feedback, feedbackLoading = feedbackLoading,
                 loading = showOverlay,

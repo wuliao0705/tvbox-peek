@@ -21,7 +21,33 @@ data class RatingInfo(
     val count: Int = 0,
 )
 
-data class CastMember(val name: String, val role: String = "", val photo: String = "")
+data class CastMember(
+    val name: String, val role: String = "", val photo: String = "",
+    /** TMDB 人物 id（>0 时可点开人物详情页）；豆瓣/站点演员为 0。 */
+    val personId: Int = 0,
+)
+
+/** TMDB 季信息（详情子页「第 N 季」分区）；episodeCount 为该季集数。 */
+data class TmdbSeasonInfo(
+    val seasonNumber: Int, val name: String = "", val episodeCount: Int = 0,
+    val poster: String = "", val overview: String = "", val airDate: String = "",
+)
+
+/** TMDB 单集信息（季集卡：剧照 + E 编号 + 标题 + 简介）。 */
+data class TmdbEpisodeInfo(
+    val episodeNumber: Int, val name: String = "", val still: String = "",
+    val overview: String = "", val airDate: String = "", val runtime: Int = 0,
+    val voteAverage: Double = 0.0,
+)
+
+/** TMDB 人物详情（点演职头像进入：领域/性别/生卒/出生地/别名/简介/相册）。 */
+data class TmdbPersonDetail(
+    val id: Int, val name: String, val profile: String = "",
+    val knownForDepartment: String = "", val genderLabel: String = "",
+    val birthday: String = "", val deathday: String = "", val placeOfBirth: String = "",
+    val alsoKnownAs: List<String> = emptyList(), val biography: String = "",
+    val photos: List<String> = emptyList(),
+)
 
 data class StillImage(val thumb: String, val full: String, val caption: String = "")
 
@@ -80,6 +106,13 @@ data class ExternalDetail(
     val doubanId: String = "",
     val doubanType: String = "",
     val related: List<DiscoverTitle> = emptyList(),
+    /** TMDB 条目身份（详情子页按 id 拉季集/人物）；非 TMDB 来源为 0/空。 */
+    val tmdbId: Int = 0,
+    val tmdbMediaType: String = "",
+    val tagline: String = "",
+    val seasons: List<TmdbSeasonInfo> = emptyList(),
+    /** 主创团队（导演/编剧/制片等 crew，与 cast 分开呈现）。 */
+    val crew: List<CastMember> = emptyList(),
 )
 
 /** 合并后的详情展示模型。所有列表为空即隐藏对应分区。 */
@@ -104,6 +137,16 @@ data class EnrichedTitleDetail(
     val related: List<DiscoverTitle> = emptyList(),
     /** 实际命中的外部来源，如 ["豆瓣", "TMDB"]；空表示只有站点数据。 */
     val matchedSources: List<String> = emptyList(),
+    /** TMDB 详情子页所需身份与分区数据；tmdbId=0 表示未匹配到 TMDB。 */
+    val tmdbId: Int = 0,
+    val tmdbMediaType: String = "",
+    val tmdbTitle: String = "",
+    val tmdbOriginalTitle: String = "",
+    val tmdbTagline: String = "",
+    val tmdbOverview: String = "",
+    val tmdbSeasons: List<TmdbSeasonInfo> = emptyList(),
+    val tmdbCast: List<CastMember> = emptyList(),
+    val tmdbCrew: List<CastMember> = emptyList(),
 )
 
 /** 豆瓣搜索候选（search/movie 同时返回电影与剧集，target_type 区分）。 */
@@ -279,6 +322,48 @@ object TitleDetailRules {
             doubanType = douban?.doubanType.orEmpty(),
             related = tmdb?.related.orEmpty(),
             matchedSources = externals.map { it.source },
+            tmdbId = tmdb?.tmdbId ?: 0,
+            tmdbMediaType = tmdb?.tmdbMediaType.orEmpty(),
+            tmdbTitle = tmdb?.title.orEmpty(),
+            tmdbOriginalTitle = tmdb?.originalTitle.orEmpty(),
+            tmdbTagline = tmdb?.tagline.orEmpty(),
+            tmdbOverview = tmdb?.overview.orEmpty(),
+            tmdbSeasons = tmdb?.seasons.orEmpty(),
+            tmdbCast = tmdb?.cast.orEmpty(),
+            tmdbCrew = tmdb?.crew.orEmpty(),
         )
+    }
+
+    /** TMDB 功能键状态：已匹配可进详情子页；未配置 token / 未匹配给出明确文案，键不消失。 */
+    enum class TmdbEntryState { MATCHED, NOT_CONFIGURED, NOT_MATCHED }
+
+    fun tmdbEntryState(detail: EnrichedTitleDetail, tmdbConfigured: Boolean): TmdbEntryState = when {
+        detail.tmdbId > 0 -> TmdbEntryState.MATCHED
+        !tmdbConfigured -> TmdbEntryState.NOT_CONFIGURED
+        else -> TmdbEntryState.NOT_MATCHED
+    }
+
+    fun tmdbEntryLabel(state: TmdbEntryState, rating: Double?): String = when (state) {
+        TmdbEntryState.MATCHED ->
+            if (rating != null && rating > 0) "TMDB 详情 · ${String.format(Locale.ROOT, "%.1f", rating)}"
+            else "TMDB 详情"
+        TmdbEntryState.NOT_CONFIGURED -> "TMDB 详情 · 未配置"
+        TmdbEntryState.NOT_MATCHED -> "TMDB 详情 · 未匹配"
+    }
+
+    /** 季标题：优先源名（非「第 N 季」空名时），否则「第 N 季」；特别篇 season 0 单独标注。 */
+    fun seasonLabel(season: TmdbSeasonInfo): String = when {
+        season.seasonNumber == 0 -> season.name.ifBlank { "特别篇" }
+        season.name.isNotBlank() && !season.name.startsWith("Season", ignoreCase = true) -> season.name
+        else -> "第 ${season.seasonNumber} 季"
+    }
+
+    /** 集编号标签：E03 形态（视频同款），>=100 不截断。 */
+    fun episodeLabel(episodeNumber: Int): String =
+        "E" + episodeNumber.coerceAtLeast(0).toString().padStart(2, '0')
+
+    /** 人物性别码（TMDB：0 未知/1 女性/2 男性/3 非二元）转中文，未知返回空不展示。 */
+    fun genderLabel(code: Int): String = when (code) {
+        1 -> "女性"; 2 -> "男性"; 3 -> "非二元"; else -> ""
     }
 }

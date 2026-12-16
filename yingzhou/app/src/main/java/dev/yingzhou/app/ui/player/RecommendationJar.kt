@@ -10,6 +10,7 @@ import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.YingzhouApp
 import dev.yingzhou.app.data.*
 import dev.yingzhou.app.jar.JarProxyRegistry
+import dev.yingzhou.app.jar.SpiderBridge
 import dev.yingzhou.app.subscription.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,14 +47,15 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
         val instance = klass.getDeclaredConstructor().newInstance()
         loader = dex
         spider = instance // Keep failures reachable for close().
-        runCatching { klass.getField("siteKey").set(instance, site.key) }
-        if (instance is Spider) instance.initApi(object : SpiderApi() {
+        val api = object : SpiderApi() {
             override fun getAddress(local: Boolean) = base()
             override fun getPort() = AppGraph.pythonBridge.gatewayPort.toString()
             override fun log(message: String) = SpiderDebug.log(message)
             override fun multiReq(requests: JsonArray): String = throw UnsupportedOperationException("JAR依赖未提供的multiReq")
             override fun webParse(url: String, headers: String): String = throw UnsupportedOperationException("JAR依赖未提供的网页嗅探")
-        })
+        }
+        // Also reaches the inner spider Guard jars delegate to; must precede init().
+        SpiderBridge.bindHost(instance, site.key, api)
         val extend = if (site.ext is String && (site.extend.startsWith("./") || site.extend.startsWith("../") || site.extend.startsWith("/")))
             SubscriptionParser.resolve(parent.url, site.extend) else site.extend
         val initializer = klass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java)) }
@@ -63,12 +65,12 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
             check(!closed)
             val own = klass.methods.firstOrNull { it.name in setOf("localProxy", "proxyLocal", "proxy") && it.parameterCount == 1 &&
                 Map::class.java.isAssignableFrom(it.parameterTypes[0]) && it.declaringClass != Spider::class.java }
-            if (own != null) own.invoke(instance, HashMap(params)) as? Array<*>
+            if (own != null) own.invoke(instance, HashMap(params)) as? Array<*> ?: SpiderBridge.proxyNotFound()
             else {
-                val proxy = dex.loadClass("com.github.catvod.spider.Proxy").methods.firstOrNull {
+                val proxy = runCatching { dex.loadClass("com.github.catvod.spider.Proxy") }.getOrNull()?.methods?.firstOrNull {
                     it.name == "proxy" && Modifier.isStatic(it.modifiers) && it.parameterCount == 1 && Map::class.java.isAssignableFrom(it.parameterTypes[0])
-                } ?: throw UnsupportedOperationException("JAR未提供代理")
-                proxy.invoke(null, HashMap(params)) as? Array<*>
+                } ?: return@bind SpiderBridge.proxyNotFound()
+                proxy.invoke(null, HashMap(params)) as? Array<*> ?: SpiderBridge.proxyNotFound()
             }
         } }
     }
@@ -81,10 +83,9 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
                 m.parameterTypes.indices.all { i -> m.parameterTypes[i].isAssignableFrom(args[i].javaClass) ||
                     (m.parameterTypes[i] == Boolean::class.javaPrimitiveType && args[i] is Boolean) ||
                     (m.parameterTypes[i] == Int::class.javaPrimitiveType && args[i] is Int) } }
-                ?: throw YingzhouException("JAR未实现$name")
-            val result = method.invoke(instance, *args)?.toString().orEmpty()
-            require(result.isNotBlank() && result.length <= 8 * 1024 * 1024) { "JAR响应无效或过大" }
-            JSONObject(result)
+            // Unimplemented/blank content methods are empty results (FongMi semantics).
+            if (method == null) return@synchronized JSONObject()
+            SpiderBridge.parseResult(method.invoke(instance, *args)?.toString())
         }
     }
     suspend fun home(): HomeData {

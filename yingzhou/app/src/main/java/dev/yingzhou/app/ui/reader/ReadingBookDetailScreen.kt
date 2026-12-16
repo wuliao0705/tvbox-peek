@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
@@ -524,10 +525,36 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
                 }
             }
         }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (stacked) { cover(); details() }
-            else Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-                cover(); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), content = details)
+        // Archive 沉浸式详情头：封面放大模糊作底 + 渐变融进页面，封面/书名压其上。
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))) {
+            if (book.vodPic.isNotBlank()) {
+                val coverContext = LocalContext.current
+                val backdropModel = remember(coverContext, book.vodPic, book.vodPicHeaders) {
+                    dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                        coverContext, book.vodPic, book.vodPicHeaders, 0, onError = {})
+                }
+                coil.compose.AsyncImage(
+                    model = backdropModel, contentDescription = null,
+                    modifier = Modifier.matchParentSize()
+                        .blur(28.dp),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+            }
+            Box(Modifier.matchParentSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
+                    MaterialTheme.colorScheme.surface.copy(alpha = .55f),
+                    MaterialTheme.colorScheme.surface.copy(alpha = .92f),
+                    MaterialTheme.colorScheme.surface,
+                ))))
+            Column(Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (stacked) { cover(); details() }
+                else Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top) {
+                    cover()
+                    Column(Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp), content = details)
+                }
             }
         }
     }
@@ -548,3 +575,8 @@ private fun readingDetailMessage(error: Throwable): String {
         "书籍信息暂未更新：$message" else "书籍信息加载失败，请重试；已保存书架与阅读进度保留。"
 }
 
+
+
+/** 详情头图模糊（API<31 自动无模糊，渐变蒙层兜底）。 */
+private fun Modifier.blur(28.dp): Modifier =
+    this.then(androidx.compose.ui.draw.BlurModifierPlaceholder)

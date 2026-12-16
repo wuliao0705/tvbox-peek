@@ -133,7 +133,7 @@ class SubscriptionRepository(private val context: Context, private val settings:
             throw SubscriptionFailure("文件", "INVALID_TARGET", "只能替换已有文件配置")
         val origin = old?.url ?: "file:///subscriptions/${java.util.UUID.randomUUID()}/config.json"
         // Replacing a file must retain its original resource origin unless explicitly changed.
-        val rawBase = baseUrl.trim().ifBlank { old?.baseUrl ?: origin }
+        val rawBase = SubscriptionUrls.cleanInput(baseUrl).ifBlank { old?.baseUrl ?: origin }
         val base = if (rawBase == origin) origin else SubscriptionUrls.normalize(rawBase)
             ?.takeIf { SubscriptionUrls.isHttp(it) }
             ?: throw SubscriptionFailure("地址", "INVALID_URL", "资源基址须为完整HTTP(S)地址")
@@ -145,8 +145,8 @@ class SubscriptionRepository(private val context: Context, private val settings:
         return withContext(Dispatchers.IO) { mutex.withLock {
             var stage = "地址"
             try {
-                // 中文域名/中文路径先规范化（punycode+百分号编码）再校验与下载
-                val target = if (document == null) SubscriptionUrls.normalize(url.trim())
+                // 粘贴清洗（整段文字/全角/零宽/换行）+ 中文域名规范化后再校验与下载
+                val target = if (document == null) SubscriptionUrls.normalize(SubscriptionUrls.cleanInput(url))
                     ?.takeIf { SubscriptionUrls.isHttp(it) }
                     ?: throw SubscriptionFailure(stage, "INVALID_URL", "地址须为完整的HTTP(S)链接，请检查空格与拼写")
                 else url.trim()

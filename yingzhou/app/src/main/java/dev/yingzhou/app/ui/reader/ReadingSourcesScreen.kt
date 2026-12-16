@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -734,12 +735,27 @@ private fun SourcePaperRow(
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val dot = dev.yingzhou.app.reader.exploreDot(
-                        record?.exploreDeclared == true, record?.exploreEnabled ?: true, enabled)
-                    if (dot != dev.yingzhou.app.reader.ExploreDot.NONE) Box(
-                        Modifier.size(8.dp).background(
-                            if (dot == dev.yingzhou.app.reader.ExploreDot.ON) colors.primary else colors.error,
-                            CircleShape))
+                    // 状态点 + 文案成对：启用/发现开/发现关/无发现/停用一眼可辨，
+                    // 不再只有一颗无字小点（无发现时旧版直接不显示）。
+                    val status = dev.yingzhou.app.reader.sourceStatus(
+                        enabled, record?.exploreDeclared == true, record?.exploreEnabled ?: true)
+                    val tone = dev.yingzhou.app.reader.sourceDotTone(status)
+                    Row(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(colors.surfaceVariant.copy(alpha = .55f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(Modifier.size(8.dp).background(
+                            when (tone) {
+                                dev.yingzhou.app.reader.SourceDotTone.ON -> colors.primary
+                                dev.yingzhou.app.reader.SourceDotTone.WARN -> colors.error
+                                dev.yingzhou.app.reader.SourceDotTone.MUTED -> colors.outline
+                            }, CircleShape))
+                        Text(status.label, style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant, maxLines = 1)
+                    }
                     Text(row.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                         color = if (enabled) colors.onSurface else colors.onSurfaceVariant)

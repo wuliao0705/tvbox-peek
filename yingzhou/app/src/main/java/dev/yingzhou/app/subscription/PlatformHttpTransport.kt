@@ -39,7 +39,6 @@ object PlatformHttpTransport {
                      limit: Int, deadline: Long): Response {
             val uri = java.net.URI(url)
             require(uri.scheme.equals("https", true))
-            val port = if (uri.port == -1) 443 else uri.port
             val executor = Executors.newSingleThreadExecutor()
             var engine: android.net.http.HttpEngine? = null
             var request: android.net.http.UrlRequest? = null
@@ -61,8 +60,11 @@ object PlatformHttpTransport {
                 val builder = android.net.http.HttpEngine.Builder(context.applicationContext ?: context)
                     .setEnableHttp2(true).setEnableQuic(true)
                     .setEnableHttpCache(android.net.http.HttpEngine.Builder.HTTP_CACHE_DISABLED, 0)
-                    .setUserAgent(headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: "okhttp/4.12.0")
-                    .addQuicHint(uri.host, port, port)
+                    // 与 OkHttp 路径同一浏览器 UA；okhttp UA 会被部分网盘站/WAF 断握手。
+                    .setUserAgent(headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+                        ?: SubscriptionTransport.BROWSER_UA)
+                // 不 addQuicHint：强制 QUIC 先行在运营商 UDP 受限时只会拖慢/失败，
+                // 本兜底要的是 Chromium 的 TLS 指纹，TCP 路径即可。
                 engine = try { builder.build() } catch (_: RuntimeException) { throw Unavailable() }
                 val callback = object : android.net.http.UrlRequest.Callback {
                     private fun fail(r: android.net.http.UrlRequest, e: Exception) {
@@ -102,7 +104,12 @@ object PlatformHttpTransport {
                     override fun onCanceled(r: android.net.http.UrlRequest, info: android.net.http.UrlResponseInfo?) { finish() }
                 }
                 val rb = engine.newUrlRequestBuilder(url, executor, callback)
-                headers.forEach { (key, value) -> rb.addHeader(key, value) }
+                // Cronet 对 Host/Content-Length/Connection 等受限头直接抛错；
+                // 单个坏 header 不能杀掉整条兜底路径，跳过即可。
+                headers.forEach { (key, value) ->
+                    if (key.lowercase() !in setOf("host", "content-length", "connection", "user-agent"))
+                        runCatching { rb.addHeader(key, value) }
+                }
                 request = rb.build(); request.start()
                 val left = remaining()
                 if (left <= 0 || !done.await(left, TimeUnit.NANOSECONDS)) throw timeout()

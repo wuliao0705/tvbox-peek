@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 @Composable
 fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackDisplayOptions) -> Unit,
     speed: Float, holdSpeed: Float, autoNext: Boolean, onAutoNext: (Boolean) -> Unit,
-    onSpeed: () -> Unit, onHoldSpeed: () -> Unit, onAddress: () -> Unit,
+    onSpeed: () -> Unit, onHoldSpeed: () -> Unit,
     onDecoder: () -> Unit, subtitlesAvailable: Boolean, onDismiss: () -> Unit,
     advanced: dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions = dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions(),
     onAdvanced: (dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions) -> Unit = {},
@@ -73,7 +73,6 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     FunctionGroup("常用") {
                                     Row(Modifier.fillMaxWidth()) {
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", onReload)
-                                        Shortcut(dev.yingzhou.app.ui.appGlyph("link"), "播放地址", onAddress)
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("info"), "播放信息", onInformation)
                                         if (pipSupported) Shortcut(dev.yingzhou.app.ui.appGlyph("corner"), "画中画", onPictureInPicture)
                                     }

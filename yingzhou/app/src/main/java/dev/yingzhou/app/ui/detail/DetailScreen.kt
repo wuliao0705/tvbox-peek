@@ -71,6 +71,13 @@ fun DetailScreen(
     val enriched by vm.detail.collectAsState()
     val resume by vm.resume.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    var showTmdb by androidx.compose.runtime.remember(vodId) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    val tmdbConfigured = androidx.compose.runtime.remember(context) {
+        dev.yingzhou.app.recommendation.DiscoverPreferences(
+            context.applicationContext).read().tmdbActive
+    }
 
     LaunchedEffect(vodId, searchTarget?.key) { vm.load(vodId, searchTarget = searchTarget) }
 
@@ -159,6 +166,27 @@ fun DetailScreen(
                             }
                         }
                     }
+                    item(key = "tmdb-entry") {
+                        // TMDB 功能键：明确常驻入口，按进去是 TMDB 详情子页
+                        // （大图/季集/演职/人物）；未匹配/未配置也打开说明，不藏键。
+                        val entryState = TitleDetailRules.tmdbEntryState(detail, tmdbConfigured)
+                        val tmdbScore = detail.ratings.firstOrNull { it.source == "TMDB" }?.score
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { showTmdb = true },
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp).heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(appGlyph("film"), contentDescription = null,
+                                modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(TitleDetailRules.tmdbEntryLabel(entryState, tmdbScore),
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Spacer(Modifier.weight(1f))
+                            Icon(appGlyph("next"), contentDescription = null,
+                                modifier = Modifier.size(16.dp))
+                        }
+                    }
                     if (groups.isNotEmpty()) {
                         item(key = "groups") {
                             HorizontalDivider(
@@ -225,6 +253,26 @@ fun DetailScreen(
             ) {
                 HeaderButton("arrow", "返回", onBack)
             }
+        }
+        val successVod = (state as? LoadState.Success<dev.yingzhou.app.data.Vod>)?.data
+        if (showTmdb && successVod != null) {
+            val episodes = groups.getOrNull(selected)?.episodes.orEmpty()
+            val playIndex = resume?.episodeIndex
+                ?: dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(
+                    episodes.map { it.url }, selectedEpisode)
+            TmdbDetailOverlay(
+                vod = successVod,
+                detail = enriched ?: TitleDetailRules.merge(successVod, null, null),
+                tmdbConfigured = tmdbConfigured,
+                isFavorite = isFavorite,
+                onToggleFavorite = vm::toggleFavorite,
+                onPlay = {
+                    showTmdb = false
+                    playIndex?.let { onPlay(vodId, selected, it) }
+                },
+                onSearchTitle = { showTmdb = false; onSearchTitle(it) },
+                onBack = { showTmdb = false },
+            )
         }
     }
 }

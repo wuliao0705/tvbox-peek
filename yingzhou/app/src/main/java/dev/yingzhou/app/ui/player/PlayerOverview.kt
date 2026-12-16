@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
-import dev.yingzhou.app.ui.selection.episodeDisplayLabel
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
@@ -38,10 +37,6 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
     onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit,
     onSearchTitle: (String) -> Unit = {}, modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
-    val row = rememberLazyListState()
-    LaunchedEffect(group, episode, episodes.size) {
-        if (episodes.isNotEmpty()) row.scrollToItem(episode.coerceIn(0, episodes.lastIndex))
-    }
     val sourceName = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
         ?: item.pythonPath.substringAfterLast('/').removeSuffix(".py").takeIf { it.isNotBlank() }
         ?: item.sourceKind
@@ -59,7 +54,16 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             })
         }
         item(key = "episodes") {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 选集新布局：分段横滑（每段 30 集）+ 本段紧凑 chip 横滑，
+            // 单集也只是小 chip，不再是大按钮（用户反馈旧版没变样）。
+            var segment by remember(group, episodes.size) {
+                mutableIntStateOf(EpisodeLayoutRules.segmentOf(episode))
+            }
+            LaunchedEffect(group, episode) {
+                segment = EpisodeLayoutRules.segmentOf(episode)
+            }
+            val range = EpisodeLayoutRules.segmentRange(episodes.size, segment)
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("选集", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                     Text("共 ${episodes.size} 集" + episodes.getOrNull(episode)?.let { " · 正在播放 ${it.name}" }.orEmpty(),
@@ -68,35 +72,35 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 }
                 TextButton(onClick = onAllEpisodes, modifier = Modifier.heightIn(min = 48.dp)) { Text("全部选集") }
             }
-            LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(episodes, key = { index, _ -> index }) { index, value ->
-                    val label = value.name.ifBlank { "第 ${index + 1} 集" }
-                    val compact = episodeDisplayLabel(label, "集").let { it.isNotEmpty() && it.all(Char::isDigit) }
-                    EpisodeCell(label, index == episode,
-                        onClick = { onSelect(group, index) },
-                        enabled = value.url.isNotBlank(),
-                        modifier = if (compact) Modifier.width(64.dp) else Modifier.width(168.dp))
-                }
-            }
+            EpisodeSegmentRow(episodes.size, segment) { segment = it }
             if (episodes.isEmpty()) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 dev.yingzhou.app.ui.InlineEmptyState("该线路暂无选集", "换一条线路，或在全部选集里看看其他来源。",
                     icon = dev.yingzhou.app.ui.appGlyph("list"))
+            } else {
+                val chipRow = rememberLazyListState()
+                LaunchedEffect(group, segment, episode) {
+                    val within = episode - range.first
+                    if (within in 0 until (range.last - range.first + 1)) {
+                        chipRow.scrollToItem(within)
+                    }
+                }
+                LazyRow(state = chipRow, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemsIndexed(
+                        episodes.subList(range.first, range.last + 1),
+                        key = { offset, _ -> range.first + offset },
+                    ) { offset, value ->
+                        val index = range.first + offset
+                        EpisodeChip(
+                            name = value.name.ifBlank { "第 ${index + 1} 集" },
+                            index = index,
+                            selected = index == episode,
+                            onClick = { onSelect(group, index) },
+                            enabled = value.url.isNotBlank(),
+                        )
+                    }
+                }
             }
-        }
-        item(key = "address") {
-            // 当前线路与播放地址常驻显示、可复制，不藏进功能面板（用户定）。
-            AddressInfoBlock(
-                title = "当前播放地址",
-                lineName = item.groups.getOrNull(item.groupIndex)?.name.orEmpty(),
-                episodeName = item.episodeName,
-                actualUrl = item.data.url,
-                originalUrl = item.episodeToken,
-                extra = dev.yingzhou.app.player.PlaybackChainRules.lineKindLabel(
-                    item.groups.getOrNull(item.groupIndex)?.name.orEmpty(), item.episodeToken) +
-                    (if (item.data.format.isNotBlank()) " · 格式 ${item.data.format}" else "") +
-                    (if (item.data.header.isNotEmpty())
-                        " · 请求头 ${item.data.header.keys.joinToString("/")}" else " · 无特殊请求头"),
-            )
         }
         item(key = "sections") {
             TitleDetailSections(detail, onSearchTitle)

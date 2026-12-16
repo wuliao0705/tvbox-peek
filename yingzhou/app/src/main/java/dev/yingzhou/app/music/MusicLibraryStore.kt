@@ -153,6 +153,54 @@ class MusicLibraryStore(context: Context) {
         get() = prefs.getString(KEY_QUALITY, "320k") ?: "320k"
         set(value) { prefs.edit().putString(KEY_QUALITY, value).apply() }
 
+    // ---- 歌词显示设置（详情页可调，持久化） ----
+    var lyricSettings: LyricSettings
+        get() = LyricSettings(
+            fontSizeSp = prefs.getFloat(
+                KEY_LYRIC_FONT, LyricSettings.DEFAULT_FONT_SP),
+            lineSpacing = prefs.getFloat(
+                KEY_LYRIC_SPACING, LyricSettings.DEFAULT_LINE_SPACING),
+            autoScroll = prefs.getBoolean(KEY_LYRIC_AUTO_SCROLL, true),
+            showTranslation = prefs.getBoolean(KEY_LYRIC_TRANSLATION, true),
+        ).clamped()
+        set(value) {
+            val s = value.clamped()
+            prefs.edit()
+                .putFloat(KEY_LYRIC_FONT, s.fontSizeSp)
+                .putFloat(KEY_LYRIC_SPACING, s.lineSpacing)
+                .putBoolean(KEY_LYRIC_AUTO_SCROLL, s.autoScroll)
+                .putBoolean(KEY_LYRIC_TRANSLATION, s.showTranslation)
+                .apply()
+        }
+
+    /**
+     * 封面兜底链找到真图后回写收藏/最近/歌单：下次打开直接显示，
+     * 不再每首歌重新问洛雪/酷我。只改封面字段，其余原样。
+     */
+    @Synchronized fun updateCover(songKey: String, cover: String) {
+        val url = MusicCover.normalize(cover)
+        if (songKey.isBlank() || url.isBlank()) return
+        fun patch(songs: List<MusicSong>): List<MusicSong> =
+            songs.map { if (it.key == songKey && it.cover != url) {
+                it.copy(cover = url)
+            } else it }
+        val fav = favorites()
+        if (fav.any { it.key == songKey && it.cover != url }) {
+            prefs.edit().putString(
+                KEY_FAVORITES, MusicSongJson.encodeList(patch(fav))).apply()
+        }
+        val hist = history()
+        if (hist.any { it.key == songKey && it.cover != url }) {
+            prefs.edit().putString(
+                KEY_HISTORY, MusicSongJson.encodeList(patch(hist))).apply()
+        }
+        val lists = playlists()
+        if (lists.any { p -> p.songs.any {
+                it.key == songKey && it.cover != url } }) {
+            savePlaylists(lists.map { it.copy(songs = patch(it.songs)) })
+        }
+    }
+
     // ---- 音源 userVariables（加密） ----
     fun userVariables(pluginId: String): Map<String, String> {
         val stored = prefs.getString(KEY_VARS_PREFIX + pluginId, "") ?: ""
@@ -211,6 +259,10 @@ class MusicLibraryStore(context: Context) {
         const val KEY_HISTORY = "history"
         const val KEY_SEARCH = "search_history"
         const val KEY_QUALITY = "preferred_quality"
+        const val KEY_LYRIC_FONT = "lyric_font_sp"
+        const val KEY_LYRIC_SPACING = "lyric_line_spacing"
+        const val KEY_LYRIC_AUTO_SCROLL = "lyric_auto_scroll"
+        const val KEY_LYRIC_TRANSLATION = "lyric_show_translation"
         const val KEY_VARS_PREFIX = "user_vars:"
         const val KEY_ALIAS = "yingzhou_music_vars"
     }

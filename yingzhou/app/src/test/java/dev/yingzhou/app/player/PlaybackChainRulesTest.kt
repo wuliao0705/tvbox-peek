@@ -142,4 +142,17 @@ class PlaybackChainRulesTest {
         assertTrue(PlaybackErrorText.humanReason("ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT").contains("超时"))
         assertTrue(PlaybackErrorText.humanReason("ERROR_CODE_PARSING_CONTAINER_MALFORMED").contains("解析页"))
     }
+
+    @Test fun dataManifestIsDirectMediaWithFormat() {
+        // HTML 专区自拼清单（bilibili 852P 的 data MPD）：直链 + 格式靠 mime，
+        // 不送解析/嗅探，Exo 不再判容器不支持。
+        val mpd = "data:application/dash+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIj8+"
+        assertTrue(PlaybackChainRules.isDirectMediaUrl(mpd))
+        assertEquals("application/dash+xml", PlaybackChainRules.inferFormat(mpd))
+        assertFalse(PlaybackChainRules.looksLikeWebPage(mpd))
+        val hls = "data:application/vnd.apple.mpegurl;base64,I0VYVE0zR04="
+        assertTrue(PlaybackChainRules.isDirectMediaUrl(hls))
+        assertEquals("application/x-mpegurl", PlaybackChainRules.inferFormat(hls))
+        assertFalse(PlaybackChainRules.isDirectMediaUrl("data:text/html;base64,PGI+"))
+    }
 }

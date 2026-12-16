@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,8 +41,8 @@ import kotlin.math.roundToInt
 
 // 作者：无聊
 // 听书/听歌退出专区后的悬浮小圆框：可拖拽贴边、位置持久化、进度环、
-// 点开面板可选「继续播放/暂停」「回专区」「关闭」（听歌另有下一首）。
-// 显隐判定见 AudioOrbRules.visible，宿主在 AppNavigation 根层。
+// 单击点开面板（暂停/继续、上一首/下一首、回专区、关闭），
+// 长按直接暂停/继续。显隐判定见 AudioOrbRules.visible，宿主在根层。
 
 data class AudioOrbContent(
     val kind: AudioOrbKind,
@@ -58,8 +59,8 @@ data class AudioOrbContent(
 
 private const val ORB_DP = 56
 private const val MARGIN_DP = 12
-private const val PANEL_WIDTH_DP = 252
-private const val PANEL_EST_HEIGHT_DP = 176
+private const val PANEL_WIDTH_DP = 264
+private const val PANEL_EST_HEIGHT_DP = 232
 
 /**
  * 单个小圆框。须放在 fillMaxSize 的 Box 内（宿主层），自身按分数坐标定位；
@@ -73,6 +74,7 @@ fun FloatingAudioOrb(
     onClose: () -> Unit,
     onReturnZone: () -> Unit,
     onNext: (() -> Unit)? = null,
+    onPrevious: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -122,7 +124,9 @@ fun FloatingAudioOrb(
                 )
             },
         ) {
-            OrbPanel(content, onToggle, onClose, onReturnZone, onNext) { expanded = false }
+            OrbPanel(content, onToggle, onClose, onReturnZone, onNext, onPrevious) {
+                expanded = false
+            }
         }
 
         // ---- 圆框本体 ----
@@ -140,29 +144,32 @@ fun FloatingAudioOrb(
                 .size(ORB_DP.dp)
                 .semantics {
                     contentDescription = "${content.kind.zoneLabel}小圆框：${content.title}，" +
-                        if (content.playing) "播放中，点开可选暂停、回专区或关闭"
-                        else "已暂停，点开可选继续播放、回专区或关闭"
+                        if (content.playing) "播放中，单击点开可选暂停、切歌、回专区或关闭，长按暂停"
+                        else "已暂停，单击点开可选继续播放、切歌、回专区或关闭，长按继续播放"
+                }
+                // 单击/长按与拖拽分开两个 detector：旧实现只挂
+                // detectDragGestures 并在 onDragEnd 里判「小位移=点击」，
+                // 但拖拽要过 touch slop 才启动，正常单击根本进不了
+                // onDragEnd —— 圆框点了没反应、面板打不开、暂停无从点起。
+                .pointerInput(content.kind) {
+                    detectTapGestures(
+                        onTap = { expanded = !expanded },
+                        onLongPress = { onToggle() },
+                    )
                 }
                 .pointerInput(content.kind, availW, availH) {
-                    var dragTotal = 0f
                     detectDragGestures(
-                        onDragStart = { dragTotal = 0f },
                         onDragEnd = {
-                            if (dragTotal < 24f) {
-                                expanded = !expanded
-                            } else {
-                                val (sx, sy) = AudioOrbRules.snapToEdge(fx, fy)
-                                fx = sx; fy = sy
-                                prefs.edit()
-                                    .putFloat("${content.kind.name}_fx", fx)
-                                    .putFloat("${content.kind.name}_fy", fy)
-                                    .apply()
-                            }
+                            val (sx, sy) = AudioOrbRules.snapToEdge(fx, fy)
+                            fx = sx; fy = sy
+                            prefs.edit()
+                                .putFloat("${content.kind.name}_fx", fx)
+                                .putFloat("${content.kind.name}_fy", fy)
+                                .apply()
                         },
                         onDragCancel = { },
                     ) { change, dragAmount ->
                         change.consume()
-                        dragTotal += kotlin.math.abs(dragAmount.x) + kotlin.math.abs(dragAmount.y)
                         val next = AudioOrbRules.fraction(
                             fx * availW + dragAmount.x,
                             fy * availH + dragAmount.y,
@@ -241,6 +248,7 @@ private fun OrbPanel(
     onClose: () -> Unit,
     onReturnZone: () -> Unit,
     onNext: (() -> Unit)?,
+    onPrevious: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     Card(
@@ -287,9 +295,17 @@ private fun OrbPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(onClick = onToggle, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (onPrevious != null) {
+                    IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                        SvgIcon("previous", "上一首", Modifier.size(24.dp))
+                    }
+                }
+                FilledTonalButton(
+                    onClick = onToggle,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
                     SvgIcon(
                         if (content.playing) "pause" else "play", null,
                         Modifier.size(18.dp),
@@ -297,22 +313,28 @@ private fun OrbPanel(
                     Spacer(Modifier.width(8.dp))
                     Text(AudioOrbRules.toggleLabel(content.playing))
                 }
-                OutlinedButton(onClick = onReturnZone, modifier = Modifier.heightIn(min = 48.dp)) { Text("回专区") }
                 if (onNext != null) {
-                    IconButton(onClick = onNext) {
-                        SvgIcon("next", "下一首", Modifier.size(22.dp))
+                    IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                        SvgIcon("next", "下一首", Modifier.size(24.dp))
                     }
                 }
             }
-            TextButton(
-                onClick = onClose,
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
-            ) {
-                SvgIcon("stop", null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("关闭播放")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = onReturnZone,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text("回专区") }
+                TextButton(
+                    onClick = onClose,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    SvgIcon("stop", null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("关闭播放")
+                }
             }
         }
     }

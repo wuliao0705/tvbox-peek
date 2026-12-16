@@ -10,6 +10,43 @@ import java.net.URI
  */
 object SubscriptionUrls {
     private val schemePattern = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://(.*)$", RegexOption.DOT_MATCHES_ALL)
+    private val embeddedUrl = Regex("(?i)https?://[^\\s<>\"'“”‘’【】《》，。；、]+")
+    private val hostLike = Regex("(?i)^[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?([/?#].*)?$")
+
+    /**
+     * 粘贴清洗：接口地址常从聊天/网页整段复制，混着说明文字、换行、零宽字符、
+     * 全角符号（https：／／…）与包裹引号。掩码输入框里看不见，脏字符会一路
+     * 带到下载阶段报成莫名其妙的连接错误，这里在入口统一洗干净：
+     * 全角转半角、去零宽、从整段文字里提取第一个 http(s) 地址、去尾随标点；
+     * 没写 scheme 的裸域名补 https://。洗不出的原样返回，交给校验报错。
+     */
+    fun cleanInput(raw: String): String {
+        var value = raw.map { c ->
+            when {
+                c.code in 0xFF01..0xFF5E -> (c.code - 0xFEE0).toChar()
+                c == '\u3000' -> ' '
+                else -> c
+            }
+        }.joinToString("")
+            .filterNot { it in "\u200B\u200C\u200D\uFEFF\u00AD" }
+            .trim()
+        // 换行折断的地址（…/bzds1/ 换行 meijia.json）先接回去；行尾是完整
+        // 文件名、下一行是中文说明时不接，避免把说明粘进地址。
+        value = Regex("(?<=[/._~%&=\\-])\\s*\\n\\s*(?=[A-Za-z0-9])").replace(value, "")
+        embeddedUrl.find(value)?.let { match ->
+            value = match.value
+        } ?: run {
+            // 无完整地址：去掉内部空白（换行折断的粘贴）与包裹符号后再看。
+            value = value.filterNot { it.isWhitespace() }
+                .trim('"', '\'', '<', '>', '(', ')', '[', ']', '{', '}')
+        }
+        // 尾随的句读/括号多半是复制时带上的，不属于地址本身。
+        while (value.isNotEmpty() && value.last() in ".,;:!?，。；：！？、") value = value.dropLast(1)
+        while (value.endsWith(")") && value.count { it == '(' } < value.count { it == ')' })
+            value = value.dropLast(1)
+        if (!schemePattern.matches(value) && hostLike.matches(value)) value = "https://$value"
+        return value
+    }
 
     /** 返回规范化后的绝对 URL；无法识别为 scheme:// 形式时返回 null。 */
     fun normalize(raw: String): String? {

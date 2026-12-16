@@ -26,11 +26,13 @@ class ReaderNetwork(private val client: OkHttpClient = dev.yingzhou.app.net.Shar
         var effective = headers.filter { (k, v) -> k.isNotBlank() && k.all { it.code in 33..126 && it != ':' } && '\r' !in v && '\n' !in v && k.lowercase() !in setOf("host", "connection", "content-length") }
         var redirects = 0
         var retries = 0
+        var activeClient = client
+        var tlsFallbackUsed = false
         while (true) {
             coroutineContext.ensureActive()
             val request = try { Request.Builder().url(target).apply { effective.forEach { (k, v) -> header(k, v) } }.get().build() }
                 catch (_: Exception) { throw ReaderException("阅读地址无效") }
-            val call = client.newCall(request)
+            val call = activeClient.newCall(request)
             val opened = AtomicReference<Response?>()
             val cancellation = coroutineContext[Job]?.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
                 if (cause != null) { call.cancel(); runCatching { opened.get()?.close() } }
@@ -71,6 +73,24 @@ class ReaderNetwork(private val client: OkHttpClient = dev.yingzhou.app.net.Shar
                 coroutineContext.ensureActive()
                 // GET is idempotent. Retry only the current hop, never restore credentials
                 // stripped by an earlier redirect or re-run the Python player token.
+                // TLS 握手失败此前被 retryable 排除、一次不重试（爱丽丝 SSL 失败即死）：
+                // 现在降级 COMPATIBLE_TLS+HTTP/1.1 重试一次，已知双域名站再换备用域名，
+                // 全程保留证书校验；换域名时剥 Cookie/Authorization。
+                if (!tlsFallbackUsed && ReaderTlsFallbackRules.isTlsFailure(e)) {
+                    tlsFallbackUsed = true
+                    activeClient = client.newBuilder()
+                        .connectionSpecs(listOf(ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
+                        .protocols(listOf(Protocol.HTTP_1_1)).build()
+                    ReaderTlsFallbackRules.alternateHostUrl(target)?.let { alternate ->
+                        target = alternate
+                        effective = effective.filterKeys {
+                            it.lowercase() !in setOf("cookie", "authorization", "proxy-authorization")
+                        }
+                    }
+                    dev.yingzhou.app.diagnostics.AppLog.record("阅读", "TLS降级重试", "WARN",
+                        method = "GET", url = target, detail = e.javaClass.simpleName)
+                    continue
+                }
                 val retry = retries == 0 && retryable(e)
                 dev.yingzhou.app.diagnostics.AppLog.record("阅读", if (retry) "网络重试" else "内容请求失败", "WARN",
                     method = "GET", url = target, detail = e.javaClass.simpleName)

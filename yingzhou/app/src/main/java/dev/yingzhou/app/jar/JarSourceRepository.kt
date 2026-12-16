@@ -45,14 +45,15 @@ class JarSourceRepository(private val context: Context, private val subscription
                 val name = if (site.api.startsWith("csp_")) "com.github.catvod.spider.${site.api.removePrefix("csp_")}" else site.api
                 val spiderClass = holder.loader.loadClass(name)
                 val spider = spiderClass.getDeclaredConstructor().newInstance()
-                runCatching { spiderClass.getField("siteKey").set(spider,site.key) }
-                if (spider is Spider) spider.initApi(object : SpiderApi() {
+                val api = object : SpiderApi() {
                     override fun getAddress(local: Boolean): String = gatewayBase().ifBlank { error("媒体代理尚未就绪") }
                     override fun getPort(): String = bridge.gatewayPort.toString()
                     override fun log(message: String) = SpiderDebug.log(message)
                     override fun multiReq(requests: JsonArray): String = throw UnsupportedOperationException("此JAR依赖SpiderApi.multiReq，当前宿主未提供该服务")
                     override fun webParse(url: String, headers: String): String = throw UnsupportedOperationException("此JAR依赖网页嗅探，当前宿主未提供该服务")
-                })
+                }
+                // Also reaches the inner spider Guard jars delegate to; must precede init().
+                SpiderBridge.bindHost(spider, site.key, api)
                 val init = spiderClass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java,String::class.java)) }
                 if (init != null) init.invoke(spider,context.applicationContext, resolvedExtend(site))
                 else spiderClass.getMethod("init",Context::class.java).invoke(spider,context.applicationContext)
@@ -74,11 +75,11 @@ class JarSourceRepository(private val context: Context, private val subscription
         val s = instance.spider
         val own = s.javaClass.methods.firstOrNull { it.name in setOf("localProxy","proxyLocal","proxy") &&
             it.parameterCount == 1 && Map::class.java.isAssignableFrom(it.parameterTypes[0]) && it.declaringClass != Spider::class.java }
-        if (own != null) return own.invoke(s,HashMap(params)) as? Array<*>
+        if (own != null) return own.invoke(s,HashMap(params)) as? Array<*> ?: SpiderBridge.proxyNotFound()
         val proxy = try { instance.holder.loader.loadClass("com.github.catvod.spider.Proxy") } catch (_: ClassNotFoundException) { null }
         val global = proxy?.methods?.firstOrNull { it.name == "proxy" && Modifier.isStatic(it.modifiers) && it.parameterCount == 1 && Map::class.java.isAssignableFrom(it.parameterTypes[0]) }
-            ?: throw UnsupportedOperationException("JAR未提供实例代理或全局Proxy.proxy(Map)")
-        return global.invoke(null,HashMap(params)) as? Array<*>
+            ?: return SpiderBridge.proxyNotFound()
+        return global.invoke(null,HashMap(params)) as? Array<*> ?: SpiderBridge.proxyNotFound()
     }
     private suspend fun call(site: SubscriptionSite, name: String, vararg args: Any): Pair<JSONObject,Instance> {
         val instance = instance(site)
@@ -87,11 +88,12 @@ class JarSourceRepository(private val context: Context, private val subscription
                 val methods = instance.spider.javaClass.methods.filter { it.name == name && it.parameterCount == args.size }
                 val method = methods.firstOrNull { m -> m.parameterTypes.indices.all { i ->
                     m.parameterTypes[i].isAssignableFrom(args[i].javaClass) || (m.parameterTypes[i] == Boolean::class.javaPrimitiveType && args[i] is Boolean)
-                } } ?: throw UnsupportedOperationException("JAR未实现$name/${args.size}")
-                val result = method.invoke(instance.spider,*args)?.toString().orEmpty()
-                require(result.isNotBlank()) { "JAR方法${name}返回空响应" }
-                require(result.length <= 8*1024*1024) { "JAR JSON响应过大" }
-                JSONObject(result) to instance
+                } }
+                // Unimplemented content methods are empty results (FongMi semantics),
+                // e.g. Guard sites whose inner spider has no detailContent.
+                if (method == null) return@guarded JSONObject() to instance
+                val result = method.invoke(instance.spider,*args)?.toString()
+                SpiderBridge.parseResult(result) to instance
             }
         }
     }
@@ -114,9 +116,8 @@ class JarSourceRepository(private val context: Context, private val subscription
     suspend fun search(site: SubscriptionSite,key: String,page: Int): PageData {
         val instance=instance(site)
         val paged=instance.spider.javaClass.methods.any { it.name=="searchContent" && it.parameterCount==3 && it.declaringClass!=Spider::class.java }
-        val (data,i)=if(paged) call(site,"searchContent",key,false,page.toString()) else {
-            require(page==1) { "该JAR未实现搜索分页" }; call(site,"searchContent",key,false)
-        }
+        if (!paged && page > 1) return PageData(page = page, pageCount = page)
+        val (data,i)=if(paged) call(site,"searchContent",key,false,page.toString()) else call(site,"searchContent",key,false)
         return TvBoxJson.page(data,page,normalize=normalizer(i))
     }
     suspend fun player(site: SubscriptionSite,flag: String,id: String): PlayerData {

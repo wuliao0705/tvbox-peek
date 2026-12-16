@@ -31,7 +31,10 @@ object PlaybackSource {
                 dev.yingzhou.app.reader.legado.BookRules.chapter(sourceId, vodId, token))
         }
         if (kind == "PUSH") return dev.yingzhou.app.push.PushPlayback.resolveToken(sourceId, token)
-        if (kind == "HTML") return dev.yingzhou.app.ui.htmlzone.HtmlPlayback.resolveToken(token)
+        // HTML 专区切集同样先还原（页面 resolver/解析页嗅探/请求头/格式），
+        // 不再把解析页地址直接交给 ExoPlayer。
+        if (kind == "HTML") return dev.yingzhou.app.ui.htmlzone.HtmlPlayback.resolveToken(
+            AppGraph.settings.applicationContext, token)
         if (kind == "TG") return dev.yingzhou.app.telegram.TgPlayback.resolveToken(sourceId, token)
         if (pythonPath.isBlank()) {
             val repo = AppGraph.content

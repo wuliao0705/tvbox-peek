@@ -180,8 +180,8 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
         val headingPx = with(density) {
             // Archive 式紧凑章名：标题只占一小条，正文从第一页就上下填满，
             // 不再用 192dp 装饰标题把首屏挤成半屏空白。
-            val share = if (viewport.width > viewport.height) .12f else .16f
-            minOf(96.dp.roundToPx(), (height * share).toInt(), (height - linePx).toInt())
+            val share = if (viewport.width > viewport.height) .08f else .10f
+            minOf(64.dp.roundToPx(), (height * share).toInt(), (height - linePx).toInt())
                 .coerceAtLeast(0).takeIf { it >= 40.dp.roundToPx() } ?: 0
         }
         val heading = with(density) { headingPx.toDp() }
