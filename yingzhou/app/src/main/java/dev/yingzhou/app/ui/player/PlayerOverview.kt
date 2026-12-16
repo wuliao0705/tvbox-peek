@@ -44,12 +44,12 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
     val sourceName = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
         ?: item.pythonPath.substringAfterLast('/').removeSuffix(".py").takeIf { it.isNotBlank() }
         ?: item.sourceKind
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 20.dp)) {
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "header") {
             TitleDetailHeader(item.vod, detail, sourceName = sourceName)
         }
         item(key = "sources") {
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
             DetailSectionTitle("播放源", "source")
             PlayerSourceRow(item.groups, group, { target ->
                 val last = item.groups.getOrNull(target)?.episodes?.lastIndex ?: -1
@@ -57,24 +57,24 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             })
         }
         item(key = "episodes") {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("选集", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("选集", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                     Text("共 ${episodes.size} 集" + episodes.getOrNull(episode)?.let { " · 正在播放 ${it.name}" }.orEmpty(),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton(onClick = onAllEpisodes) { Text("查看全部 ›") }
+                TextButton(onClick = onAllEpisodes) { Text("全部选集") }
             }
             LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(episodes, key = { index, _ -> index }) { index, value ->
                     val label = value.name.ifBlank { "第 ${index + 1} 集" }
                     val compact = episodeDisplayLabel(label, "集").let { it.isNotEmpty() && it.all(Char::isDigit) }
                     EpisodeCell(label, index == episode,
-                        onClick = { onSelect(group, index) }, modifier = if (compact) Modifier.width(56.dp) else Modifier.width(156.dp))
+                        onClick = { onSelect(group, index) }, modifier = if (compact) Modifier.width(64.dp) else Modifier.width(168.dp))
                 }
             }
-            if (episodes.isEmpty()) Text("该线路暂无选集", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (episodes.isEmpty()) Text("该线路暂无选集", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item(key = "sections") {
             TitleDetailSections(detail)
@@ -99,7 +99,7 @@ internal fun PlayerMediaPlaceholder(vod: Vod, dimmed: Boolean, modifier: Modifie
 
 @Composable
 internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
-    Surface(modifier.clip(RoundedCornerShape(4.dp)), color = MaterialTheme.colorScheme.surfaceVariant) {
+    Surface(modifier.clip(RoundedCornerShape(12.dp)), color = MaterialTheme.colorScheme.surfaceVariant) {
         Box(contentAlignment = Alignment.Center) {
             Text(vod.vodName.take(2), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (vod.vodPic.isNotBlank()) AsyncImage(vod.vodPic, contentDescription = "${vod.vodName}封面",
@@ -113,10 +113,10 @@ internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
 internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
             IconButton(onClick = onClose) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭详情") }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
         LazyColumn(Modifier.weight(1f)) {
             item(key = "header") { TitleDetailHeader(vod, detail) }
             item(key = "sections") { TitleDetailSections(detail) }

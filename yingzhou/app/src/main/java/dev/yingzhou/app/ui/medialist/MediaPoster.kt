@@ -22,9 +22,9 @@ import coil.compose.AsyncImage
 @Composable
 internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
     badges: List<String> = emptyList()) {
-    Box(modifier.aspectRatio(.70f).clip(RoundedCornerShape(4.dp))
+    Box(modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-        Text(title.take(2), style = MaterialTheme.typography.titleMedium,
+        Text(title.take(2), style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         if (pic.isNotBlank()) {
             val context = LocalContext.current
@@ -36,13 +36,13 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         if (badges.isNotEmpty()) {
-            Row(Modifier.align(Alignment.TopStart).padding(4.dp),
+            Row(Modifier.align(Alignment.TopStart).padding(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 badges.take(2).forEach { badge ->
                     Text(badge, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .88f),
-                            RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .55f),
+                            RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
                         maxLines = 1)
                 }
             }
@@ -52,11 +52,11 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
 
 @Composable
 internal fun MediaTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
 internal fun MediaCaption(text: String) {
-    if (text.isNotBlank()) Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+    if (text.isNotBlank()) Text(text, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }

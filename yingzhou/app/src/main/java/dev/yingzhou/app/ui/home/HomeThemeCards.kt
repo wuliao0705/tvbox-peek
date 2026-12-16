@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.VodFilter
-import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.ui.PosterPlaceholder
 
 val LocalHomeLayout = staticCompositionLocalOf { HomeLayoutSpec() }
@@ -40,13 +39,12 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
     val title = MaterialTheme.typography.bodySmall.let { it.copy(fontSize = it.fontSize * spec.fontScale, lineHeight = it.lineHeight * spec.fontScale, fontWeight = FontWeight.Medium) }
     val remark = vod.vodRemarks.ifBlank { vod.subtitle }
     if (spec.cardStyle == "list") {
-        Row(modifier.fillMaxWidth().clip(shape).background(pageAppearanceColor(true, colors.surface))
-            .clickable(onClick = onClick).padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            HomeCardImage(vod, Modifier.width(69.dp).height(96.dp).clip(RoundedCornerShape((spec.radiusDp - 3).coerceAtLeast(5).dp)))
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            HomeCardImage(vod, Modifier.width(64.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)))
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(vod.vodName, style = title, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (remark.isNotBlank()) Text(remark, style = MaterialTheme.typography.labelSmall,
-                    color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val description = vod.vodContent.replace(Regex("<[^>]*>"), "").trim()
                 val detail = description.ifBlank { listOf(vod.typeName, vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ") }
                 if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.labelSmall,
@@ -54,7 +52,7 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
             }
         }
     } else {
-        Column(modifier.clip(shape).background(pageAppearanceColor(true, colors.surface)).clickable(onClick = onClick)) {
+        Column(modifier.clickable(onClick = onClick)) {
             Box(Modifier.fillMaxWidth().aspectRatio(if (spec.cardStyle == "landscape") 16f / 9f else 2f / 3f)
                 .clip(shape).then(outline)) {
                 HomeCardImage(vod, Modifier.fillMaxSize())
@@ -62,14 +60,14 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
                 val strip = (badges + listOf(remark).filter { it.isNotBlank() && it !in badges })
                     .joinToString("  ")
                 if (strip.isNotBlank()) Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(0f to Color.Transparent, .33f to Color.Black.copy(alpha = .60f), 1f to Color.Black.copy(alpha = .76f)))
-                    .padding(start = 6.dp, end = 6.dp, top = 15.dp, bottom = 5.dp)) {
+                    .background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Black.copy(alpha = .38f), 1f to Color.Black.copy(alpha = .58f)))
+                    .padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 5.dp)) {
                     Text(strip, color = Color.White, style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow.None),
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Text(vod.vodName, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), style = title,
+            Text(vod.vodName, Modifier.fillMaxWidth().padding(top = 6.dp), style = title,
                 color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

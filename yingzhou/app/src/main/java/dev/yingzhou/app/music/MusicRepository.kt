@@ -43,7 +43,9 @@ object MusicJsonParser {
                 .ifBlank { o.optString("pic") }.ifBlank { o.optString("img") },
             durationSec = o.optInt("duration", 0),
             source = o.optString("platform").ifBlank { source },
-            qualities = qualities.distinct(),
+            // JSONObject 键序在 Android/JVM 不一致，按音质档位排序保证确定性。
+            qualities = qualities.distinct().sortedWith(
+                compareBy({ MusicQuality.rank(it).takeIf { r -> r > 0 } ?: Int.MAX_VALUE }, { it })),
             pluginId = pluginId,
             raw = o.toString(),
         )

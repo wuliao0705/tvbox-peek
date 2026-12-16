@@ -39,10 +39,10 @@ internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalett
             0xFF2E3B4B, 0xFFC5CFDC, 0xFF8999AD, 0xFF42556A)
             else listOf(0xFFF5F7FA, 0xFF202B3A, 0xFFFFFFFF, 0xFF202B3A,
                 0xFFE7ECF2, 0xFF4D5D70, 0xFF7D8B9E, 0xFFD0D9E5)
-        else -> if (dark) listOf(0xFF101827, 0xFFF1F5FF, 0xFF192438, 0xFFF1F5FF,
-            0xFF293A55, 0xFFC4D2E9, 0xFF8499BC, 0xFF405677)
-            else listOf(0xFFF5F8FF, 0xFF172033, 0xFFFFFFFF, 0xFF172033,
-                0xFFEAF0FB, 0xFF465875, 0xFF7689A9, 0xFFD2DDEE)
+        else -> if (dark) listOf(0xFF0E1116, 0xFFF2F3F5, 0xFF171C24, 0xFFF2F3F5,
+            0xFF222A36, 0xFFB8C0CC, 0xFF7C8798, 0xFF333E4E)
+            else listOf(0xFFF7F7F8, 0xFF1A1D21, 0xFFFFFFFF, 0xFF1A1D21,
+                0xFFEEF0F3, 0xFF5A636E, 0xFF8A939E, 0xFFDEE2E8)
     }
     return AppearancePalette(accent[0], accent[1], accent[2], accent[3],
         neutrals[0], neutrals[1], neutrals[2], neutrals[3],
@@ -65,7 +65,7 @@ internal const val DEFAULT_WALLPAPER_SCRIM = .12f
 internal data class BottomBarSpec(val style: String, val heightDp: Int, val radiusDp: Int,
     val insetDp: Int, val elevationDp: Int, val borderDp: Float)
 internal fun bottomBarSpec(style: String): BottomBarSpec = when (style) {
-    "frosted" -> BottomBarSpec("frosted", 68, 18, 6, 1, .5f)
-    "minimal" -> BottomBarSpec("minimal", 68, 12, 6, 0, .5f)
-    else -> BottomBarSpec("liquid", 68, 30, 6, 3, .5f)
+    "frosted" -> BottomBarSpec("frosted", 62, 18, 5, 1, .5f)
+    "minimal" -> BottomBarSpec("minimal", 62, 14, 5, 0, .5f)
+    else -> BottomBarSpec("liquid", 62, 24, 5, 2, .5f)
 }

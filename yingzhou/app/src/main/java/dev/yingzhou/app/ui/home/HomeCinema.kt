@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -50,7 +49,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
     val meta = HomeRules.siteCapsuleMeta(site, group)
     val shape = RoundedCornerShape(24.dp)
     Row(
-        modifier.heightIn(min = 48.dp).shadow(2.dp, shape, clip = false).clip(shape)
+        modifier.heightIn(min = 44.dp).clip(shape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
             .border(.5.dp, c.outlineVariant.copy(alpha = .6f), shape)
             .clickable(onClick = onClick)
@@ -60,18 +59,18 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(c.primaryContainer),
+            Modifier.size(32.dp).clip(CircleShape).background(c.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            Text(site.trim().take(1).ifBlank { "映" }, color = c.onPrimaryContainer,
-                fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(site.trim().take(1).ifBlank { "映" }, color = c.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
         Text(site, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
             color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 150.dp))
         if (meta.isNotBlank()) {
             Box(Modifier.width(1.dp).height(18.dp).background(c.outlineVariant.copy(alpha = .7f)))
-            Text(meta, style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant,
+            Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 84.dp))
         }
         SvgIcon("down", null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
@@ -82,7 +81,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
 fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.size(48.dp).shadow(2.dp, CircleShape, clip = false).clip(CircleShape)
+        modifier.size(44.dp).clip(CircleShape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
             .border(.5.dp, c.outlineVariant.copy(alpha = .6f), CircleShape)
             .clickable(onClick = onClick)
@@ -113,7 +112,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
         }
     }
     val active = CarouselWindow.index(pager.currentPage, count)
-    val shape = RoundedCornerShape((spec.radiusDp + 8).dp)
+    val shape = RoundedCornerShape(12.dp)
     Column {
         HorizontalPager(
             state = pager, beyondViewportPageCount = 1,
@@ -126,7 +125,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                 else AsyncImage(art, vod.vodName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 // 上部轻压暗保胶囊可读，下部渐变融入页面背景（浅/深色自适应）。
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .18f),
+                    0f to Color.Black.copy(alpha = .12f),
                     .28f to Color.Transparent,
                     .58f to c.background.copy(alpha = .25f),
                     .82f to c.background.copy(alpha = .88f),
@@ -134,11 +133,11 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                 )))
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Text(vod.vodName, fontSize = (27f * spec.fontScale).sp,
-                        lineHeight = (33f * spec.fontScale).sp, fontWeight = FontWeight.Bold,
+                    Text(vod.vodName, fontSize = (22f * spec.fontScale).sp,
+                        lineHeight = (28f * spec.fontScale).sp, fontWeight = FontWeight.SemiBold,
                         color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val meta = HomeRules.heroMeta(vod)
                     val score = HomeRules.heroScore(vod)
@@ -147,48 +146,48 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (score != null) Text("★ ${HomeRules.formatScore(score)}",
-                            color = c.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            color = c.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         if (meta.isNotEmpty()) Text(meta.joinToString("  /  "),
-                            color = c.onSurfaceVariant, fontSize = 14.sp,
+                            color = c.onSurfaceVariant, fontSize = 12.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val overview = HomeRules.overview(vod)
                     if (overview.isNotBlank()) Text(overview, color = c.onSurfaceVariant,
-                        fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2,
+                        fontSize = 13.sp, lineHeight = 19.sp, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(onClick = { onOpen(vod) }, shape = RoundedCornerShape(22.dp),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+                        Button(onClick = { onOpen(vod) }, shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                             SvgIcon("play", null, Modifier.size(18.dp), tint = c.onPrimary)
                             Spacer(Modifier.width(6.dp))
                             Text("立即观看", fontWeight = FontWeight.SemiBold)
                         }
                         HomeRules.doubanBadge(vod)?.let { badge ->
-                            Text(badge, color = Color.White, fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF00B51D))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text(badge, color = c.onSurfaceVariant, fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(c.surfaceVariant.copy(alpha = .7f))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp))
                         }
                         HomeRules.episodeLabel(vod).takeIf { it.isNotBlank() }?.let { label ->
-                            Text(label, color = c.onSurfaceVariant, fontSize = 13.sp)
+                            Text(label, color = c.onSurfaceVariant, fontSize = 12.sp)
                         }
                     }
                 }
             }
         }
         if (count > 1) Row(
-            Modifier.fillMaxWidth().padding(top = 10.dp),
+            Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
         ) {
             repeat(count) { i ->
                 Box(Modifier.padding(horizontal = 3.dp)
-                    .size(width = if (i == active) 22.dp else 6.dp, height = 6.dp)
+                    .size(width = if (i == active) 16.dp else 5.dp, height = 5.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(if (i == active) c.primary else c.onSurface.copy(alpha = .28f)))
+                    .background(if (i == active) c.onSurfaceVariant else c.onSurface.copy(alpha = .22f)))
             }
         }
     }
@@ -198,14 +197,14 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
 @Composable
 fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() -> Unit)?) {
     val c = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(section.title, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
             if (onOpenAll != null) TextButton(onClick = onOpenAll,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                Text("全部", color = c.onSurfaceVariant)
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                Text("全部", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                 SvgIcon("chevron", null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
             }
         }
@@ -220,8 +219,8 @@ fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() 
 @Composable
 private fun HomeRailCard(vod: Vod, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.width(118.dp).clickable(onClick = onClick),
+    val shape = RoundedCornerShape(8.dp)
+    Column(Modifier.width(112.dp).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).background(c.surfaceVariant)) {
             if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), vod.vodName.take(4))
@@ -229,11 +228,11 @@ private fun HomeRailCard(vod: Vod, onClick: () -> Unit) {
             val badges = HomeRules.posterBadges(vod, limit = 2)
             if (badges.isNotEmpty()) Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .72f))))
-                    .padding(start = 7.dp, end = 7.dp, top = 16.dp, bottom = 6.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f))))
+                    .padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 5.dp),
             ) {
                 Text(badges.joinToString("  "), color = Color.White, fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Text(vod.vodName, style = MaterialTheme.typography.bodySmall,

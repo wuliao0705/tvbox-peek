@@ -89,7 +89,7 @@ internal fun TitleDetailHeader(
     val surface = MaterialTheme.colorScheme.surface
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(204.dp)) {
+            Box(Modifier.fillMaxWidth().height(188.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> AsyncImage(
                         detail.backdrop, "${vod.vodName}剧照大图",
@@ -105,8 +105,8 @@ internal fun TitleDetailHeader(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
                                     MaterialTheme.colorScheme.surfaceVariant,
+                                    MaterialTheme.colorScheme.surface,
                                 )
                             )
                         )
@@ -115,7 +115,7 @@ internal fun TitleDetailHeader(
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = .28f),
+                            0f to Color.Black.copy(alpha = .18f),
                             .45f to Color.Transparent,
                             1f to surface,
                         )
@@ -132,14 +132,14 @@ internal fun TitleDetailHeader(
             verticalAlignment = Alignment.Bottom,
         ) {
             Box(
-                Modifier.width(94.dp).aspectRatio(.70f)
-                    .shadow(8.dp, RoundedCornerShape(10.dp))
-                    .clip(RoundedCornerShape(10.dp))
+                Modifier.width(92.dp).aspectRatio(2f / 3f)
+                    .shadow(4.dp, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    vod.vodName.take(2), style = MaterialTheme.typography.titleLarge,
+                    vod.vodName.take(2), style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (detail.poster.isNotBlank()) AsyncImage(
@@ -153,7 +153,7 @@ internal fun TitleDetailHeader(
             ) {
                 Text(
                     vod.vodName, style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 val meta = listOf(
                     detail.year, detail.area,
@@ -172,7 +172,7 @@ internal fun TitleDetailHeader(
                 )
                 if (vod.vodRemarks.isNotBlank()) Text(
                     vod.vodRemarks, style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (sourceName.isNotBlank()) Text(
@@ -185,8 +185,8 @@ internal fun TitleDetailHeader(
     }
     if (detail.ratings.isNotEmpty()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             detail.ratings.forEach { rating -> RatingBlock(rating) }
@@ -205,8 +205,8 @@ private fun RatingBlock(rating: RatingInfo) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 String.format(Locale.ROOT, "%.1f", rating.score),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
             )
             Column(Modifier.padding(bottom = 4.dp)) {
                 StarRow(rating.score / 2.0)
@@ -228,8 +228,8 @@ internal fun StarRow(stars: Double, modifier: Modifier = Modifier) {
         repeat(5) { index ->
             Text(
                 "★", style = MaterialTheme.typography.labelMedium,
-                color = if (index < filled) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f),
+                color = if (index < filled) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f),
             )
         }
     }
@@ -242,17 +242,12 @@ private fun formatCount(count: Int): String = when {
 
 @Composable
 internal fun DetailSectionTitle(title: String, glyph: String? = null) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (glyph != null) Icon(
-            appGlyph(glyph), contentDescription = null, Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-    }
+    // 豆瓣式分区标题：纯文字层级，不带彩色图标。
+    Text(
+        title,
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+    )
 }
 
 /** 站点简介常带 HTML 标签/实体，展示前清洗为纯文本（外部简介本就是纯文本）。 */
@@ -272,8 +267,8 @@ internal fun DetailOverviewSection(rawOverview: String) {
     DetailSectionTitle("简介", "book")
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Text(
-            overview.trim(), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            overview.trim(), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * 1.25f),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .82f),
             maxLines = if (expanded) Int.MAX_VALUE else 4,
             overflow = TextOverflow.Ellipsis,
         )
@@ -292,15 +287,15 @@ internal fun DetailCastSection(cast: List<CastMember>) {
     DetailSectionTitle("演员表", "user")
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(cast, key = { it.name + it.role }) { person ->
             Column(
-                Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.width(68.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(
-                    Modifier.size(62.dp).clip(CircleShape)
+                    Modifier.size(56.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -339,8 +334,8 @@ internal fun DetailStillsSection(stills: List<StillImage>) {
         itemsIndexed(stills) { index, still ->
             AsyncImage(
                 still.thumb, still.caption.ifBlank { "剧照" },
-                Modifier.width(168.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp))
+                Modifier.width(160.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { viewing = index },
                 contentScale = ContentScale.Crop,
@@ -405,12 +400,12 @@ internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
     ) {
         items(trailers, key = { it.url }) { trailer ->
             Column(
-                Modifier.width(196.dp).clickable { playing = trailer },
+                Modifier.width(184.dp).clickable { playing = trailer },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -419,19 +414,19 @@ internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
                         contentScale = ContentScale.Crop,
                     )
                     Box(
-                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .28f)),
+                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            appGlyph("play-circle"), "播放预告片", Modifier.size(40.dp),
+                            appGlyph("play-circle"), "播放预告片", Modifier.size(34.dp),
                             tint = Color.White,
                         )
                     }
                     if (trailer.runtime.isNotBlank()) Text(
                         trailer.runtime,
                         Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                            .background(Color.Black.copy(alpha = .62f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
                         color = Color.White, style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -581,7 +576,7 @@ internal fun DetailCommentsSection(comments: List<CommentInfo>) {
             CommentRow(comment)
             if (index < comments.lastIndex) HorizontalDivider(
                 Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
             )
         }
         Text(
@@ -625,7 +620,7 @@ private fun CommentRow(comment: CommentInfo) {
             }
             Text(
                 comment.text, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f),
                 maxLines = if (expanded) Int.MAX_VALUE else 4,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable { expanded = !expanded },
@@ -649,10 +644,10 @@ internal fun DetailRelatedSection(detail: EnrichedTitleDetail) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(detail.related, key = { it.key }) { title ->
-            Column(Modifier.width(104.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.width(100.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(.70f)
-                        .clip(RoundedCornerShape(10.dp))
+                    Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -663,7 +658,7 @@ internal fun DetailRelatedSection(detail: EnrichedTitleDetail) {
                     )
                 }
                 Text(
-                    title.title, style = MaterialTheme.typography.bodySmall,
+                    title.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 val meta = listOf(title.year, title.rating.takeIf { it.isNotBlank() }?.let { "★ $it" })

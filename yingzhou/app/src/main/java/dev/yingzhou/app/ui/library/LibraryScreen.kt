@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -134,18 +136,18 @@ private fun HistoryList(
     }
     if (layout.columns == 1) {
         LazyColumn(Modifier.fillMaxSize().background(mediaReadingColor()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp + LocalBottomBarClearance.current)) {
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp + LocalBottomBarClearance.current)) {
             items(history, key = { "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { e ->
                 HistoryRow(e, onOpenDetail, onResumePlay, onRemove)
-                MediaDivider(Modifier.padding(start = 80.dp))
+                MediaDivider(Modifier.padding(start = 72.dp))
             }
         }
     } else {
         LazyVerticalGrid(columns = GridCells.Fixed(layout.columns),
             modifier = Modifier.fillMaxSize().background(mediaReadingColor()),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp + LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp + LocalBottomBarClearance.current),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             items(history, key = { "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { e ->
                 HistoryGridItem(e, onOpenDetail, onResumePlay, onRemove)
             }
@@ -162,7 +164,7 @@ private fun HistoryRow(
 ) {
     val fraction = if (e.durationMs > 0) (e.positionMs.toFloat() / e.durationMs).coerceIn(0f, 1f) else 0f
     Row(Modifier.fillMaxWidth().clickable { onOpenDetail(e.sourceId, e.vodId) }
-        .padding(start = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         MediaPoster(e.vodPic, e.vodName, Modifier.width(60.dp), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -173,7 +175,7 @@ private fun HistoryRow(
                 Spacer(Modifier.height(8.dp))
                 val time = playbackTime(e.positionMs)
                 Text(if (e.durationMs > 0) "$time / ${playbackTime(e.durationMs)}" else "已看至 $time",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (e.durationMs > 0) {
                     Spacer(Modifier.height(4.dp))
@@ -203,8 +205,8 @@ private fun HistoryGridItem(
             MediaPoster(e.vodPic, e.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
             HistoryActions(e, onResumePlay, onRemove, Modifier.align(Alignment.TopEnd))
         }
-        Text(e.vodName, Modifier.fillMaxWidth().padding(top = 4.dp),
-            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+        Text(e.vodName, Modifier.fillMaxWidth().padding(top = 8.dp),
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(e.episodeName.ifBlank { e.vodRemarks }, Modifier.fillMaxWidth().heightIn(min = 32.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -217,8 +219,8 @@ private fun HistoryGridItem(
         }
         if (e.positionMs > 0) Text("已看至 ${playbackTime(e.positionMs)}" +
             if (e.durationMs > 0) " / ${playbackTime(e.durationMs)}" else "",
-            Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Modifier.fillMaxWidth().padding(top = 4.dp), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -263,20 +265,20 @@ private fun FavoritesList(
     val listMode = layout.columns == 1
     if (listMode) {
         LazyColumn(Modifier.fillMaxSize().background(mediaReadingColor()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp,
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
                 bottom = 16.dp + LocalBottomBarClearance.current)) {
             items(favorites, key = { "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { f ->
                 FavoriteRow(f, onOpenDetail, onRemove)
-                MediaDivider(Modifier.padding(start = 80.dp))
+                MediaDivider(Modifier.padding(start = 72.dp))
             }
         }
     } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(layout.columns), modifier = Modifier.fillMaxSize().background(mediaReadingColor()),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
                 bottom = 16.dp + LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(favorites, key = { "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { f ->
                 FavoriteGridItem(f, onOpenDetail, onRemove)
@@ -292,7 +294,7 @@ private fun FavoriteRow(
     onRemove: (String, String) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().clickable { onOpenDetail(f.sourceId, f.vodId) }
-        .padding(start = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         MediaPoster(f.vodPic, f.vodName, Modifier.width(60.dp), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -315,8 +317,8 @@ private fun FavoriteGridItem(
             MediaPoster(f.vodPic, f.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
             FavoriteActions(f, onRemove, Modifier.align(Alignment.TopEnd))
         }
-        Text(f.vodName, Modifier.fillMaxWidth().padding(top = 4.dp),
-            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+        Text(f.vodName, Modifier.fillMaxWidth().padding(top = 8.dp),
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(f.vodRemarks.ifBlank { f.typeName }, Modifier.fillMaxWidth().heightIn(min = 32.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -343,22 +345,20 @@ private fun FavoriteActions(
 
 @Composable
 private fun LibraryEmpty(icon: ImageVector, title: String, hint: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp)
-        .background(mediaReadingColor()).padding(16.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(icon, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 private fun MineBody(onOpenSettings: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp)
-        .background(mediaReadingColor())
-        .padding(horizontal = 14.dp)) {
-        Text("映舟", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 12.dp))
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpenSettings).heightIn(min = 48.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text("映舟", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpenSettings).heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(dev.yingzhou.app.ui.appGlyph("settings"), null, Modifier.size(22.dp))
             Text("数据源与设置", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -366,7 +366,7 @@ private fun MineBody(onOpenSettings: () -> Unit) {
         }
         MediaDivider()
         Text("历史、收藏与续播进度只保存在本机。不同来源的同名影片分别记录。",
-            Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
+            Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

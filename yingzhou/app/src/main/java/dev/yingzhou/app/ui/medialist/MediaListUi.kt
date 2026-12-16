@@ -56,9 +56,9 @@ internal fun MediaTopBar(
         },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (count != null) Text(count.toString(), style = MaterialTheme.typography.bodyMedium,
+                if (count != null) Text(count.toString(), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -68,24 +68,25 @@ internal fun MediaTopBar(
 
 @Composable
 internal fun MediaDivider(modifier: Modifier = Modifier) {
-    HorizontalDivider(modifier, thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+    HorizontalDivider(modifier, thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
 }
 
 /** Intrinsic widths let long labels scroll instead of clipping under a larger system font. */
 @Composable
 internal fun MediaTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         labels.forEachIndexed { index, label ->
             val active = index == selected
             Box(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
                 .selectable(active, role = Role.Tab, onClick = { onSelect(index) }),
                 contentAlignment = Alignment.Center) {
                 Text(label, Modifier.padding(vertical = 12.dp), maxLines = 1,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                if (active) Spacer(Modifier.align(Alignment.BottomCenter).width(24.dp).height(2.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (active) Spacer(Modifier.align(Alignment.BottomCenter).width(20.dp).height(2.dp)
+                    .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp)))
             }
         }
     }
@@ -103,11 +104,11 @@ internal fun MediaQuery(
     val focus = LocalFocusManager.current
     val canSubmit = submitEnabled && value.isNotBlank()
     val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
+    val style = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true,
         modifier = modifier.fillMaxWidth().semantics { contentDescription = hint }
-            .background(colors.surfaceContainerLow, RoundedCornerShape(4.dp)),
+            .background(colors.surfaceVariant.copy(alpha = .45f), RoundedCornerShape(12.dp)),
         textStyle = style, cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(imeAction = if (onSubmit == null) ImeAction.Done else ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { if (canSubmit) onSubmit?.invoke() },
@@ -115,7 +116,7 @@ internal fun MediaQuery(
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     if (value.isEmpty()) Text(hint, style = style, color = colors.onSurfaceVariant,

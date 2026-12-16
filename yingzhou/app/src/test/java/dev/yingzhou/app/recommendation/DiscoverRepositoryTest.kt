@@ -70,10 +70,11 @@ class DiscoverRepositoryTest {
         assertEquals("7.6", season.episodeDetails.single().rating)
     }
 
-    @Test fun `missing token hides TMDB feeds and search detail season stay optional`() = runBlocking {
+    @Test fun `missing token hides TMDB feeds and detail season stay optional`() = runBlocking {
         val repo = repository(DiscoverConfig(token = ""))
         assertFalse(repo.feedKeys().any { it.startsWith("tmdb-") })
-        assertTrue(repo.search("hello").isEmpty())
+        // 豆瓣搜索免 token（见 searchPage），无 token 不再等于搜索为空；只验空白查询不发请求直接返回空。
+        assertTrue(repo.search("  ").isEmpty())
         val title = DiscoverTitle("x", "douban", "1", "片名")
         assertTrue(repo.detail(title).error.contains("TMDB"))
         assertNull(repo.season(title.copy(mediaType = "tv", tmdbId = 4), 1))

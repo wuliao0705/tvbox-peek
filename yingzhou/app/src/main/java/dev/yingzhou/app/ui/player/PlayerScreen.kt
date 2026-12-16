@@ -123,11 +123,15 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
     }
     BackHandler(onBack = exit)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = exit) { SvgIcon("arrow", "返回") }
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = exit) { SvgIcon("arrow", "返回", Modifier.size(20.dp)) }
             Text(if (kind == ContentKind.TEXT) "加载章节" else if (kind == ContentKind.IMAGES) "加载图集" else "加载内容",
-                style = MaterialTheme.typography.titleMedium)
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
         }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
         val failure = state as? LoadState.Failure
         if (failure != null || error != null) ErrorBlock(error ?: failure!!.message, failure?.detail.orEmpty(),
             { vm.open(vodId, groupIndex, episodeIndex) }, Modifier.weight(1f))

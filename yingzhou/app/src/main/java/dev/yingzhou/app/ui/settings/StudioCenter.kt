@@ -57,12 +57,12 @@ internal class StudioNav(val page: Int, val back: () -> Unit, val select: (Int) 
 private fun StudioHub(nav: StudioNav) {
     StudioFrame(nav, remember { SnackbarHostState() }, hub = true) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            .padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("个性化设置", style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text("主题、首页与显示方式", Modifier.padding(top = 5.dp, bottom = 18.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("个性化设置", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            Text("主题、首页与显示方式", Modifier.padding(top = 4.dp, bottom = 16.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             studioPages.forEachIndexed { index, label ->
                 StudioFeatureRow(label, listOf("浏览与管理主题", "调整首页布局与预览", "壁纸开关、字号与日夜模式",
                     "套用内置主题改配色布局，保存即应用")[index],
@@ -77,18 +77,20 @@ private fun StudioFeatureRow(title: String, subtitle: String, icon: ImageVector,
     divider: Boolean, onClick: () -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 72.dp).padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(icon, null, Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary)
+            .heightIn(min = 64.dp).padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium,
+                Text(title, style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                Text(subtitle, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f))
         }
-        if (divider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+        if (divider) HorizontalDivider(Modifier.padding(start = 36.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
     }
 }
 
@@ -115,7 +117,7 @@ internal fun StudioFrame(
                     }
                     Text(if (hub) "外观个性化" else studioPages.getOrElse(nav.page) { "外观个性化" },
                         Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurface, fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     actions()

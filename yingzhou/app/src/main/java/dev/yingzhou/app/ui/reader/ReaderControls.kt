@@ -29,8 +29,8 @@ internal fun readerPalette(theme: Int): ColorScheme {
     val dark = dev.yingzhou.app.reader.InkReaderRules.night(theme)
     val paper = theme in setOf(3, 6, 8, 9, 10, 11)
     val primary = when (theme) {
-        8, 9 -> if (dark) Color(0xFFA8C69A) else Color(0xFF3E6B34) // 竹
-        10, 11 -> if (dark) Color(0xFFFFB59A) else Color(0xFFD94F2B) // 番茄
+        8, 9 -> if (dark) Color(0xFFA8C69A) else Color(0xFF3E6B34) // 竹影
+        10, 11 -> if (dark) Color(0xFFFFB59A) else Color(0xFFD94F2B) // 柿染
         else -> if (paper) if (dark) Color(0xFFE6B59B) else Color(0xFF8C382B)
             else if (dark) Color(0xFFB5D2FF) else Color(0xFF214F7C)
     }
@@ -55,10 +55,10 @@ internal fun readerColors(theme: Int): Pair<Color, Color> = when (theme) {
     5 -> Color(0xFFDCE6EF) to Color(0xFF273647)
     6 -> Color(0xFF28231E) to Color(0xFFE6D6BE)
     7 -> Color(0xFFEFEFEB) to Color(0xFF2C3137)
-    8 -> Color(0xFFE6EDD8) to Color(0xFF2E3B2A) // 竹·日
-    9 -> Color(0xFF1C261C) to Color(0xFFD8E4CC) // 竹·夜
-    10 -> Color(0xFFFFF6EC) to Color(0xFF3A2A22) // 番茄·日
-    11 -> Color(0xFF2A1E18) to Color(0xFFF0DCC8) // 番茄·夜
+    8 -> Color(0xFFE6EDD8) to Color(0xFF2E3B2A) // 竹影·日
+    9 -> Color(0xFF1C261C) to Color(0xFFD8E4CC) // 竹影·夜
+    10 -> Color(0xFFFFF6EC) to Color(0xFF3A2A22) // 柿染·日
+    11 -> Color(0xFF2A1E18) to Color(0xFFF0DCC8) // 柿染·夜
     else -> Color(0xFFF7FAFF) to Color(0xFF202F42)
 }
 
@@ -179,7 +179,7 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
     }
 }
 
-/** 主题圆钮：好看的/无聊优选/番茄小说/新的/竹/纸墨/素色，日夜自动配对。 */
+/** 主题圆钮：暖笺/月白/柿染/雾青/竹影/素笺，日夜自动配对。 */
 @Composable
 internal fun ReaderThemePresets(settings: ReaderProgressStore.Settings,
     onChange: (ReaderProgressStore.Settings) -> Unit) {
@@ -211,7 +211,7 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
     useWallpaper: Boolean, onWallpaper: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val night = dev.yingzhou.app.reader.InkReaderRules.night(settings.theme)
-    val families = listOf("无聊优选", "新的", "素色", "好看的", "竹", "番茄小说")
+    val families = listOf("月白", "雾青", "素笺", "暖笺", "竹影", "柿染")
     val family = when (settings.theme) { 1, 5 -> 1; 7, 2 -> 2; 3, 6 -> 3; 8, 9 -> 4; 10, 11 -> 5; else -> 0 }
     val dayThemes = listOf(0, 5, 7, 3, 8, 10)
     val nightThemes = listOf(4, 1, 2, 6, 9, 11)

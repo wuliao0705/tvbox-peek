@@ -82,6 +82,51 @@ internal object SourceEditModel {
 
     fun fieldsOf(tab: String): List<SourceFieldSpec> = fields.filter { it.tab == tab }
 
+    /**
+     * Archive-style field groups inside one tab: the edit page renders a
+     * section header above each group instead of one flat field list, so
+     * request/login fields, list rules and item rules stay visually apart.
+     * Grouping is presentation only; field order and paths are unchanged.
+     */
+    fun sectionOf(spec: SourceFieldSpec): String = when (spec.tab) {
+        "基本" -> when (spec.path) {
+            "header" -> "请求"
+            "loginUrl", "loginUi", "loginCheckJs" -> "登录"
+            "enabledCookieJar" -> "会话"
+            else -> "基本信息"
+        }
+        "搜索" -> when {
+            spec.path == "searchUrl" -> "搜索入口"
+            spec.path == "ruleSearch.bookList" -> "列表规则"
+            else -> "条目规则"
+        }
+        "发现" -> when {
+            spec.path in setOf("enabledExplore", "exploreUrl") -> "发现入口"
+            spec.path == "ruleExplore.bookList" -> "列表规则"
+            else -> "条目规则"
+        }
+        "详情" -> if (spec.path == "ruleBookInfo.init") "初始化" else "详情规则"
+        "目录" -> when (spec.path) {
+            "ruleToc.preUpdateJs", "ruleToc.formatJs" -> "目录脚本"
+            "ruleToc.nextTocUrl" -> "翻页"
+            else -> "目录规则"
+        }
+        "正文" -> when (spec.path) {
+            "ruleContent.webJs", "ruleContent.sourceRegex", "ruleContent.replaceRegex" -> "正文处理"
+            "ruleContent.nextContentUrl" -> "翻页"
+            else -> "正文规则"
+        }
+        else -> when (spec.path) {
+            "jsLib" -> "脚本库"
+            "bookUrlPattern" -> "地址匹配"
+            else -> "排序与限流"
+        }
+    }
+
+    /** Sections of one tab in field order, each with its fields. */
+    fun sectionsOf(tab: String): List<Pair<String, List<SourceFieldSpec>>> =
+        fieldsOf(tab).groupBy(::sectionOf).entries.map { it.key to it.value }
+
     private fun elementText(element: JsonElement?): String = when {
         element == null || element.isJsonNull -> ""
         element.isJsonPrimitive && element.asJsonPrimitive.isString -> element.asString

@@ -122,7 +122,8 @@ fun SelectionPanel(
         Column(Modifier.fillMaxSize()) {
             // Persistent compact header leaves directory viewport available in landscape.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleSmall,
+                Text(title, Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("search"), "搜索全部线路或卷册", { searchOpen = !searchOpen; if (!searchOpen) query = "" })
                 SelectionIcon(if (toolsExpanded) dev.yingzhou.app.ui.appGlyph("collapse") else dev.yingzhou.app.ui.appGlyph("settings"),
@@ -130,7 +131,7 @@ fun SelectionPanel(
                 if (onClose != null) SelectionIcon(dev.yingzhou.app.ui.appGlyph("close"), "收起$title", onClose)
             }
             if (searchOpen) MediaQuery(query, { query = it.take(120) }, "搜索名称、卷册或原始序号",
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(searchFocus))
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus))
             if (toolsExpanded) Column(Modifier.fillMaxWidth().heightIn(max = headerLimit).verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SelectionSourceRow(groups, safeGroup, onSelect = {
@@ -138,7 +139,7 @@ fun SelectionPanel(
                 }, modifier = Modifier.weight(1f), unit = displayUnit, heading = "线路 / 卷册")
             }
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 SelectionIcon(if (reversed) dev.yingzhou.app.ui.appGlyph("down") else dev.yingzhou.app.ui.appGlyph("up"),
                     if (reversed) "倒序，点击切换正序" else "正序，点击切换倒序", { reversed = !reversed })
@@ -153,7 +154,7 @@ fun SelectionPanel(
                     style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
             if (pages > 1) {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     LazyRow(Modifier.weight(1f), state = rangeList, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(pages, key = { it }) { index ->
                             val part = SelectionRules.range(directory.size, index, size)
@@ -162,7 +163,7 @@ fun SelectionPanel(
                             val label = if (searching) "结果 ${part.first + 1}–${part.last + 1}"
                                 else "${first.episode + 1}–${last.episode + 1}"
                             FilterChip(selected = index == safePage, onClick = { page = index; keyboard.clearFocus() },
-                                modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(4.dp), border = null, label = { Text(label) })
+                                modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp), border = null, label = { Text(label) })
                         }
                     }
                     var sizeMenu by remember { mutableStateOf(false) }
@@ -180,14 +181,14 @@ fun SelectionPanel(
             val loaded = groups.sumOf { it.episodes.size }
             if (declaredCount != null && declaredCount != loaded) Text(
                 "源标注 $declaredCount $displayUnit · 已载入 $loaded 项，以实际目录为准",
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant)
             if (searching) Text(if (hits == null) "正在搜索全部目录…" else "全目录匹配 ${directory.size} 项 · 保留原序号",
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
             if (!toolsExpanded) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${if (reversed) "倒序" else "正序"} · ${directory.size} $displayUnit",
-                    Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("left"), "上一段", { page = (safePage - 1).coerceAtLeast(0) }, enabled = safePage > 0)
                 Text("${if (pages == 0) 0 else safePage + 1}/$pages", style = MaterialTheme.typography.labelMedium)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("chevron"), "下一段", { page = (safePage + 1).coerceAtMost((pages - 1).coerceAtLeast(0)) }, enabled = safePage + 1 < pages)
@@ -201,7 +202,7 @@ fun SelectionPanel(
                 Text(when { searching && hits == null -> "正在查找…"; searching -> "没有匹配项，试试名称或原始序号"; else -> "当前线路或卷册暂无目录" },
                     Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             } else if (titleList) LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
-                contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(window.count(), key = { offset -> directory.addressAt(window.first + offset, reversed).let { "${it.group}:${it.episode}" } },
                     contentType = { "selection-list" }) { offset ->
                     val address = directory.addressAt(window.first + offset, reversed)
@@ -209,7 +210,7 @@ fun SelectionPanel(
                 }
             } else LazyVerticalGrid(columns = GridCells.Adaptive((88f * fontScale.coerceAtLeast(1f)).dp),
                 modifier = Modifier.fillMaxWidth().weight(1f), state = grid,
-                contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(window.count(), key = { offset -> directory.addressAt(window.first + offset, reversed).let { "${it.group}:${it.episode}" } },
                     contentType = { "selection-grid" }) { offset ->
                     val address = directory.addressAt(window.first + offset, reversed)
@@ -249,17 +250,17 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
     Surface(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
             this.selected = selected
             contentDescription = name + if (selected) "，当前选择" else ""
-        }, shape = RoundedCornerShape(4.dp),
-        color = if (selected) colors.primaryContainer else Color.Transparent,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+        }, shape = RoundedCornerShape(12.dp),
+        color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
+        contentColor = if (selected) colors.onPrimary else colors.onSurface) {
+        Column(Modifier.padding(horizontal = if (list) 16.dp else 8.dp, vertical = 12.dp),
             horizontalAlignment = if (list) Alignment.Start else Alignment.CenterHorizontally) {
             Text(display, style = if (list) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = if (list) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-            if (selected) Spacer(Modifier.padding(top = 5.dp).width(18.dp).height(2.dp).background(colors.primary))
             if (subtitle != null) Text(subtitle, Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall, color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) colors.onPrimary.copy(alpha = .75f) else colors.onSurfaceVariant)
         }
     }
 }
@@ -267,7 +268,7 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
 @Composable
 internal fun SelectionIcon(icon: ImageVector, label: String, click: () -> Unit, enabled: Boolean = true) {
     IconButton(onClick = click, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(icon, label, Modifier.size(22.dp))
+        Icon(icon, label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

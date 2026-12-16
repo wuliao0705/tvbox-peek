@@ -36,15 +36,15 @@ internal fun SearchResultsBody(
     Column(modifier.fillMaxWidth().background(page)) {
         // One continuous layer behind the keyword, controls and progress summary.
         Column(Modifier.fillMaxWidth().background(panel)) {
-            Text(state.keyword.ifBlank { "搜索结果" }, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            Text(state.keyword.ifBlank { "搜索结果" }, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface)
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("结果", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                Text("结果", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (onEdit != null) MediaAction(dev.yingzhou.app.ui.appGlyph("edit"), "修改关键词和来源", enabled = !state.opening, onClick = onEdit)
                 MediaAction(dev.yingzhou.app.ui.appGlyph("filter"), if (showFilter) "收起本地筛选" else "筛选片名或来源",
-                    tint = if (filter.isNotBlank() || showFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) {
+                    tint = if (filter.isNotBlank() || showFilter) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) {
                     showFilter = !showFilter
                 }
                 MediaLayoutPicker(
@@ -79,8 +79,8 @@ internal fun SearchResultsBody(
             if (!idle) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         LazyVerticalGrid(columns = GridCells.Fixed(layout.columns), state = gridState,
-            modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             state.error?.let { error -> item(key = "search-error", span = { GridItemSpan(maxLineSpan) }) { SearchResultNote(error, panelColor = panel, error = true) } }
             var visibleGroups = 0
             state.groups.forEach { group ->
@@ -91,13 +91,13 @@ internal fun SearchResultsBody(
                 visibleGroups++
                 item(key = "group:${source.id}", span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().background(panel)
-                        .padding(top = 12.dp, bottom = 7.dp)) {
-                        MediaDivider(Modifier.padding(bottom = 10.dp))
+                        .padding(top = 8.dp, bottom = 2.dp)) {
+                        MediaDivider(Modifier.padding(bottom = 12.dp))
                         Text(listOf(source.groupName, source.name).filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${visible.size} 个结果" + if (group.page > 0) " · 第 ${group.page} 页" else "",
-                            Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall,
+                            Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (group.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                         group.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -144,16 +144,16 @@ private fun SearchResultCard(
         color = panelColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp, shadowElevation = 0.dp) {
-        if (layout == SearchResultLayout.CARDS || layout == SearchResultLayout.THREE) Column(Modifier.padding(bottom = 6.dp)) {
+        if (layout == SearchResultLayout.CARDS || layout == SearchResultLayout.THREE) Column {
             MediaPoster(vod.vodPic, vod.vodName, Modifier.fillMaxWidth(),
                 dev.yingzhou.app.data.MediaBadges.of(vod.vodName, vod.vodRemarks))
-            Text(vod.vodName, Modifier.fillMaxWidth().padding(top = 4.dp),
-                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+            Text(vod.vodName, Modifier.fillMaxWidth().padding(top = 6.dp),
+                style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(vod.subtitle.ifBlank { vod.typeName }, Modifier.fillMaxWidth().heightIn(min = 32.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(vod.subtitle.ifBlank { vod.typeName }, Modifier.fillMaxWidth().padding(top = 2.dp).heightIn(min = 28.dp),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-        } else Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        } else Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MediaPoster(vod.vodPic, vod.vodName, Modifier.width(64.dp),
                 dev.yingzhou.app.data.MediaBadges.of(vod.vodName, vod.vodRemarks))
@@ -172,6 +172,6 @@ private fun SearchResultNote(
     panelColor: androidx.compose.ui.graphics.Color,
     error: Boolean = false,
 ) {
-    Text(text, Modifier.fillMaxWidth().background(panelColor).padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+    Text(text, Modifier.fillMaxWidth().background(panelColor).padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }

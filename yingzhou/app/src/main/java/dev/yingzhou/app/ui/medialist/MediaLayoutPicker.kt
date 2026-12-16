@@ -29,11 +29,11 @@ internal fun MediaLayoutPicker(
             Box(Modifier.size(48.dp)
                 .selectable(selected, role = Role.RadioButton, onClick = { onLayoutChange(option) })
                 .semantics { contentDescription = "每行${option.columns}项" }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(38.dp)
-                    .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                        RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp)
+                    .background(if (selected) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Transparent,
+                        RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
                     Text(option.columns.toString(), style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

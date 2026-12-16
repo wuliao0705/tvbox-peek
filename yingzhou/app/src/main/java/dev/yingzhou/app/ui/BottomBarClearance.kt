@@ -8,11 +8,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import kotlin.math.ceil
 
-internal const val NavLift = 16
+internal const val NavLift = 12
 
 /** A single shared height and bottom inset for root, reader and drama rails. */
 internal fun navigationHeight(fontScale: Float): Int =
-    68 + ceil((fontScale.coerceAtLeast(1.25f) - 1.25f) * 22f).toInt()
+    62 + ceil((fontScale.coerceAtLeast(1.25f) - 1.25f) * 22f).toInt()
 
 @Composable
 internal fun bottomBarClearance(): Dp =

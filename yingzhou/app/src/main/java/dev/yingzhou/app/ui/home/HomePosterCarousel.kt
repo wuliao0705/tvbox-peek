@@ -64,8 +64,8 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                     if (active.vodPic.isNotBlank()) AsyncImage(model = active.vodPic, contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(16.dp).graphicsLayer { alpha = .48f })
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-                        Color(0xFF15181B).copy(alpha = .08f), Color(0xFF15181B).copy(alpha = .42f),
-                        Color(0xFF15181B).copy(alpha = .76f)))))
+                        Color(0xFF15181B).copy(alpha = .04f), Color(0xFF15181B).copy(alpha = .28f),
+                        Color(0xFF15181B).copy(alpha = .55f)))))
                 }
                 HorizontalPager(state = pager, contentPadding = PaddingValues(start = side, end = side),
                     pageSize = PageSize.Fixed(cardWidth), pageSpacing = if (layered) (-26).dp else 10.dp,
@@ -85,8 +85,8 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                         else AsyncImage(model = vod.vodPic, contentDescription = vod.vodName,
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent,
-                            .46f to Color.Transparent, 1f to Color(0xFF080E10).copy(alpha = .94f))))
-                        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 11.dp, vertical = 10.dp),
+                            .52f to Color.Transparent, 1f to Color(0xFF080E10).copy(alpha = .72f))))
+                        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(vod.vodName, style = MaterialTheme.typography.titleSmall.copy(fontSize = (15f * spec.fontScale).sp, lineHeight = (19f * spec.fontScale).sp),
                                 fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -97,9 +97,9 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                 }
                 Text("${CarouselWindow.index(pager.currentPage, posters.size) + 1} / ${posters.size}",
                     Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 1.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .88f))
+                        .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .45f))
                         .padding(horizontal = 8.dp, vertical = 1.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.labelSmall)
             }
         }
     }

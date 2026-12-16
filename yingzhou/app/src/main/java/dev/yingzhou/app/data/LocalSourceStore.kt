@@ -154,6 +154,25 @@ class LocalSourceStore(
             }
         } catch (e: Throwable) { file.delete(); throw e }
     }
+    /** 内置脚本首次落盘（不选中、不改首页源）；用户删过则不复活。 */
+    suspend fun ensureBundledPython(name: String, sourceKey: String, input: () -> java.io.InputStream): LocalSource? =
+        withContext(Dispatchers.IO) {
+            awaitLoaded()
+            synchronized(lock) {
+                ready()
+                if ("bundled:$sourceKey" in metadata.tombstones) return@withContext null
+                state.value.entries.firstOrNull { it.sourceKey == sourceKey }
+            }?.let { return@withContext it }
+            val draft = LocalSourceDraft(name, LocalSourceKind.PYTHON, sourceKey = sourceKey)
+            LocalSourceJson.validate(draft)
+            val (file, meta) = input().use { files.stage(it, LocalSourceKind.PYTHON) }
+            try {
+                synchronized(lock) {
+                    state.value.entries.firstOrNull { it.sourceKey == sourceKey }?.also { file.delete() }
+                        ?: save(draft, file.absolutePath, meta)
+                }
+            } catch (e: Throwable) { file.delete(); throw e }
+        }
     suspend fun update(id: String, draft: LocalSourceDraft, replacementUri: Uri? = null): LocalSource = withContext(Dispatchers.IO) {
         awaitLoaded(); LocalSourceJson.validate(draft)
         val staged = replacementUri?.let { files.fromUri(it, draft.kind) }
@@ -192,6 +211,7 @@ class LocalSourceStore(
             val active = state.value.selectedId == id
             val deleted = metadata.tombstones.toMutableSet().apply {
                 if (record.path.isNotBlank()) add(record.path)
+                if (record.sourceKey.startsWith("builtin_")) add("bundled:${record.sourceKey}")
                 if (record.url.isNotBlank()) add("cms:${LocalSourceMetadata.hash(record.url)}")
             }
             commit(state.value.copy(entries = state.value.entries.filterNot { it.id == id },

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.material3.Typography
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
@@ -160,12 +161,14 @@ fun YingzhouTheme(
             (selected?.navigation ?: "liquid") else "minimal"),
         LocalPanelAlpha provides panelAlpha(surfaceDark, appearance.wallpaperOpacity, appearance.wallpaperScrim),
         LocalWallpaperActive provides wallpaper) {
+        CompositionLocalProvider(LocalTextStyle provides type.bodyMedium) {
         MaterialTheme(colorScheme = colors, typography = type,
             shapes = Shapes(extraSmall = RoundedCornerShape((radius / 2).dp),
                 small = RoundedCornerShape((radius / 2).dp),
                 medium = RoundedCornerShape((radius * 2 / 3).dp),
                 large = RoundedCornerShape((radius * 6 / 7).dp),
                 extraLarge = RoundedCornerShape(radius.dp)), content = content)
+        }
     }
 }
 
@@ -180,18 +183,18 @@ internal fun yingzhouTypography(wallpaper: Boolean, dark: Boolean): Typography {
         displayLarge = base.displayLarge.copy(fontFamily = family, shadow = textShadow),
         displayMedium = base.displayMedium.copy(fontFamily = family, shadow = textShadow),
         displaySmall = base.displaySmall.copy(fontFamily = family, shadow = textShadow),
-        headlineLarge = base.headlineLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 26.sp, lineHeight = 32.sp),
-        headlineMedium = base.headlineMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 24.sp, lineHeight = 30.sp),
-        headlineSmall = base.headlineSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 22.sp, lineHeight = 28.sp),
-        titleLarge = base.titleLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 21.sp, lineHeight = 29.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-        titleMedium = base.titleMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 16.sp, lineHeight = 23.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-        titleSmall = base.titleSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-        bodyLarge = base.bodyLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 15.sp, lineHeight = 23.sp),
-        bodyMedium = base.bodyMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 14.sp, lineHeight = 21.sp),
-        bodySmall = base.bodySmall.copy(fontFamily = family, shadow = textShadow, fontSize = 13.sp, lineHeight = 19.sp),
-        labelLarge = base.labelLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 13.sp, lineHeight = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-        labelMedium = base.labelMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 12.sp, lineHeight = 17.sp),
-        labelSmall = base.labelSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 12.sp, lineHeight = 17.sp),
+        headlineLarge = base.headlineLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+        headlineMedium = base.headlineMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+        headlineSmall = base.headlineSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        titleLarge = base.titleLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.1).sp),
+        titleMedium = base.titleMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        titleSmall = base.titleSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 15.sp, lineHeight = 22.sp),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 13.5.sp, lineHeight = 20.sp),
+        bodySmall = base.bodySmall.copy(fontFamily = family, shadow = textShadow, fontSize = 12.5.sp, lineHeight = 18.sp),
+        labelLarge = base.labelLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+        labelMedium = base.labelMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+        labelSmall = base.labelSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 11.sp, lineHeight = 15.sp),
     )
 }
 

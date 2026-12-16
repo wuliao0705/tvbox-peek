@@ -160,7 +160,7 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
     val readLabel = (if ((saved?.lastReadAt ?: 0L) > 0) "继续" else "开始") + format.verb
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = surface), title = {
-            Text(if (directory) format.directory else "作品详情", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (directory) format.directory else "作品详情", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }, navigationIcon = {
             IconButton(onClick = { if (directory) directory = false else onBack() }) {
                 Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
@@ -186,13 +186,13 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                         catch (_: Exception) { message = "保存书架失败，请重试" }
                         finally { busy = false }
                     }
-                }, size.heightIn(min = 48.dp), enabled = !busy && saved == null && shelfState.loaded) {
+                }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), enabled = !busy && saved == null && shelfState.loaded) {
                     Text(if (saved != null) "已在书架" else if (busy) "正在保存" else "加入书架")
                 }
-                Button(onClick = { resume() }, size.heightIn(min = 48.dp),
+                Button(onClick = { resume() }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
                     enabled = !loading && result != null && chapters.isNotEmpty() && shelfState.loaded) { Text(readLabel) }
             }
-            val bar = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
+            val bar = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
             if (stackButtons) Column(bar, verticalArrangement = Arrangement.spacedBy(6.dp)) { actions(Modifier.fillMaxWidth()) }
             else Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions(Modifier.weight(1f)) }
         }
@@ -207,8 +207,9 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                 }, modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
                 title = format.directory, unit = format.unit, preferList = true, stateKey = target.key,
                 declaredCount = dev.yingzhou.app.ui.selection.SelectionRules.declaredCount(book.vodRemarks))
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
             ReadingDetailHero(book, sourceName, format, capabilities)
             if (error.isNotBlank()) ReadingRetryNotice(error, loading) { refresh() }
             SettingsSection("目录与进度") {
@@ -250,7 +251,7 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                 var overflow by remember(intro) { mutableStateOf(false) }
                 if (showIntroText) Text(intro, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow }, style = MaterialTheme.typography.bodyLarge)
+                    onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow }, style = MaterialTheme.typography.bodyMedium)
                 if (showIntroText && (overflow || expanded)) TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp)) {
                     Text(if (expanded) "收起简介" else "展开简介")
                 }
@@ -307,9 +308,9 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
 
 @Composable
 private fun ReadingRetryNotice(message: String, loading: Boolean, retry: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .78f), shape = MaterialTheme.shapes.medium,
+    Surface(color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .78f), shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer,
                 style = MaterialTheme.typography.bodyMedium)
@@ -326,39 +327,37 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
         // 只显示源能力字段（无定义时按非空）；合成 remarks 不再重复分类/字数。
         val facts = readingDetailFacts(book, capabilities)
         val cover: @Composable () -> Unit = {
-            ReadingCover(book.vodPic, book.vodName, Modifier.width(86.dp).height(118.dp), book.vodPicHeaders)
+            ReadingCover(book.vodPic, book.vodName, Modifier.width(96.dp).height(128.dp), book.vodPicHeaders)
         }
         val details: @Composable ColumnScope.() -> Unit = {
             Text(book.vodName.ifBlank { "未命名作品" }, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold, maxLines = 5, overflow = TextOverflow.Ellipsis)
-            Text(sourceName.ifBlank { "原书源" }, style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary)
-            if (format.label.isNotBlank()) Text(format.label, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(listOf(sourceName.ifBlank { "原书源" }, format.label).filter { it.isNotBlank() }
+                .distinct().joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
             // 标签胶囊只取 remarks 新增段（分类/字数已在事实行），源未声明
             // kind 时不拿 remarks 猜分类标签。
             val tags = if (!capabilities.parseOk ||
                 dev.yingzhou.app.reader.legado.SourceDetailField.KIND in capabilities.detailFields)
-                extraRemarkParts(book).take(6) else emptyList()
+                extraRemarkParts(book).take(4) else emptyList()
             if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 tags.forEach { tag ->
-                    Surface(shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
-                        Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Surface(shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-            .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface)).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (stacked) { cover(); details() }
-            else Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-                cover(); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), content = details)
+            else Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                cover(); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), content = details)
             }
         }
     }

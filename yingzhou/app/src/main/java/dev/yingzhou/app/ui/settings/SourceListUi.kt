@@ -21,18 +21,21 @@ internal fun RowScope.SourceSummary(
 ) {
     val colors = MaterialTheme.colorScheme
     if (icon != null) {
-        Icon(if (selected) dev.yingzhou.app.ui.appGlyph("check-circle") else icon,
-            if (selected) "当前使用" else null, Modifier.size(22.dp),
-            tint = if (selected) colors.primary else colors.onSurfaceVariant)
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(if (selected) dev.yingzhou.app.ui.appGlyph("check") else icon,
+                if (selected) "当前使用" else null, Modifier.size(20.dp),
+                tint = if (selected) colors.primary else colors.onSurfaceVariant)
+        }
         Spacer(Modifier.width(12.dp))
     }
-    Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            color = if (selected) colors.primary else colors.onSurface)
+            color = colors.onSurface, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium
+                else androidx.compose.ui.text.font.FontWeight.Normal)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (!detail.isNullOrBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
-            color = if (selected) colors.primary else colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (!error.isNullOrBlank()) Text(error, color = colors.error, style = MaterialTheme.typography.bodySmall)
     }
 }

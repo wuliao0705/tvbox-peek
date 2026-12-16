@@ -2,6 +2,8 @@ package dev.yingzhou.app.ui.detail
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +46,6 @@ import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.ui.ErrorBlock
 import dev.yingzhou.app.ui.LoadingBlock
 import dev.yingzhou.app.ui.appGlyph
-import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 
 /**
  * 独立详情页（豆瓣样式）：点影片先到这里——大图头图 + 海报标题评分 →
@@ -102,9 +102,9 @@ fun DetailScreen(
                             onClick = { onPlay(vodId, selected, resumeIndex) },
                             enabled = resumeEp != null,
                             modifier = Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .heightIn(min = 52.dp),
-                            shape = RoundedCornerShape(12.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(10.dp),
                         ) {
                             Icon(appGlyph("play"), contentDescription = null)
                             Spacer(Modifier.width(6.dp))
@@ -120,7 +120,7 @@ fun DetailScreen(
                         item(key = "groups") {
                             HorizontalDivider(
                                 Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .3f),
                             )
                             DetailSectionTitle("播放线路 · ${groups.size}", "source")
                             LazyRow(
@@ -128,14 +128,22 @@ fun DetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 itemsIndexed(groups) { index, group ->
-                                    FilterChip(
-                                        selected = index == selected,
-                                        onClick = { vm.selectGroup(index) },
-                                        label = { Text(group.name) },
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = null,
-                                    )
+                                    val active = index == selected
+                                    Box(
+                                        Modifier.heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(if (active) MaterialTheme.colorScheme.onSurface
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
+                                            .selectable(active, role = Role.RadioButton) { vm.selectGroup(index) }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(group.name, style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold
+                                                else androidx.compose.ui.text.font.FontWeight.Medium,
+                                            color = if (active) MaterialTheme.colorScheme.surface
+                                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
@@ -179,8 +187,8 @@ fun DetailScreen(
 private fun HeaderButton(glyph: String, description: String, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(42.dp).clip(CircleShape)
-            .background(Color.Black.copy(alpha = .38f)),
+        modifier = Modifier.size(40.dp).clip(CircleShape)
+            .background(Color.Black.copy(alpha = .32f)),
     ) {
         Icon(appGlyph(glyph), contentDescription = description, tint = Color.White)
     }
@@ -204,10 +212,10 @@ private fun EpisodeGrid(
         Box(
             Modifier
                 .padding(2.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(
-                    if (index == selectedIndex) MaterialTheme.colorScheme.primaryContainer
-                    else pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceVariant)
+                    if (index == selectedIndex) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)
                 )
                 .heightIn(min = 48.dp)
                 .semantics { contentDescription = ep.name }
@@ -220,8 +228,8 @@ private fun EpisodeGrid(
                 style = MaterialTheme.typography.bodySmall,
                 color = when {
                     ep.url.isBlank() -> MaterialTheme.colorScheme.outline
-                    index == selectedIndex -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    index == selectedIndex -> MaterialTheme.colorScheme.surface
+                    else -> MaterialTheme.colorScheme.onSurface
                 },
             )
         }

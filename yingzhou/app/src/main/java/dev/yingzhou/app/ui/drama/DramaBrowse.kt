@@ -101,7 +101,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), state = if (shelf) browsing.shelfTabs else browsing.categories,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (shelf) {
                     item { DramaTab("继续看", !favorites) { browsing.favorites = false } }
                     item { DramaTab("我的收藏", favorites) { browsing.favorites = true } }
@@ -182,18 +182,21 @@ private fun DramaNotice(title: String, note: String, label: String, action: () -
 
 @Composable
 private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
-    Column(Modifier.clickable(onClick = choose).widthIn(min = 48.dp, max = 168.dp).heightIn(min = 48.dp).padding(top = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(name, color = if (active) Color.White else Pearl, style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (active) Spacer(Modifier.padding(top = 5.dp).size(18.dp, 3.dp).background(Spark, RoundedCornerShape(2.dp)))
+    Box(Modifier.padding(vertical = 6.dp).clip(RoundedCornerShape(999.dp))
+        .background(if (active) Spark else Slate).clickable(onClick = choose)
+        .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 36.dp)
+        .padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(name, color = if (active) Color(0xff33110c) else Pearl,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun DramaPoster(card: Vod, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = open)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(RoundedCornerShape(10.dp)).background(Slate)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(RoundedCornerShape(14.dp)).background(Slate)) {
             Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
             AsyncImage(card.vodPic, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks, Modifier.fillMaxWidth().align(Alignment.BottomCenter)
@@ -201,7 +204,7 @@ private fun DramaPoster(card: Vod, open: () -> Unit) {
                 .padding(start = 7.dp, end = 5.dp, top = 22.dp, bottom = 6.dp), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 16.sp, color = Color.White)
         }
-        Text(card.vodName, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, color = Color.White,
+        Text(card.vodName, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, color = Color.White,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

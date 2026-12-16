@@ -31,7 +31,7 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
             .padding(horizontal = 16.dp).padding(top = 16.dp,
                 bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
+            Surface(color = MaterialTheme.colorScheme.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Exo / Media3", style = MaterialTheme.typography.titleMedium)
                     Text("设置自动保存，对下一次播放生效。也可在播放页保存并立即应用。",

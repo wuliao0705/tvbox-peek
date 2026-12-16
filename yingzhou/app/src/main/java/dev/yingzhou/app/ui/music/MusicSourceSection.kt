@@ -3,7 +3,10 @@ package dev.yingzhou.app.ui.music
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -43,8 +46,8 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
                 .onFailure { onMessage(it.message ?: "导入失败") }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("音源管理", style = MaterialTheme.typography.titleLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("音源管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("MusicFree 音源负责搜索/榜单/歌单/歌词/取链；洛雪音源只负责取链兜底。" +
             "只导入自己备好的脚本，只播公开免费内容。",
             style = MaterialTheme.typography.bodySmall,
@@ -110,14 +113,15 @@ private fun MusicPluginRow(
 ) {
     val store = repository.store
     var showVariables by remember(plugin.id) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(),
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(plugin.meta.name.ifBlank { plugin.fileName },
-                        style = MaterialTheme.typography.bodyLarge)
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         (if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) "洛雪 LX"
                         else "MusicFree") +
@@ -126,7 +130,7 @@ private fun MusicPluginRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val caps = plugin.meta.capabilities.joinToString(" / ")
                     if (caps.isNotBlank()) Text(caps,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
                         plugin.meta.searchTypes.forEach { platform ->

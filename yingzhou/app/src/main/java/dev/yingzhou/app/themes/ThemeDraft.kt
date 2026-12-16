@@ -2,6 +2,7 @@ package dev.yingzhou.app.themes
 
 import org.json.JSONObject
 import kotlin.math.pow
+import kotlin.math.round
 
 // 作者：无聊
 // 主题制作草稿：可视化编辑的字段集，导出为 yingzhou.theme v1 清单 JSON。
@@ -31,20 +32,22 @@ data class ThemeDraft(
             ThemeManifest.roles.forEach { role -> map[role]?.let { obj.put(role, it) } }
             return obj
         }
+        // Float.toDouble 会把 1.1f 变成 1.1000000238，越过清单的闭区间上限；先四舍五入到 4 位小数。
+        fun scale(v: Float): Double = round(v.toDouble() * 10000) / 10000.0
         return JSONObject()
             .put("format", ThemeManifest.FORMAT).put("schemaVersion", 1)
             .put("id", id).put("name", name).put("version", "1.0.0")
             .put("author", author).put("description", description)
             .put("minAppVersion", "0.11.0")
             .put("appearance", JSONObject().put("mode", mode).put("palette", palette)
-                .put("fontScale", fontScale.toDouble()).put("navigation", navigation))
+                .put("fontScale", scale(fontScale)).put("navigation", navigation))
             .put("colors", JSONObject().put("light", colors(light)).put("dark", colors(dark)))
             .put("home", JSONObject().put("schemaVersion", 2).put("id", "custom")
                 .put("heroStyle", heroStyle).put("heroHeightDp", heroHeightDp)
                 .put("accentRole", "primary").put("filterStyle", filterStyle)
                 .put("cardStyle", cardStyle).put("toolbarStyle", "pill-scroll")
                 .put("gridColumns", gridColumns).put("radiusDp", radiusDp)
-                .put("tone", "inherit").put("fontScale", fontScale.coerceIn(.9f, 1.1f).toDouble())
+                .put("tone", "inherit").put("fontScale", scale(fontScale.coerceIn(.9f, 1.1f)))
                 .put("borderWidthDp", 0.5))
             .toString(2)
     }

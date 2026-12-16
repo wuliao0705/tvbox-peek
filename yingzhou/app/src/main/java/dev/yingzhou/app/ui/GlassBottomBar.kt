@@ -3,6 +3,7 @@ package dev.yingzhou.app.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -34,7 +36,8 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         "music" to ("音乐" to "headphones"),
         "settings" to ("设置" to "settings"))
     val items = if (drama) listOf("推荐" to "library", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
-        else if (reading) listOf("书架" to "bookmark", "发现" to "library", "搜索" to "search", "书源" to "book", "返回主页" to "arrow")
+        // 阅读搜索不在底栏：点搜索进独立搜索界面（无底栏），底栏只留书架/发现/书源/返回主页。
+        else if (reading) listOf("书架" to "bookmark", "发现" to "library", "书源" to "book", "返回主页" to "arrow")
         else if (rootFive) NavTabs.visible(hiddenRoot).map { key -> rootItems.first { it.first == key }.second }
         else listOf("首页" to "home", "短剧" to "film", "阅读" to "book", "设置" to "settings")
     val c = MaterialTheme.colorScheme
@@ -55,7 +58,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         val index = selectedIndex.coerceIn(items.indices)
         val x by animateDpAsState(cell * index, spring(dampingRatio = .94f, stiffness = 520f), label = "navSelection")
         Box(Modifier.width(width).height(height).shadow(spec.elevationDp.dp, shape, clip = false)
-            .clip(shape).background(base).border(spec.borderDp.dp, c.outlineVariant.copy(alpha = .65f), shape)
+            .clip(shape).background(base).border(spec.borderDp.dp, c.outlineVariant.copy(alpha = .45f), shape)
             .padding(horizontal = 4.dp, vertical = spec.insetDp.dp)) {
             if (style == "minimal") Box(Modifier.align(Alignment.BottomStart).offset(x + (cell - 18.dp) / 2)
                 .width(18.dp).height(2.dp).background(c.primary, RoundedCornerShape(2.dp)))
@@ -64,28 +67,27 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
             else NavigationGlassSelection(Modifier.offset(x).width(cell).fillMaxHeight().padding(horizontal = 3.dp),
                 tint = c.primary, dark = LocalThemeDark.current,
                 motion = if (cell.value > 0f) (index - x.value / cell.value).coerceIn(-1f, 1f) else 0f)
+            // 顶部高光线：玻璃质感靠这一道，不靠加深描边。
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(.92f).height(1.dp)
+                .background(c.onSurface.copy(alpha = .07f), RoundedCornerShape(1.dp)))
             Row(Modifier.fillMaxSize().selectableGroup()) {
                 items.forEachIndexed { itemIndex, (title, name) ->
                     val selected = itemIndex == index
                     val color by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, label = "navInk")
-                    val returnHome = (drama && itemIndex == 3) || (reading && itemIndex == 4)
+                    val returnHome = (drama && itemIndex == 3) || (reading && itemIndex == 3)
                     val displayTitle = if (returnHome && drama) "返回" else title
                     val glyphName = if (returnHome) "arrow" else if (selected) "$name-filled" else name
+                    val glyphScale by animateFloatAsState(if (selected) 1.08f else 1f,
+                        spring(dampingRatio = .8f, stiffness = 520f), label = "navGlyph")
                     val glyph: @Composable () -> Unit = {
-                        // 悬浮胶囊选中圆盘：图标落在强调色圆内，未选中保持安静。
-                        if (selected && style == "liquid") Box(
-                            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(c.primaryContainer),
-                            contentAlignment = Alignment.Center) {
-                            Icon(appGlyph(glyphName), if (returnHome) "返回主页" else null,
-                                Modifier.size(23.dp), tint = c.onPrimaryContainer)
-                        } else Icon(appGlyph(glyphName),
-                            if (returnHome) "返回主页" else null, Modifier.size(24.dp), tint = color)
+                        Icon(appGlyph(glyphName),
+                            if (returnHome) "返回主页" else null,
+                            Modifier.size(22.dp).scale(glyphScale), tint = color)
                     }
                     val text: @Composable () -> Unit = { Text(displayTitle, color = color,
-                        fontSize = if (returnHome) 12.5.sp else if (horizontal) 15.sp else 13.sp,
-                        lineHeight = 19.sp, style = MaterialTheme.typography.labelLarge.copy(shadow = null),
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1) }
+                        fontSize = if (horizontal) 13.sp else 11.sp,
+                        lineHeight = 15.sp, style = MaterialTheme.typography.labelLarge.copy(shadow = null),
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
                     val slot: @Composable () -> Unit = {
                         if (returnHome) {
                             if (horizontal) Row(verticalAlignment = Alignment.CenterVertically,
@@ -93,9 +95,9 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                             else Column(horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(1.dp)) { glyph(); text() }
                         } else if (horizontal) Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)) { glyph(); text() }
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) { glyph(); text() }
                         else Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)) { glyph(); text() }
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) { glyph(); text() }
                     }
                     Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp))
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(itemIndex) }),

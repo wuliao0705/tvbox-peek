@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.reader.legado.DiscoverItem
@@ -55,7 +56,7 @@ internal fun DiscoveryTitle(name: String?, hasMenu: Boolean, pick: () -> Unit, f
         .combinedClickable(role = Role.Button, onClickLabel = "切换书源", onClick = pick,
             onLongClickLabel = if (hasMenu) "打开本源全部分类和筛选" else null,
             onLongClick = if (hasMenu) full else null), verticalAlignment = Alignment.CenterVertically) {
-        Text(name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+        Text(name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(appGlyph("expand"), null, Modifier.size(19.dp))
     }
@@ -72,16 +73,16 @@ internal fun AzFilter(facets: List<DiscoveryFacet>, active: Int, enabled: Boolea
             stateDescription = facets.getOrNull(active)?.title.orEmpty()
         }) { AzSymbol() }
         DropdownMenu(open, { open = false }, modifier = Modifier.width(width.dp).heightIn(max = 396.dp),
-            scrollState = scroll, shape = RoundedCornerShape(22.dp), containerColor = c.surfaceContainerHigh) {
+            scrollState = scroll, shape = RoundedCornerShape(16.dp), containerColor = c.surfaceContainerHigh) {
             facets.forEachIndexed { i, facet ->
                 val checked = i == active
                 Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(if (checked) c.primaryContainer else Color.Transparent)
                     .selectable(checked, enabled, Role.RadioButton) { open = false; select(i) }
                     .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(facet.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                    Text(facet.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = if (checked) c.onPrimaryContainer else c.onSurface)
                     if (checked) RadioButton(true, null, modifier = Modifier.padding(start = 6.dp))
                 }
@@ -104,9 +105,9 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
     onLayout: (Boolean) -> Unit = {}, onFacet: (Int) -> Unit = {}) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-        .padding(horizontal = 14.dp, vertical = 2.dp),
+        .padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         filters.inline.forEach { item ->
             Box(Modifier.widthIn(max = 220.dp)) {
                 DiscoverControl(item, values[item.title], enabled) { value -> change(item, value) }
@@ -119,7 +120,7 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
                     Modifier.clip(RoundedCornerShape(8.dp))
                         .selectable(false, enabled, Role.Button) { open = true }
                         .padding(vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyLarge, color = c.onSurface, maxLines = 1)
+                    style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 1)
                 DropdownMenu(open, { open = false }) {
                     filters.facets.forEachIndexed { i, facet ->
                         DropdownMenuItem(text = { Text(facet.title) },
@@ -134,7 +135,7 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
                 Modifier.clip(RoundedCornerShape(8.dp))
                     .selectable(false, true, Role.Button) { layoutOpen = true }
                     .padding(vertical = 8.dp),
-                style = MaterialTheme.typography.bodyLarge, color = c.onSurface, maxLines = 1)
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 1)
             DropdownMenu(layoutOpen, { layoutOpen = false }) {
                 DropdownMenuItem(text = { Text("紧凑") }, onClick = { layoutOpen = false; onLayout(false) })
                 DropdownMenuItem(text = { Text("双列") }, enabled = gridAllowed || twoColumns,
@@ -150,17 +151,18 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
                 it.offset + it.size <= tags.layoutInfo.viewportEndOffset }) tags.scrollToItem(target)
     }
     LazyRow(Modifier.fillMaxWidth(), state = tags,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(facet.entries, key = { it.id }) { item ->
             val selected = item.id == active
             Box(Modifier.heightIn(min = 40.dp).selectable(selected, enabled, Role.Tab) { change(item, null) },
                 contentAlignment = Alignment.Center) {
                 Text(item.label, Modifier.widthIn(max = 166.dp).clip(RoundedCornerShape(50))
-                    .background(if (selected) c.surface else Color.Transparent)
-                    .padding(vertical = 6.dp, horizontal = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (selected) c.primary else c.onSurface)
+                    .background(if (selected) c.primaryContainer else Color.Transparent)
+                    .padding(vertical = 6.dp, horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant)
             }
         }
     }

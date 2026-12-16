@@ -36,9 +36,9 @@ class ScreenUpgradeTest {
         }
     }
     @Test fun navigationRetainsTouchSpaceAtLargeFont() {
-        assertEquals(68, navigationHeight(1f))
-        assertEquals(16, NavLift)
-        assertTrue(navigationHeight(2f) >= 84)
+        assertEquals(62, navigationHeight(1f))
+        assertEquals(12, NavLift)
+        assertTrue(navigationHeight(2f) >= 78)
         assertTrue(navigationHeight(3f) > navigationHeight(2f))
     }
     @Test fun wallpaperTextRespondsToImageNotOnlyTheme() {

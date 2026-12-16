@@ -54,16 +54,10 @@ fun MusicZoneScreen(repository: MusicRepository, player: MusicPlayer) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("音乐专区", style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold)
-                    Text("洛雪 / MusicFree 音源 · 搜索、榜单、歌单、歌词",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            dev.yingzhou.app.ui.YzPageHeader(
+                "音乐专区", "洛雪 / MusicFree 音源 · 搜索、榜单、歌单、歌词",
+                Modifier.statusBarsPadding(),
+            ) {
                 IconButton(onClick = { tab = MusicTab.SOURCES }) {
                     SvgIcon("headphones", "音源管理", Modifier.size(26.dp))
                 }
@@ -77,7 +71,7 @@ fun MusicZoneScreen(repository: MusicRepository, player: MusicPlayer) {
             if (message.isNotBlank()) {
                 Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         .clickable { message = "" })
             }
             Box(Modifier.weight(1f)) {
@@ -124,8 +118,8 @@ fun MusicZoneScreen(repository: MusicRepository, player: MusicPlayer) {
                         onMessage = { message = it })
                     tab == MusicTab.SOURCES -> LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         item { MusicSourceSection(repository) { message = it } }
                         item { QualitySection(repository) { message = it } }
                     }
@@ -133,7 +127,7 @@ fun MusicZoneScreen(repository: MusicRepository, player: MusicPlayer) {
             }
             if (playerState.current != null) {
                 MusicMiniBar(player, onOpen = { showFullPlayer = true },
-                    modifier = Modifier.padding(horizontal = 12.dp))
+                    modifier = Modifier.padding(horizontal = 16.dp))
                 Spacer(Modifier.height(8.dp))
             }
             Spacer(Modifier.height(clearance))
@@ -149,7 +143,7 @@ fun MusicZoneScreen(repository: MusicRepository, player: MusicPlayer) {
 private fun QualitySection(repository: MusicRepository, onMessage: (String) -> Unit) {
     var quality by remember { mutableStateOf(repository.library.preferredQuality) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("优先音质", style = MaterialTheme.typography.titleMedium)
+        Text("优先音质", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")) { q ->
                 FilterChip(selected = quality == q, onClick = {
@@ -181,8 +175,8 @@ private fun DiscoverTab(
         error = topError
         loading = false
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loading) item {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -251,7 +245,7 @@ private fun PlaylistCard(sheet: MusicPlaylist, fill: Boolean = false, onClick: (
     Column(Modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier.width(118.dp))
         .clickable { onClick() },
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center) {
             if (sheet.cover.isNotBlank()) {
@@ -261,10 +255,10 @@ private fun PlaylistCard(sheet: MusicPlaylist, fill: Boolean = false, onClick: (
                 SvgIcon("headphones", null, Modifier.size(36.dp))
             }
         }
-        Text(sheet.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+        Text(sheet.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
         if (sheet.source.isNotBlank()) {
-            Text(sheet.source, style = MaterialTheme.typography.bodySmall,
+            Text(sheet.source, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
@@ -290,11 +284,11 @@ private fun SearchTab(
             results = songs; errors = errs; searching = false
         }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp),
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.height(4.dp))
         OutlinedTextField(query, { query = it },
-            label = { Text("搜歌曲 / 歌手") }, singleLine = true,
+            label = { Text("搜歌曲 / 歌手") }, singleLine = true, shape = RoundedCornerShape(12.dp),
             trailingIcon = {
                 IconButton(onClick = { doSearch(query) }, enabled = !searching) {
                     SvgIcon("search", "搜索", Modifier.size(22.dp))
@@ -349,18 +343,19 @@ private fun LibraryTab(
     var showCreate by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     val favorites = repository.library.favorites()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Card(Modifier.fillMaxWidth().clickable { onOpenFavorites() },
+            Card(Modifier.fillMaxWidth().clickable { onOpenFavorites() }, shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SvgIcon("heart", null, Modifier.size(28.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("我的收藏", style = MaterialTheme.typography.titleMedium)
-                        Text("${favorites.size} 首", style = MaterialTheme.typography.bodySmall)
+                        Text("我的收藏", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${favorites.size} 首", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SvgIcon("chevron", null, Modifier.size(20.dp))
                 }
@@ -379,13 +374,13 @@ private fun LibraryTab(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(playlists, key = { it.id }) { playlist ->
-            Card(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) },
+            Card(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }, shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val cover = playlist.songs.firstOrNull()?.cover.orEmpty()
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center) {
                         if (cover.isNotBlank()) AsyncImage(cover, null,
@@ -393,12 +388,12 @@ private fun LibraryTab(
                         else SvgIcon("headphones", null, Modifier.size(24.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(playlist.title, style = MaterialTheme.typography.bodyLarge)
+                        Text(playlist.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${playlist.songs.size} 首",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick = {
+                    TextButton(onClick = {
                         repository.library.deletePlaylist(playlist.id)
                         playlists = repository.library.playlists()
                         onMessage("歌单已删除")
@@ -446,7 +441,7 @@ private fun SheetDetail(
         loading = false
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+        Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { SvgIcon("arrow", "返回", Modifier.size(22.dp)) }
             Column(Modifier.weight(1f)) {
@@ -462,14 +457,14 @@ private fun SheetDetail(
                 Button(onClick = { player.playQueue(songs, 0) }) { Text("播放全部") }
             }
         }
-        if (loading) Row(Modifier.padding(20.dp),
+        if (loading) Row(Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CircularProgressIndicator(Modifier.size(22.dp)); Text("正在加载歌曲…")
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(horizontal = 20.dp))
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp))
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
             itemsIndexed(songs, key = { _, song -> song.key }) { index, song ->
@@ -490,7 +485,7 @@ private fun SongListPage(
     onRemove: ((MusicSong) -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+        Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { SvgIcon("arrow", "返回", Modifier.size(22.dp)) }
             Text(title, style = MaterialTheme.typography.titleLarge,
@@ -500,10 +495,11 @@ private fun SongListPage(
             }
         }
         if (songs.isEmpty()) {
-            Text("暂无歌曲", modifier = Modifier.padding(20.dp),
+            Text("暂无歌曲", modifier = Modifier.padding(horizontal = 16.dp, vertical = 32.dp),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp),
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
             itemsIndexed(songs, key = { _, song -> song.key }) { index, song ->
@@ -528,12 +524,12 @@ fun SongRow(
     }
     var showMenu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-        .background(if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+        .background(if (isCurrent) MaterialTheme.colorScheme.surfaceContainerHigh
                     else Color.Transparent)
-        .clickable { onPlay() }.padding(horizontal = 8.dp, vertical = 7.dp),
+        .clickable { onPlay() }.padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(50.dp).clip(RoundedCornerShape(10.dp))
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center) {
             if (song.cover.isNotBlank()) AsyncImage(song.cover, song.title,
@@ -550,7 +546,7 @@ fun SongRow(
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+            Text(song.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface)
@@ -613,15 +609,15 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
     val state by player.state.collectAsState()
     val song = state.current ?: return
     Card(modifier.fillMaxWidth().clickable { onOpen() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)) {
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center) {
                     if (song.cover.isNotBlank()) AsyncImage(song.cover, song.title,
@@ -678,7 +674,7 @@ private fun MusicFullPlayer(
             .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(220.dp).clip(RoundedCornerShape(20.dp))
+            Box(Modifier.size(220.dp).clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center) {
                 if (song.cover.isNotBlank()) AsyncImage(song.cover, song.title,
@@ -687,7 +683,7 @@ private fun MusicFullPlayer(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(song.title, style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 Text(listOf(song.artist, song.album, song.source,
                     state.quality).filter { it.isNotBlank() }.joinToString(" · "),
@@ -715,7 +711,7 @@ private fun MusicFullPlayer(
                         Text(line.text.ifBlank { "♪" },
                             style = if (active) MaterialTheme.typography.bodyLarge
                                     else MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (active) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.clickable { player.seekTo(line.timeMs) })

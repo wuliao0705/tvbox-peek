@@ -30,7 +30,7 @@ class ReaderUpgradeRulesTest {
 
     @Test fun themePresetsCoverScreenshotNames() {
         val names = ReaderUpgradeRules.themePresets.map { it.name }
-        listOf("好看的", "无聊优选", "番茄小说", "新的", "竹").forEach { assertTrue(it in names) }
+        listOf("暖笺", "月白", "柿染", "雾青", "竹影", "素笺").forEach { assertTrue(it in names) }
         assertTrue(InkReaderRules.night(9))
         assertTrue(InkReaderRules.night(11))
         assertEquals(9, InkReaderRules.toggleTheme(8, 3))

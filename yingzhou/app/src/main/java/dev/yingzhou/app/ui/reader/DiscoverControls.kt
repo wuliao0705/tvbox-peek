@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.reader.legado.DiscoverItem
@@ -50,7 +51,7 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
                 .clickable(enabled = enabled && item.choices.isNotEmpty()) { open = true }
                 .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${item.label}: $current", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
             if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(item.label) }, text = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp)) {
@@ -68,7 +69,7 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
             TextButton(enabled = enabled, onClick = {
                 val index = item.choices.indexOf(current)
                 action(if (item.choices.isEmpty()) (current != "true").toString() else item.choices[(index + 1).mod(item.choices.size)])
-            }) { Text("${item.label}：$current", style = MaterialTheme.typography.bodyMedium) }
+            }) { Text("${item.label}：$current", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         "text", "password" -> {
             var text by remember(item.title, item.id, current) { mutableStateOf(current) }
@@ -77,8 +78,8 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
                 visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None,
                 singleLine = true, modifier = Modifier.widthIn(min = 160.dp, max = 280.dp), enabled = enabled)
         }
-        else -> Surface(onClick = { action(null) }, enabled = enabled, shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f),
+        else -> Surface(onClick = { action(null) }, enabled = enabled, shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(item.label, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -100,14 +101,14 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("发现分类与筛选", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text("发现分类与筛选", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = refresh, enabled = enabled) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新发现菜单") }
                 IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭发现菜单") }
             }
             if (items.size > 20) dev.yingzhou.app.ui.medialist.MediaQuery(keyword,
                 { keyword = it.take(80) }, "查找分类或选项", Modifier.padding(vertical = 8.dp))
-            if (rows.isEmpty()) Text("没有符合的分类", Modifier.padding(vertical = 16.dp), color = c.onSurfaceVariant)
-            LazyColumn(Modifier.weight(1f).imePadding(), verticalArrangement = Arrangement.spacedBy(7.dp),
+            if (rows.isEmpty()) Text("没有符合的分类", Modifier.padding(vertical = 24.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            LazyColumn(Modifier.weight(1f).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 20.dp)) {
                 items(rows, key = { it.first().id }) { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -115,26 +116,21 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
                         row.forEach { item -> key(item.id) {
                             Box(Modifier.weight(discoverMenuSpan(item).toFloat())) {
                                 when {
-                                    item.heading -> Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.width(4.dp).height(18.dp)
-                                            .background(c.primary, RoundedCornerShape(2.dp)))
-                                        Text(filterCaption(item.label),
-                                            Modifier.padding(start = 8.dp),
-                                            style = MaterialTheme.typography.titleMedium, color = c.onSurface)
-                                    }
+                                    item.heading -> Text(filterCaption(item.label),
+                                        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 2.dp),
+                                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = c.onSurface)
                                     !item.interactive -> Text(item.label, Modifier.padding(4.dp),
                                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                                     item.type in setOf("select", "toggle", "text", "password") ->
                                         DiscoverControl(item, values[item.title], enabled) { value -> select(item, value) }
                                     else -> Surface(onClick = { select(item, null) }, enabled = enabled,
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                        color = if (item.id == active) c.primaryContainer else c.surfaceVariant.copy(.54f),
+                                        color = if (item.id == active) c.primaryContainer else c.surfaceContainerLow,
                                         contentColor = if (item.id == active) c.onPrimaryContainer else c.onSurface,
-                                        shape = RoundedCornerShape(10.dp)) {
-                                        Box(Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+                                        shape = RoundedCornerShape(8.dp)) {
+                                        Box(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                                             Text(item.label, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelLarge)
+                                                style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }

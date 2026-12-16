@@ -30,13 +30,12 @@ object ReaderUpgradeRules {
         else lastPaged.takeIf { it.paged } ?: ReaderPageMode.SLIDE
 
     val themePresets = listOf(
-        ReaderThemePreset("好看的", 3, 6),
-        ReaderThemePreset("无聊优选", 0, 4),
-        ReaderThemePreset("番茄小说", 10, 11),
-        ReaderThemePreset("新的", 5, 1),
-        ReaderThemePreset("竹", 8, 9),
-        ReaderThemePreset("纸墨", 3, 6),
-        ReaderThemePreset("素色", 7, 2),
+        ReaderThemePreset("暖笺", 3, 6),
+        ReaderThemePreset("月白", 0, 4),
+        ReaderThemePreset("柿染", 10, 11),
+        ReaderThemePreset("雾青", 5, 1),
+        ReaderThemePreset("竹影", 8, 9),
+        ReaderThemePreset("素笺", 7, 2),
     )
 
     fun clamp(s: ReaderProgressStore.Settings) = s.copy(

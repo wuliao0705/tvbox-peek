@@ -17,7 +17,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,9 +33,10 @@ import androidx.compose.ui.unit.dp
 fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(modifier = Modifier.size(36.dp))
-            Spacer(Modifier.height(12.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium)
+            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+            Spacer(Modifier.height(14.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -48,13 +50,17 @@ fun ErrorBlock(
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                dev.yingzhou.app.ui.appGlyph("alert"),
-                contentDescription = null,
-                modifier = Modifier.size(40.dp),
-                tint = MaterialTheme.colorScheme.error,
-            )
-            Spacer(Modifier.height(10.dp))
+            Box(Modifier.size(56.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = .55f)),
+                contentAlignment = Alignment.Center) {
+                Icon(
+                    dev.yingzhou.app.ui.appGlyph("alert"),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
             Text(
                 message,
                 style = MaterialTheme.typography.titleSmall,
@@ -72,8 +78,8 @@ fun ErrorBlock(
                 )
             }
             if (onRetry != null) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRetry) { Text("重试") }
+                Spacer(Modifier.height(16.dp))
+                FilledTonalButton(onClick = onRetry) { Text("重试") }
             }
         }
     }
@@ -88,9 +94,13 @@ fun EmptyBlock(
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(40.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(10.dp))
+            Box(Modifier.size(56.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(14.dp))
             Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             if (hint.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
@@ -110,7 +120,7 @@ fun EmptyBlock(
 fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
     Box(
         modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(YzRadius.poster))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
@@ -121,8 +131,8 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
             Icon(
                 dev.yingzhou.app.ui.appGlyph("film"),
                 contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
             )
             if (label.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
@@ -141,12 +151,12 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
 @Composable
 fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
     if (value.isBlank()) return
-    Row(modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    Row(modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(64.dp),
+            modifier = Modifier.width(56.dp),
         )
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }

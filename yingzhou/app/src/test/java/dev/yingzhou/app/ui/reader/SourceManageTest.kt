@@ -123,4 +123,19 @@ class SourceManageTest {
         val paths = SourceEditModel.fields.map { it.path }
         assertEquals(paths.size, paths.toSet().size)
     }
+
+    @Test fun editorSectionsGroupFieldsArchiveStyle() {
+        assertEquals(listOf("基本信息", "请求", "登录", "会话"),
+            SourceEditModel.sectionsOf("基本").map { it.first })
+        assertEquals(listOf("搜索入口", "列表规则", "条目规则"),
+            SourceEditModel.sectionsOf("搜索").map { it.first })
+        assertEquals(listOf("发现入口", "列表规则", "条目规则"),
+            SourceEditModel.sectionsOf("发现").map { it.first })
+        // Grouping is presentation only: same fields, same order, every tab.
+        SourceEditModel.tabs.forEach { tab ->
+            assertEquals(tab, SourceEditModel.fieldsOf(tab).map { it.path },
+                SourceEditModel.sectionsOf(tab).flatMap { it.second }.map { it.path })
+            assertTrue(tab, SourceEditModel.sectionsOf(tab).all { it.second.isNotEmpty() })
+        }
+    }
 }

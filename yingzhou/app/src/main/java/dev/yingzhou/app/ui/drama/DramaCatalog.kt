@@ -49,10 +49,12 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         } }
         sites = next; scanning = false
         val saved = prefs.getString("source", "")
-        val match = next.firstOrNull { it.key == saved } ?: next.firstOrNull { DramaRules.isBundledRevision(it.hash) }
+        val match = next.firstOrNull { it.key == saved }
+            ?: next.firstOrNull { DramaRules.isBuiltin(it.adapter) }
+            ?: next.firstOrNull { DramaRules.isBundledRevision(it.hash) }
         if (match != site) select(match)
         if (importedId.isNotBlank()) {
-            if (next.none { it.record.id == importedId }) note = "文件已保存到自定义源，短剧专区当前适配红果短剧。"
+            if (next.none { it.record.id == importedId }) note = "文件已保存到自定义源，短剧专区适配红果与映舟内置精选。"
             importedId = ""
         }
     }
@@ -65,7 +67,7 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
                 val record = local.importFromUri(uri, LocalSourceDraft(name.ifBlank { "短剧" }, LocalSourceKind.PYTHON))
                 importedId = record.id
                 val recognized = withContext(Dispatchers.IO) { DramaRules.inspect(File(record.path)) != null }
-                note = if (recognized) "已导入，选择下方来源即可观看" else "已保存到自定义源，专区当前只适配红果。"
+                note = if (recognized) "已导入，选择下方来源即可观看" else "已保存到自定义源，专区适配红果与映舟内置精选。"
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { note = "导入失败，请选择完整的红果短剧 .py 文件。" }
             finally { importing = false }

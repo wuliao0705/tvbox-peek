@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
@@ -63,7 +64,9 @@ private object DiscoveryScreenMemory {
 @Composable
 internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSourceSettings,
     onExit: () -> Unit, onSources: () -> Unit, onSelect: (SearchSource) -> Unit, onBook: (SourceSearchResult) -> Unit,
-    initialSearching: Boolean = false) {
+    // standaloneSearch=true 时本屏就是独立搜索界面（无底栏、带返回、搜索框常驻）；
+    // 发现页里点搜索走 onOpenSearch 打开它，不再在发现页内展开搜索框。
+    standaloneSearch: Boolean = false, onOpenSearch: () -> Unit = {}, onCloseSearch: () -> Unit = {}) {
     val state by vm.state.collectAsState()
     val source = state.selected
     val enabled = remember(state.sources, settings) { settings.enabledSources(state.sources) }
@@ -83,7 +86,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     var menu by remember(source?.id) { mutableStateOf(false) }
     var login by remember(source?.id) { mutableStateOf(false) }
     var tools by remember(source?.id) { mutableStateOf(false) }
-    var searching by rememberSaveable(source?.id, initialSearching) { mutableStateOf(initialSearching) }
+    var searching by rememberSaveable(source?.id, standaloneSearch) { mutableStateOf(standaloneSearch) }
     val uiContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val uiPrefs = remember(uiContext) { dev.yingzhou.app.reader.ReaderUiPreferences(uiContext) }
     var history by remember { mutableStateOf(uiPrefs.searchHistory) }
@@ -93,10 +96,13 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     val busy = state.refreshing || state.loading || state.loadingMore
     // Only an accepted search closes the box and enters history; a rejected one
     // (source not ready / not searchable / blank) keeps the query editable.
-    val submit = { if (vm.search(query)) { focus.clearFocus(); searching = false
+    val submit = { if (vm.search(query)) { focus.clearFocus(); if (!standaloneSearch) searching = false
         uiPrefs.recordSearch(query); history = uiPrefs.searchHistory } }
-    val clear = { searching = false; query = ""; focus.clearFocus(); vm.clearSearch() }
-    BackHandler(enabled = (searching || state.keyword.isNotEmpty()) && !menu && !picking && !login && !tools) { clear() }
+    // 独立搜索页里清空只清词与结果、留在本页；关闭整页走 onCloseSearch（工作区负责还原发现列表）。
+    val clear = { if (!standaloneSearch) searching = false; query = ""; focus.clearFocus(); vm.clearSearch() }
+    BackHandler(enabled = (standaloneSearch || searching || state.keyword.isNotEmpty()) && !menu && !picking && !login && !tools) {
+        if (standaloneSearch) { query = ""; focus.clearFocus(); onCloseSearch() } else clear()
+    }
     val revision by ReadingActions.revision.collectAsState()
     var observedRevision by remember { mutableLongStateOf(revision) }
     LaunchedEffect(revision) {
@@ -134,7 +140,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     }
     fun choose(item: DiscoverItem, value: String?) {
         fixedFacet = null
-        if (item.url.isNotBlank() && item.id.startsWith("cat:") && (item.action.isBlank() || item.type in setOf("", "url"))) { menu = false; searching = false; focus.clearFocus(); vm.category(item.id) }
+        if (item.url.isNotBlank() && item.id.startsWith("cat:") && (item.action.isBlank() || item.type in setOf("", "url"))) { menu = false; searching = false; focus.clearFocus(); vm.category(item.id); if (standaloneSearch) onCloseSearch() }
         else vm.discoverAction(item, value)
     }
     val showTools: () -> Unit = { tools = true }
@@ -160,12 +166,22 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     }
     Scaffold(containerColor = Color.Transparent, topBar = {
         Column {
-            TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = {
-                DiscoveryTitle(source?.name, true, { picking = true }, fullMenu)
+            TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    if (standaloneSearch) IconButton(onClick = { query = ""; focus.clearFocus(); onCloseSearch() }) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
+                    }
+                }, title = {
+                if (standaloneSearch) Text("搜索", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                else DiscoveryTitle(source?.name, true, { picking = true }, fullMenu)
             }, actions = {
-                if (hasSearch) IconButton({ if (searching) clear() else searching = true }) {
-                    Icon(dev.yingzhou.app.ui.appGlyph(if (searching) "close" else "search"),
-                        if (searching) "关闭搜索" else "搜索当前书源")
+                if (standaloneSearch) TextButton(onClick = { picking = true }) {
+                    Text(source?.name ?: "选择书源", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 140.dp))
+                    Icon(dev.yingzhou.app.ui.appGlyph("expand"), null, Modifier.size(18.dp))
+                }
+                if (hasSearch && !standaloneSearch) IconButton(onOpenSearch) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索当前书源")
                 }
                 if (filters.hasAz && !isResult && !searching) key(source?.id) {
                     AzFilter(filters.facets, active, allowFilter, changeFacet)
@@ -191,12 +207,16 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             if (searching && hasSearch) {
                 LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                    .heightIn(min = 56.dp).focusRequester(searchFocus), singleLine = true,
+                    .heightIn(min = 52.dp).focusRequester(searchFocus), singleLine = true, shape = RoundedCornerShape(12.dp),
                     placeholder = { Text("搜索当前书源") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { if (state.ready && query.isNotBlank()) submit() }),
                     trailingIcon = { IconButton(submit, enabled = query.isNotBlank() && state.ready) {
                         Icon(dev.yingzhou.app.ui.appGlyph("search"), "提交搜索")
                     } })
+            }
+            if (standaloneSearch && !hasSearch) {
+                Text("当前书源不支持搜索，点右上角切换书源", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (searching && hasSearch && history.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -219,13 +239,13 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         if (pin) filterStrip()
         LazyVerticalGrid(columns = GridCells.Fixed(if (displayGrid) 2 else 1), state = list,
             modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 18.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             if (!pin) fullRow("filters") { Column { filterStrip() } }
             if (state.keyword.isNotEmpty()) fullRow("keyword") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("“${state.keyword}” 的结果", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(clear) { Text("返回发现") }
+                    Text("“${state.keyword}” 的结果", Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(clear) { Text(if (standaloneSearch) "清空搜索" else "返回发现") }
                 }
             } else {
                 if (state.filters.isNotEmpty()) fullRow("sourceFilters") {
@@ -245,13 +265,14 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                         vm.category(id)
                     },
                     onMenu = { menu = true }, onLogin = { login = true },
-                    onSearch = { searching = true }, onPick = { picking = true })
+                    onSearch = { if (standaloneSearch) searching = true else onOpenSearch() }, onPick = { picking = true })
             }
             if (sourceFailure) recovery()
             if (actionsOnly && !isResult) fullRow("actions") {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 20.dp)) {
-                    Text(facet?.title.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                    Text("点上方操作，或用 A^Z 选择其他栏目", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(facet?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("点上方操作，或用 A^Z 选择其他栏目", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
             items(state.books, key = { "book:${it.vodId}" }) { book ->
@@ -261,9 +282,9 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             }
             if (showRecovery && !sourceFailure) recovery()
             if (state.books.isNotEmpty() && state.listError.isEmpty()) fullRow("footer") {
-                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                     if (state.hasMore) TextButton(vm::more, enabled = state.canAppendDiscovery()) { Text(if (state.loadingMore) "正在加载…" else "加载下一页") }
-                    else Text("已经到底了", style = MaterialTheme.typography.labelSmall)
+                    else Text("已经到底了", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             }
@@ -273,7 +294,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     if (menu && menuItems.isNotEmpty()) DiscoverMenuSheet(menuItems, state.controlValues, state.ready && !state.refreshing, { menu = false }, ::choose,
         { menu = false; vm.refreshMenu() }, state.category)
     if (picking) ReadingSourcePicker(enabled, source?.id, { picking = false }, onSources) { item ->
-        query = ""; searching = false; focus.clearFocus(); picking = false; if (item.id != source?.id) onSelect(item)
+        query = ""; searching = standaloneSearch; focus.clearFocus(); picking = false; if (item.id != source?.id) onSelect(item)
     }
     if (login && source?.snapshot?.kind == "LEGADO") ReadingLoginDialog(source.id, source.name) { login = false }
 }
@@ -293,9 +314,9 @@ private fun DiscoveryRecovery(
     val alternatives = remember(state.classes, state.category, state.keyword) {
         state.classes.filter { it.typeName.isNotBlank() && (state.keyword.isNotEmpty() || it.typeId != state.category) }
     }
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)
-        .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface), MaterialTheme.shapes.medium)
-        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)
+        .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceContainerLow), RoundedCornerShape(12.dp))
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (state.catalogError.isNotBlank()) {
             RecoveryMessage(state.catalogError, true, busy, refreshCatalog)
         }
@@ -363,71 +384,63 @@ private fun RecoveryMessage(message: String, error: Boolean, busy: Boolean, retr
 
 @Composable
 private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(MaterialTheme.shapes.medium)
-        .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface))
-        .clickable(onClick = open).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        ReadingCover(book.vodPic, book.vodName, Modifier.align(Alignment.CenterHorizontally)
-            .widthIn(max = 192.dp).fillMaxWidth().aspectRatio(.75f), book.vodPicHeaders)
-        Text(book.vodName, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2,
-            overflow = TextOverflow.Ellipsis)
+    // 双列书卡（豆瓣式）：无卡面底色，封面+标题+作者+一行事实，靠留白分层。
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = open)
+        .padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ReadingCover(book.vodPic, book.vodName, Modifier.fillMaxWidth().aspectRatio(.75f), book.vodPicHeaders)
+        Text(book.vodName, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val info = readingFacts(book, source, remember(book.contentType, book.typeName) { readingFormat(book) })
-        if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.bodySmall,
+        val meta = listOf(info, book.latest.takeIf { it.isNotBlank() }?.let { "更新 · $it" } ?: book.updateTime)
+            .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (book.latest.isNotBlank()) Text("更新 · ${book.latest}", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (book.updateTime.isNotBlank()) Text(book.updateTime, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(source, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
+    // 单列榜单行（Archive 式）：左封面右文，行间细分隔线，不再套大圆角卡片。
     val c = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)
-        .clip(RoundedCornerShape(24.dp))
-        .background(pageAppearanceColor(true, c.surface.copy(alpha = .72f)))
-        .border(1.dp, c.outlineVariant.copy(alpha = .65f), RoundedCornerShape(24.dp))
-        .clickable(onClick = open).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(book.vodName, style = MaterialTheme.typography.titleLarge, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        Row {
-        ReadingCover(book.vodPic, book.vodName, Modifier.width(96.dp).height(128.dp), book.vodPicHeaders)
-        Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (book.author.isNotBlank()) Text("作者：${book.author}",
-                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
-            val format = remember(book.contentType, book.typeName) { readingFormat(book) }
-            // 榜单大卡标签：分类段+字数+remarks 新增段+格式，不按空格拆碎
-            // 英文分类，合成 remarks 不与分类/字数重复。
-            val tags = (readingCardTags(book) + format.label)
-                .filter { it.isNotBlank() }.distinct().take(6)
-            if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                tags.forEach { tag ->
-                    Surface(shape = RoundedCornerShape(50),
-                        color = c.primaryContainer.copy(alpha = .55f)) {
-                        Text(tag, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                            color = c.primary)
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = open)
+            .padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ReadingCover(book.vodPic, book.vodName, Modifier.width(72.dp).height(96.dp), book.vodPicHeaders)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(book.vodName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val format = remember(book.contentType, book.typeName) { readingFormat(book) }
+                val byline = listOf(book.author, format.label).filter { it.isNotBlank() }
+                    .distinct().joinToString(" · ")
+                if (byline.isNotBlank()) Text(byline, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
+                // 标签克制：灰底小字、最多 4 个，不与作者/格式行重复。
+                val tags = readingCardTags(book).filter { it.isNotBlank() && it != format.label }
+                    .distinct().take(4)
+                if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tags.forEach { tag ->
+                        Surface(shape = RoundedCornerShape(6.dp), color = c.surfaceContainerHigh) {
+                            Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                color = c.onSurfaceVariant)
+                        }
                     }
                 }
+                if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
+                    android.text.Html.fromHtml(book.vodContent.take(1000), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+                }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant)
+                val foot = listOf(
+                    book.latest.takeIf { it.isNotBlank() }?.let { "最新 · $it" }.orEmpty(),
+                    book.updateTime,
+                ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                if (foot.isNotBlank()) Text(foot, style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
             }
-            if (book.latest.isNotBlank()) Text("最新：${book.latest}",
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
-            if (book.updateTime.isNotBlank()) Text("更新时间：${book.updateTime}",
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
-            if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
-                android.text.Html.fromHtml(book.vodContent.take(1000), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-            }, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-                color = c.onSurfaceVariant)
         }
-        }
+        HorizontalDivider(Modifier.padding(start = 84.dp), color = c.outlineVariant.copy(alpha = .4f))
     }
 }

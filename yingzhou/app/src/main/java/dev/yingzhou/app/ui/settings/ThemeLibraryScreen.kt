@@ -141,7 +141,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
     }) {
         LazyVerticalGrid(columns = GridCells.Fixed(2), state = grid, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -164,7 +164,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             }
             if (visible.isEmpty() && ready) item(span = { GridItemSpan(maxLineSpan) }) {
                 StudioPanel {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (query.isNotBlank()) {
                             Text("没有匹配的主题", style = MaterialTheme.typography.titleSmall)
                             TextButton(onClick = { query = ""; filter = 0; focus.clearFocus() }) { Text("查看全部主题") }

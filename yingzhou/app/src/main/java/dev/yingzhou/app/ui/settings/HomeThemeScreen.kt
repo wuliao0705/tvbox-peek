@@ -94,7 +94,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
             key(section) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (section == LayoutSection.HERO && banners.isEmpty()) StudioNote("当前首页暂无轮播内容，设置会保留。")
                     if (section == LayoutSection.FILTERS && (mode != HomeViewModel.Mode.CATEGORY || filters.isEmpty()))
                         StudioNote("当前首页未展示二级筛选，可在首页进入带筛选的分类后预览。")
@@ -186,20 +186,22 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
 private fun LayoutOption(title: String, icon: ImageVector, chosen: Boolean, detail: String? = null,
     pick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     val ink = if (chosen) colors.onPrimaryContainer else colors.onSurface
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.primaryContainer else Color.Transparent)
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.surfaceVariant.copy(alpha = .55f) else Color.Transparent)
         .selectable(selected = chosen, role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp)
-        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, null, Modifier.size(22.dp), tint = if (chosen) colors.primary else colors.onSurfaceVariant)
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = if (chosen) colors.primary else colors.onSurfaceVariant)
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = ink,
                 fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,
                 color = if (chosen) ink else colors.onSurfaceVariant)
         }
-        if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null, Modifier.size(21.dp), tint = colors.primary)
+        if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(20.dp), tint = colors.primary)
     }
 }
 

@@ -184,7 +184,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
                                         drag.hitTest(listState.layoutInfo)
                                     })
                             }, contentAlignment = Alignment.Center) {
-                            Icon(dev.yingzhou.app.ui.appGlyph("drag"), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(dev.yingzhou.app.ui.appGlyph("drag"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val index = if (showHandles) state.entries.indexOfFirst { it.id == record.id } else -1
                         val isHttp = record.kind == LocalSourceKind.HTTP

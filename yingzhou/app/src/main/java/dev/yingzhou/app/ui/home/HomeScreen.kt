@@ -113,7 +113,7 @@ fun LegacyHomeScreen(
                 TopAppBar(
                     title = {
                         Column(Modifier.clickable { sourcePicker = true }) {
-                            Text("首页", fontWeight = FontWeight.Bold)
+                            Text("首页", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             if (sourceLabel.isNotBlank()) {
                                 Text(
                                     sourceLabel,
@@ -139,7 +139,7 @@ fun LegacyHomeScreen(
                     onValueChange = vm::onKeywordChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     placeholder = { Text("搜索片名") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -152,10 +152,15 @@ fun LegacyHomeScreen(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
+                        unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.outlineVariant),
                 )
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = { vm.search() }) { Text("搜索") }
@@ -220,9 +225,9 @@ private fun HomeBody(
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 108.dp),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (data.list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -234,7 +239,9 @@ private fun HomeBody(
                             items(data.classes) { c ->
                                 AssistChip(
                                     onClick = { onOpenCategory(c) },
-                                    label = { Text(c.typeName) },
+                                    label = { Text(c.typeName, style = MaterialTheme.typography.labelMedium) },
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = null,
                                 )
                             }
                         }
@@ -293,9 +300,9 @@ private fun CategoryBody(
 
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 108.dp),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize(),
                 state = gridState,
             ) {
@@ -363,9 +370,9 @@ private fun SearchBody(
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 108.dp),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize(),
                 state = gridState,
             ) {
@@ -404,12 +411,12 @@ private fun FilterBar(
     onClearFilters: () -> Unit,
 ) {
     var expanded by remember(filters.map { it.key }) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().animateContentSize().background(MaterialTheme.colorScheme.surface)
-        .padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().animateContentSize()
+        .padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(dev.yingzhou.app.ui.appGlyph("settings"), null, tint = MaterialTheme.colorScheme.primary)
+            Icon(dev.yingzhou.app.ui.appGlyph("settings"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
-            Text("筛选", style = MaterialTheme.typography.titleSmall)
+            Text("筛选", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             if (selectedFilters.isNotEmpty()) TextButton(onClick = onClearFilters) { Text("重置") }
             TextButton(onClick = { expanded = !expanded }) {

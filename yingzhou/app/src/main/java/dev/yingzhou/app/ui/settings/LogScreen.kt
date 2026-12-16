@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -73,7 +75,7 @@ fun LogScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.labelMedium)
         }
     }) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("日志记录", style = MaterialTheme.typography.titleSmall)
@@ -84,9 +86,17 @@ fun LogScreen(onBack: () -> Unit) {
             }
             if (report != null && kind != "上次退出") Surface(onClick = {
                 kind = "上次退出"; onlyErrors = false; query = ""
-            }, color = if (report.level == "ERROR") MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-                shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-                Text(report.title + "    查看详情 ›", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), style = MaterialTheme.typography.titleSmall)
+            }, color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(report.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = if (report.level == "ERROR") MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurface)
+                    Text("查看详情", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
                 placeholder = { Text("筛选关键词 / 来源 / 错误码") }, leadingIcon = { SvgIcon("search", null) })
@@ -115,7 +125,7 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
     val clock = remember(e.time) { SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date(e.time)) }
     Surface(shape = MaterialTheme.shapes.medium, color = if (e.level == "ERROR")
         MaterialTheme.colorScheme.errorContainer.copy(alpha = .36f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${e.level} · ${e.category}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                     color = if (e.level == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)

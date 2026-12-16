@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
-import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.ui.appearance.legibleInk
 
 internal fun Color.legibleOn(base: Color) = Color(legibleInk(toArgb().toLong(), base.toArgb().toLong(), 4.5).toInt())
@@ -27,7 +26,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
     val radius = d.n("cardRadius",spec.radiusDp.toFloat()).dp
     val shape = RoundedCornerShape(radius)
     val base = d.tint("cardFill", c.surface)
-    val fill = base.copy(alpha = d.n("cardOpacity",pageAppearanceColor(true,c.surface).alpha))
+    val fill = if (d.has("cardFill")) base.copy(alpha = d.n("cardOpacity")) else Color.Transparent
     val pad = d.n("cardPaddingDp").dp
     val list = spec.cardStyle == "list"
     val overlay = spec.cardStyle == "overlay" || featured
@@ -47,8 +46,8 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
     val info: @Composable () -> Unit = {
         val ink = d.tint("cardInk",if(overlay) Color.White else c.onSurface)
         val backing = if(overlay) (if(ink.luminance()>.23f) Color.Black else Color.White) else base
-        val strip = if (overlay) Modifier.background(Brush.verticalGradient(listOf(Color.Transparent,backing.copy(.77f),backing.copy(.91f)))).padding(top=16.dp) else Modifier
-        Column(Modifier.fillMaxWidth().then(strip).padding(pad),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+        val strip = if (overlay) Modifier.background(Brush.verticalGradient(listOf(Color.Transparent,backing.copy(.45f),backing.copy(.72f)))).padding(top=20.dp) else Modifier
+        Column(Modifier.fillMaxWidth().then(strip).padding(horizontal = if (overlay || list) pad else 0.dp, vertical = pad),verticalArrangement=Arrangement.spacedBy(3.dp)) {
             Text(vod.vodName,Modifier.fillMaxWidth(),fontSize=titleSize.sp,lineHeight=(titleSize*1.32f).sp,
                 maxLines=titleLines, fontWeight=weight, textAlign=d.align("cardAlign"),color=ink.legibleOn(backing),overflow=TextOverflow.Ellipsis)
             val desc = if (list) vod.vodContent.take(400).replace(Regex("<[^>]*>"),"").trim().ifBlank { meta } else meta
@@ -89,7 +88,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
 
 @Composable
 private fun StudioBadge(value: String,d: HomeDetail) {
-    val fill = d.tint("badgeFill",Color(0xff101721))
+    val fill = d.tint("badgeFill",Color.Black)
     val size=d.n("badgeSp")
     Text(value,Modifier.background(fill.copy(d.n("badgeOpacity")),RoundedCornerShape(d.n("badgeRadiusDp").dp))
         .padding(horizontal=d.n("badgePaddingDp").dp,vertical=3.dp),color=d.tint("badgeInk",Color.White).legibleOn(fill),

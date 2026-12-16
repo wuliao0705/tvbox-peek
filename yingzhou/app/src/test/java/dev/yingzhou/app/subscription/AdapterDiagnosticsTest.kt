@@ -62,7 +62,7 @@ class AdapterDiagnosticsTest {
 
     @Test fun defaultRankPrefersCmsOverPanGuard() {
         val config = SubscriptionParser.parse("https://example.com/cfg.json", """
-            {"spider":"https://example.com/s.jar;md5;abc","sites":[
+            {"spider":"https://example.com/s.jar;md5;d41d8cd98f00b204e9800998ecf8427e","sites":[
               {"key":"cfg","name":"配置中心","type":3,"api":"csp_Config"},
               {"key":"pan","name":"我的云盘","type":3,"api":"csp_MyDriveGuard"},
               {"key":"cms","name":"直连","type":1,"api":"https://example.com/api.php"},

@@ -23,16 +23,16 @@ internal fun SettingsSection(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(16.dp),
         color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true,
             surface = MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column {
-            if (title.isNotBlank() || description != null) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface)
+            if (title.isNotBlank() || description != null) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 description?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -45,8 +45,9 @@ internal fun SettingsSection(
 
 @Composable
 internal fun SettingsDivider() {
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f))
+    // Inset to the text column (16 page + 24 icon slot + 12 gap), not the card edge.
+    HorizontalDivider(Modifier.padding(start = 52.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
 }
 
 @Composable
@@ -59,11 +60,12 @@ internal fun SettingsNavigationRow(
 ) {
     Surface(onClick = onClick, enabled = enabled, color = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (icon != null) SvgIcon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            SettingsRowIcon(icon)
             SettingsRowText(title, subtitle, Modifier.weight(1f))
-            SvgIcon("chevron", null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            SvgIcon("chevron", null, Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f))
         }
     }
 }
@@ -71,7 +73,7 @@ internal fun SettingsNavigationRow(
 @Composable
 internal fun SettingsRowText(title: String, subtitle: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface)
         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -87,8 +89,9 @@ internal fun SettingsSwitchRow(
     icon: String? = null,
 ) {
     Row(Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch,
-        onValueChange = onCheckedChange).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+        onValueChange = onCheckedChange).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        SettingsRowIcon(icon)
         SettingsRowText(title, subtitle, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = null)
     }
@@ -97,11 +100,20 @@ internal fun SettingsSwitchRow(
 @Composable
 internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-        .heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             RadioButton(selected = selected, onClick = null)
         }
         SettingsRowText(title, subtitle, Modifier.weight(1f))
+    }
+}
+
+/** Fixed 24dp slot keeps every row's text on one column; no coloured icon chips. */
+@Composable
+internal fun SettingsRowIcon(icon: String?) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (icon != null) SvgIcon(icon, null, Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

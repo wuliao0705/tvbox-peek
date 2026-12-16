@@ -37,8 +37,8 @@ internal fun PlayerSearchForm(
     BackHandler(picker) { picker = false }
     if (inlinePicker && picker) {
         Column(modifier.fillMaxWidth().background(searchPageColor(wallpaperThrough = false))) {
-            Text("指定搜索来源", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.titleMedium)
+            Text("指定搜索来源", Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             SearchSourcePicker(sources, form.selected, form.quick,
                 onChange = { onChange(form.copy(selected = it)) }, onDone = { picker = false },
                 modifier = Modifier.weight(1f).padding(horizontal = 16.dp))

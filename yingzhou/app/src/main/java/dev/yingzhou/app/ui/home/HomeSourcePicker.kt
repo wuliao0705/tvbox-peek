@@ -53,7 +53,7 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("选择数据源", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("选择数据源", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { grid = !grid }) { SvgIcon(if (grid) "list" else "grid", "切换列表布局") }
                 TextButton(onClick = onManage) { Text("导入 / 管理") }
             }
@@ -61,7 +61,7 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 singleLine = true, placeholder = { Text("搜索源名称或订阅") },
-                leadingIcon = { SvgIcon("search", null) }, shape = RoundedCornerShape(24.dp))
+                leadingIcon = { SvgIcon("search", null) }, shape = RoundedCornerShape(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(listOf("全部") + choices.map { it.group }.distinct()) { name ->
                     FilterChip(selected = group == name, onClick = { group = name }, label = { Text(name) })
@@ -77,7 +77,7 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
             }
             LazyVerticalGrid(columns = GridCells.Fixed(if (grid) 2 else 1),
                 modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(visible, key = { it.id }) { source ->
                     val selected = active == source.id
                     Card(modifier = Modifier.fillMaxWidth().heightIn(min = 82.dp).clickable {
@@ -94,11 +94,14 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
                             }
                         }
                         onSelected()
-                    }, colors = CardDefaults.cardColors(containerColor = if (selected)
-                        MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+                    }, shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = if (selected)
+                            MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f))) {
                         Column(Modifier.padding(14.dp)) {
                             Text(source.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall)
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    else androidx.compose.ui.text.font.FontWeight.Medium)
                             Spacer(Modifier.height(6.dp))
                             Text(if (selected) "当前使用" else source.kind,
                                 style = MaterialTheme.typography.labelSmall,

@@ -36,16 +36,16 @@ import java.io.File
 internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () -> Unit, onWallpaper: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     StudioPanel {
-        Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.primaryContainer),
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant),
                 contentAlignment = Alignment.Center) {
                 if (current != null) CoverArt(current)
-                else Icon(dev.yingzhou.app.ui.appGlyph("image"), null, tint = colors.onPrimaryContainer)
+                else Icon(dev.yingzhou.app.ui.appGlyph("image"), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(current?.manifest?.name ?: "默认主题", style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(current?.manifest?.name ?: "默认主题", style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 StudioNote(if (current == null) "首页使用个人壁纸与默认配色" else "配色与底栏全局跟随，其他页面保留个人壁纸")
             }
             TextButton(onClick = if (current == null) onWallpaper else onStop, enabled = enabled) {
@@ -72,7 +72,7 @@ internal fun StudioSearch(query: String, onQuery: (String) -> Unit, labels: List
                 }
             },
             placeholder = { Text("搜索主题、作者或关键词", style = MaterialTheme.typography.bodyLarge) },
-            shape = RoundedCornerShape(15.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outlineVariant,
                 unfocusedContainerColor = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
                 focusedContainerColor = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface)))
@@ -112,7 +112,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
         "magazine" -> "杂志编排"
         else -> "${theme.home.effectiveColumns} 列海报"
     }
-    Surface(shape = RoundedCornerShape(14.dp), color = pageAppearanceColor(true, colors.surface),
+    Surface(shape = RoundedCornerShape(16.dp), color = pageAppearanceColor(true, colors.surface),
         border = if (active) BorderStroke(1.dp, colors.primary) else null) {
         Column(Modifier.fillMaxWidth().semantics { selected = active }
             .clickable(enabled, onClickLabel = "预览主题", role = Role.Button, onClick = preview)) {
@@ -148,15 +148,15 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(theme.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                        color = if (active) colors.primary else colors.onSurface, fontWeight = FontWeight.SemiBold,
+                    Text(theme.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurface, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
                 }
-                Text("$hero · $view", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
+                Text("$hero · $view", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

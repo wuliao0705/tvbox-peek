@@ -96,11 +96,34 @@ final class CoverUrls {
         Matcher srcset = SRCSET_CANDIDATE.matcher(value);
         if (srcset.matches()) value = srcset.group(1);
         // Multi-value results (&& chains, JS arrays flattened to text):
-        // keep the first token that can be a reference at all.
+        // keep the first token that can be a reference at all. But a single
+        // path may itself contain a space ("/封面/乙 书.jpg"): truncating it
+        // at the space silently dropped the file name, so only split when a
+        // later token starts another reference (scheme/protocol-relative)
+        // or the first token is already a complete image reference.
         if (value.matches("(?s).*\\s.*")) {
-            for (String token : value.split("\\s+")) {
-                String t = token.replaceAll("^[\"'`,]+|[\"'`,]+$", "");
-                if (looksLikeRef(t)) { value = t; break; }
+            String[] tokens = value.split("\\s+");
+            String first = tokens[0].replaceAll("^[\"'`,]+|[\"'`,]+$", "");
+            String lowerFirst = first.toLowerCase(Locale.ROOT);
+            boolean singleRef = lowerFirst.startsWith("http://") || lowerFirst.startsWith("https://")
+                || first.startsWith("//") || first.startsWith("/") || first.contains("/");
+            boolean completeFirst = first.matches(
+                "(?is).*\\.(?:jpe?g|png|webp|gif|avif|bmp)(?:[?#].*)?$");
+            boolean multi = false;
+            for (int i = 1; i < tokens.length; i++) {
+                String t = tokens[i].replaceAll("^[\"'`,]+|[\"'`,]+$", "");
+                String lower = t.toLowerCase(Locale.ROOT);
+                if (lower.startsWith("http://") || lower.startsWith("https://")
+                        || t.startsWith("//") || (completeFirst && looksLikeRef(t))) {
+                    multi = true;
+                    break;
+                }
+            }
+            if (multi || !singleRef) {
+                for (String token : tokens) {
+                    String t = token.replaceAll("^[\"'`,]+|[\"'`,]+$", "");
+                    if (looksLikeRef(t)) { value = t; break; }
+                }
             }
         }
         value = value.replace('\\', '/').trim();

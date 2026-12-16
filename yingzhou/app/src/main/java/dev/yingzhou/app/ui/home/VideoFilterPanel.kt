@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.FilterOption
 import dev.yingzhou.app.data.VodFilter
-import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 
 /** A short, stable row and a complete two-column chooser. No secondary layout variants. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,9 +57,8 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     val visibleHeight = filterViewportHeight(dimensions.size, rowHeight).dp
     val active = dimensions.firstOrNull { it.key == opened }
     if (dimensions.isEmpty()) return
-    Surface(Modifier.fillMaxWidth(), color = pageAppearanceColor(true, c.surface),
-        shape = RoundedCornerShape(10.dp), contentColor = c.onSurface) {
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+    Surface(Modifier.fillMaxWidth(), color = Color.Transparent, contentColor = c.onSurface) {
+        Column {
             Column(Modifier.fillMaxWidth().heightIn(max = visibleHeight)
                 .nestedScroll(scrollBoundary).verticalScroll(rowScroll)) {
                 dimensions.forEach { dimension ->
@@ -77,7 +75,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
         ModalBottomSheet(onDismissRequest = { opened = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(.87f).navigationBarsPadding().padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(active.name.ifBlank { "选择条件" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(active.name.ifBlank { "选择条件" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                     Text("共 ${options.size} 项", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                     IconButton(onClick = { opened = null }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选择") }
                 }
@@ -102,7 +100,7 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     val c = MaterialTheme.colorScheme
     val options = remember(dimension) { filterEntries(dimension) }
     val d = LocalHomeLayout.current.detail
-    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val widths = remember(options, style, density, measurer) {
@@ -128,8 +126,8 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
                         .semantics { contentDescription = option.name.ifBlank { "全部" } }
                         .selectable(selected, role = Role.RadioButton, onClick = { onPick(option.value) }),
                         shape = RoundedCornerShape(d.n("filterRadiusDp").dp),
-                        color = if (selected) c.primaryContainer else Color.Transparent,
-                        contentColor = if (selected) c.onPrimaryContainer else c.onSurface) {
+                        color = if (selected) c.onSurface else Color.Transparent,
+                        contentColor = if (selected) c.surface else c.onSurfaceVariant) {
                         Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
                             Text(option.name.ifBlank { "全部" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = style, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
@@ -141,7 +139,7 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
         }
         // Separate targets for each row; the complete list always stays accessible.
         IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
-            Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择全部${dimension.name}（${options.size}项）", Modifier.size(19.dp), tint = c.onSurface)
+            Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择全部${dimension.name}（${options.size}项）", Modifier.size(18.dp), tint = c.onSurfaceVariant)
         }
     }
     }
@@ -155,8 +153,8 @@ private fun filterEntries(dimension: VodFilter): List<FilterOption> =
 private fun FilterTile(option: FilterOption, selected: Boolean, modifier: Modifier, choose: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Surface(onClick = choose, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp),
-        color = if (selected) c.primaryContainer else Color.Transparent,
-        contentColor = if (selected) c.onPrimaryContainer else c.onSurface) {
+        color = if (selected) c.onSurface else c.surfaceVariant.copy(alpha = .45f),
+        contentColor = if (selected) c.surface else c.onSurface) {
         Box(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
             Text(option.name.ifBlank { "全部" }, style = MaterialTheme.typography.labelLarge)
         }

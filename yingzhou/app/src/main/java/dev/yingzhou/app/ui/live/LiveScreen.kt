@@ -159,27 +159,21 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 }
                 return@Column
             }
-            // 专区头卡：当前源与规模一览
-            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(8.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error))
-                        Text("LIVE 直播专区", fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium)
-                    }
-                    Text("${current?.third?.name.orEmpty()} · ${sources.size} 个源 · " +
-                        "${shownGroups.size} 个分组" +
-                        if (epg != null) " · 节目单 ${epg!!.channelCount} 频道" else " · 该源未声明节目单",
-                        style = MaterialTheme.typography.bodySmall)
-                }
+            // 当前源与规模：一行元信息，不叠头卡（标题已在顶栏）。
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(7.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error))
+                Text("${current?.third?.name.orEmpty()} · ${sources.size} 个源 · " +
+                    "${shownGroups.size} 个分组" +
+                    if (epg != null) " · 节目单 ${epg!!.channelCount} 频道" else " · 该源未声明节目单",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // 源切换条
-            LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sources, key = { it.third.id }) { (label, _, site) ->
                     val selected = site.id == current?.third?.id
@@ -281,8 +275,8 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                         Text("${fmt.format(java.util.Date(item.startMillis))}–" +
                             "${fmt.format(java.util.Date(item.stopMillis))}  ${item.title}" +
                             if (live) "  · 正在播" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = if (live) FontWeight.Bold else FontWeight.Normal,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (live) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurface)
                     }
@@ -298,28 +292,18 @@ private fun ChannelCard(vod: Vod, favorite: Boolean,
         dev.yingzhou.app.subscription.EpgProgramme?>? = null,
     onProgramme: () -> Unit = {}, onPlay: () -> Unit, onToggleFavorite: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Surface(onClick = onPlay, shape = RoundedCornerShape(16.dp),
-        color = pageAppearanceColor(true, c.surface), contentColor = c.onSurface,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, c.outlineVariant.copy(alpha = .55f)),
-        shadowElevation = 2.dp) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(onClick = onPlay, shape = RoundedCornerShape(12.dp),
+        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(c.primaryContainer),
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh),
                     contentAlignment = Alignment.Center) {
                     if (vod.vodPic.isNotBlank()) coil.compose.AsyncImage(vod.vodPic, vod.vodName,
                         Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Text(vod.vodName.take(1).ifBlank { "视" }, color = c.onPrimaryContainer,
+                    else Text(vod.vodName.take(1).ifBlank { "视" }, color = c.onSurfaceVariant,
                         fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 }
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.clip(RoundedCornerShape(50)).background(c.error.copy(alpha = .12f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(c.error))
-                        Text("LIVE", style = MaterialTheme.typography.labelSmall, color = c.error,
-                            fontWeight = FontWeight.Bold)
-                    }
-                }
                 IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
                     Icon(appGlyph(if (favorite) "favorite-filled" else "favorite"),
                         if (favorite) "取消收藏" else "收藏频道", Modifier.size(20.dp),
@@ -327,7 +311,7 @@ private fun ChannelCard(vod: Vod, favorite: Boolean,
                 }
             }
             Text(vod.vodName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(appGlyph("play-circle"), null, Modifier.size(16.dp), tint = c.primary)
                 Text(vod.typeName.ifBlank { "直播频道" }, style = MaterialTheme.typography.bodySmall,
@@ -404,25 +388,23 @@ private fun LiveSourceManager(
     var testing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<Triple<String, String, SubscriptionSite>?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onAdd) { Text("添加直播源") }
             OutlinedButton(onClick = onManageInterfaces) { Text("接口管理") }
         }
         sources.forEach { entry ->
             val (label, _, site) = entry
-            Surface(shape = RoundedCornerShape(16.dp),
-                color = pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
-                border = androidx.compose.foundation.BorderStroke(0.5.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp),
+                color = pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (label == site.name) site.name else "$label · ${site.name}",
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (site.id == currentId) Text("使用中",
                             color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                     Text(stats[site.id] ?: "未测试 · 点测速看频道数与节目单",
                         style = MaterialTheme.typography.bodySmall,

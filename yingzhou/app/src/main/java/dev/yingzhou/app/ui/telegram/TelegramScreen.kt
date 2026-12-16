@@ -87,8 +87,8 @@ fun TelegramScreen(onBack: () -> Unit) {
                         Button(onClick = { adding = true }) { Text("添加频道") }
                     }
                 } else LazyColumn(Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(channels, key = { it.username }) { item ->
                         ChannelRow(item,
                             onOpen = { current = item },
@@ -140,13 +140,11 @@ fun TelegramScreen(onBack: () -> Unit) {
 @Composable
 private fun ChannelRow(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Surface(onClick = onOpen, shape = RoundedCornerShape(16.dp),
-        color = pageAppearanceColor(true, c.surface), contentColor = c.onSurface,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, c.outlineVariant.copy(alpha = .55f)),
-        shadowElevation = 2.dp) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+    Surface(onClick = onOpen, shape = RoundedCornerShape(12.dp),
+        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Avatar(channel, 48.dp)
+            Avatar(channel, 44.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(channel.displayTitle, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -327,10 +325,8 @@ private fun TgChannelDetail(
 private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
-    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp),
-        color = pageAppearanceColor(true, c.surface), contentColor = c.onSurface,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, c.outlineVariant.copy(alpha = .55f)),
-        shadowElevation = 2.dp) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp),
+        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(c.surfaceVariant),
                 contentAlignment = Alignment.Center) {
@@ -348,19 +344,19 @@ private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
                     if (playing) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White)
                     else Icon(appGlyph("play"), "播放", Modifier.size(22.dp), tint = Color.White)
                 }
-                Row(Modifier.align(Alignment.BottomStart).padding(6.dp),
+                Row(Modifier.align(Alignment.BottomStart).padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (msg.duration.isNotBlank()) Badge(msg.duration)
                     if (msg.mediaCount > 1) Badge("${msg.mediaCount} 个媒体")
                     if (!msg.playable) Badge(msg.kind.label)
                 }
             }
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(msg.title, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val meta = listOf(msg.dateIso.take(10), msg.views.takeIf { it.isNotBlank() }?.let { "$it 次观看" })
                     .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall,
+                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
                     color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -370,8 +366,8 @@ private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Badge(text: String) {
     Text(text, style = MaterialTheme.typography.labelSmall, color = Color.White,
-        modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp, vertical = 2.dp), maxLines = 1)
+        modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp), maxLines = 1)
 }
 
 @Composable

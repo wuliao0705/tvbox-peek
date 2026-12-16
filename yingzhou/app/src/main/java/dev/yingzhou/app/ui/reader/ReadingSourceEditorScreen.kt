@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.reader
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,48 +140,127 @@ internal fun ReadingSourceEditorScreen(
                     })
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (jsonMode) {
-                    OutlinedTextField(jsonText, { jsonText = it },
-                        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        label = { Text("书源 JSON（原始规则，保存时校验）") })
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("书源 JSON", style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        Text("原始规则，保存时校验；表单未覆盖的字段也在这里改。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant)
+                        OutlinedTextField(jsonText, { jsonText = it },
+                            Modifier.weight(1f).fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    }
                 } else {
-                    ScrollableTabRow(selectedTabIndex = tab, edgePadding = 12.dp,
-                        containerColor = Color.Transparent) {
+                    // Archive-style tab strip: pill tabs on one scrollable row,
+                    // selected tab filled, the rest quiet — no clipped labels.
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SourceEditModel.tabs.forEachIndexed { index, title ->
-                            Tab(selected = tab == index, onClick = { tab = index },
-                                text = { Text(title) })
+                            val selected = tab == index
+                            Surface(onClick = { tab = index },
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) colors.primaryContainer
+                                    else colors.surfaceVariant.copy(.45f),
+                                contentColor = if (selected) colors.onPrimaryContainer
+                                    else colors.onSurfaceVariant) {
+                                Text(title, Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold
+                                        else FontWeight.Normal)
+                            }
                         }
                     }
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SourceEditModel.fieldsOf(SourceEditModel.tabs[tab]).forEach { spec ->
-                            val value = values[spec.path].orEmpty()
-                            if (spec.kind == SourceFieldKind.BOOLEAN) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(spec.label, style = MaterialTheme.typography.bodyLarge)
-                                        if (spec.hint.isNotBlank()) Text(spec.hint,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant)
-                                    }
-                                    Switch(value.equals("true", true), { on ->
-                                        values = values + (spec.path to on.toString())
-                                    })
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        // Grouped fields, Archive edit-page style: a section
+                        // header, then its fields in one quiet card with the
+                        // label above each input (never a floating label
+                        // clipped by the field border).
+                        SourceEditModel.sectionsOf(SourceEditModel.tabs[tab])
+                            .forEach { (section, specs) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.size(width = 3.dp, height = 16.dp)
+                                        .background(colors.primary, RoundedCornerShape(2.dp)))
+                                    Text(section, style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold, color = colors.primary)
+                                    Text("${specs.size} 项",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant)
                                 }
-                            } else {
-                                OutlinedTextField(value,
-                                    { values = values + (spec.path to it) },
-                                    Modifier.fillMaxWidth(),
-                                    label = { Text(spec.label) },
-                                    placeholder = if (spec.hint.isBlank()) null else
-                                        ({ Text(spec.hint, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
-                                    singleLine = spec.kind != SourceFieldKind.LONG_TEXT,
-                                    minLines = if (spec.kind == SourceFieldKind.LONG_TEXT) 3 else 1,
-                                    textStyle = if (spec.path.startsWith("rule") ||
-                                        spec.path in setOf("jsLib", "header", "loginUi", "loginUrl"))
-                                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
-                                        else MaterialTheme.typography.bodyLarge)
+                                Surface(shape = RoundedCornerShape(16.dp),
+                                    color = colors.surfaceVariant.copy(.30f)) {
+                                    Column(Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                        specs.forEach { spec ->
+                                            val value = values[spec.path].orEmpty()
+                                            if (spec.kind == SourceFieldKind.BOOLEAN) {
+                                                Row(Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(spec.label,
+                                                            style = MaterialTheme.typography.bodyLarge)
+                                                        Text(spec.path,
+                                                            style = MaterialTheme.typography.labelSmall
+                                                                .copy(fontFamily = FontFamily.Monospace),
+                                                            color = colors.onSurfaceVariant)
+                                                        if (spec.hint.isNotBlank()) Text(spec.hint,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = colors.onSurfaceVariant)
+                                                    }
+                                                    Switch(value.equals("true", true), { on ->
+                                                        values = values + (spec.path to on.toString())
+                                                    })
+                                                }
+                                            } else {
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Row(verticalAlignment = Alignment.Bottom) {
+                                                        Text(spec.label,
+                                                            Modifier.weight(1f),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis)
+                                                        if (spec.path !in spec.label) Text(spec.path,
+                                                            style = MaterialTheme.typography.labelSmall
+                                                                .copy(fontFamily = FontFamily.Monospace),
+                                                            color = colors.onSurfaceVariant,
+                                                            maxLines = 1)
+                                                    }
+                                                    OutlinedTextField(value,
+                                                        { values = values + (spec.path to it) },
+                                                        Modifier.fillMaxWidth(),
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        colors = OutlinedTextFieldDefaults.colors(
+                                                            focusedContainerColor = colors.surface,
+                                                            unfocusedContainerColor = colors.surface,
+                                                            focusedBorderColor = colors.primary,
+                                                            unfocusedBorderColor =
+                                                                colors.outlineVariant.copy(.7f)),
+                                                        placeholder = if (spec.hint.isBlank()) null else
+                                                            ({ Text(spec.hint, maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis) }),
+                                                        singleLine = spec.kind != SourceFieldKind.LONG_TEXT,
+                                                        minLines = if (spec.kind == SourceFieldKind.LONG_TEXT) 4 else 1,
+                                                        maxLines = if (spec.kind == SourceFieldKind.LONG_TEXT) 12 else 1,
+                                                        textStyle = if (spec.path.startsWith("rule") ||
+                                                            spec.path in setOf("jsLib", "header", "loginUi", "loginUrl"))
+                                                            MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                                            else MaterialTheme.typography.bodyLarge)
+                                                    if (spec.hint.isNotBlank() && value.isNotBlank())
+                                                        Text(spec.hint,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = colors.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         Text("未在表单中的原始字段（如 customButton、eventListener）保存时原样保留，可切到 JSON 查看。",
@@ -187,14 +269,21 @@ internal fun ReadingSourceEditorScreen(
                 }
                 Surface(color = colors.surface.copy(.92f),
                     border = BorderStroke(1.dp, colors.outlineVariant.copy(.6f))) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(keyword, { keyword = it.take(64) },
                                 Modifier.weight(1f), singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                placeholder = { Text("测试关键词") },
                                 label = { Text("测试关键词") })
-                            OutlinedButton(enabled = !busy && keyword.isNotBlank(), onClick = {
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(enabled = !busy && keyword.isNotBlank(),
+                                modifier = Modifier.weight(1f), onClick = {
                                 task {
                                     val saved = save() ?: return@task
                                     val data = withTimeout(65_000) {
@@ -206,7 +295,8 @@ internal fun ReadingSourceEditorScreen(
                                     else "搜索测试成功：返回 ${books.size} 本，第一本「${books.first().vodName}」"
                                 }
                             }) { Text("测搜索") }
-                            OutlinedButton(enabled = !busy, onClick = {
+                            OutlinedButton(enabled = !busy,
+                                modifier = Modifier.weight(1f), onClick = {
                                 task {
                                     val saved = save() ?: return@task
                                     val data = withTimeout(65_000) { BookRules.explore(saved.id) }
@@ -216,7 +306,8 @@ internal fun ReadingSourceEditorScreen(
                                             "，请检查发现地址与列表规则（或先登录）" else ""
                                 }
                             }) { Text("测发现") }
-                            TextButton(enabled = !busy, onClick = {
+                            OutlinedButton(enabled = !busy,
+                                modifier = Modifier.weight(.7f), onClick = {
                                 report = try {
                                     val check = validation()
                                     buildString {

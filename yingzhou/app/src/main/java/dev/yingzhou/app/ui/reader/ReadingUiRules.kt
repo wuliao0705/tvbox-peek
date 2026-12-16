@@ -56,8 +56,13 @@ internal fun remarkParts(book: Vod): List<String> =
  * 避免大卡出现「玄幻 · 10万字 · 玄幻 · 10万字」式合成重复。
  */
 internal fun extraRemarkParts(book: Vod): List<String> {
+    // typeName itself is compound ("玄幻·热血") while remarks carry its split
+    // parts; excluding only the whole string left 玄幻/热血 as "extra" and
+    // readingFacts repeated them after the compound kind.
+    val kindParts = book.typeName.split('·', '/', '／', '|', '，', ',')
+        .map { it.trim() }.filter { it.isNotBlank() }
     val shown = setOf(book.typeName.trim(), book.wordCount.trim(), book.latest.trim(),
-        book.author.trim(), book.vodName.trim(), book.updateTime.trim())
+        book.author.trim(), book.vodName.trim(), book.updateTime.trim()) + kindParts
     return remarkParts(book).filterNot { it in shown }
 }
 

@@ -30,7 +30,7 @@ public final class RuntimeHttp {
             this(u,c,b == null ? new byte[0] : b.getBytes(java.nio.charset.StandardCharsets.UTF_8),b,h);
         }
         public Response(String u,int c,byte[] raw,String decoded,Map<String,List<String>> h) {
-            url=checkedUrl(u); code=c; body=decoded == null ? "" : decoded; headers=h == null ? Collections.emptyMap() : h;
+            url=u != null && u.startsWith("data:") && u.length()<=4*MAX_BODY && u.indexOf('\n')<0 && u.indexOf('\r')<0 ? u : checkedUrl(u); code=c; body=decoded == null ? "" : decoded; headers=h == null ? Collections.emptyMap() : h;
             bytes=raw == null ? new byte[0] : raw.clone();
             if(body.length()>MAX_BODY || bytes.length>MAX_BODY) throw new IllegalArgumentException("响应正文过大");
         }
@@ -68,7 +68,15 @@ public final class RuntimeHttp {
         if(out.isEmpty()) throw new IllegalArgumentException("不允许访问本地或私有网络");
         return out;
     }
+    /** Inline Legado data envelope (data:;base64,... / data:application/json;base64,...):
+     *  aggregate sources carry book/toc/chapter identity in it, it is not a network URL. */
+    public static boolean isInlineData(String ref) {
+        if(ref==null) return false;
+        String v=ref.trim();
+        return v.length()<=4*MAX_BODY && v.matches("(?is)data:(?:application/json|text/plain)?(?:;charset=[^;,]+)?(?:;base64)?,.*");
+    }
     public static String join(String base,String ref) {
+        if(isInlineData(ref)) return ref.trim();
         try {java.util.regex.Matcher options=java.util.regex.Pattern.compile(",\\s*\\{").matcher(base);if(options.find())base=base.substring(0,options.start());return checkedUrl(new URI(encodeRef(base.trim())).resolve(encodeRef(ref.trim())).toString()); }
         catch(Exception e) { throw new IllegalArgumentException("书源链接无效"); }
     }
@@ -90,7 +98,9 @@ public final class RuntimeHttp {
     }
     /** Preserve the Legado URL,{options} wire identifier; only its HTTP URL is resolved. */
     public static String joinSpec(String base,String ref) {
-        java.util.regex.Matcher split=java.util.regex.Pattern.compile(",\\s*\\{").matcher(ref);if(!split.find())return join(base,ref);int comma=split.start();String options=ref.substring(comma+1).trim();try{new JSONObject(options);}catch(Exception e){throw new IllegalArgumentException("请求选项无效");}return join(base,ref.substring(0,comma))+","+options;
+        // data:;base64,<payload>,{"type":"gydetail"} — payload comma comes first,
+        // options split must anchor on ,{ and the data part stays verbatim.
+        java.util.regex.Matcher split=java.util.regex.Pattern.compile(",\\s*\\{").matcher(ref);if(!split.find())return join(base,ref);int comma=split.start();String options=ref.substring(comma+1).trim();try{new JSONObject(options);}catch(Exception e){throw new IllegalArgumentException("请求选项无效");}String head=ref.substring(0,comma);return (isInlineData(head)?head.trim():join(base,head))+","+options;
     }
     public static Map<String,String> headers(JSONObject object) {
         Map<String,String> h=new LinkedHashMap<>();

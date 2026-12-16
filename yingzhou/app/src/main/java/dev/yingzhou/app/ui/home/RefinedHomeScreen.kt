@@ -134,7 +134,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         else HomePosterCarousel(banners, onOpenDetail, layout)
                     } else Box(Modifier.fillMaxWidth().height(160.dp), Alignment.Center) { CircularProgressIndicator() }
                     Row(Modifier.fillMaxWidth().align(Alignment.TopStart)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         HomeSiteCapsule(source, group, onClick = { showSites = true })
                         Spacer(Modifier.weight(1f))
@@ -185,10 +185,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         }
         if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty() && blockShown("featured"))
             item(key = "featured-header", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("为你精选", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("为你精选", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-                    Text("${content.size} 部", style = MaterialTheme.typography.labelMedium,
+                    Text("${content.size} 部", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

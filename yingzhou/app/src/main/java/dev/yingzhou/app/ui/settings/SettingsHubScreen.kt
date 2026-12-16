@@ -1,7 +1,6 @@
 package dev.yingzhou.app.ui.settings
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -45,16 +44,16 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
             })
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp,
                 bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (editingOrder) {
                 item(key = "order-editor") {
                     SettingsSection("我的界面排序", description = "上下移动区块，顺序立即保存") {
                         order.forEachIndexed { index, key ->
                             if (index > 0) SettingsDivider()
                             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 SettingsRowText(SettingsOrder.label(key), "", Modifier.weight(1f))
                                 IconButton(onClick = {
@@ -77,26 +76,40 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                     "content" -> SettingsSection("") {
                         SettingsNavigationRow("接口管理",
                             if (interfaces.configs.isEmpty()) "添加地址或导入文件"
-                            else "${interfaces.configs.size} 个配置 · 管理站点", onInterfaces)
-                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.LIVE))
+                            else "${interfaces.configs.size} 个配置 · 管理站点", onInterfaces, icon = "interfaces")
+                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.LIVE)) {
+                            SettingsDivider()
                             SettingsNavigationRow("直播专区", "直播源 · 分组 · 节目单 · 收藏与最近", onLive, icon = "play-circle")
-                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.CLOUD_PAN))
+                        }
+                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.CLOUD_PAN)) {
+                            SettingsDivider()
                             SettingsNavigationRow("网盘一键登录", "夸克/UC/百度/115 等十家 · 登录状态、测试与凭据分发", onCloudPan, icon = "cloud-sync")
-                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.TELEGRAM))
+                        }
+                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.TELEGRAM)) {
+                            SettingsDivider()
                             SettingsNavigationRow("TG 频道", "公开频道免登录 · 粘贴链接刷视频直接播", onTelegram, icon = "film")
-                        SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings)
-                        SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃、壁纸与字号", onHomeTheme)
-                        SettingsNavigationRow("主题制作", "可视化调色布局 · 实时预览 · 导出导入", onThemeMaker, icon = "film")
-                        SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "list")
+                        }
+                        SettingsDivider()
+                        SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings, icon = "equalizer")
+                        SettingsDivider()
+                        SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃、壁纸与字号", onHomeTheme, icon = "palette")
+                        SettingsDivider()
+                        SettingsNavigationRow("主题制作", "可视化调色布局 · 实时预览 · 导出导入", onThemeMaker, icon = "edit")
+                        SettingsDivider()
+                        SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "grid")
+                        SettingsDivider()
                         SettingsNavigationRow("音乐专区", "搜索 · 榜单 · 歌单 · 歌词 · 洛雪/MusicFree 音源", onMusic, icon = "headphones")
-                        SettingsNavigationRow("更多区块", "音乐音源 · 公众号视频 · B站抖音订阅 · 追剧日历 · 自愈探活", onBlocks, icon = "play-circle")
-                        SettingsNavigationRow("便捷功能", "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件", onConvenience, icon = "list")
+                        SettingsDivider()
+                        SettingsNavigationRow("更多区块", "音乐音源 · 公众号视频 · B站抖音订阅 · 追剧日历 · 自愈探活", onBlocks, icon = "layers")
+                        SettingsDivider()
+                        SettingsNavigationRow("便捷功能", "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件", onConvenience, icon = "settings")
                     }
                     "logs" -> SettingsSection("") {
                         SettingsSwitchRow("日志记录",
                             if (recording) "已开启 · 自动隐藏凭据"
                             else "已关闭 · 记录请求与播放错误",
                             checked = recording, onCheckedChange = AppLog::setEnabled, icon = "list")
+                        SettingsDivider()
                         SettingsNavigationRow("日志查看", "筛选、导出或清空记录", onLogs, icon = "history")
                     }
                     "cache" -> AppCacheSection()
@@ -107,15 +120,17 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                                 android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
                         }
                         SettingsNavigationRow("检查更新", "GitHub 云端构建 · 最新 APK 在 Actions 产物",
-                            { open("https://github.com/wuliao0705/tvbox-peek/actions") })
+                            { open("https://github.com/wuliao0705/tvbox-peek/actions") }, icon = "refresh")
+                        SettingsDivider()
                         SettingsNavigationRow("更新发布页", "Releases 下载与更新说明",
-                            { open("https://github.com/wuliao0705/tvbox-peek/releases") })
+                            { open("https://github.com/wuliao0705/tvbox-peek/releases") }, icon = "history")
                     }
                 }
             }
             item(key = "zones") {
                 SettingsSection("专区显示", description = "隐藏后入口不再出现，数据保留；随时打开恢复") {
-                    dev.yingzhou.app.convenience.Zones.ALL.forEach { (zone, label) ->
+                    dev.yingzhou.app.convenience.Zones.ALL.forEachIndexed { index, (zone, label) ->
+                        if (index > 0) SettingsDivider()
                         SettingsSwitchRow(label,
                             if (zoneVisible(zone)) "显示中" else "已隐藏",
                             checked = zoneVisible(zone),
@@ -126,9 +141,8 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
             item(key = "version") {
                 Text("映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 4.dp).background(
-                        dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
-                        MaterialTheme.shapes.small).padding(horizontal = 10.dp, vertical = 5.dp))
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
@@ -141,9 +155,9 @@ private fun BackupSection() {
     var importText by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     SettingsSection("数据备份", description = "历史、收藏与追剧进度；不含网盘凭据") {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            FilledTonalButton(onClick = {
                 val text = dev.yingzhou.app.data.DataBackup.export(
                     AppGraph.library.history(), AppGraph.library.favorites(),
                     System.currentTimeMillis())

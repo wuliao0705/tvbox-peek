@@ -28,9 +28,11 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val settings by sources.state.collectAsState()
     val shelf = remember(context) { ReadingShelfStore.get(context) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    // Bottom bar: 书架/发现/搜索/书源 + 返回主页 (index 4 exits, never a page).
-    // Clamp a restored index from the old five-page layout (4 was 我的）.
-    val currentTab = if (tab in 0..3) tab else 0
+    // Bottom bar: 书架/发现/书源 + 返回主页 (index 3 exits, never a page).
+    // 搜索不在底栏：点搜索打开独立搜索界面（searchOpen，无底栏，返回才回原页）。
+    val currentTab = if (tab in 0..2) tab else 0
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val closeSearch: () -> Unit = { searchOpen = false; vm.clearSearch() }
     val navigation: ReadingWorkspaceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     var detail by navigation::detail
     var detailSource by navigation::sourceName
@@ -41,7 +43,7 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val navigationStyle = dev.yingzhou.app.ui.LocalThemeNavigation.current
     val barClearance = dev.yingzhou.app.ui.bottomBarClearance()
     LaunchedEffect(revision, ruleVersion) { vm.refreshSources() }
-    BackHandler { when { detail != null -> detail = null; currentTab != 0 -> tab = 0; else -> onExit() } }
+    BackHandler { when { detail != null -> detail = null; searchOpen -> closeSearch(); currentTab != 0 -> tab = 0; else -> onExit() } }
     val showDetail: (SourceSearchResult, String) -> Unit = { book, name ->
         autoRead = false
         detailSource = name
@@ -63,22 +65,28 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
                 autoRead = false
                 onOpen(result, group, index)
             }, autoRead = autoRead, onResumeConsumed = { autoRead = false })
+        // 独立搜索界面：整屏、无底部导航栏，返回关闭搜索回原页（发现列表由 clearSearch 还原）。
+        else if (searchOpen) ReadingDiscoveryScreen(vm, settings, onExit,
+            onSources = { closeSearch(); tab = 2 }, onSelect = chooseSource,
+            onBook = { result -> showDetail(result, state.selected?.name.orEmpty()) },
+            standaloneSearch = true, onCloseSearch = closeSearch)
         else Scaffold(containerColor = Color.Transparent,
             bottomBar = {
-                GlassBottomBar(currentTab, { index -> if (index == 4) onExit() else tab = index },
+                GlassBottomBar(currentTab, { index -> if (index == 3) onExit() else tab = index },
                     Modifier.navigationBarsPadding(), navigationStyle, reading = true)
             }) { padding ->
             Box(Modifier.fillMaxSize().padding(bottom = barClearance).consumeWindowInsets(PaddingValues(bottom = barClearance))) {
                 when (currentTab) {
-                    0 -> ReadingBookshelfScreen(shelf, onExit, onDiscover = { tab = 1 }, onBook = { saved ->
+                    0 -> ReadingBookshelfScreen(shelf, onExit, onDiscover = { tab = 1 },
+                        onSearch = { searchOpen = true }, onBook = { saved ->
                         showDetail(SourceSearchResult(saved.vod, saved.origin), saved.sourceName)
                     }, onRead = { saved ->
                         showDetail(SourceSearchResult(saved.vod, saved.origin), saved.sourceName)
                         autoRead = saved.lastReadAt > 0L && saved.chapterToken.isNotBlank()
                     })
-                    1, 2 -> ReadingDiscoveryScreen(vm, settings, onExit, onSources = { tab = 3 }, onSelect = chooseSource,
+                    1 -> ReadingDiscoveryScreen(vm, settings, onExit, onSources = { tab = 2 }, onSelect = chooseSource,
                         onBook = { result -> showDetail(result, state.selected?.name.orEmpty()) },
-                        initialSearching = currentTab == 2)
+                        onOpenSearch = { searchOpen = true })
                     else -> ReadingSourcesScreen(vm, sources, onExit, onInterfaces, onDiscover = { source ->
                         chooseSource(source); tab = 1
                     })

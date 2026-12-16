@@ -34,7 +34,7 @@ public final class LegadoRuntime {
     public JSONObject call(String op,String id,int page,Map<String,String> filters,String keyword,String bookId,String nextToken) throws Exception {
         String stage="home".equals(op) ? "menu" : ("category".equals(op) || "search".equals(op)) ? "list" : null;
         return run(stage, "content".equals(op), s -> {
-            s.set("key",keyword);s.set("page",page);s.set("book",new JSONObject().put("bookUrl",bookId.isEmpty()?id:bookId));
+            s.set("key",keyword);s.set("page",page);s.book(bookId.isEmpty()?id:bookId,"","");
             switch(op) {case "home":return s.home();case "loginUi":return s.loginUi();case "search":case "category":return s.listing(op,id,page,filters,keyword);case "detail":return s.detail(id.isEmpty()?bookId:id);case "content":return s.content(id,bookId,nextToken);default:throw new IllegalArgumentException("不支持该阅读操作");}
         });
     }
@@ -49,7 +49,7 @@ public final class LegadoRuntime {
         });
     }
     public JSONObject action(String script,Map<String,?> context) throws Exception {
-        return run(null,s -> {s.loginScript();for(Map.Entry<String,?> e:context.entrySet())if(e.getKey().matches("[A-Za-z_][A-Za-z0-9_]{0,63}")&&!Arrays.asList("java","source","cookie","cache","Packages","globalThis","Object","Function","eval","constructor","prototype","__proto__").contains(e.getKey())){s.set(e.getKey(),e.getValue());if(e.getKey().equals("baseUrl"))s.currentUrl=s.actionBase(String.valueOf(e.getValue()));if(e.getKey().equals("result"))s.current=s.mutableMap(e.getValue());}Object value=s.evalAction(script);s.check();if(s.selectionDirty)s.saveSelection();return s.withEvents(new JSONObject().put("value",value==null?JSONObject.NULL:value));});
+        return run(null,s -> {s.loginScript();for(Map.Entry<String,?> e:context.entrySet())if(e.getKey().matches("[A-Za-z_][A-Za-z0-9_]{0,63}")&&!Arrays.asList("java","source","cookie","cache","Packages","globalThis","Object","Function","eval","constructor","prototype","__proto__").contains(e.getKey())){if(e.getKey().equals("book")&&e.getValue() instanceof Map){Map<?,?> bm=(Map<?,?>)e.getValue();s.book(String.valueOf(bm.get("bookUrl")==null?"":bm.get("bookUrl")),String.valueOf(bm.get("name")==null?"":bm.get("name")),String.valueOf(bm.get("author")==null?"":bm.get("author")));}else s.set(e.getKey(),e.getValue());if(e.getKey().equals("baseUrl"))s.currentUrl=s.actionBase(String.valueOf(e.getValue()));if(e.getKey().equals("result"))s.current=s.mutableMap(e.getValue());}Object value=s.evalAction(script);s.check();if(s.selectionDirty)s.saveSelection();return s.withEvents(new JSONObject().put("value",value==null?JSONObject.NULL:value));});
     }
     /** Stage/code plus sanitized diagnostic: exception class, message and first stack
      *  frame, with URLs and long tokens redacted and length capped. */
@@ -146,6 +146,9 @@ public final class LegadoRuntime {
         final RuleClock clock;
         int requests=0,received=0;boolean refresh=false,click=false,selectionDirty=false,checkingLogin=false;JSONArray renderedMenu=null;
         Object current="";String base=definition.optString("bookSourceUrl"), currentUrl=base;
+        // book.setType(n) from source rules (aggregate sources switch novel/video
+        // per item); reset per listing row / detail, then drives contentType.
+        String declaredBookMedia="";int declaredBookType=Integer.MIN_VALUE;
         final Set<String> stopUrls=new HashSet<>();
         final Map<String,String> scriptHeaders=new LinkedHashMap<>();String tocRefOverride="";
         ScriptableObject javaObject=null;String javaUrlOverride=null;
@@ -177,7 +180,7 @@ public final class LegadoRuntime {
                 public String put(String key,String value){try{state.put(sourceId,"rule."+key,value==null?"":value);}catch(Exception ignored){}return value;}
                 public java.util.Set<Map.Entry<String,String>> entrySet(){return Collections.emptySet();}
             });
-            set("baseUrl",base);set("sourceUrl",base);set("result","");set("key","");set("page",1);set("book",new JSONObject());set("chapter",new JSONObject());
+            set("baseUrl",base);set("sourceUrl",base);set("result","");set("key","");set("page",1);book("","","");set("chapter",new JSONObject());
             sourceBridge();javaBridge();cacheBridge();cookieBridge();loadSelection(Collections.emptyMap());new SafeCompat(cx,scope).install();
             function(scope,"refreshExplore",a->{refresh=true;return null;});
             String lib=definition.optString("jsLib");if(lib.length()>1024*1024)throw new IllegalArgumentException("JS 库过大");if(!lib.trim().isEmpty()) {
@@ -451,7 +454,7 @@ public final class LegadoRuntime {
             int comma=spec.indexOf(',');
             if (comma<5 || spec.length()>4*RuntimeHttp.MAX_BODY) throw new Failure("list","data");
             String meta=spec.substring(5,comma).toLowerCase(Locale.ROOT);
-            if (!meta.matches("(?:application/json|text/plain)(?:;charset=utf-8)?(?:;base64)?"))
+            if (!meta.matches("(?:application/json|text/plain)?(?:;charset=[^;,]+)?(?:;base64)?"))
                 throw new Failure("list","data_type");
             String payload=spec.substring(comma+1);
             String value;
@@ -476,7 +479,9 @@ public final class LegadoRuntime {
             catch (Exception e) { throw new Failure("list","data_format"); }
             received+=value.length();
             if(received>8*1024*1024) throw new Failure("list","data_size");
-            return new RuntimeHttp.Response(currentUrl,200,value,Collections.emptyMap());
+            // Response URL is the data spec itself: init scripts branch on
+            // baseUrl.startsWith("data:") (光遇聚合 gydetail/gycatalog).
+            return new RuntimeHttp.Response(spec,200,value,Collections.emptyMap());
         }
         // Only reader page loads opt in. Script helpers (java.ajax/get/post/connect,
         // ajaxAll) and explicit login actions keep raw HTTP semantics, no login check.
@@ -545,7 +550,21 @@ public final class LegadoRuntime {
             while(m.find())m.appendReplacement(b,Matcher.quoteReplacement(pg<=1?"":m.group(1)));
             m.appendTail(b);return b.toString();
         }
-        void book(String url,String name,String author)throws Exception {ScriptableObject b=object();ScriptableObject.putProperty(b,"bookUrl",url);ScriptableObject.putProperty(b,"url",url);ScriptableObject.putProperty(b,"origin",base);ScriptableObject.putProperty(b,"name",name);ScriptableObject.putProperty(b,"author",author);function(b,"getVariable",a->state.get(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0)));function(b,"putVariable",a->{state.put(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0),arg(a,1));return null;});set("book",b);}
+        // Archive exposes the Book entity: aggregate rules call book.setType(4)
+        // (video) / setType(0) (novel) inside bookUrl/name/chapterList rules.
+        // A bare object made every such rule throw "setType is not a function"
+        // and the whole category failed. Record the declared media instead.
+        static String bookTypeMedia(String value){
+            switch(value.trim().toLowerCase(Locale.ROOT).replaceAll("\\.0+$","")){
+                case "0":case "8":case "novel":case "text":return "novel";
+                case "1":case "64":case "65":case "audio":return "audio";
+                case "2":case "32":case "pics":case "image":case "comic":return "pics";
+                case "3":case "file":return "file";
+                case "4":case "video":return "video";
+                default:return "";
+            }
+        }
+        void book(String url,String name,String author)throws Exception {ScriptableObject b=object();ScriptableObject.putProperty(b,"bookUrl",url);ScriptableObject.putProperty(b,"url",url);ScriptableObject.putProperty(b,"origin",base);ScriptableObject.putProperty(b,"name",name);ScriptableObject.putProperty(b,"author",author);ScriptableObject.putProperty(b,"type",declaredBookType==Integer.MIN_VALUE?definition.optInt("bookSourceType"):declaredBookType);function(b,"setType",a->{String media=bookTypeMedia(arg(a,0));if(!media.isEmpty()){declaredBookMedia=media;try{declaredBookType=Integer.parseInt(arg(a,0).trim());}catch(NumberFormatException ignored){}ScriptableObject.putProperty(b,"type",declaredBookType==Integer.MIN_VALUE?arg(a,0):declaredBookType);}return null;});function(b,"getType",a->declaredBookType==Integer.MIN_VALUE?definition.optInt("bookSourceType"):declaredBookType);function(b,"setUseReplaceRule",a->{ScriptableObject.putProperty(b,"useReplaceRule",a.length>0&&Boolean.TRUE.equals(a[0]));return null;});function(b,"getVariable",a->state.get(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0)));function(b,"putVariable",a->{state.put(sourceId,"book."+digest(url,"SHA-256").substring(0,16)+"."+arg(a,0),arg(a,1));return null;});set("book",b);}
         String absoluteSpec(String baseUrl,String ref)throws Exception {String value=ref.trim();if(value.startsWith("@js:")||value.startsWith("<js>"))value=RuleEvaluator.text(eval(value,current));return RuntimeHttp.joinSpec(baseUrl,template(value));}
         JSONObject rules(String name){Object o=definition.opt("rule"+name);return o instanceof JSONObject?(JSONObject)o:jsonObject(RuleEvaluator.text(o));}
         String menuKey()throws Exception {return "runtime.menu.v1."+digest(definition.toString(),"SHA-256");}
@@ -675,7 +694,7 @@ public final class LegadoRuntime {
             if(reverseList||listRule.startsWith("+"))listRule=listRule.substring(1);
             List<Object> rows=rules.values(current,listRule,true);if(reverseList)Collections.reverse(rows);JSONArray books=new JSONArray();Set<String> seen=new HashSet<>();Object listingInput=current;int badLinks=0;
             for(Object row:rows){check();if(books.length()>=200)break;
-                current=row;
+                current=row;declaredBookMedia="";declaredBookType=Integer.MIN_VALUE;
                 String bookUrlRule=rule.optString("bookUrl","href").trim();
                 int templateAt=bookUrlRule.indexOf("{{"),scriptAt=bookUrlRule.indexOf("@js:");
                 boolean literalTemplate=templateAt>=0&&!bookUrlRule.startsWith("<js>")&&(scriptAt<0||templateAt<scriptAt);
@@ -687,7 +706,7 @@ public final class LegadoRuntime {
                     catch(Failure e){throw e;}
                     catch(IllegalArgumentException invalid){if(!op.equals("category"))throw invalid;invalidLink=true;}}
                 if(url==null){if(invalidLink)badLinks++;continue;}
-                if(seen.add(url)){JSONObject book=vod(row,rule,url);if(!book.optString("vod_name").isEmpty()){String media=declaredMedia(row,rule);
+                if(seen.add(url)){JSONObject book=vod(row,rule,url);if(!book.optString("vod_name").isEmpty()){String media=!declaredBookMedia.isEmpty()?declaredBookMedia:declaredMedia(row,rule);if(!media.isEmpty())book.put("contentType",media);
                     // Ordinary books inherit the source kind. An empty override has no effect.
                     if(!media.isEmpty())writeState(mediaKey(url),media);
                     books.put(book);}}}
@@ -702,9 +721,9 @@ public final class LegadoRuntime {
         }
         JSONObject pageResult(JSONArray books,int page,boolean more)throws JSONException{return new JSONObject().put("list",books).put("page",page).put("pagecount",page+(more?1:0)).put("limit",Math.max(1,books.length()));}
         String kind(){switch(definition.optInt("bookSourceType")){case 0:return "novel";case 1:return "audio";case 2:return "pics";case 3:return "file";case 4:return "video";default:throw new IllegalArgumentException("未知书源媒体类型");}}
-        String rowKind(Object row,JSONObject rule,String url){String declared=rules.string(row,rule.optString("contentType"));if(declared.isEmpty()&&row instanceof JSONObject)declared=((JSONObject)row).optString("contentType");if(Arrays.asList("audio","video","pics","file","novel").contains(declared))return declared;String path=url.toLowerCase(Locale.ROOT).split("[?,]",2)[0];if(path.matches(".*\\.(mp3|m4a|aac|flac|wav|ogg|opus)$"))return "audio";if(path.matches(".*\\.(mp4|m3u8|mpd|mkv|webm)$"))return "video";if(path.matches(".*\\.(epub|pdf|mobi|azw3)$"))return "file";return kind();}
+        String rowKind(Object row,JSONObject rule,String url){if(!declaredBookMedia.isEmpty())return declaredBookMedia;String declared=rules.string(row,rule.optString("contentType"));if(declared.isEmpty()&&row instanceof JSONObject)declared=((JSONObject)row).optString("contentType");if(Arrays.asList("audio","video","pics","file","novel").contains(declared))return declared;String path=url.toLowerCase(Locale.ROOT).split("[?,]",2)[0];if(path.matches(".*\\.(mp3|m4a|aac|flac|wav|ogg|opus)$"))return "audio";if(path.matches(".*\\.(mp4|m3u8|mpd|mkv|webm)$"))return "video";if(path.matches(".*\\.(epub|pdf|mobi|azw3)$"))return "file";return kind();}
         String mediaKey(String url)throws Exception {return "runtime.media.v1."+digest(url,"SHA-256");}
-        String declaredMedia(Object row,JSONObject rule){String value=rules.string(row,rule.optString("contentType"));if(value.isEmpty()&&row instanceof JSONObject)value=((JSONObject)row).optString("contentType");return Arrays.asList("novel","pics","audio","video","file").contains(value)?value:"";}
+        String declaredMedia(Object row,JSONObject rule){String value=rules.string(row,rule.optString("contentType"));if(value.isEmpty()&&row instanceof JSONObject)value=((JSONObject)row).optString("contentType");if(Arrays.asList("novel","pics","audio","video","file").contains(value))return value;if(row instanceof JSONObject){String tab=((JSONObject)row).optString("tab").trim();switch(tab){case "漫画":return "pics";case "短剧":case "视频":return "video";case "听书":case "音频":return "audio";case "小说":return "novel";default:break;}}return "";}
         String field(Object row,JSONObject rule,String name){try{String value=rules.string(row,rule.optString(name));return Jsoup.parse(value).text().trim();}catch(RuntimeException e){return "";}}
         String rawField(Object row,JSONObject rule,String name){try{return rules.string(row,rule.optString(name));}catch(RuntimeException e){return "";}}
         static boolean hasHeader(Map<String,String> headers,String name){for(String k:headers.keySet())if(k.equalsIgnoreCase(name)&&!String.valueOf(headers.get(k)).trim().isEmpty())return true;return false;}
@@ -749,7 +768,7 @@ public final class LegadoRuntime {
             if(parsed.url.startsWith("data:image/")){
                 if(parsed.url.length()<=1_000_000)pic=parsed.url;
             }else if(!parsed.url.isEmpty()){
-                try{pic=RuntimeHttp.join(currentUrl,parsed.url);}catch(IllegalArgumentException ignored){}
+                try{pic=RuntimeHttp.join(currentUrl,parsed.url);}catch(IllegalArgumentException ignored){try{pic=RuntimeHttp.join(base,parsed.url);}catch(IllegalArgumentException ignored2){}}
                 if(!pic.isEmpty())picHeaders=coverHeaders(pic,parsed.headers);
             }
             JSONObject out=new JSONObject().put("vod_id",id).put("vod_name",title).put("vod_actor",author).put("vod_author",author).put("vod_pic",pic).put("type_name",genre).put("vod_content",introText(introHtml)).put("detailHtml",introHtml).put("actions",htmlActions(introHtml)).put("vod_remarks",genre+(words.isEmpty()?"":" · "+words)).put("wordCount",words).put("vod_latest",field(row,rule,"lastChapter")).put("updateTime",field(row,rule,"updateTime")).put("contentType",rowKind(row,rule,id));
@@ -864,11 +883,11 @@ public final class LegadoRuntime {
             }finally{currentUrl=savedUrl;current=savedCurrent;}
         }
         JSONObject detail(String bid)throws Exception {
-            bid=absoluteSpec(base,bid);book(bid,"","");JSONObject info=rules("BookInfo"),toc=rules("Toc");String init=info.optString("init"),startUrl=bid;Object early=null;
+            bid=absoluteSpec(base,bid);declaredBookMedia="";declaredBookType=Integer.MIN_VALUE;book(bid,"","");JSONObject info=rules("BookInfo"),toc=rules("Toc");String init=info.optString("init"),startUrl=bid;Object early=null;
             if((init.startsWith("<js>")||init.startsWith("@js:"))&&!init.contains("result")){List<Object> values=rules.values("",init,true);if(!values.isEmpty())early=values.get(0);if(early instanceof String&&((String)early).matches("(?is)^https?://.*"))startUrl=(String)early;}
             RuntimeHttp.Response response=pageRequest(startUrl);currentUrl=response.url;current=response.body;Object node=current,originalDetail=current;
             if(!init.isEmpty()&&early==null){List<Object> initial=rules.values(node,init,true);if(!initial.isEmpty()){Object value=initial.get(0);if(value instanceof String&&((String)value).matches("(?is)^https?://.*")){response=pageRequest((String)value);currentUrl=response.url;node=response.body;originalDetail=response.body;}else node=value;}}
-            JSONObject book=vod(node,info,bid);String bookMedia=declaredMedia(node,info);if(bookMedia.isEmpty())bookMedia=state.get(sourceId,mediaKey(bid));if(!Arrays.asList("novel","pics","audio","video","file").contains(bookMedia))bookMedia="";if(!bookMedia.isEmpty())book.put("contentType",bookMedia);book(bid,book.optString("vod_name"),book.optString("vod_actor"));
+            JSONObject book=vod(node,info,bid);String bookMedia=!declaredBookMedia.isEmpty()?declaredBookMedia:declaredMedia(node,info);if(bookMedia.isEmpty())bookMedia=state.get(sourceId,mediaKey(bid));if(!Arrays.asList("novel","pics","audio","video","file").contains(bookMedia))bookMedia="";if(!bookMedia.isEmpty())book.put("contentType",bookMedia);book(bid,book.optString("vod_name"),book.optString("vod_actor"));
             String tocRule=info.optString("tocUrl").trim();current=node;
             String preUpdate=toc.optString("preUpdateJs").trim();
             if(!preUpdate.isEmpty()&&!preUpdate.equals("{{}}")){try{Object v=eval(preUpdate,node);String s=RuleEvaluator.text(v).trim();if(s.matches("(?is)^https?://.*"))tocRefOverride=s;}catch(Exception ignored){}}
@@ -881,6 +900,9 @@ public final class LegadoRuntime {
                     if(truth(rules.string(row,toc.optString("isVip")))||truth(rules.string(row,toc.optString("isPay"))))title=title+" [VIP]";if(title.isEmpty()||ref.isEmpty()||ref.startsWith("#")||ref.startsWith("javascript:"))continue;chapters.putIfAbsent(absoluteSpec(url,ref),title);if(chapters.size()>30000)throw new IllegalArgumentException("目录过大");}
                 for(Object ref:rules.values(doc,toc.optString("nextTocUrl"),false)){String next=RuntimeHttp.join(url,RuleEvaluator.text(ref));if(!seen.contains(next))todo.add(next);}
             }
+            // chapterList rules may re-declare the type (video episodes);
+            // it must reach the chapter tokens so playback uses video logic.
+            if(!declaredBookMedia.isEmpty()){bookMedia=declaredBookMedia;book.put("contentType",bookMedia);writeState(mediaKey(bid),bookMedia);}
             if(chapters.isEmpty())throw new IllegalArgumentException("未识别到可公开阅读的章节");List<Map.Entry<String,String>> ordered=new ArrayList<>(chapters.entrySet());if(reverse)Collections.reverse(ordered);List<String> entries=new ArrayList<>();int length=0;
             for(int i=0;i<ordered.size();i++){Map.Entry<String,String> e=ordered.get(i);String title=e.getValue().replace('$','＄').replace('#','＃');String token=token(bid,e.getKey(),e.getValue(),i+1<ordered.size()?ordered.get(i+1).getKey():"",bookMedia);String entry=title+"$"+token;length+=entry.length();if(length>16*1024*1024)throw new IllegalArgumentException("目录过大");entries.add(entry);}
             book.put("vod_play_from","正文").put("vod_play_url",RuntimeText.join("#",entries));return new JSONObject().put("list",new JSONArray().put(book));
@@ -888,7 +910,7 @@ public final class LegadoRuntime {
         JSONObject mediaResult(String spec,String media,JSONObject rule)throws Exception {
             Matcher split=Pattern.compile(",\\s*\\{").matcher(spec);JSONObject options=new JSONObject();String url=spec;if(split.find()){url=spec.substring(0,split.start()).trim();options=new JSONObject(spec.substring(split.start()+1).trim());}url=RuntimeHttp.checkedUrl(url);
             String method=options.optString("method","GET");if(!method.equalsIgnoreCase("GET")||!options.optString("body").isEmpty())throw new IllegalArgumentException("播放器尚不支持媒体 POST 请求");
-            Map<String,String> headers=new LinkedHashMap<>();if(RuntimeHttp.origin(base).equals(RuntimeHttp.origin(url))){String raw=definition.optString("header");if(raw.startsWith("@js:"))raw=RuleEvaluator.text(eval(raw,current));headers.putAll(RuntimeHttp.headers(jsonObject(raw)));}headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(state.headersFor(sourceId,url));String scopedCookie=state.cookie(sourceId,url);if(!scopedCookie.isEmpty()&&!hasHeader(headers,"Cookie"))headers.put("Cookie",scopedCookie);
+            Map<String,String> headers=new LinkedHashMap<>();String baseOrigin=null;try{baseOrigin=RuntimeHttp.origin(base);}catch(Exception ignored){}if(baseOrigin!=null&&baseOrigin.equals(RuntimeHttp.origin(url))){String raw=definition.optString("header");if(raw.startsWith("@js:"))raw=RuleEvaluator.text(eval(raw,current));headers.putAll(RuntimeHttp.headers(jsonObject(raw)));}headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(state.headersFor(sourceId,url));String scopedCookie=state.cookie(sourceId,url);if(!scopedCookie.isEmpty()&&!hasHeader(headers,"Cookie"))headers.put("Cookie",scopedCookie);
             String format=options.optString("format",options.optString("mimeType",options.optString("type")));if(format.isEmpty())format=rule.optString("format");if(format.equalsIgnoreCase("m3u8")||format.equalsIgnoreCase("hls"))format="application/vnd.apple.mpegurl";if(format.equalsIgnoreCase("mpd")||format.equalsIgnoreCase("dash"))format="application/dash+xml";
             JSONObject out=new JSONObject().put("url",url).put("parse",0).put("contentType",media).put("header",new JSONObject(headers));if(!format.isEmpty())out.put("format",format);String sub=options.optString("subContent",options.optString("subtitle"));if(sub.isEmpty()&&!rule.optString("subContent").isEmpty())sub=rules.string(current,rule.optString("subContent"));if(!sub.isEmpty()){out.put("subContent",sub);if(sub.matches("(?is)^https?://.*"))out.put("subtitle",RuntimeHttp.checkedUrl(sub));}return out;
         }
@@ -897,7 +919,7 @@ public final class LegadoRuntime {
             JSONArray t=parseToken(token);String checksum=t.getString(0),link=RuntimeHttp.joinSpec(base,t.getString(1)),title=t.getString(2);boolean boundary=t.length()>=4;
             if(!bid.isEmpty()&&!digest(bid,"SHA-256").substring(0,16).equals(checksum))throw new IllegalArgumentException("章节不属于当前书籍");if(boundary&&!t.optString(3).isEmpty())stopUrls.add(RuntimeHttp.joinSpec(link,t.getString(3)));
             if(!nextToken.isEmpty()){JSONArray n=parseToken(nextToken);if(!n.getString(0).equals(checksum))throw new IllegalArgumentException("分页边界不属于当前书籍");if(!n.getString(1).equals(link)){stopUrls.add(RuntimeHttp.joinSpec(base,n.getString(1)));boundary=true;}}
-            if(stopUrls.contains(link))throw new IllegalArgumentException("章节分页边界无效");set("chapter",new JSONObject().put("title",title).put("url",link));book(bid,"","");JSONObject r=rules("Content");String media=declaredMedia(null,r);if(media.isEmpty())media=t.length()==5?t.getString(4):rowKind(null,r,link);if(media.equals("file"))throw new IllegalArgumentException("此章节是下载文件，文件阅读尚未适配");if(media.equals("audio")||media.equals("video")){String target=link;if(!r.optString("content").isEmpty()){RuntimeHttp.Response loaded=pageRequest(link);currentUrl=loaded.url;target=rules.string(loaded.body,r.optString("content"));}target=absoluteSpec(currentUrl,target);return mediaResult(target,media,r);}Deque<String> todo=new ArrayDeque<>();Set<String> seen=new HashSet<>();todo.add(link);List<String> text=new ArrayList<>(),htmlParts=new ArrayList<>();JSONArray actions=new JSONArray();Set<String> images=new LinkedHashSet<>();int length=0;
+            if(stopUrls.contains(link))throw new IllegalArgumentException("章节分页边界无效");set("chapter",new JSONObject().put("title",title).put("url",link));book(bid,"","");JSONObject r=rules("Content");String media=declaredMedia(null,r);if(media.isEmpty())media=t.length()==5?t.getString(4):rowKind(null,r,link);if(media.equals("file"))throw new IllegalArgumentException("此章节是下载文件，文件阅读尚未适配");if(media.equals("audio")||media.equals("video")){String target=link;boolean directMedia=link.toLowerCase(Locale.ROOT).split("[?,]",2)[0].matches(".*\\.(mp3|m4a|aac|flac|wav|ogg|opus|mp4|m3u8|mpd|mkv|webm)$");if(!directMedia&&!r.optString("content").isEmpty()){RuntimeHttp.Response loaded=pageRequest(link);currentUrl=loaded.url;target=rules.string(loaded.body,r.optString("content"));}target=absoluteSpec(currentUrl,target);return mediaResult(target,media,r);}Deque<String> todo=new ArrayDeque<>();Set<String> seen=new HashSet<>();todo.add(link);List<String> text=new ArrayList<>(),htmlParts=new ArrayList<>();JSONArray actions=new JSONArray();Set<String> images=new LinkedHashSet<>();int length=0;
             while(!todo.isEmpty()){check();String url=todo.remove();if(stopUrls.contains(url)||!seen.add(url))continue;if(seen.size()>16)throw new IllegalArgumentException("正文分页过多");RuntimeHttp.Response response=pageRequest(url);currentUrl=response.url;if(stopUrls.contains(currentUrl))continue;Object doc=response.body;
                 if(seen.size()==1&&!r.optString("title").isEmpty()){String value=rules.string(doc,r.optString("title"));if(!value.isEmpty())title=value;}
                 for(Object v:rules.values(doc,r.optString("content"),false)){String value=RuleEvaluator.text(v);if(media.equals("pics")){List<String> refs=new ArrayList<>();if(value.contains("<img"))for(Element e:Jsoup.parse(value).select("img"))refs.add(e.hasAttr("data-src")?e.attr("data-src"):e.attr("src"));else refs.addAll(Arrays.asList(value.split("\\r?\\n")));for(String ref:refs)if(!ref.trim().isEmpty())images.add(RuntimeHttp.join(currentUrl,ref));if(images.size()>300)throw new IllegalArgumentException("本章图片过多");}

@@ -1,6 +1,5 @@
 package dev.yingzhou.app.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,22 +80,27 @@ fun CloudPanScreen(onBack: () -> Unit) {
                 bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // 概览卡
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true,
+                    surface = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SvgIcon("cloud-sync", null, Modifier.size(26.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            SvgIcon("cloud-sync", null, Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Text("已登录 $loggedIn / ${states.size} 家网盘",
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface)
                     }
                     Text("登录一次，凭据加密存本机、不回显，并自动分发给需要该网盘的源；" +
                         "推送播放「网盘」模式粘贴分享链接或 AList 路径即可观看。" +
                         if (dueCount > 0) "有 $dueCount 家超过一天未测试，建议一键测试。" else "",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Button(onClick = {
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 36.dp))
+                    FilledTonalButton(onClick = {
                         if (testingAll) return@Button
                         testingAll = true
                         scope.launch {
@@ -179,23 +183,20 @@ private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
     onLogin: () -> Unit, onTest: () -> Unit, onLogout: () -> Unit) {
     val spec = CloudPanLoginSpecs.of(state.provider)
     val loggedIn = state.status != CloudPanLoginStatus.NOT_LOGGED_IN
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(42.dp).background(
-                if (loggedIn) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center) {
-                SvgIcon(if (loggedIn) "cloud-sync" else "cloud-off", null, Modifier.size(22.dp),
-                    tint = if (loggedIn) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                SvgIcon(if (loggedIn) "cloud-sync" else "cloud-off", null, Modifier.size(20.dp),
+                    tint = if (loggedIn) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(state.provider.label, style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold)
+                        fontWeight = FontWeight.Medium)
                     StatusChip(state.status)
                 }
                 Text(spec?.benefit.orEmpty(), style = MaterialTheme.typography.bodySmall,
@@ -210,7 +211,7 @@ private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onLogin, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
                 Text(if (loggedIn) "重新登录" else "一键登录")
             }
@@ -230,19 +231,12 @@ private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
 
 @Composable
 private fun StatusChip(status: CloudPanLoginStatus) {
-    val (bg, fg) = when (status) {
-        CloudPanLoginStatus.LOGGED_IN ->
-            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        CloudPanLoginStatus.EXPIRED ->
-            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        CloudPanLoginStatus.LOGGED_IN_UNVERIFIED ->
-            MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-        CloudPanLoginStatus.NOT_LOGGED_IN ->
-            MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    val fg = when (status) {
+        CloudPanLoginStatus.LOGGED_IN -> MaterialTheme.colorScheme.primary
+        CloudPanLoginStatus.EXPIRED -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Text(status.label, style = MaterialTheme.typography.labelSmall, color = fg,
-        modifier = Modifier.background(bg, RoundedCornerShape(50))
-            .padding(horizontal = 8.dp, vertical = 2.dp))
+    Text(status.label, style = MaterialTheme.typography.labelSmall, color = fg)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -277,7 +271,7 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (spec.methods.size > 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         spec.methods.forEach { m ->
                             FilterChip(selected = method == m, onClick = { method = m },
                                 label = { Text(m.label) })
