@@ -1,7 +1,6 @@
 package dev.yingzhou.app.reader.legado.runtime
 
 import okhttp3.Dns
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -10,7 +9,7 @@ import java.util.concurrent.TimeUnit
 
 /** Production DNS and socket use the same checked address list; redirects are handled explicitly. */
 object ReadingHttpTransport : RuntimeHttp.Transport {
-    private val client = OkHttpClient.Builder()
+    private val client = dev.yingzhou.app.net.SharedHttp.builder()
         .dns(object : Dns { override fun lookup(hostname: String) = RuntimeHttp.publicAddresses(Dns.SYSTEM.lookup(hostname)) })
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true)
         .build()

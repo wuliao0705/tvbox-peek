@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** Main-looper WebView only; no JS bridge, file access or second media player. */
 object PushWebSniffer {
@@ -48,6 +49,16 @@ object PushWebSniffer {
                                 return WebResourceResponse("text/plain", "UTF-8", java.io.ByteArrayInputStream(ByteArray(0)))
                             }
                             return null
+                        }
+                        override fun onRenderProcessGone(
+                            view: WebView, detail: android.webkit.RenderProcessGoneDetail,
+                        ): Boolean {
+                            // 不处理系统会杀整个进程；以失败结束本次嗅探，finally 会销毁 WebView。
+                            if (done.compareAndSet(false, true) && continuation.isActive) {
+                                continuation.resumeWithException(
+                                    IllegalStateException("网页渲染进程已退出，请重试"))
+                            }
+                            return true
                         }
                         override fun onPageFinished(view: WebView, page: String) {
                             // Start an HTML5 media element so pages requiring play() emit their network request.

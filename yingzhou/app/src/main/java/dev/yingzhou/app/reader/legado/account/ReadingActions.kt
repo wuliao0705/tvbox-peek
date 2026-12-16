@@ -40,8 +40,9 @@ object ReadingActions {
     fun message(text: String) { _message.value = text.take(300) }
     fun clearMessage() { _message.value = "" }
     @Synchronized fun dismiss(id: Long, notify: Boolean = true) {
-        if (_page.value?.id == id) {
-            val source = _page.value!!.sourceId
+        val current = _page.value
+        if (current?.id == id) {
+            val source = current.sourceId
             _page.value = if (history.isEmpty()) null else history.removeLast()
             if (notify && _page.value == null) changed(source)
         }

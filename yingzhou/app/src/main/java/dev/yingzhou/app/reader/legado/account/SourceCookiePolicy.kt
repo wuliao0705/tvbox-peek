@@ -87,11 +87,12 @@ internal object SourceCookiePolicy {
             // A stale deeper row with the same name must not consume and delete that root row.
             val saved = known.firstOrNull { it !in consumed && parse(it)?.let { c -> c.name == name && c.value == cookieValue } == true }
                 ?: known.firstOrNull { it !in consumed && parse(it)?.name == name }
-            if (saved != null) {
+            val savedCookie = saved?.let { parse(it) }
+            val savedOrigin = saved?.optString("origin")?.toHttpUrlOrNull()
+            if (saved != null && savedCookie != null && savedOrigin != null) {
                 consumed += saved
-                val c = parse(saved)!!
-                val updated = copy(c, value = cookieValue)
-                remaining += row(updated, saved.optString("origin").toHttpUrlOrNull()!!, saved.has("scopeOrigin"))
+                val updated = copy(savedCookie, value = cookieValue)
+                remaining += row(updated, savedOrigin, saved.has("scopeOrigin"))
             } else {
                 val c = runCatching { Cookie.Builder().name(name).value(cookieValue).hostOnlyDomain(target.host)
                     .path(target.encodedPath).apply { if (target.isHttps) secure() }.build() }.getOrNull()

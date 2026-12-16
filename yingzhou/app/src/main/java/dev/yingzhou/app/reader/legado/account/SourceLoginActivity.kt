@@ -142,6 +142,18 @@ class SourceLoginActivity : Activity() {
                     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                         if (request.isForMainFrame) failed()
                     }
+                    override fun onRenderProcessGone(
+                        view: WebView, detail: android.webkit.RenderProcessGoneDetail,
+                    ): Boolean {
+                        // 不处理系统会杀整个进程；销毁后提示取消重试，不保存任何会话。
+                        failed()
+                        if (web === view) web = null
+                        runCatching {
+                            (view.parent as? android.view.ViewGroup)?.removeView(view)
+                            view.destroy()
+                        }
+                        return true
+                    }
                     override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
                         handler.cancel()
                         failed()

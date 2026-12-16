@@ -28,6 +28,11 @@ class PythonBridge(private val context: Context) {
     @Volatile var gatewayError: String? = null
         private set
 
+    /**
+     * 网关懒建 + 后台预热：绑回环 socket、起 accept 线程不在冷启动主线程做。
+     * AppGraph.init 只派发预热；真正用到时 ensureGateway 同步兜底，
+     * 调用方都在 IO 线程，语义与此前启动即建一致，不会出现 proxy:// 裸奔。
+     */
     @Synchronized
     fun configureGateway(context: Context) {
         if (gateway != null) return
@@ -39,12 +44,27 @@ class PythonBridge(private val context: Context) {
         }
     }
 
-    fun normalizeProxyUrl(url: String, sourceKey: String): String = gateway?.normalize(url, sourceKey) ?: url
+    fun prewarmGateway() {
+        if (gateway != null) return
+        Thread({ configureGateway(context) }, "yingzhou-gateway-prewarm").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun ensureGateway(): dev.yingzhou.app.gateway.MediaGateway? {
+        gateway?.let { return it }
+        configureGateway(context)
+        return gateway
+    }
+
+    fun normalizeProxyUrl(url: String, sourceKey: String): String =
+        ensureGateway()?.normalize(url, sourceKey) ?: url
 
     fun relayUrl(url: String, headers: Map<String, String> = emptyMap()): String =
-        gateway?.relay(url, headers) ?: url
+        ensureGateway()?.relay(url, headers) ?: url
 
-    val gatewayPort: Int get() = gateway?.port ?: 0
+    val gatewayPort: Int get() = ensureGateway()?.port ?: 0
 
     companion object {
         fun sourceKey(path: String): String = java.security.MessageDigest.getInstance("SHA-256")

@@ -118,7 +118,10 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
     fun select(index: Int) { if (!_state.value.busy) _state.value = _state.value.copy(selected = index) }
     fun consumeOpened() { _state.value = _state.value.copy(opened = 0) }
     fun cancel() { job?.cancel(); job = null; discard(); _state.value = _state.value.copy(busy = false, progress = "已取消", files = emptyList(), selected = -1) }
-    private fun discard() { val old = torrent; torrent = null; if (old != null) CoroutineScope(Dispatchers.IO).launch { old.close() } }
+    private fun discard() {
+        val old = torrent; torrent = null
+        if (old != null) CoroutineScope(Dispatchers.IO).launch { runCatching { old.close() } }
+    }
     fun play() {
         if (_state.value.busy) return
         val request = _state.value
@@ -159,12 +162,16 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                             magnet
                         }
                     }
-                    if (torrent == null) {
-                        torrent = TorrentLease.open(source, cacheRoot()) { text -> _state.value = _state.value.copy(progress = text) }
-                        _state.value = _state.value.copy(files = torrent!!.files, selected = if (torrent!!.files.size == 1) torrent!!.files.first().index else -1)
+                    val lease = torrent ?: TorrentLease.open(source, cacheRoot()) { text ->
+                        _state.value = _state.value.copy(progress = text)
+                    }.also { opened ->
+                        torrent = opened
+                        _state.value = _state.value.copy(
+                            files = opened.files,
+                            selected = opened.files.singleOrNull()?.index ?: -1,
+                        )
                         refreshCache()
                     }
-                    val lease = torrent!!
                     selected = lease.files.firstOrNull { it.index == _state.value.selected }
                     if (selected == null) {
                         _state.value = _state.value.copy(busy = false, progress = "请选择要播放的媒体文件")

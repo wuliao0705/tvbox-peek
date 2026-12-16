@@ -1,6 +1,5 @@
 package dev.yingzhou.app.plugin
 
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import org.mozilla.javascript.Context
@@ -35,7 +34,7 @@ object PluginRuntime {
         }
     }
 
-    private val http = OkHttpClient.Builder()
+    private val http = dev.yingzhou.app.net.SharedHttp.builder()
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true).followSslRedirects(true).build()
 

@@ -13,6 +13,8 @@ data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String)
  */
 object SubtitleCues {
 
+    private const val MAX_CUES = 20_000
+
     fun parse(content: String): List<SubtitleCue> {
         val text = content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val cues = when {
@@ -22,8 +24,9 @@ object SubtitleCues {
                 !text.contains("-->") -> parseLrc(text)
             else -> parseSrt(text)
         }
+        // 外挂字幕不可信：条数封顶，防超大文件解析出几十万条拖垮播放页。
         return cues.filter { it.endMs > it.startMs && it.text.isNotBlank() }
-            .sortedBy { it.startMs }
+            .sortedBy { it.startMs }.take(MAX_CUES)
     }
 
     /** 当前时刻应显示的字幕；无则 null。offsetMs 为用户字幕偏移（正=字幕延后）。 */
@@ -32,8 +35,8 @@ object SubtitleCues {
         return cues.lastOrNull { t >= it.startMs && t < it.endMs }
     }
 
-    private val srtTime = Regex("""(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})""")
-    private val vttTime = Regex("""(?:(\d+):)?(\d{2}):(\d{2})\.(\d{1,3})\s*-->\s*(?:(\d+):)?(\d{2}):(\d{2})\.(\d{1,3})""")
+    private val srtTime = Regex("""(\d{1,6}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,6}):(\d{2}):(\d{2})[,.](\d{1,3})""")
+    private val vttTime = Regex("""(?:(\d{1,6}):)?(\d{2}):(\d{2})\.(\d{1,3})\s*-->\s*(?:(\d{1,6}):)?(\d{2}):(\d{2})\.(\d{1,3})""")
 
     private fun parseSrt(text: String): List<SubtitleCue> =
         text.split(Regex("""\n\s*\n""")).mapNotNull { block ->
@@ -79,9 +82,13 @@ object SubtitleCues {
                     val parts = line.removePrefix("Dialogue:").trim()
                         .split(',', limit = cols.size)
                     if (parts.size < cols.size) continue
-                    val start = assTime(parts[cols.indexOf("start")].trim()) ?: continue
-                    val end = assTime(parts[cols.indexOf("end")].trim()) ?: continue
-                    val body = parts[cols.indexOf("text")]
+                    val startCol = cols.indexOf("start")
+                    val endCol = cols.indexOf("end")
+                    val textCol = cols.indexOf("text")
+                    if (startCol < 0 || endCol < 0 || textCol < 0) continue
+                    val start = assTime(parts[startCol].trim()) ?: continue
+                    val end = assTime(parts[endCol].trim()) ?: continue
+                    val body = parts[textCol]
                         .replace(Regex("""\{[^}]*\}"""), "")
                         .replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
                         .trim()
@@ -92,7 +99,7 @@ object SubtitleCues {
         return out
     }
 
-    private val lrcTag = Regex("""\[(\d+):(\d{2})(?:\.(\d{1,3}))?]""")
+    private val lrcTag = Regex("""\[(\d{1,6}):(\d{2})(?:\.(\d{1,3}))?]""")
 
     /** LRC：多时间标签展开、[offset:] 叠加、结束时间取下一条开始（末条 +5 秒）。 */
     private fun parseLrc(text: String): List<SubtitleCue> {
@@ -119,7 +126,7 @@ object SubtitleCues {
     }
 
     private fun assTime(s: String): Long? {
-        val m = Regex("""(\d+):(\d{2}):(\d{2})\.(\d{1,2})""").matchEntire(s) ?: return null
+        val m = Regex("""(\d{1,6}):(\d{2}):(\d{2})\.(\d{1,2})""").matchEntire(s) ?: return null
         val g = m.groupValues
         // ASS 小数是百分秒
         return g[1].toLong() * 3_600_000 + g[2].toLong() * 60_000 +

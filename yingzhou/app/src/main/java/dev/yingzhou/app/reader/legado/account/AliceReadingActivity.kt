@@ -87,6 +87,14 @@ class AliceReadingActivity : Activity() {
                 else status.text="正在打开 alicesw6.homes…"
             }
             override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError) { if(r.isForMainFrame) fail() }
+            override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean {
+                // 不处理系统会杀整个进程；标记失败并销毁，关闭后可重新打开。
+                generation++; failed=true; checking=false; done.isEnabled=false
+                status.text="网页渲染进程已退出，请关闭后重新打开"
+                if (view===v) view=null
+                runCatching { (v.parent as? android.view.ViewGroup)?.removeView(v); v.destroy() }
+                return true
+            }
             override fun onReceivedHttpError(v:WebView,r:WebResourceRequest,e:WebResourceResponse) { if(r.isForMainFrame) fail() }
             private fun fail(){failed=true;done.isEnabled=false;status.text="页面加载失败，可重新打开或关闭"}
             override fun onPageFinished(v:WebView,url:String?) {

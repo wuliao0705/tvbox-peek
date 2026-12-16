@@ -11,7 +11,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Bounded GET. Cancellation owns both awaiting headers and every blocking body read. */
-class ReaderNetwork(private val client: OkHttpClient = OkHttpClient.Builder()
+class ReaderNetwork(private val client: OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder()
     .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("阅读"))
     .connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
     .callTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()) {

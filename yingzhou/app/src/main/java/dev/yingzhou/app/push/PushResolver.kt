@@ -7,7 +7,6 @@ import dev.yingzhou.app.subscription.SubscriptionParser
 import kotlinx.coroutines.*
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
@@ -16,7 +15,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class PushResolver(private val context: Context) {
-    private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
+    private val client = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
     data class Probe(val text: String, val url: String, val mime: String, val headers: Map<String, String>)
     private suspend fun execute(call: Call): Response = suspendCancellableCoroutine { c ->
