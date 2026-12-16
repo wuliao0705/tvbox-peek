@@ -68,8 +68,8 @@ object TvBoxJson {
         val ratio = when (rawRatio) {
             is Number -> rawRatio.toFloat()
             is String -> rawRatio.trim().let { text ->
-                if (":" in text) {
-                    val parts = text.split(":")
+                if (":" in text || "：" in text) {
+                    val parts = text.split(Regex("[:：]"))
                     val denominator = parts.getOrNull(1)?.toFloatOrNull() ?: 0f
                     if (denominator != 0f) (parts[0].toFloatOrNull() ?: 0f) / denominator else 0f
                 } else text.toFloatOrNull() ?: 0f

@@ -49,7 +49,7 @@ data class DiscoverItem(val id: String, val title: String, val url: String = "",
                     val rawRow = array.opt(i)
                     if (rawRow is String) {
                         // "标题::url" line rows from plain-text exploreUrl shapes.
-                        val parts = rawRow.split("::", limit = 2)
+                        val parts = rawRow.split(Regex("(?:::|：：|:：|：:)"), limit = 2)
                         val title = parts[0].trim().take(600)
                         if (!symbolOnly(title)) out += DiscoverItem("control:${out.size}", title,
                             parts.getOrNull(1)?.trim().orEmpty(), width = 1f)

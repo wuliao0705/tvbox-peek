@@ -12,9 +12,11 @@ data class JarProxyResponse(val status: Int, val mime: String, val body: InputSt
 /** Exact instance binding: never dispatch a request to whichever JAR ran most recently. */
 object JarProxyRegistry {
     private val handlers = ConcurrentHashMap<String, (Map<String, String>) -> Array<*>?>()
-    fun bind(sourceKey: String, handler: (Map<String, String>) -> Array<*>?) { handlers[sourceKey] = handler }
+    fun bind(sourceKey: String, handler: (Map<String, String>) -> Array<*>?): ((Map<String, String>) -> Array<*>?)? = handlers.put(sourceKey, handler)
     fun canHandle(sourceKey: String): Boolean = handlers.containsKey(sourceKey)
     fun unbind(sourceKey: String) { handlers.remove(sourceKey) }
+    /** 条件解绑：旧持有者不得删掉同 key 的新绑定。 */
+    fun unbind(sourceKey: String, handler: (Map<String, String>) -> Array<*>?) { handlers.remove(sourceKey, handler) }
     fun normalize(url: String, sourceKey: String, gatewayBase: String): String {
         if (url.isBlank()) return url
         val uri = runCatching { URI(url) }.getOrNull()

@@ -153,11 +153,23 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                         info = null // Even a malformed URL consumes its EXTINF.
                         val vlcHeaders = pendingHeaders
                         pendingHeaders = linkedMapOf()
+                        // 全角冒号分组行：央视：#genre# / 央视：频道名,url
+                        val genreColon = Regex("^(.+?)[:：]\\s*#genre#\\s*$", RegexOption.IGNORE_CASE).find(line)
+                        if (pending == null && genreColon != null) {
+                            group = genreColon.groupValues[1].trim().ifBlank { DEFAULT_GROUP }
+                            continue
+                        }
                         val comma = line.indexOfAny(charArrayOf(',', '，'))
                         val txt = pending == null && comma >= 0 && !line.startsWith("http://", true) &&
                             !line.startsWith("https://", true) && !line.startsWith("//")
                         val value = if (txt) line.substring(comma + 1).trim() else line
-                        val title = if (txt) line.take(comma).trim() else pending?.name.orEmpty()
+                        var title = if (txt) line.take(comma).trim() else pending?.name.orEmpty()
+                        // 分组：频道名,url —— 全角冒号前为分组
+                        if (txt && '：' in title) {
+                            val g = title.substringBefore('：').trim()
+                            val n = title.substringAfter('：').trim()
+                            if (g.isNotEmpty() && n.isNotEmpty()) { group = g; title = n }
+                        }
                         if (txt && value.equals("#genre#", true)) {
                             group = title.ifBlank { DEFAULT_GROUP }
                             continue
