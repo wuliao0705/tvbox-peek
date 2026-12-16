@@ -31,6 +31,7 @@ import dev.yingzhou.app.music.UserPlaylist
 import dev.yingzhou.app.ui.LocalBottomBarClearance
 import dev.yingzhou.app.ui.SvgIcon
 import kotlinx.coroutines.launch
+import dev.yingzhou.app.ui.InlineEmptyState
 
 // 作者：无聊
 // 音乐专区：独立布局页。发现（榜单+推荐歌单）/ 搜索 / 歌单（收藏+自建+最近）/ 音源。
@@ -54,20 +55,15 @@ fun MusicZoneScreen(repository: MusicRepository, player: MusicPlayer) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            // 页头不放与「音源」页签重复的图标钮；页签与全 App 统一文字下划线式。
             dev.yingzhou.app.ui.YzPageHeader(
-                "音乐专区", "洛雪 / MusicFree 音源 · 搜索、榜单、歌单、歌词",
+                "音乐", "洛雪 / MusicFree 音源 · 榜单、歌单、歌词",
                 Modifier.statusBarsPadding(),
-            ) {
-                IconButton(onClick = { tab = MusicTab.SOURCES }) {
-                    SvgIcon("headphones", "音源管理", Modifier.size(26.dp))
-                }
-            }
-            TabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent) {
-                MusicTab.entries.forEach { item ->
-                    Tab(selected = tab == item, onClick = { tab = item },
-                        text = { Text(item.label) })
-                }
-            }
+            )
+            dev.yingzhou.app.ui.YzTextTabs(
+                MusicTab.entries.map { it.label }, tab.ordinal,
+                onSelect = { tab = MusicTab.entries[it] },
+            )
             if (message.isNotBlank()) {
                 Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -245,14 +241,14 @@ private fun PlaylistCard(sheet: MusicPlaylist, fill: Boolean = false, onClick: (
     Column(Modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier.width(118.dp))
         .clickable { onClick() },
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center) {
             if (sheet.cover.isNotBlank()) {
                 AsyncImage(sheet.cover, sheet.title, Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop)
             } else {
-                SvgIcon("headphones", null, Modifier.size(36.dp))
+                SvgIcon("music-note", null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Text(sheet.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2,
@@ -369,9 +365,11 @@ private fun LibraryTab(
             }
         }
         if (playlists.isEmpty()) item {
-            Text("暂无自建歌单，在歌曲菜单里「加入歌单」或先新建。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            InlineEmptyState(
+                "暂无自建歌单", "在歌曲菜单里「加入歌单」，或先新建一个。",
+                icon = dev.yingzhou.app.ui.appGlyph("list"),
+                actionLabel = "新建歌单", onAction = { showCreate = true },
+            )
         }
         items(playlists, key = { it.id }) { playlist ->
             Card(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }, shape = RoundedCornerShape(12.dp),
@@ -385,7 +383,7 @@ private fun LibraryTab(
                         contentAlignment = Alignment.Center) {
                         if (cover.isNotBlank()) AsyncImage(cover, null,
                             Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        else SvgIcon("headphones", null, Modifier.size(24.dp))
+                        else SvgIcon("music-note", null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(playlist.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -495,9 +493,11 @@ private fun SongListPage(
             }
         }
         if (songs.isEmpty()) {
-            Text("暂无歌曲", modifier = Modifier.padding(horizontal = 16.dp, vertical = 32.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            InlineEmptyState(
+                "暂无歌曲", "去榜单或搜索里点一首，这里就会有歌了。",
+                icon = dev.yingzhou.app.ui.appGlyph("headphones"),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            )
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -534,7 +534,7 @@ fun SongRow(
             contentAlignment = Alignment.Center) {
             if (song.cover.isNotBlank()) AsyncImage(song.cover, song.title,
                 Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else SvgIcon("headphones", null, Modifier.size(24.dp))
+            else SvgIcon("music-note", null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             if (isCurrent) {
                 Box(Modifier.fillMaxSize()
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
@@ -667,7 +667,11 @@ private fun MusicFullPlayer(
     var showQueue by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onClose) {
         if (song == null) {
-            Text("暂无播放", modifier = Modifier.padding(24.dp))
+            InlineEmptyState(
+                "暂无播放", "先在榜单、歌单或搜索里点一首歌。",
+                icon = dev.yingzhou.app.ui.appGlyph("headphones"),
+                modifier = Modifier.padding(24.dp),
+            )
             return@ModalBottomSheet
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)
@@ -708,7 +712,12 @@ private fun MusicFullPlayer(
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(state.lyricLines) { index, line ->
                         val active = index == state.lyricIndex
-                        Text(line.text.ifBlank { "♪" },
+                        if (line.text.isBlank()) {
+                            SvgIcon("music-note", "间奏", Modifier.size(18.dp)
+                                .clickable { player.seekTo(line.timeMs) },
+                                tint = if (active) MaterialTheme.colorScheme.primary
+                                       else MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else Text(line.text,
                             style = if (active) MaterialTheme.typography.bodyLarge
                                     else MaterialTheme.typography.bodyMedium,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,

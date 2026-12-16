@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.home.VodCard
 import dev.yingzhou.app.ui.player.SourceSearchResult
+import dev.yingzhou.app.ui.InlineEmptyState
 
 /** A native Python novel catalog today; a future book-source adapter can feed the same screen. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,9 +80,10 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(state.books, key = { it.vodId }) { book -> VodCard(book, onClick = { vm.target(book)?.let(onOpen) }) }
                     if (state.books.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("当前分类暂无书目，可以切换分类或小说源。", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp))
+                        InlineEmptyState(
+                            "当前分类暂无书目", "切换上方分类，或换一个小说源看看。",
+                            icon = dev.yingzhou.app.ui.appGlyph("book"),
+                            modifier = Modifier.padding(vertical = 16.dp))
                     }
                     if (state.hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
                         TextButton(onClick = vm::more, enabled = !state.loadingMore, modifier = Modifier.fillMaxWidth()) {

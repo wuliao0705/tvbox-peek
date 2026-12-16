@@ -55,6 +55,9 @@ class MusicZoneTest {
         assertNull(MusicJsonParser.media("""{"url":""}""", "128k"))
         assertEquals("[00:01.00]词",
             MusicJsonParser.lyric("""{"rawLrc":"[00:01.00]词"}"""))
+        // 酷我 rawLrc 是整份 LRC 的 base64（带 tp=content 文件头）
+        assertEquals("[00:01.00]第一句\n[00:05.00]第二句",
+            MusicJsonParser.lyric("""{"rawLrc":"dHA9Y29udGVudA0KcGF0aD0xMjMNClswMDowMS4wMF3nrKzkuIDlj6UNClswMDowNS4wMF3nrKzkuozlj6U="}"""))
     }
 
     @Test fun lxSourceMapping() {

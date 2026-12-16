@@ -53,7 +53,7 @@ object HomeRules {
     /** 海报徽章：评分（真实）+ 画质规格（文本明确）+ 集数，最多 3 个。 */
     fun posterBadges(vod: Vod, limit: Int = 3): List<String> {
         val badges = mutableListOf<String>()
-        heroScore(vod)?.let { badges += "★ ${formatScore(it)}" }
+        heroScore(vod)?.let { badges += "${formatScore(it)}分" }
         badges += MediaBadges.of(vod.vodName, vod.vodRemarks, vod.vodPlayFrom, limit = 2)
             .filter { it !in setOf("完结", "更新中") }
         episodeLabel(vod).takeIf { it.isNotBlank() }?.let { badges += it }

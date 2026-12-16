@@ -18,7 +18,8 @@ import dev.yingzhou.app.ui.SvgIcon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class SourceChoice(val id: String, val title: String, val group: String, val kind: String)
+private data class SourceChoice(val id: String, val title: String, val group: String, val kind: String,
+    val badge: String = "")
 
 /** One picker for subscription sites, imported Python files and saved CMS API. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,7 +38,8 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
     LaunchedEffect(Unit) {
         choices = withContext(Dispatchers.IO) {
             val sites = subscriptions.all().flatMap { c -> c.sites.map {
-                SourceChoice(it.id, it.name, c.label, it.kind.name)
+                SourceChoice(it.id, it.name, c.label, it.kind.name,
+                    dev.yingzhou.app.player.PlaybackChainRules.siteBadge(it.kind.name, it.needsPanConfig))
             } }
             val py = AppGraph.sourcesDir.listFiles()?.filter { it.isFile && it.extension.equals("py", true) }
                 ?.sortedBy { it.name }?.map { SourceChoice("py:${it.absolutePath}", it.nameWithoutExtension, "本地 Python", "Python") }.orEmpty()
@@ -103,7 +105,9 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
                                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
                                     else androidx.compose.ui.text.font.FontWeight.Medium)
                             Spacer(Modifier.height(6.dp))
-                            Text(if (selected) "当前使用" else source.kind,
+                            Text(listOf(if (selected) "当前使用" else source.kind, source.badge)
+                                    .filter { it.isNotBlank() }.joinToString(" · "),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

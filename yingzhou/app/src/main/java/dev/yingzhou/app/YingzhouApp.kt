@@ -47,6 +47,8 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
                 .maxSizeBytes(256L * 1024 * 1024)
                 .build()
         }
+        // 裸 AsyncImage(String) 也统一解析封面形状并换高清档，失败回退原图。
+        .components { add(dev.yingzhou.app.ui.imaging.CoverHiResInterceptor()) }
         .crossfade(true)
         .build()
 

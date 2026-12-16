@@ -29,6 +29,9 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         if (settings.activeSubscriptionSiteId.isNotBlank() && site == null) throw YingzhouException("当前接口站点已不存在，请重新选择")
         return site
     }
+    /** JAR/直播/T4 必须有选中站点；状态不一致时给可操作提示，不裸 NPE。 */
+    private fun requireSelected(): SubscriptionSite = selected()
+        ?: throw YingzhouException("当前站源已失效，请重新选择", "在接口管理重新选择站源后再试。")
     private fun kindOf(kind: AdapterKind?): SourceKind? = when (kind) {
         AdapterKind.CATVOD -> SourceKind.JAR
         AdapterKind.REMOTE_PYTHON -> SourceKind.PYTHON
@@ -80,36 +83,36 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     suspend fun home(): HomeData = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.home(it) } ?: withContext(Dispatchers.IO) { cms.home() }
         SourceKind.PYTHON -> python.home(pyPath(), pyExtend())
-        SourceKind.JAR -> jar.home(selected()!!)
-        SourceKind.LIVE -> live.home(selected()!!)
+        SourceKind.JAR -> jar.home(requireSelected())
+        SourceKind.LIVE -> live.home(requireSelected())
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun category(typeId: String, page: Int, filters: Map<String, String> = emptyMap()): PageData = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.category(it, typeId, page, filters) } ?: withContext(Dispatchers.IO) { cms.category(typeId, page) }
         SourceKind.PYTHON -> python.category(pyPath(), pyExtend(), typeId, page, filters)
-        SourceKind.JAR -> jar.category(selected()!!, typeId, page, filters)
-        SourceKind.LIVE -> live.category(selected()!!, typeId, page)
+        SourceKind.JAR -> jar.category(requireSelected(), typeId, page, filters)
+        SourceKind.LIVE -> live.category(requireSelected(), typeId, page)
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun search(keyword: String, page: Int = 1): PageData = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.search(it, keyword, page) } ?: withContext(Dispatchers.IO) { cms.search(keyword, page) }
         SourceKind.PYTHON -> python.search(pyPath(), pyExtend(), keyword, page)
-        SourceKind.JAR -> jar.search(selected()!!, keyword, page)
-        SourceKind.LIVE -> live.search(selected()!!, keyword, page)
+        SourceKind.JAR -> jar.search(requireSelected(), keyword, page)
+        SourceKind.LIVE -> live.search(requireSelected(), keyword, page)
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun detail(vodId: String): Vod? = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.detail(it, vodId) } ?: withContext(Dispatchers.IO) { cms.detail(vodId) }
         SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
-        SourceKind.JAR -> jar.detail(selected()!!, vodId)
-        SourceKind.LIVE -> live.detail(selected()!!, vodId)
+        SourceKind.JAR -> jar.detail(requireSelected(), vodId)
+        SourceKind.LIVE -> live.detail(requireSelected(), vodId)
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun player(flag: String, id: String): PlayerData = when (requireSource()) {
         SourceKind.PYTHON -> python.player(pyPath(), pyExtend(), flag, id)
-        SourceKind.JAR -> jar.player(selected()!!, flag, id)
-        SourceKind.T4 -> http.player(selected()!!, flag, id)
-        SourceKind.LIVE -> live.player(selected()!!, id)
+        SourceKind.JAR -> jar.player(requireSelected(), flag, id)
+        SourceKind.T4 -> http.player(requireSelected(), flag, id)
+        SourceKind.LIVE -> live.player(requireSelected(), id)
         SourceKind.CMS -> selected()?.let { http.player(it, flag, id) } ?: PlayerData(url = id)
         SourceKind.UNSUPPORTED -> unsupported()
     }

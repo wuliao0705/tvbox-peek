@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.medialist.*
 import androidx.compose.foundation.background
 import dev.yingzhou.app.ui.player.*
+import dev.yingzhou.app.ui.InlineEmptyState
 
 /** A single bounded scroll owner for global search and the area below the player. */
 @Composable
@@ -101,7 +102,10 @@ internal fun SearchResultsBody(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (group.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                         group.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        if (!group.loading && group.error == null && group.items.isEmpty()) Text("此来源没有匹配结果", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!group.loading && group.error == null && group.items.isEmpty()) InlineEmptyState(
+                            "此来源没有匹配结果", "其他来源可能有，继续往下看或换个关键词。",
+                            icon = dev.yingzhou.app.ui.appGlyph("search"),
+                            modifier = Modifier.padding(top = 8.dp))
                     }
                 }
                 items(visible, key = { it.key }, contentType = { layout.preference }) { result ->
@@ -116,8 +120,10 @@ internal fun SearchResultsBody(
             }
             if (visibleGroups == 0 && filter.isNotBlank()) item(key = "filter-empty", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().background(panel).padding(10.dp)) {
-                    Text("没有符合筛选的结果", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { filter = "" }, modifier = Modifier.heightIn(min = 48.dp)) { Text("清空筛选") }
+                    InlineEmptyState(
+                        "没有符合筛选的结果", "清空筛选即可看到全部来源的结果。",
+                        icon = dev.yingzhou.app.ui.appGlyph("filter"),
+                        actionLabel = "清空筛选", onAction = { filter = "" })
                 }
             }
             item(key = "next-batch", span = { GridItemSpan(maxLineSpan) }) {

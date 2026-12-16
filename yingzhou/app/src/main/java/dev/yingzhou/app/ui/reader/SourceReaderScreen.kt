@@ -128,7 +128,13 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     }
     val listenChapterKey = remember(effectiveItem.identity) { ReadingChapterIdentity.storageHash(effectiveItem) }
     if (current is ResolvedDocument.Text) {
-        ReaderSpeechOwner(chapterKey = listenChapterKey, text = listenText)
+        // 带书名/章节/定位挂会话：退出阅读页后小圆框续播与回专区靠它。
+        ReaderSpeechOwner(chapterKey = listenChapterKey, text = listenText,
+            bookTitle = item.title,
+            chapterTitle = current.title.ifBlank { item.episodeName },
+            sourceId = effectiveItem.sourceId, vodId = effectiveItem.vodId,
+            groupIndex = effectiveItem.groupIndex,
+            episodeIndex = effectiveItem.episodeIndex)
     }
     val loading = current == null && error == null
     val images = current is ResolvedDocument.Images || (current == null && ReaderProtocol.kind(item) == ContentKind.IMAGES)

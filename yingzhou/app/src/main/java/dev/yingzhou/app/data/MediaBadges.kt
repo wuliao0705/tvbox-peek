@@ -14,7 +14,7 @@ object MediaBadges {
         "Web" to Regex("(?i)(web[- ]?dl|webrip|\\bweb\\b)"),
         "杜比全景声" to Regex("(?i)(atmos|杜比全景声)"),
         "H.265" to Regex("(?i)(h\\.?265|hevc|x265)"),
-        "原盘" to Regex("(?i)(原盘|remux|iso)"),
+        "原盘" to Regex("(?i)(原盘|remux|\\biso\\b)"),
         "国语" to Regex("(国语|普通话)"),
         "中字" to Regex("(中字|简繁|双字)"),
         "完结" to Regex("(完结|全集|已完结)"),
@@ -25,6 +25,6 @@ object MediaBadges {
     fun of(vararg texts: String, limit: Int = 3): List<String> {
         val joined = texts.joinToString(" ")
         if (joined.isBlank()) return emptyList()
-        return rules.filter { it.second.containsMatchIn(joined) }.map { it.first }.take(limit)
+        return rules.filter { it.second.containsMatchIn(joined) }.map { it.first }.take(limit.coerceAtLeast(0))
     }
 }

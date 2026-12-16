@@ -48,8 +48,14 @@ data class TgMessage(
 ) {
     val token: String get() = "$channel/$postId"
     val postUrl: String get() = "https://t.me/$channel/$postId"
-    val title: String get() = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
-        ?.take(80)?.ifBlank { null } ?: "${kind.label} · #$postId"
+    val title: String get() {
+        val line = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        return when {
+            line.isEmpty() -> "${kind.label} · #$postId"
+            line.length > 80 -> line.take(80) + "…"
+            else -> line
+        }
+    }
     val playable: Boolean get() = kind == TgMediaKind.VIDEO || kind == TgMediaKind.ROUND_VIDEO ||
         kind == TgMediaKind.AUDIO || kind == TgMediaKind.VOICE
 }

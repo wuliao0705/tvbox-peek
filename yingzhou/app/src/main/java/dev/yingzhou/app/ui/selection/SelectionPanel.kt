@@ -238,21 +238,28 @@ private fun SelectionEntry(groups: List<PlayGroup>, address: SelectionAddress, s
         if (searching) append(" · ${group.name.ifBlank { "线路${address.group + 1}" }}")
     }
     SelectionCell(episode.name.ifBlank { "第 ${address.episode + 1} $unit" }, active,
-        onClick = { select(address.group, address.episode) }, subtitle = detail, list = list, compactNumber = !list && !searching, unit = unit)
+        onClick = { select(address.group, address.episode) }, subtitle = detail, list = list,
+        compactNumber = !list && !searching, unit = unit, enabled = episode.url.isNotBlank())
 }
 
 /** No fixed text height: two-line titles and larger accessibility fonts grow with the cell. */
 @Composable
 fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
-    subtitle: String? = null, list: Boolean = false, compactNumber: Boolean = false, unit: String = "集") {
+    subtitle: String? = null, list: Boolean = false, compactNumber: Boolean = false, unit: String = "集",
+    enabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val display = if (compactNumber) episodeDisplayLabel(name, unit) else name
-    Surface(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+    Surface(onClick = onClick, enabled = enabled,
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
             this.selected = selected
-            contentDescription = name + if (selected) "，当前选择" else ""
+            contentDescription = name + if (selected) "，当前选择" else if (!enabled) "，暂无地址" else ""
         }, shape = RoundedCornerShape(12.dp),
         color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
-        contentColor = if (selected) colors.onPrimary else colors.onSurface) {
+        contentColor = when {
+            selected -> colors.onPrimary
+            !enabled -> colors.outline
+            else -> colors.onSurface
+        }) {
         Column(Modifier.padding(horizontal = if (list) 16.dp else 8.dp, vertical = 12.dp),
             horizontalAlignment = if (list) Alignment.Start else Alignment.CenterHorizontally) {
             Text(display, style = if (list) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,

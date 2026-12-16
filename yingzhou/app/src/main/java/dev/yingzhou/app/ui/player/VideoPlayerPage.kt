@@ -70,6 +70,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     var manual by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var comments by remember { mutableStateOf(emptyList<DanmakuComment>()) }
+    var danmakuStatus by remember { mutableStateOf("弹幕未加载") }
     var hasSubtitles by remember { mutableStateOf(false) }
     var renderedFrame by remember(player, item.identity) { mutableStateOf(false) }
     var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
@@ -141,11 +142,30 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     LaunchedEffect(item.identity, item.data.danmaku, player, danmakuReload) {
         failure = null; player.setPlaybackSpeed(speed)
         comments = emptyList()
+        danmakuStatus = "弹幕加载中…"
+        // 先用来源自带弹幕；没有/为空/失败时，用便捷功能里配置的弹幕 API 按片名+集名自动匹配。
+        var loaded = emptyList<DanmakuComment>()
+        var origin = ""
         if (item.data.danmaku.isNotBlank()) try {
-            comments = DanmakuRepository.load(item.data.danmaku, item.data.header)
-            AppLog.record("弹幕", "弹幕加载完成", detail = "${comments.size} 条")
+            loaded = DanmakuRepository.load(item.data.danmaku, item.data.header)
+            if (loaded.isNotEmpty()) origin = "来源弹幕"
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { AppLog.record("弹幕", "弹幕加载失败", "ERROR", detail = e.javaClass.simpleName) }
+        catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = e.javaClass.simpleName) }
+        if (loaded.isEmpty()) {
+            val base = DanmakuConfigStore(context).activeBase()
+            if (base.isNotBlank()) try {
+                loaded = DanmakuRepository.loadFromService(base, item.title, item.episodeName)
+                if (loaded.isNotEmpty()) origin = "弹幕服务匹配"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { AppLog.record("弹幕", "弹幕服务匹配失败", "ERROR", detail = e.javaClass.simpleName) }
+            danmakuStatus = when {
+                loaded.isNotEmpty() -> "$origin · ${loaded.size} 条"
+                base.isBlank() -> "暂无弹幕 · 可在「便捷功能」配置弹幕 API 自动匹配"
+                else -> "弹幕服务未匹配到本集弹幕"
+            }
+        } else danmakuStatus = "$origin · ${loaded.size} 条"
+        comments = loaded
+        AppLog.record("弹幕", "弹幕加载完成", detail = danmakuStatus)
     }
     LaunchedEffect(display.showSubtitles, player) { playback.kernel.setSubtitlesEnabled(display.showSubtitles) }
     val torrentStatus by dev.yingzhou.app.push.TorrentStatusBus.status.collectAsState()
@@ -189,7 +209,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         skipLabel = "片头 ${skip.introSeconds} 秒 / 片尾 ${skip.outroSeconds} 秒",
         onOrder = { showOrder = true }, onTimer = { showTimer = true }, onSkip = { showSkip = true },
         onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
-        onReloadDanmaku = { danmakuReload++ }, onTrack = { trackType = it },
+        onReloadDanmaku = { danmakuReload++ }, danmakuStatus = danmakuStatus, onTrack = { trackType = it },
         onSubtitleStyle = { showSubtitleStyle = true }, onInformation = { showInformation = true },
         pipSupported = PictureInPictureSupport.isSupported(context),
         onPictureInPicture = {
@@ -254,11 +274,14 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             AndroidView(factory = { ctx -> DanmakuView(ctx).apply { bind(player) } },
                 update = { it.bind(player); it.submit(comments); it.configure(display, controlsVisible) },
                 onRelease = { it.unbind() }, modifier = Modifier.fillMaxSize())
-            PlayerVideoControls(player, item, fullscreen, item.episodeIndex > 0,
-                item.episodeIndex + 1 < episodes.size, hold, display,
+            val episodeUrls = episodes.map { it.url }
+            val previousIndex = PlaybackChainRules.stepPlayable(episodeUrls, item.episodeIndex, -1)
+            val nextIndex = PlaybackChainRules.stepPlayable(episodeUrls, item.episodeIndex, 1)
+            PlayerVideoControls(player, item, fullscreen, previousIndex != null,
+                nextIndex != null, hold, display,
                 onBack = { if (fullscreen) fullscreen = false else onBack() },
-                onPrevious = { if (item.episodeIndex > 0) select(item.groupIndex, item.episodeIndex - 1) },
-                onNext = { if (item.episodeIndex + 1 < episodes.size) select(item.groupIndex, item.episodeIndex + 1) },
+                onPrevious = { previousIndex?.let { select(item.groupIndex, it) } },
+                onNext = { nextIndex?.let { select(item.groupIndex, it) } },
                 onFullscreen = { fullscreen = !fullscreen }, onOptions = { showFunctions = true },
                 onAddress = { showAddress = true }, onDanmaku = { updateDisplay(display.copy(showDanmaku = !display.showDanmaku)) },
                 onEpisodes = { showEpisodes = true }, onVisibleChanged = { controlsVisible = it },

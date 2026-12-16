@@ -139,6 +139,8 @@ class CloudPanLoginMetaStore(context: Context) {
 /** 凭据格式校验（纯逻辑）。返回 null 表示格式可接受，否则为给用户看的原因。 */
 object CloudPanCredentialCheck {
     fun check(provider: CloudPanProvider, values: Map<String, String>): String? {
+        if (provider.credentialKeys.isEmpty())
+            return "该网盘暂不支持一键配置，请改用 AList 服务统一播放"
         for (key in provider.credentialKeys) {
             val value = values[key]?.trim().orEmpty()
             if (value.isEmpty() && key != "webdav_password")

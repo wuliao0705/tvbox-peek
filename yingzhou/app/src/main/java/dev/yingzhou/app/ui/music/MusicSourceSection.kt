@@ -18,6 +18,7 @@ import dev.yingzhou.app.plugin.PluginRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.yingzhou.app.ui.InlineEmptyState
 
 // 作者：无聊
 // 音乐专区音源管理：洛雪 / MusicFree 脚本粘贴、文件、链接导入；
@@ -53,9 +54,10 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (plugins.isEmpty()) {
-            Text("暂无音源脚本，粘贴脚本或从文件/链接导入。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            InlineEmptyState(
+                "暂无音源脚本", "粘贴脚本，或从文件/链接导入后才能搜歌取链。",
+                icon = dev.yingzhou.app.ui.appGlyph("code"),
+            )
         }
         plugins.forEachIndexed { index, plugin ->
             MusicPluginRow(repository, plugin, index, plugins.lastIndex,

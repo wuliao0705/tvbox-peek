@@ -133,8 +133,8 @@ internal fun TitleDetailHeader(
         ) {
             Box(
                 Modifier.width(92.dp).aspectRatio(2f / 3f)
-                    .shadow(4.dp, RoundedCornerShape(8.dp))
-                    .clip(RoundedCornerShape(8.dp))
+                    .shadow(4.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -224,12 +224,13 @@ private fun RatingBlock(rating: RatingInfo) {
 @Composable
 internal fun StarRow(stars: Double, modifier: Modifier = Modifier) {
     val filled = kotlin.math.round(stars).toInt().coerceIn(0, 5)
-    Row(modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
         repeat(5) { index ->
-            Text(
-                "★", style = MaterialTheme.typography.labelMedium,
-                color = if (index < filled) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f),
+            Icon(
+                appGlyph(if (index < filled) "favorite-filled" else "favorite"),
+                contentDescription = null, modifier = Modifier.size(14.dp),
+                tint = if (index < filled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f),
             )
         }
     }
@@ -405,7 +406,7 @@ internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
             ) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -489,18 +490,42 @@ private fun TrailerPlayerDialog(trailer: TrailerInfo, onDismiss: () -> Unit) {
             }
             val youtubeId = remember(trailer.url) { youtubeVideoId(trailer.url) }
             if (youtubeId != null) {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { ctx ->
-                        android.webkit.WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.mediaPlaybackRequiresUserGesture = false
-                            loadUrl("https://www.youtube.com/embed/$youtubeId?autoplay=1&playsinline=1")
+                var webError by remember(trailer.url) { mutableStateOf<String?>(null) }
+                var webRetry by remember(trailer.url) { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentAlignment = Alignment.Center) {
+                    androidx.compose.runtime.key(webRetry) {
+                        androidx.compose.ui.viewinterop.AndroidView(
+                            factory = { ctx ->
+                                android.webkit.WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.mediaPlaybackRequiresUserGesture = false
+                                    webViewClient = object : android.webkit.WebViewClient() {
+                                        override fun onReceivedError(
+                                            view: android.webkit.WebView?,
+                                            request: android.webkit.WebResourceRequest?,
+                                            error: android.webkit.WebResourceError?,
+                                        ) {
+                                            if (request?.isForMainFrame == true)
+                                                webError = "预告片加载失败，请检查网络后重试"
+                                        }
+                                    }
+                                    loadUrl("https://www.youtube.com/embed/$youtubeId?autoplay=1&playsinline=1")
+                                }
+                            },
+                            onRelease = { it.stopLoading(); it.destroy() },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    webError?.let { message ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { webError = null; webRetry++ }) {
+                                Text("重试", color = Color.White)
+                            }
                         }
-                    },
-                    onRelease = { it.destroy() },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                )
+                    }
+                }
             } else {
                 TrailerExoPlayer(trailer)
             }
@@ -519,7 +544,9 @@ private fun TrailerPlayerDialog(trailer: TrailerInfo, onDismiss: () -> Unit) {
 private fun TrailerExoPlayer(trailer: TrailerInfo) {
     val context = LocalContext.current
     var error by remember(trailer.url) { mutableStateOf<String?>(null) }
-    val player = remember(trailer.url) {
+    var buffering by remember(trailer.url) { mutableStateOf(true) }
+    var retry by remember(trailer.url) { mutableIntStateOf(0) }
+    val player = remember(trailer.url, retry) {
         val headers = dev.yingzhou.app.recommendation.DoubanMedia.headersFor(trailer.url)
         val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(
             context,
@@ -536,6 +563,10 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
                 addListener(object : androidx.media3.common.Player.Listener {
                     override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
                         error = "预告片播放失败：${e.errorCodeName}"
+                        buffering = false
+                    }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        buffering = state == androidx.media3.common.Player.STATE_BUFFERING
                     }
                 })
                 prepare()
@@ -558,11 +589,19 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
             },
             modifier = Modifier.fillMaxSize(),
         )
+        if (buffering && error == null)
+            androidx.compose.material3.CircularProgressIndicator(color = Color.White)
         error?.let { message ->
-            Text(
-                message, Modifier.padding(16.dp), color = Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Column(
+                Modifier.padding(16.dp).background(Color.Black.copy(alpha = .65f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { error = null; buffering = true; retry++ }) {
+                    Text("重试", color = Color.White)
+                }
+            }
         }
     }
 }
@@ -636,7 +675,7 @@ private fun CommentRow(comment: CommentInfo) {
 
 /** TMDB 相关推荐（只展示资料，不冒充站点可播条目）；站点推荐仍走播放页「推荐」页签。 */
 @Composable
-internal fun DetailRelatedSection(detail: EnrichedTitleDetail) {
+internal fun DetailRelatedSection(detail: EnrichedTitleDetail, onSearchTitle: (String) -> Unit = {}) {
     if (detail.related.isEmpty()) return
     DetailSectionTitle("相关推荐", "film")
     LazyRow(
@@ -644,10 +683,11 @@ internal fun DetailRelatedSection(detail: EnrichedTitleDetail) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(detail.related, key = { it.key }) { title ->
-            Column(Modifier.width(100.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.width(100.dp).clickable { onSearchTitle(title.title) },
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -661,12 +701,14 @@ internal fun DetailRelatedSection(detail: EnrichedTitleDetail) {
                     title.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                val meta = listOf(title.year, title.rating.takeIf { it.isNotBlank() }?.let { "★ $it" })
-                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-                if (meta.isNotBlank()) Text(
-                    meta, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (title.year.isNotBlank()) Text(
+                        title.year, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (title.rating.isNotBlank())
+                        dev.yingzhou.app.ui.YzRating(title.rating)
+                }
             }
         }
     }
@@ -674,12 +716,12 @@ internal fun DetailRelatedSection(detail: EnrichedTitleDetail) {
 
 /** 简介之后的全部资料分区（演员/剧照/预告/短评/相关推荐），播放页与独立详情页共用。 */
 @Composable
-internal fun TitleDetailSections(detail: EnrichedTitleDetail) {
+internal fun TitleDetailSections(detail: EnrichedTitleDetail, onSearchTitle: (String) -> Unit = {}) {
     DetailOverviewSection(detail.overview)
     DetailCastSection(detail.cast)
     DetailStillsSection(detail.stills)
     DetailTrailersSection(detail.trailers)
     DetailCommentsSection(detail.comments)
-    DetailRelatedSection(detail)
+    DetailRelatedSection(detail, onSearchTitle)
     Spacer(Modifier.height(24.dp))
 }

@@ -91,6 +91,8 @@ fun EmptyBlock(
     hint: String = "",
     icon: ImageVector = dev.yingzhou.app.ui.appGlyph("cloud-off"),
     modifier: Modifier = Modifier,
+    actionLabel: String = "",
+    onAction: (() -> Unit)? = null,
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -111,6 +113,52 @@ fun EmptyBlock(
                     textAlign = TextAlign.Center,
                 )
             }
+            // 空态自带下一步入口：用户不必自己猜去哪添加/导入。
+            if (actionLabel.isNotBlank() && onAction != null) {
+                Spacer(Modifier.height(16.dp))
+                FilledTonalButton(onClick = onAction) { Text(actionLabel) }
+            }
+        }
+    }
+}
+
+/**
+ * 紧凑空态：嵌在列表/分区内部时用（不占满屏）。
+ * 图标圆 + 标题/说明 + 可选行动按钮，一眼知道「这里空、点哪补」。
+ */
+@Composable
+fun InlineEmptyState(
+    title: String,
+    hint: String = "",
+    icon: ImageVector = dev.yingzhou.app.ui.appGlyph("cloud-off"),
+    modifier: Modifier = Modifier,
+    actionLabel: String = "",
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(YzRadius.card))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .65f)),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (hint.isNotBlank()) Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (actionLabel.isNotBlank() && onAction != null) {
+            FilledTonalButton(onClick = onAction) { Text(actionLabel) }
         }
     }
 }

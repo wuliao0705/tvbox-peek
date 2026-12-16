@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import dev.yingzhou.app.ui.InlineEmptyState
 
 // 作者：无聊
 // 便捷中心：各区块编辑模式 / 快捷导入识别 / 弹幕 API 多配置 / 文件管理 / 备份文件。
@@ -242,9 +243,9 @@ private fun DanmakuConfigSection(onMessage: (String) -> Unit) {
     SettingsSection("弹幕 API 配置",
         description = "多条 danmu_api 服务保存切换；粘贴分享链接可批量导入") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (configs.isEmpty()) Text("暂无弹幕服务，添加自部署 danmu_api 地址后播放页自动匹配。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (configs.isEmpty()) InlineEmptyState(
+                "暂无弹幕服务", "添加自部署 danmu_api 地址后，播放页自动匹配弹幕。",
+                icon = dev.yingzhou.app.ui.appGlyph("danmaku"))
             configs.forEach { config ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Column(Modifier.weight(1f)) {

@@ -49,7 +49,6 @@ private data class DiscoveryPositionKey(val sourceId: String, val keyword: Strin
 /** Keeps the discovery viewport while the detail screen temporarily replaces this composition. */
 private object DiscoveryScreenMemory {
     private val positions = linkedMapOf<DiscoveryPositionKey, Pair<Int, Int>>()
-    var twoColumns: Boolean = false
 
     fun position(key: DiscoveryPositionKey): Pair<Int, Int>? = positions[key]
 
@@ -116,7 +115,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         DiscoveryPositionKey(source?.id.orEmpty(), state.keyword, state.category, state.selections.toMap(), state.controlValues.filterKeys { key -> filters.inline.any { it.title == key && it.type in setOf("select", "toggle") } })
     }
     val hasResults = state.books.isNotEmpty()
-    var twoColumns by rememberSaveable { mutableStateOf(DiscoveryScreenMemory.twoColumns) }
+    var twoColumns by rememberSaveable { mutableStateOf(uiPrefs.discoveryTwoColumns) }
     val gridAllowed = discoveryCanGrid(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
     val displayGrid = twoColumns && gridAllowed
     val list = key(positionKey, hasResults) {
@@ -134,7 +133,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             }
         }
     }
-    SideEffect { DiscoveryScreenMemory.twoColumns = twoColumns }
+    SideEffect { if (uiPrefs.discoveryTwoColumns != twoColumns) uiPrefs.discoveryTwoColumns = twoColumns }
     if ((!actionsOnly || state.keyword.isNotEmpty()) && state.canAppendDiscovery() && !state.refreshing) LaunchedEffect(list, source?.id, state.category, state.keyword, state.page) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == "footer" } }.first { it }; vm.more()
     }

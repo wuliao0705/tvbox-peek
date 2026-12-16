@@ -26,6 +26,15 @@ object PlaybackBehaviorRules {
         }
     }
 
+    /** 顺序播放跳过无地址集，避免自动换集撞上空 token 反复失败。 */
+    fun nextPlayableIndex(order: PlaybackOrder, current: Int, urls: List<String>): Int? =
+        when (order) {
+            PlaybackOrder.PAUSE_AT_END -> null
+            PlaybackOrder.REPEAT_ONE -> current.takeIf { it in urls.indices }
+            PlaybackOrder.SEQUENTIAL ->
+                dev.yingzhou.app.player.PlaybackChainRules.stepPlayable(urls, current, 1)
+        }
+
     /** Reject the entire skip configuration if it would remove > half or leave < 10 seconds.
      * Unknown/live/very short timelines are never skipped. The caller applies intro once
      * per accepted identity, so manually seeking back does not trap the user in a loop.

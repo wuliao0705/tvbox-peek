@@ -49,7 +49,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
     val meta = HomeRules.siteCapsuleMeta(site, group)
     val shape = RoundedCornerShape(24.dp)
     Row(
-        modifier.heightIn(min = 44.dp).clip(shape)
+        modifier.heightIn(min = 48.dp).clip(shape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
             .border(.5.dp, c.outlineVariant.copy(alpha = .6f), shape)
             .clickable(onClick = onClick)
@@ -81,7 +81,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
 fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.size(44.dp).clip(CircleShape)
+        modifier.size(48.dp).clip(CircleShape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
             .border(.5.dp, c.outlineVariant.copy(alpha = .6f), CircleShape)
             .clickable(onClick = onClick)
@@ -145,8 +145,8 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (score != null) Text("★ ${HomeRules.formatScore(score)}",
-                            color = c.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        if (score != null) dev.yingzhou.app.ui.YzRating(
+                            HomeRules.formatScore(score), tint = c.onBackground)
                         if (meta.isNotEmpty()) Text(meta.joinToString("  /  "),
                             color = c.onSurfaceVariant, fontSize = 12.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -219,7 +219,7 @@ fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() 
 @Composable
 private fun HomeRailCard(vod: Vod, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)
     Column(Modifier.width(112.dp).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).background(c.surfaceVariant)) {

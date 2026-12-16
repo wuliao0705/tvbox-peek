@@ -188,7 +188,8 @@ private fun HistoryRow(
         }
         if (e.positionMs > 0) MediaAction(dev.yingzhou.app.ui.appGlyph("play-circle"), "续播 ${e.vodName}",
             tint = MaterialTheme.colorScheme.primary) { onResumePlay(e.sourceId, e.vodId) }
-        MediaAction(dev.yingzhou.app.ui.appGlyph("close"), "移除 ${e.vodName}") { onRemove(e.sourceId, e.vodId) }
+        // 移除收进菜单：旧版 ✕ 与续播并排，误触即删记录。
+        HistoryActions(e, onResumePlay, onRemove, overlay = false)
     }
 }
 
@@ -230,15 +231,19 @@ private fun HistoryActions(
     onResumePlay: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
     modifier: Modifier = Modifier,
+    overlay: Boolean = true,
 ) {
     var expanded by remember(e.sourceId, e.vodId) { mutableStateOf(false) }
-    Box(modifier.background(Color.Black.copy(alpha = .58f), RoundedCornerShape(10.dp))) {
+    Box(if (overlay) modifier.background(Color.Black.copy(alpha = .58f), RoundedCornerShape(10.dp))
+        else modifier) {
         MediaAction(dev.yingzhou.app.ui.appGlyph("more"), "更多操作：${e.vodName}",
-            tint = Color.White) { expanded = true }
+            tint = if (overlay) Color.White else MaterialTheme.colorScheme.onSurfaceVariant) { expanded = true }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (e.positionMs > 0) DropdownMenuItem(text = { Text("续播") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("play"), null, Modifier.size(20.dp)) },
                 onClick = { expanded = false; onResumePlay(e.sourceId, e.vodId) })
             DropdownMenuItem(text = { Text("移除历史") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("delete"), null, Modifier.size(20.dp)) },
                 onClick = { expanded = false; onRemove(e.sourceId, e.vodId) })
         }
     }

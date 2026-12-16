@@ -56,6 +56,19 @@ class ThemeDraftTest {
         assertEquals(1.1f, manifest.home.fontScale, 0.001f)
     }
 
+    @Test fun versionToneBorderSurviveRoundTrip() {
+        val draft = ThemeDraft(version = "2.3.4", tone = "ice", borderWidthDp = 0.8f)
+        val manifest = ThemeManifest.parse(draft.toJson().toByteArray())
+        assertEquals("2.3.4", manifest.version)
+        assertEquals("ice", manifest.home.tone)
+        assertEquals(0.8f, manifest.home.borderWidthDp, 0.001f)
+        val back = ThemeDraft.fromManifest(manifest)
+        assertEquals("2.3.4", back.version)
+        assertEquals("ice", back.tone)
+        assertEquals(0.8f, back.borderWidthDp, 0.001f)
+        assertNull(back.validate())
+    }
+
     @Test fun lowContrastWarns() {
         val draft = ThemeDraft(light = ThemeDraft.DEFAULT_LIGHT +
             ("background" to "#FFFFFF") + ("onBackground" to "#EEEEEE"))

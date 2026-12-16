@@ -170,7 +170,7 @@ class TitleDetailRepository internal constructor(
             title = data.text("title").ifBlank { data.text("name") },
             originalTitle = data.text("original_title").ifBlank { data.text("original_name") },
             year = data.text("release_date").ifBlank { data.text("first_air_date") }.take(4),
-            poster = image(data.text("poster_path"), "w500"),
+            poster = image(data.text("poster_path"), "w780"),
             backdrop = image(data.text("backdrop_path"), "w1280"),
             overview = data.text("overview"),
             genres = data.rows("genres").map { it.text("name") }.filter { it.isNotBlank() },
@@ -197,9 +197,9 @@ class TitleDetailRepository internal constructor(
                     key = "tmdb:$media:${row.number("id")}", provider = "tmdb",
                     providerId = row.text("id"), title = title,
                     year = row.text("release_date").ifBlank { row.text("first_air_date") }.take(4),
-                    poster = image(row.text("poster_path"), "w342"),
+                    poster = image(row.text("poster_path"), "w500"),
                     rating = row.get("vote_average")?.let { runCatching { it.asDouble }.getOrNull() }
-                        ?.takeIf { it > 0 }?.let { "%.1f".format(it) }.orEmpty(),
+                        ?.let { dev.yingzhou.app.data.DisplayFormat.rating(it) }.orEmpty(),
                     tmdbId = row.number("id"), mediaType = media,
                 )
             },

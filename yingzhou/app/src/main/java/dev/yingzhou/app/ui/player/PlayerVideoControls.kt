@@ -61,6 +61,8 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     var clock by remember { mutableStateOf("") }
     var battery by remember { mutableStateOf("") }
     var seekable by remember(player) { mutableStateOf(false) }
+    var seekHint by remember { mutableStateOf("") }
+    var seekHintTick by remember { mutableIntStateOf(0) }
     var seek by remember(player, item?.identity, seekable, visible, locked) { mutableStateOf<Float?>(null) }
     val sliderInteraction = remember(player) { MutableInteractionSource() }
     val dragging by sliderInteraction.collectIsDraggedAsState()
@@ -93,6 +95,9 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         }
     }
     LaunchedEffect(visible, locked) { onVisibleChanged(visible && !locked) }
+    LaunchedEffect(seekHintTick) {
+        if (seekHintTick > 0) { delay(700); seekHint = "" }
+    }
     DisposableEffect(player) { onDispose { runCatching { boost.end() } } }
     fun action(block: () -> Unit) { interaction++; block() }
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -101,10 +106,33 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         val compactFeedback = available < (if (fullscreen) 224.dp else 174.dp)
         Box(Modifier.fillMaxSize().pointerInput(player, locked) {
             detectTapGestures(onTap = { visible = !visible },
-                onDoubleTap = { if (!locked) { if (player.playWhenReady) player.pause() else player.play(); visible = true; interaction++ } },
+                onDoubleTap = { offset ->
+                    if (!locked) {
+                        val third = size.width / 3f
+                        when {
+                            offset.x < third && player.canSeekInItem() -> {
+                                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                                seekHint = "快退 10 秒"; seekHintTick++
+                            }
+                            offset.x > third * 2 && player.canSeekInItem() -> {
+                                val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(end))
+                                seekHint = "快进 10 秒"; seekHintTick++
+                            }
+                            else -> {
+                                if (player.playWhenReady) player.pause() else player.play()
+                                visible = true
+                            }
+                        }
+                        interaction++
+                    }
+                },
                 onLongPress = { if (!locked) { boost.begin(hold); boosting = true; visible = false } },
                 onPress = { try { tryAwaitRelease() } finally { try { boost.end() } finally { boosting = false } } })
         })
+        if (seekHint.isNotBlank()) Text(seekHint, color = Color.White, fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.Center)
+                .background(Color.Black.copy(alpha = .6f), MaterialTheme.shapes.small).padding(horizontal = 12.dp, vertical = 8.dp))
         if (boosting) Text("${PlaybackSpeedRules.label(hold)} 加速中", color = Color.White, fontSize = 12.sp,
             modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(8.dp).background(Color.Black.copy(alpha = .6f), MaterialTheme.shapes.small).padding(8.dp))
@@ -128,12 +156,13 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         if (compactFeedback && feedback != null) Text(feedback, color = Color.White, fontSize = 11.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         else if (info.isNotEmpty()) Text(info.joinToString("  "), color = Color.White.copy(alpha = .8f),
-                            fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    // 顶部键按常用排：弹幕（竖屏也常驻，不再只在全屏出现）→ 播放地址 → 播放功能。
+                    TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                        if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) })
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("link"), "播放地址信息", { action(onAddress) },
                         iconSize = 25.dp, angle = -45f)
-                    if (fullscreen) TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                        if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) })
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) })
                 }
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center,
@@ -158,7 +187,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     val preview = seek?.let { seekPosition(it, duration) } ?: position
                     val elapsed = videoTime(preview)
                     val total = videoTime(duration)
-                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 12.sp, maxLines = 1)
                     if (display.showProgress) {
                         PlaybackSeekBar(
                             fraction = seek ?: progressFraction(position, duration),
@@ -176,7 +205,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
                         )
                     } else Spacer(Modifier.weight(1f))
-                    if (display.showTime) Text(total, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                    if (display.showTime) Text(total, color = Color.White, fontSize = 12.sp, maxLines = 1)
                     if (!fullscreen) TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, iconSize = 26.dp)
                 }
                 if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -185,11 +214,12 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         Text(item?.vod?.vodRemarks.orEmpty(), color = Color.White.copy(alpha = .7f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Row(Modifier.widthIn(max = 336.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // 全屏底排按常用排：选集/倍速/比例在前，低频的定时/锁定靠后。
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) })
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) })
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) })
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) })
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) })
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ })
                     }
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) }, iconSize = 26.dp)
@@ -266,7 +296,7 @@ private fun PlaybackFeedback(text: String, loading: Boolean, modifier: Modifier 
             CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-private fun videoTime(ms: Long): String = "%02d:%02d".format(java.util.Locale.ROOT, ms.coerceAtLeast(0) / 60000, ms.coerceAtLeast(0) / 1000 % 60)
+private fun videoTime(ms: Long): String = PlaybackChainRules.clock(ms)

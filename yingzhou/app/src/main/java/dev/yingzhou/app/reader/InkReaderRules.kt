@@ -27,8 +27,11 @@ internal object InkReaderRules {
     }
 
     // No reliable word counts for unloaded chapters. Give each chapter in this volume equal weight.
-    fun bookProgress(index: Int, count: Int, fraction: Float): Float = if (count < 1) fraction.coerceIn(0f, 1f)
-        else (index.coerceIn(0, count - 1) + fraction.coerceIn(0f, 1f)) / count
+    fun bookProgress(index: Int, count: Int, fraction: Float): Float {
+        val safe = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+        return if (count < 1) safe
+        else (index.coerceIn(0, count - 1) + safe) / count
+    }
 
     private val number = Regex("""^(第\s*[零〇一二两三四五六七八九十百千万廿0-9０-９]+\s*[章节回话卷篇集部])(?:[ \t　:：·-]*)(.*)$""")
     fun chapter(title: String): Pair<String, String> {

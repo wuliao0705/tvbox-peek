@@ -70,19 +70,28 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         navigationIcon = { if (managing) IconButton(onClick = { managing = false; selected = emptySet() }) {
             Icon(dev.yingzhou.app.ui.appGlyph("close"), "退出管理")
         } }, actions = {
-            // 搜索进独立搜索界面（无底栏），与下方「搜索书架」筛选框是两回事。
+            // 顶栏只留全局搜索 + 更多：同步/布局/排序/分组收进菜单，避免四钮挤占且与菜单重复。
             IconButton(onClick = onSearch) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索书籍") }
-            IconButton(onClick = { sync = true }) { Icon(dev.yingzhou.app.ui.appGlyph("cloud-sync"), "阅读备份与恢复") }
-            IconButton(onClick = { grid = !grid }) { Icon(if (grid) dev.yingzhou.app.ui.appGlyph("list") else dev.yingzhou.app.ui.appGlyph("grid"), if (grid) "切换列表" else "切换封面网格") }
             IconButton(onClick = { menu = true }) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "书架更多") }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(text = { Text(if (grid) "切换列表" else "切换封面网格") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph(if (grid) "list" else "grid"), null)
+                }, onClick = { grid = !grid; menu = false })
+                DropdownMenuItem(text = { Text("排序：${listOf("最近阅读", "加入时间", "书名")[sort]}") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph("sort"), null)
+                }, onClick = { sort = (sort + 1) % 3; menu = false })
+                DropdownMenuItem(text = { Text(if (managing) "完成管理" else "书架管理") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null)
+                }, onClick = { managing = !managing; selected = emptySet(); menu = false })
+                DropdownMenuItem(text = { Text("分组管理") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph("folder"), null)
+                }, onClick = { groups = true; menu = false })
                 DropdownMenuItem(text = { Text("阅读备份与恢复") }, leadingIcon = {
                     Icon(dev.yingzhou.app.ui.appGlyph("cloud-sync"), null)
                 }, onClick = { sync = true; menu = false })
-                DropdownMenuItem(text = { Text(if (managing) "完成管理" else "书架管理") }, onClick = { managing = !managing; selected = emptySet(); menu = false })
-                DropdownMenuItem(text = { Text("排序：${listOf("最近阅读", "加入时间", "书名")[sort]}") }, onClick = { sort = (sort + 1) % 3; menu = false })
-                DropdownMenuItem(text = { Text("分组管理") }, onClick = { groups = true; menu = false })
-                DropdownMenuItem(text = { Text("去发现找书") }, onClick = { menu = false; onDiscover() })
+                DropdownMenuItem(text = { Text("去发现找书") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph("compass"), null)
+                }, onClick = { menu = false; onDiscover() })
             }
         }) }, bottomBar = {
         if (managing) Surface(tonalElevation = 2.dp) { Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -93,7 +102,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         } }
     }) { padding -> Column(Modifier.fillMaxSize().padding(padding)) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, shape = RoundedCornerShape(12.dp),
-            placeholder = { Text("搜索书架") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, trailingIcon = {
+            placeholder = { Text("筛选书架中的书") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null) }, trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
             })
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

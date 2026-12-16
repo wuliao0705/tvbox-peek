@@ -51,7 +51,7 @@ object FollowRules {
 
     /** 周历分组：星期(1..7) -> 当天更新的追剧；未知星期归 0。 */
     fun byWeekday(items: List<FollowItem>): Map<Int, List<FollowItem>> =
-        items.groupBy { it.updateWeekday.coerceIn(0, 7) }
+        items.groupBy { if (it.updateWeekday in 1..7) it.updateWeekday else 0 }
             .toSortedMap(compareBy { if (it == 0) 8 else it })
 
     /** 排序：有新集在前，其次未完结，再按添加倒序。 */
@@ -63,10 +63,13 @@ object FollowRules {
         )
 
     /** 提醒文案。 */
-    fun notifyText(item: FollowItem): String = when {
-        item.finished && item.hasNew -> "《${item.title}》已完结，更新到第 ${item.latestEpisode} 集"
-        item.newCount > 1 -> "《${item.title}》更新了 ${item.newCount} 集，最新第 ${item.latestEpisode} 集"
-        item.hasNew -> "《${item.title}》更新到第 ${item.latestEpisode} 集"
-        else -> ""
+    fun notifyText(item: FollowItem): String {
+        val title = item.title.ifBlank { "追更作品" }
+        return when {
+            item.finished && item.hasNew -> "《${title}》已完结，更新到第 ${item.latestEpisode} 集"
+            item.newCount > 1 -> "《${title}》更新了 ${item.newCount} 集，最新第 ${item.latestEpisode} 集"
+            item.hasNew -> "《${title}》更新到第 ${item.latestEpisode} 集"
+            else -> ""
+        }
     }
 }

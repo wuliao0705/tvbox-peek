@@ -58,6 +58,7 @@ fun DetailScreen(
     vodId: String,
     onBack: () -> Unit,
     onPlay: (vodId: String, groupIndex: Int, episodeIndex: Int) -> Unit,
+    onSearchTitle: (String) -> Unit = {},
     vm: DetailViewModel = viewModel(),
     searchTarget: dev.yingzhou.app.ui.player.SourceSearchResult? = null,
 ) {
@@ -67,6 +68,8 @@ fun DetailScreen(
     val selectedEpisode by vm.selectedEpisode.collectAsState()
     val isFavorite by vm.isFavorite.collectAsState()
     val enriched by vm.detail.collectAsState()
+    val resume by vm.resume.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(vodId, searchTarget?.key) { vm.load(vodId, searchTarget = searchTarget) }
 
@@ -86,34 +89,73 @@ fun DetailScreen(
                             ) {
                                 HeaderButton("arrow", "返回", onBack)
                                 Spacer(Modifier.weight(1f))
-                                HeaderButton(
-                                    if (isFavorite) "heart-filled" else "heart",
-                                    if (isFavorite) "取消收藏" else "收藏",
-                                    vm::toggleFavorite,
-                                )
+                                // 顶部只留返回 + 搜同名（换源找片）；收藏/分享在播放行，不重复堆。
+                                HeaderButton("search", "搜同名影片", { onSearchTitle(vod.vodName) })
                             }
                         }
                     }
                     item(key = "play") {
                         val episodes = groups.getOrNull(selected)?.episodes.orEmpty()
-                        val resumeIndex = selectedEpisode.coerceIn(0, (episodes.size - 1).coerceAtLeast(0))
-                        val resumeEp = episodes.getOrNull(resumeIndex)
-                        Button(
-                            onClick = { onPlay(vodId, selected, resumeIndex) },
-                            enabled = resumeEp != null,
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(10.dp),
+                        val resumeIndex = resume?.episodeIndex
+                            ?: dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(
+                                episodes.map { it.url }, selectedEpisode)
+                        val resumeEp = resumeIndex?.let { episodes.getOrNull(it) }
+                        // 主动作播放 + 次动作收藏并排带标签：收藏不再只藏在头图小图标里。
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(appGlyph("play"), contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(when {
-                                resumeEp == null -> "无播放地址"
-                                resumeIndex > 0 -> "继续播放 · ${resumeEp.name}"
-                                episodes.size > 1 -> "立即播放 · ${resumeEp.name}"
-                                else -> "立即播放"
-                            })
+                            Button(
+                                onClick = { resumeIndex?.let { onPlay(vodId, selected, it) } },
+                                enabled = resumeEp != null,
+                                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(appGlyph("play"), contentDescription = null,
+                                    modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(when {
+                                    resumeEp == null -> "无播放地址"
+                                    resume?.continuing == true ->
+                                        "继续播放 · ${resumeEp.name} ${dev.yingzhou.app.player.PlaybackChainRules.clock(resume?.positionMs ?: 0L)}"
+                                    resume?.finishedAdvance == true -> "播放下一集 · ${resumeEp.name}"
+                                    episodes.size > 1 -> "立即播放 · ${resumeEp.name}"
+                                    else -> "立即播放"
+                                }, maxLines = 1)
+                            }
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = vm::toggleFavorite,
+                                modifier = Modifier.heightIn(min = 52.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                            ) {
+                                Icon(appGlyph(if (isFavorite) "heart-filled" else "heart"),
+                                    contentDescription = null, modifier = Modifier.size(20.dp),
+                                    tint = if (isFavorite) MaterialTheme.colorScheme.primary
+                                           else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isFavorite) "已收藏" else "收藏")
+                            }
+                            androidx.compose.material3.FilledTonalIconButton(
+                                onClick = {
+                                    val text = listOf(vod.vodName, vod.vodRemarks, vod.typeName)
+                                        .filter { it.isNotBlank() }.joinToString(" · ")
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                        .setType("text/plain")
+                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, vod.vodName)
+                                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent.createChooser(send, "分享影片"))
+                                    }
+                                },
+                                modifier = Modifier.size(52.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(appGlyph("share"), contentDescription = "分享影片",
+                                    modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                     if (groups.isNotEmpty()) {
@@ -131,14 +173,15 @@ fun DetailScreen(
                                     val active = index == selected
                                     Box(
                                         Modifier.heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .clip(RoundedCornerShape(999.dp))
                                             .background(if (active) MaterialTheme.colorScheme.onSurface
                                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
                                             .selectable(active, role = Role.RadioButton) { vm.selectGroup(index) }
                                             .padding(horizontal = 14.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(group.name, style = MaterialTheme.typography.labelLarge,
+                                        Text("${group.name} · ${group.episodes.size}集",
+                                            style = MaterialTheme.typography.labelLarge,
                                             fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold
                                                 else androidx.compose.ui.text.font.FontWeight.Medium,
                                             color = if (active) MaterialTheme.colorScheme.surface
@@ -150,25 +193,41 @@ fun DetailScreen(
                         item(key = "episodes") {
                             val episodes = groups.getOrNull(selected)?.episodes ?: emptyList()
                             DetailSectionTitle("选集 · 共 ${episodes.size} 集", "list")
-                            Box(Modifier.padding(horizontal = 16.dp)) {
-                                EpisodeGrid(
-                                    episodes = episodes,
-                                    selectedIndex = selectedEpisode,
-                                    onPick = { epIndex -> onPlay(vodId, selected, epIndex) },
-                                )
-                            }
+                            EpisodeWindow(
+                                episodes = episodes,
+                                selectedIndex = selectedEpisode,
+                                groupKey = selected,
+                                onPick = { epIndex -> onPlay(vodId, selected, epIndex) },
+                            )
                         }
                     } else {
                         item(key = "no-play") {
-                            Text(
-                                "该条目不包含可播放地址（vod_play_url 为空）",
-                                Modifier.padding(16.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                dev.yingzhou.app.ui.InlineEmptyState(
+                                    "该条目没有可播放地址",
+                                    "数据源未返回播放线路（vod_play_url 为空），可重试或换一条线路/站源。",
+                                    icon = appGlyph("cloud-off"),
+                                    actionLabel = "重新加载",
+                                    onAction = { vm.load(vodId, true, searchTarget) },
+                                )
+                            }
+                        }
+                    }
+                    if (groups.isNotEmpty()) {
+                        item(key = "address") {
+                            // 所选线路/选集地址直接显示可复制，不隐藏（用户定）。
+                            val ep = groups.getOrNull(selected)?.episodes
+                                ?.getOrNull(selectedEpisode)
+                            dev.yingzhou.app.ui.player.AddressInfoBlock(
+                                title = "播放地址信息",
+                                lineName = groups.getOrNull(selected)?.name.orEmpty(),
+                                episodeName = ep?.name.orEmpty(),
+                                actualUrl = ep?.url.orEmpty(),
+                                actualLabel = "选集地址（原始）",
                             )
                         }
                     }
-                    item(key = "sections") { TitleDetailSections(detail) }
+                    item(key = "sections") { TitleDetailSections(detail, onSearchTitle) }
                 }
             }
         }
@@ -187,7 +246,7 @@ fun DetailScreen(
 private fun HeaderButton(glyph: String, description: String, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(40.dp).clip(CircleShape)
+        modifier = Modifier.size(48.dp).clip(CircleShape)
             .background(Color.Black.copy(alpha = .32f)),
     ) {
         Icon(appGlyph(glyph), contentDescription = description, tint = Color.White)
@@ -201,7 +260,8 @@ private fun EpisodeGrid(
     onPick: (Int) -> Unit,
 ) {
     if (episodes.isEmpty()) {
-        Text("没有剧集", style = MaterialTheme.typography.bodySmall)
+        dev.yingzhou.app.ui.InlineEmptyState(
+            "这条线路没有剧集", "换一条播放线路试试。", icon = appGlyph("list"))
         return
     }
     LazyVerticalGridCompat(
@@ -236,14 +296,14 @@ private fun EpisodeGrid(
     }
 }
 
-/** 简单的三列网格（用 Row 拼，避免嵌套滚动冲突）。 */
+/** 简单的四列网格（用 Row 拼，避免嵌套滚动冲突；大字号退三列）。 */
 @Composable
 private fun LazyVerticalGridCompat(
     count: Int,
     contentPadding: PaddingValues,
     cell: @Composable (Int) -> Unit,
 ) {
-    val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f) 2 else 3
+    val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f) 3 else 4
     Column(Modifier.fillMaxWidth().padding(contentPadding)) {
         var i = 0
         while (i < count) {
@@ -258,6 +318,67 @@ private fun LazyVerticalGridCompat(
                 }
             }
             i += columns
+        }
+    }
+}
+
+/**
+ * 长剧选集分段：超过 60 集时按 60 集一段只渲染当前段（默认含续播集的那段），
+ * 段签可点切换；短剧直接全量网格。避免上千集全量拼 Row 卡顿。
+ */
+@Composable
+private fun EpisodeWindow(
+    episodes: List<dev.yingzhou.app.data.Episode>,
+    selectedIndex: Int,
+    groupKey: Int,
+    onPick: (Int) -> Unit,
+) {
+    val pageSize = 60
+    if (episodes.size <= pageSize) {
+        Box(Modifier.padding(horizontal = 16.dp)) {
+            EpisodeGrid(episodes, selectedIndex, onPick)
+        }
+        return
+    }
+    var page by androidx.compose.runtime.remember(groupKey, episodes.size) {
+        androidx.compose.runtime.mutableIntStateOf(
+            (selectedIndex.coerceIn(0, episodes.lastIndex)) / pageSize)
+    }
+    val pages = (episodes.size + pageSize - 1) / pageSize
+    val safePage = page.coerceIn(0, pages - 1)
+    Column {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(List(pages) { it }) { index, _ ->
+                val start = index * pageSize + 1
+                val end = minOf(episodes.size, (index + 1) * pageSize)
+                val active = index == safePage
+                Box(
+                    Modifier.heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (active) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
+                        .selectable(active, role = Role.RadioButton) { page = index }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("$start–$end", style = MaterialTheme.typography.labelMedium,
+                        color = if (active) MaterialTheme.colorScheme.surface
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.padding(horizontal = 16.dp)) {
+            val from = safePage * pageSize
+            val slice = episodes.subList(from, minOf(episodes.size, from + pageSize))
+            EpisodeGrid(
+                episodes = slice,
+                selectedIndex = selectedIndex - from,
+                onPick = { onPick(from + it) },
+            )
         }
     }
 }

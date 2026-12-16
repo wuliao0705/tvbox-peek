@@ -474,7 +474,7 @@ class PlaybackService : MediaSessionService() {
 
     /** A resolved next episode may land after a user seek; position is rechecked at commit. */
     private fun canCommitNext(item: PlaybackItem, index: Int): Boolean {
-        if (!eligibleFor(item) || index != item.episodeIndex + 1) return false
+        if (!eligibleFor(item) || index <= item.episodeIndex) return false
         val duration = kernel.durationMs
         val atOutro = duration > 0L && PlaybackBehaviorRules.outroReached(kernel.positionMs, duration, skipFor(item))
         return atOutro || kernel.exoPlayer().playbackState == Player.STATE_ENDED
@@ -492,7 +492,8 @@ class PlaybackService : MediaSessionService() {
             (retry || kernel.exoPlayer().playWhenReady)
         if (!eligible() || nextJob != null || retry != (failedNext === item)) return
         val group = item.groups.getOrNull(item.groupIndex)
-        val index = PlaybackBehaviorRules.nextIndex(order, item.episodeIndex, group?.episodes?.size ?: 0)
+        val index = PlaybackBehaviorRules.nextPlayableIndex(
+            order, item.episodeIndex, group?.episodes?.map { it.url }.orEmpty())
         if (group == null || index == null) { kernel.pause(); return }
         val episode = group.episodes[index]
         val traceId = dev.yingzhou.app.diagnostics.SessionDiagnostics.request()

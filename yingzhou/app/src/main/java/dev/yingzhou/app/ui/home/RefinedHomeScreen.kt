@@ -115,11 +115,13 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val columns = if (d.active && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 &&
         layout.cardStyle !in setOf("list", "landscape")) d.n("wideColumns").roundToInt() else layout.effectiveColumns
     LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
-        modifier = Modifier.fillMaxSize().then(if (preview) Modifier else Modifier.statusBarsPadding()),
+        // safeDrawing 顶 inset = 状态栏 + 挖孔取大者，只用 statusBarsPadding 时挖孔机型顶部仍被遮。
+        modifier = Modifier.fillMaxSize().then(if (preview) Modifier else
+            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))),
         contentPadding = PaddingValues(start = d.n("pageInsetDp").dp, end = d.n("pageInsetDp").dp, bottom = 22.dp + LocalBottomBarClearance.current),
         horizontalArrangement = Arrangement.spacedBy(d.n("columnGapDp").dp), verticalArrangement = Arrangement.spacedBy(d.n("rowGapDp").dp)) {
-        // 映舟新骨架：站点胶囊 + 搜索圆钮浮于 Hero 之上；无 Hero 时独立成行。
-        if (!heroShown) item(key = "site-capsule-row", span = { GridItemSpan(maxLineSpan) }) {
+        // 站点胶囊 + 搜索圆钮独立成行位于 Hero 之上，不再浮压海报顶部（用户：顶部遮挡）。
+        item(key = "site-capsule-row", span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 HomeSiteCapsule(source, group, onClick = { showSites = true })
                 Spacer(Modifier.weight(1f))
@@ -128,20 +130,21 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         }
         if (heroShown)
             item(key = "persistent-hero", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Box(Modifier.fillMaxWidth()) {
                     if (banners.isNotEmpty()) {
                         if (layout.heroStyle == "cinema") HomeCinemaHero(banners, layout, onOpenDetail)
                         else HomePosterCarousel(banners, onOpenDetail, layout)
                     } else Box(Modifier.fillMaxWidth().height(160.dp), Alignment.Center) { CircularProgressIndicator() }
-                    Row(Modifier.fillMaxWidth().align(Alignment.TopStart)
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        HomeSiteCapsule(source, group, onClick = { showSites = true })
-                        Spacer(Modifier.weight(1f))
-                        HomeSearchCircle(onClick = onOpenSearch)
-                    }
                 }
             }
+        if (blockShown("toolbar")) item(key = "site-and-scroll-tools", span = { GridItemSpan(maxLineSpan) }) {
+            HomeSourceToolbar(source, group, content.size,
+                filterVisible = filtersVisible, hasFilters = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty(),
+                onToggleFilter = { filtersVisible = !filtersVisible }, onSite = { showSites = true },
+                onInterface = { showInterfaces = true }, onSearch = onOpenSearch, onPush = onOpenPush,
+                onHistory = onOpenHistory, onFavorites = onOpenFavorites, onRefresh = { if (!preview) vm.refreshCurrent() }, onLive = onOpenLive,
+                showSource = false)
+        }
         if (blockShown("categories")) item(key = "primary-categories", span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(d.n("tagGapDp").dp), contentPadding = PaddingValues(vertical = d.n("tagShadowDp").dp/2)) {
                 item { HomeCategoryPill("精选", mode == HomeViewModel.Mode.HOME, { if (!preview) vm.backToHome() }) }
@@ -158,14 +161,6 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     HomeThemeFilters(filters, chosen, { k, v -> if (!preview) vm.setFilter(k, v) }, { if (!preview) vm.clearFilters() }, layout.filterStyle)
                 }
             }
-        if (blockShown("toolbar")) item(key = "site-and-scroll-tools", span = { GridItemSpan(maxLineSpan) }) {
-            HomeSourceToolbar(source, group, content.size,
-                filterVisible = filtersVisible, hasFilters = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty(),
-                onToggleFilter = { filtersVisible = !filtersVisible }, onSite = { showSites = true },
-                onInterface = { showInterfaces = true }, onSearch = onOpenSearch, onPush = onOpenPush,
-                onHistory = onOpenHistory, onFavorites = onOpenFavorites, onRefresh = { if (!preview) vm.refreshCurrent() }, onLive = onOpenLive,
-                showSource = false)
-        }
         // 板块横滑（仅首页模式）：按站点分类真实拉取，预览时用列表派生分组。
         val rawRails = if (mode == HomeViewModel.Mode.HOME) {
             sections.ifEmpty { if (preview) HomeRules.deriveSections(content) else emptyList() }
@@ -217,10 +212,11 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
 }
 
 internal fun previewItemIndex(target: String, hasHero: Boolean, hasFilters: Boolean): Int {
-    val tags = if (hasHero) 1 else 0
-    val source = tags + if (hasFilters) 2 else 1
+    // 顺序：胶囊行(0) → Hero(有则1) → 快捷入口 → 分类 → 筛选 → 内容。
+    val source = if (hasHero) 2 else 1
+    val tags = source + 1
     return when (target) {
-        "cards" -> source + 1
+        "cards" -> tags + if (hasFilters) 2 else 1
         "tags" -> tags
         "filters" -> tags + 1
         "source" -> source

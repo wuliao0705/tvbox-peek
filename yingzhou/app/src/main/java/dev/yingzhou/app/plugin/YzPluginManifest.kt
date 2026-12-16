@@ -46,15 +46,22 @@ object YzPluginManifestRules {
         if (!VERSION_RE.matches(m.version)) errors += "version 须为 x.y.z"
         if (m.author.isBlank()) errors += "author 不能为空"
         val type = m.type ?: run { errors += "type 未知"; null }
-        if (m.entry.isBlank() || '/' in m.entry || '\\' in m.entry) errors += "entry 须为单文件名"
+        if (m.entry.isBlank() || '/' in m.entry || '\\' in m.entry ||
+            m.entry == "." || m.entry == ".." || m.entry.startsWith("."))
+            errors += "entry 须为单文件名"
+        if (m.name.length > 40) errors += "name 太长（最多 40 字）"
+        if (m.minAppVersion.isNotBlank() && !VERSION_RE.matches(m.minAppVersion))
+            errors += "minAppVersion 须为 x.y.z"
         if (m.minAppVersion.isNotBlank() && compareVersion(appVersion, m.minAppVersion) < 0)
             errors += "需要映舟 ${m.minAppVersion} 以上"
         if (type != null) {
             val missing = requiredCapabilities(type) - m.capabilities
             if (missing.isNotEmpty()) errors += "缺最低能力: ${missing.joinToString()}"
         }
-        if (m.updateUrl.isNotBlank() && !m.updateUrl.startsWith("https://"))
-            errors += "update.url 必须 https"
+        if (m.updateUrl.isNotBlank() &&
+            (!m.updateUrl.startsWith("https://") || m.updateUrl.length <= 8 ||
+                m.updateUrl.any { it.isWhitespace() }))
+            errors += "update.url 必须为有效 https 地址"
         if (m.secretKeys.any { it !in m.settingKeys }) errors += "secret 必须是已声明的 setting"
         return errors
     }
@@ -64,8 +71,11 @@ object YzPluginManifestRules {
         raw.trim().lowercase().takeIf { GROUP_RE.matches(it) }.orEmpty()
 
     fun compareVersion(a: String, b: String): Int {
-        val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
-        val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+        fun parts(v: String) = v.split('.').map {
+            it.takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0
+        }
+        val pa = parts(a)
+        val pb = parts(b)
         for (i in 0 until maxOf(pa.size, pb.size)) {
             val d = (pa.getOrElse(i) { 0 }).compareTo(pb.getOrElse(i) { 0 })
             if (d != 0) return d

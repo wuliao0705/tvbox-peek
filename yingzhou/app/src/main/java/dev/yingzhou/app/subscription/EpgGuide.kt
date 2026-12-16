@@ -28,6 +28,32 @@ class EpgGuide private constructor(
         return id?.let { byChannel[it] }.orEmpty()
     }
 
+    /**
+     * 按节目名搜节目单（直播专区「搜节目」）：只返回未结束的节目，
+     * 正在播的排前面、其余按开始时间；结果带频道显示名供对齐频道卡。
+     */
+    fun searchProgrammes(query: String, nowMillis: Long, limit: Int = 60):
+        List<Pair<String, EpgProgramme>> {
+        val key = query.trim()
+        if (key.isEmpty()) return emptyList()
+        return byChannel.entries.flatMap { (channelId, list) ->
+            val display = names[channelId] ?: channelId
+            list.filter { it.stopMillis > nowMillis && it.title.contains(key, true) }
+                .map { display to it }
+        }.sortedWith(
+            compareByDescending<Pair<String, EpgProgramme>> {
+                nowMillis in it.second.startMillis until it.second.stopMillis
+            }.thenBy { it.second.startMillis },
+        ).take(limit)
+    }
+
+    /** 节目播出进度 0..1（频道卡/节目单进度条）；未开始 0、已结束 1。 */
+    fun progressOf(programme: EpgProgramme, nowMillis: Long): Float {
+        val span = programme.stopMillis - programme.startMillis
+        if (span <= 0) return 0f
+        return ((nowMillis - programme.startMillis).toFloat() / span).coerceIn(0f, 1f)
+    }
+
     fun nowNext(tvgId: String, channelName: String, nowMillis: Long): Pair<EpgProgramme?, EpgProgramme?> {
         val list = programmesFor(tvgId, channelName)
         val current = list.firstOrNull { nowMillis in it.startMillis until it.stopMillis }

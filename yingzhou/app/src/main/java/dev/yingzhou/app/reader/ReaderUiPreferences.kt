@@ -33,6 +33,11 @@ class ReaderUiPreferences internal constructor(
             edit.apply()
         }
 
+    /** 发现页双列书卡开关：跨重启保留，不只活在进程内存里。 */
+    var discoveryTwoColumns: Boolean
+        get() = prefs.getBoolean("discovery_two_columns", false)
+        set(value) { prefs.edit().putBoolean("discovery_two_columns", value).apply() }
+
     var searchHistory: List<String>
         get() = parseSearchHistory(prefs.getString("search_history", null))
         set(value) { prefs.edit().putString("search_history",

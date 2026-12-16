@@ -118,20 +118,26 @@ data class DanmakuPrefs(
     val opacity: Float = 1f,
     val fontScale: Float = 1f,
     val offsetSec: Int = 0,
+    /** 关键词/正则/模式过滤规则（DanmakuFilterRules）。 */
+    val filter: DanmakuFilterRules.Rules = DanmakuFilterRules.Rules(),
 ) {
-    fun normalized(): DanmakuPrefs = copy(
-        density = density.coerceIn(0.1f, 1f),
-        speed = speed.coerceIn(0.5f, 2f),
-        opacity = opacity.coerceIn(0.1f, 1f),
-        fontScale = fontScale.coerceIn(0.7f, 1.6f),
-        offsetSec = offsetSec.coerceIn(-120, 120),
-    )
+    fun normalized(): DanmakuPrefs {
+        fun finite(value: Float, fallback: Float) = if (value.isFinite()) value else fallback
+        return copy(
+            density = finite(density, 1f).coerceIn(0.1f, 1f),
+            speed = finite(speed, 1f).coerceIn(0.5f, 2f),
+            opacity = finite(opacity, 1f).coerceIn(0.1f, 1f),
+            fontScale = finite(fontScale, 1f).coerceIn(0.7f, 1.6f),
+            offsetSec = offsetSec.coerceIn(-120, 120),
+        )
+    }
 
     /** 按密度均匀抽稀并应用时间偏移；偏移后为负的丢弃。 */
     fun apply(comments: List<DanmakuComment>): List<DanmakuComment> {
         val p = normalized()
         if (!p.enabled) return emptyList()
-        val shifted = comments.mapNotNull { c ->
+        val filtered = DanmakuFilterRules.apply(comments, p.filter)
+        val shifted = filtered.mapNotNull { c ->
             val t = c.timeMs + p.offsetSec * 1000L
             if (t < 0) null else if (p.offsetSec == 0) c else c.copy(timeMs = t)
         }

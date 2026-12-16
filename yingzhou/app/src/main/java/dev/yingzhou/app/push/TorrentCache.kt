@@ -41,14 +41,10 @@ object TorrentCacheManager {
         return victims
     }
 
-    fun formatBytes(bytes: Long): String = when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
-        bytes < 1024L * 1024 * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024)
-        else -> "%.2f GB".format(bytes / 1024.0 / 1024 / 1024)
-    }
+    fun formatBytes(bytes: Long): String = dev.yingzhou.app.data.DisplayFormat.bytes(bytes)
 
-    fun formatRate(bytesPerSecond: Long): String = formatBytes(bytesPerSecond) + "/s"
+    fun formatRate(bytesPerSecond: Long): String =
+        dev.yingzhou.app.data.DisplayFormat.rate(bytesPerSecond)
 }
 
 /** 播放中磁力状态（进度/速度/peers），由活动租约轮询发布，播放页订阅显示。 */
@@ -67,7 +63,7 @@ data class TorrentStatus(
     val finished: Boolean = false,
 ) {
     fun text(): String {
-        val pct = (progress.coerceIn(0f, 1f) * 100).toInt()
+        val pct = ((if (progress.isFinite()) progress else 0f).coerceIn(0f, 1f) * 100).toInt()
         val head = if (finished || pct >= 100) "磁力已下载完成（缓存保留，可续播）" else "磁力已下载 $pct%"
         return "$head · ${TorrentCacheManager.formatRate(downloadRate)} · $peers 个连接" +
             if (seeds > 0) "（$seeds 做种）" else ""

@@ -24,6 +24,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
 }
 
 @Composable
-internal fun EpisodeCell(name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    SelectionCell(name, selected, onClick, modifier, compactNumber = true)
+internal fun EpisodeCell(name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true) {
+    SelectionCell(name, selected, onClick, modifier, compactNumber = true, enabled = enabled)
 }

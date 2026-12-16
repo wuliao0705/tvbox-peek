@@ -4,8 +4,6 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.lazy.LazyColumn
@@ -180,7 +178,9 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
             with(density) { 34.dp.roundToPx() }, settings.infoVisible, 0, 0)
         val linePx = with(density) { (settings.size * settings.spacing).sp.toPx() }
         val headingPx = with(density) {
-            minOf(192.dp.roundToPx(), (height * .32f).toInt(), (height - linePx).toInt())
+            // 横屏高度矮：标题占比再压一档，正文先填满，不让半屏只剩章名。
+            val share = if (viewport.width > viewport.height) .20f else .32f
+            minOf(192.dp.roundToPx(), (height * share).toInt(), (height - linePx).toInt())
                 .coerceAtLeast(0).takeIf { it >= 46.dp.roundToPx() } ?: 0
         }
         val heading = with(density) { headingPx.toDp() }
@@ -319,8 +319,9 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
                                     scaleY = 1f - kotlin.math.abs(offset) * 0.04f }
                                 else -> Unit
                             }
-                        }
-                        .verticalScroll(rememberScrollState())) { render(index) }
+                        }) { render(index) }
+                    // 分页已按实测行高填满本页：页内再套竖滚会与左右翻页/点按区
+                    // 抢手势，还能把正文滚出半屏空白，故分页模式不内滚。
                 } else LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = margin)) {
                     itemsIndexed(measured, key = { _, page -> page.range.start }) { index, _ -> render(index) }

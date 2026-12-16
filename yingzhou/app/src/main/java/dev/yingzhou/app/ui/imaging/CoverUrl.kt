@@ -42,14 +42,23 @@ internal object CoverUrl {
                     }
                 }
             }
-            // srcset first candidate: "a.jpg 400w, b.jpg 800w"
-            Regex("^(\\S+)\\s+\\d+(?:\\.\\d+)?[wx](?:\\s*,.*)?$", RegexOption.DOT_MATCHES_ALL)
-                .matchEntire(value)?.let { value = it.groupValues[1] }
+            // srcset 取最大候选（旧逻辑取第一个=最小图，Hero/详情必糊）：
+            // "a.jpg 400w, b.jpg 800w" -> b.jpg；1x/2x 同理按倍率。
+            if (Regex("^\\S+\\s+\\d+(?:\\.\\d+)?[wx](?:\\s*,.*)?$", RegexOption.DOT_MATCHES_ALL)
+                    .matches(value)) {
+                value = value.split(',').mapNotNull { part ->
+                    val bits = part.trim().split(Regex("\\s+"))
+                    val weight = bits.getOrNull(1)?.dropLast(1)?.toDoubleOrNull()
+                    if (bits.isEmpty() || weight == null) null else bits[0] to weight
+                }.maxByOrNull { it.second }?.first ?: value
+            }
             // Backslashes first: "\\/\\/cdn/a.jpg" is protocol-relative too.
             value = value.replace('\\', '/')
             if (value.startsWith("//")) value = "https:$value"
             if (value.equals("null", true) || value.equals("undefined", true) ||
                 value.startsWith("javascript:", true)) value = ""
+            // 已知图床小图换高清档（失败由 CoverHiResInterceptor 回退原图）。
+            value = CoverHiRes.upgrade(value)
         }
         return Parsed(value, headers)
     }
@@ -110,11 +119,14 @@ internal object CoverUrl {
      * covering hosts that reject the source Referer and stale failures.
      */
     fun request(context: Context, raw: String, headersJson: String = "", attempt: Int = 0,
+        originalSize: Boolean = false,
         onError: (() -> Unit)? = null): ImageRequest {
         val parsed = parse(raw, headersJson)
         val builder = ImageRequest.Builder(context)
             .data(parsed.url)
             .crossfade(true)
+        // 查看器缩放要原图：不按布局尺寸降采样，避免放大后糊。
+        if (originalSize) builder.size(coil.size.Size.ORIGINAL)
         for ((name, value) in parsed.headers) {
             if (attempt > 0 && name.equals("Referer", true)) continue
             builder.setHeader(name, value)

@@ -83,7 +83,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (shelf) "追剧" else "剧场", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (shelf) "追剧" else "剧场", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
             Spacer(Modifier.width(10.dp))
             Row(Modifier.weight(1f).clickable(onClick = onSites).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(site.record.name.substringAfterLast('·').ifBlank { "短剧源" }, Modifier.weight(1f, false), color = Pearl,
@@ -120,7 +120,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                 browsing.filters = !browsing.filters
                 if (browsing.filters) { position.index = 0; position.offset = 0 }
             }) {
-                Icon(dev.yingzhou.app.ui.appGlyph("settings"), "展开或收起筛选", tint = if (browsing.filters || data.picks.isNotEmpty()) Spark else Pearl)
+                Icon(dev.yingzhou.app.ui.appGlyph("filter"), "展开或收起筛选", tint = if (browsing.filters || data.picks.isNotEmpty()) Spark else Pearl)
             }
         }
         val loading = if (shelf) saved == null else data.busy
@@ -195,7 +195,7 @@ private fun DramaNotice(title: String, note: String, label: String, action: () -
 private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
     Box(Modifier.padding(vertical = 6.dp).clip(RoundedCornerShape(999.dp))
         .background(if (active) Spark else Slate).clickable(onClick = choose)
-        .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 36.dp)
+        .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 40.dp)
         .padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(name, color = if (active) Color(0xff33110c) else Pearl,
             style = MaterialTheme.typography.labelLarge,
@@ -206,8 +206,8 @@ private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
 
 @Composable
 private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = open)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).background(Slate)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)).clickable(onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)).background(Slate)) {
             Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
             if (card.vodPic.isNotBlank()) {
                 val context = LocalContext.current

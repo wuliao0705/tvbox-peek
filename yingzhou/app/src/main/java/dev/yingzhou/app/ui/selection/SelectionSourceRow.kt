@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.data.PlayGroup
+import dev.yingzhou.app.ui.InlineEmptyState
 
 /** The main bar stays compact even for hundreds of long-named lines or volumes. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,7 +56,10 @@ fun SelectionSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -
                     SelectionIcon(dev.yingzhou.app.ui.appGlyph("close"), "关闭线路与卷册", { open = false })
                 }
                 MediaQuery(query, { query = it.take(120) }, "搜索完整名称或线路序号")
-                if (matches.isEmpty()) Text("没有匹配的线路或卷册", Modifier.padding(20.dp), color = colors.onSurfaceVariant)
+                if (matches.isEmpty()) InlineEmptyState(
+                    "没有匹配的线路或卷册", "清空筛选或换个关键词试试。",
+                    icon = dev.yingzhou.app.ui.appGlyph("search"),
+                    modifier = Modifier.padding(12.dp))
                 }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {

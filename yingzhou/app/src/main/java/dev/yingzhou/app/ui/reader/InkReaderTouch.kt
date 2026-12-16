@@ -44,7 +44,11 @@ internal fun InkTouchSettings(zones: List<InkAction>, speed: Int, update: (List<
                     TextButton(onClick = { update(zones.toMutableList().apply { set(selected, action) }) },
                         enabled = !onlyMenu || action == InkAction.MENU, modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(0.dp)) {
-                        Text(if (zones[selected] == action) "✓${action.label}" else action.label)
+                        if (zones[selected] == action) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(2.dp))
+                        }
+                        Text(action.label)
                     }
                 }
             }

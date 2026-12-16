@@ -36,13 +36,7 @@ object FileHub {
         }
     }
 
-    fun formatSize(bytes: Long): String = when {
-        bytes < 0 -> "0 B"
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-        bytes < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
-        else -> String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
-    }
+    fun formatSize(bytes: Long): String = dev.yingzhou.app.data.DisplayFormat.bytes(bytes)
 
     fun sort(entries: List<FileEntry>): List<FileEntry> =
         entries.sortedWith(compareBy<FileEntry> { it.kind.ordinal }

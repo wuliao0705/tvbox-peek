@@ -56,11 +56,38 @@ class LiveSourceRepository(private val subscriptions: SubscriptionRepository) {
     private suspend fun <T> read(site: SubscriptionSite, query: (LivePlaylist) -> T): T =
         withContext(Dispatchers.IO) { query(playlists.get(site)) }
 
+    /** 失效播放列表与节目单缓存：专区刷新/测速前调用，保证拿到新数据。 */
+    fun invalidate(site: SubscriptionSite) {
+        playlists.invalidate(site.id)
+        synchronized(epgCache) { epgCache.clear() }
+    }
+
+    suspend fun groupCounts(site: SubscriptionSite): Map<String, Int> =
+        read(site) { it.groupCounts() }
+    suspend fun all(site: SubscriptionSite, page: Int): PageData =
+        read(site) { it.all(page) }
     suspend fun home(site: SubscriptionSite): HomeData = read(site) { it.home() }
     suspend fun category(site: SubscriptionSite, tid: String, page: Int): PageData =
         read(site) { it.category(tid, page) }
     suspend fun search(site: SubscriptionSite, key: String, page: Int): PageData =
         read(site) { it.search(key, page) }
+
+    /**
+     * 跨源搜频道：所有直播源并行查（单源失败不拖垮整批），
+     * 结果带所属源，专区据此标注来源并从原源播放。
+     * 每源只取第一页（60 条），总量在 UI 侧再截断展示。
+     */
+    suspend fun searchAcross(
+        sites: List<SubscriptionSite>, key: String,
+    ): List<Pair<SubscriptionSite, List<Vod>>> =
+        kotlinx.coroutines.coroutineScope {
+            sites.map { site ->
+                kotlinx.coroutines.async {
+                    site to runCatching { search(site, key, 1).list }
+                        .getOrDefault(emptyList())
+                }
+            }.map { it.await() }.filter { it.second.isNotEmpty() }
+        }
     suspend fun detail(site: SubscriptionSite, id: String): Vod? = read(site) { it.detail(id) }
     /** 频道 header（UA/Referer）在这里带上；ContentRepository 的 LIVE 分支改调此函数即可。 */
     suspend fun player(site: SubscriptionSite, id: String): PlayerData =

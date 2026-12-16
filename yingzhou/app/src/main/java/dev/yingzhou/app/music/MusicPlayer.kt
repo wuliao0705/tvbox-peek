@@ -160,6 +160,20 @@ class MusicPlayer(
         }
     }
 
+    /** 小圆框「暂停」：只暂停不丢队列与位置。 */
+    fun pause() {
+        if (player.isPlaying) player.pause()
+    }
+
+    /** 小圆框「继续播放」：暂停处续播；已结束/空闲则重播当前首。 */
+    fun resume() {
+        if (_state.value.current == null || player.isPlaying) return
+        if (player.playbackState == Player.STATE_IDLE ||
+            player.playbackState == Player.STATE_ENDED) {
+            playAt(_state.value.index)
+        } else player.play()
+    }
+
     fun togglePlay() {
         if (_state.value.current == null) return
         if (player.isPlaying) player.pause() else {

@@ -74,7 +74,7 @@ object DlnaCast {
 
     fun formatTime(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0)
-        return "%02d:%02d:%02d".format(safe / 3600, safe % 3600 / 60, safe % 60)
+        return String.format(java.util.Locale.US, "%02d:%02d:%02d", safe / 3600, safe % 3600 / 60, safe % 60)
     }
 
     fun escapeXml(value: String): String = value

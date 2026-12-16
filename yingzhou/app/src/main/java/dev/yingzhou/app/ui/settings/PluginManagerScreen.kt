@@ -17,6 +17,7 @@ import dev.yingzhou.app.plugin.PluginStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.yingzhou.app.ui.InlineEmptyState
 
 // 作者：无聊
 // 插件管理：粘贴单 JSON / URL 安装、启用禁用、更新检查、卸载、能力试运行。
@@ -99,9 +100,10 @@ fun PluginManagerScreen(onBack: () -> Unit) {
             if (plugins.isEmpty()) {
                 item {
                     SettingsSection("已安装插件") {
-                        Text("暂无插件。安装后可在这里启用、禁用、更新与试运行。",
-                            Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        InlineEmptyState(
+                            "暂无插件", "安装后可在这里启用、禁用、更新与试运行。",
+                            icon = dev.yingzhou.app.ui.appGlyph("code"),
+                            modifier = Modifier.padding(16.dp))
                     }
                 }
             }

@@ -27,6 +27,11 @@ internal fun PosterViewerDialog(vod: Vod, onDismiss: () -> Unit) {
     var offset by remember(vod.vodPic) { mutableStateOf(Offset.Zero) }
     var failed by remember(vod.vodPic) { mutableStateOf(false) }
     var loading by remember(vod.vodPic) { mutableStateOf(vod.vodPic.isNotBlank()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val posterRequest = remember(context, vod.vodPic, vod.vodPicHeaders) {
+        dev.yingzhou.app.ui.imaging.CoverUrl.request(context, vod.vodPic,
+            vod.vodPicHeaders, originalSize = true)
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color(0xF508101D)).statusBarsPadding().navigationBarsPadding()) {
@@ -40,7 +45,9 @@ internal fun PosterViewerDialog(vod: Vod, onDismiss: () -> Unit) {
             }.pointerInput(vod.vodPic) {
                 detectTapGestures(onDoubleTap = { scale = if (scale > 1f) 1f else 2f; offset = Offset.Zero })
             }, contentAlignment = Alignment.Center) {
-                if (vod.vodPic.isNotBlank()) AsyncImage(vod.vodPic, "${vod.vodName}完整封面", contentScale = ContentScale.Fit,
+                if (vod.vodPic.isNotBlank()) AsyncImage(
+                    model = posterRequest,
+                    contentDescription = "${vod.vodName}完整封面", contentScale = ContentScale.Fit,
                     onLoading = { loading = true; failed = false },
                     onError = { loading = false; failed = true }, onSuccess = { loading = false; failed = false },
                     modifier = Modifier.fillMaxSize().graphicsLayer {

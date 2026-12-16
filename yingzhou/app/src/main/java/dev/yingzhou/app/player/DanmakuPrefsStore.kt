@@ -16,13 +16,31 @@ class DanmakuPrefsStore(context: Context) {
         opacity = prefs.getFloat("opacity", 1f),
         fontScale = prefs.getFloat("fontScale", 1f),
         offsetSec = prefs.getInt("offsetSec", 0),
+        filter = DanmakuFilterRules.Rules(
+            blockedKeywords = lines("filterBlocked"),
+            blockedPatterns = lines("filterPatterns"),
+            allowedKeywords = lines("filterAllowed"),
+            blockedModes = prefs.getString("filterModes", "").orEmpty()
+                .split(',').mapNotNull { it.trim().toIntOrNull() }.toSet(),
+            maxLength = prefs.getInt("filterMaxLength", 0),
+            dedupeWindowMs = prefs.getLong("filterDedupeMs", 0L),
+        ),
     ).normalized()
+
+    private fun lines(key: String): List<String> =
+        prefs.getString(key, "").orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
 
     fun write(value: DanmakuPrefs) {
         val p = value.normalized()
         prefs.edit().putBoolean("enabled", p.enabled).putFloat("density", p.density)
             .putFloat("speed", p.speed).putFloat("opacity", p.opacity)
-            .putFloat("fontScale", p.fontScale).putInt("offsetSec", p.offsetSec).apply()
+            .putFloat("fontScale", p.fontScale).putInt("offsetSec", p.offsetSec)
+            .putString("filterBlocked", p.filter.blockedKeywords.joinToString("\n"))
+            .putString("filterPatterns", p.filter.blockedPatterns.joinToString("\n"))
+            .putString("filterAllowed", p.filter.allowedKeywords.joinToString("\n"))
+            .putString("filterModes", p.filter.blockedModes.joinToString(","))
+            .putInt("filterMaxLength", p.filter.maxLength)
+            .putLong("filterDedupeMs", p.filter.dedupeWindowMs).apply()
     }
 
     var serviceBase: String

@@ -39,6 +39,8 @@ object HealRules {
             }
         }
         return when (httpCode) {
+            408 -> ProbeState.TIMEOUT
+            429 -> ProbeState.BLOCKED
             401, 403 -> if ("login" in body || "请登录" in bodySample) {
                 ProbeState.NEED_LOGIN
             } else ProbeState.BLOCKED
@@ -73,8 +75,12 @@ object HealRules {
         )
 
     /** 故障时挑下一个可用镜像；没有存活的返回 null 并由上层给诊断报告。 */
-    fun pickReplacement(currentUrl: String, results: List<ProbeResult>): ProbeResult? =
-        rankMirrors(results).firstOrNull { it.alive && it.url != currentUrl }
+    fun pickReplacement(currentUrl: String, results: List<ProbeResult>): ProbeResult? {
+        val current = currentUrl.trim().trimEnd('/')
+        return rankMirrors(results).firstOrNull {
+            it.alive && it.url.trim().trimEnd('/') != current
+        }
+    }
 
     /** 指数退避秒数（封顶 30 分钟），attempt 从 0 起。 */
     fun backoffSec(attempt: Int): Long {

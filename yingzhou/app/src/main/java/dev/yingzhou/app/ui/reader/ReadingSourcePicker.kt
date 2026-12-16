@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.player.SearchSource
+import dev.yingzhou.app.ui.InlineEmptyState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -63,7 +64,12 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
                         RadioButton(active, onClick = { choose(source) })
                     }
                 }
-                if (shown.isEmpty()) item { Text("没有匹配的书源", Modifier.padding(24.dp)) }
+                if (shown.isEmpty()) item {
+                    InlineEmptyState(
+                        "没有匹配的书源", "换个关键词，或去书源管理导入/启用更多书源。",
+                        icon = dev.yingzhou.app.ui.appGlyph("book"),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                }
             }
         }
     }

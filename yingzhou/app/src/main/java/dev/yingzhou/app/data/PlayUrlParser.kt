@@ -22,14 +22,18 @@ object PlayUrlParser {
     fun parse(from: String, url: String): List<PlayGroup> {
         if (url.isBlank()) return emptyList()
         val names = from.split(GROUP_SEP).map { it.trim() }
-        val groups = url.split(GROUP_SEP).map { it.trim() }.filter { it.isNotEmpty() }
+        // 不过滤空组再编号：空组占位，否则线路名与剧集组错位对齐。
+        val groups = url.split(GROUP_SEP).map { it.trim() }
         val out = ArrayList<PlayGroup>(groups.size)
         groups.forEachIndexed { index, rawGroup ->
+            if (rawGroup.isEmpty()) return@forEachIndexed
             val eps = rawGroup.split(EP_SEP)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .mapIndexed { epIndex, raw ->
-                    val cut = raw.indexOf(NAME_SEP)
+                    // 裸地址里可能含 $（签名参数），整段是链接时不当集名分隔符。
+                    val cut = if (raw.startsWith("http://", true) ||
+                        raw.startsWith("https://", true)) -1 else raw.indexOf(NAME_SEP)
                     if (cut < 0) {
                         Episode("第${epIndex + 1}集", raw)
                     } else {

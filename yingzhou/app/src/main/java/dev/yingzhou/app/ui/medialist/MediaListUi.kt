@@ -71,22 +71,27 @@ internal fun MediaDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(modifier, thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
 }
 
-/** Intrinsic widths let long labels scroll instead of clipping under a larger system font. */
+/**
+ * 文字页签：与 YzTextTabs 同式（下划线主色）。
+ * 调用方已给 16dp 页边距，这里不再叠一层——旧版双重内边距使页签与内容左缘对不齐。
+ */
 @Composable
 internal fun MediaTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         labels.forEachIndexed { index, label ->
             val active = index == selected
-            Box(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
+            Box(Modifier.heightIn(min = 48.dp)
                 .selectable(active, role = Role.Tab, onClick = { onSelect(index) }),
                 contentAlignment = Alignment.Center) {
                 Text(label, Modifier.padding(vertical = 12.dp), maxLines = 1,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
-                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                if (active) Spacer(Modifier.align(Alignment.BottomCenter).width(20.dp).height(2.dp)
-                    .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp)))
+                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.Bold
+                                 else androidx.compose.ui.text.font.FontWeight.Medium,
+                    color = if (active) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (active) Spacer(Modifier.align(Alignment.BottomCenter).width(22.dp).height(3.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
             }
         }
     }

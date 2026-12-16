@@ -37,17 +37,18 @@ object ComicRules {
         if (total <= 0) return 0
         val delta = (if (mode == ComicMode.DOUBLE_PAGE) 2 else 1) *
             (if (forward) 1 else -1)
-        return (page + delta).coerceIn(0, total - 1)
+        return (page.coerceIn(0, total - 1) + delta).coerceIn(0, total - 1)
     }
 
     /** 预加载页集合（不含当前可见页），按距离排序。 */
     fun preloadPages(prefs: ComicPrefs, page: Int, total: Int): List<Int> {
         if (total <= 0) return emptyList()
         val p = prefs.normalized()
-        val visible = visiblePages(p.mode, page, total).toSet()
-        val range = (page - p.preloadBehind)..(page + p.preloadAhead)
+        val current = page.coerceIn(0, total - 1)
+        val visible = visiblePages(p.mode, current, total).toSet()
+        val range = (current - p.preloadBehind)..(current + p.preloadAhead)
         return range.filter { it in 0 until total && it !in visible }
-            .sortedBy { kotlin.math.abs(it - page) }
+            .sortedBy { kotlin.math.abs(it - current) }
     }
 
     /** 恢复页码：按已读比例锚定，总页数变化时不跳错。 */
@@ -58,11 +59,26 @@ object ComicRules {
         return (ratio * total).toInt().coerceIn(0, total - 1)
     }
 
-    /** 图片 URL 归一化去重（去时效参数后比对，保留首个原始地址与顺序）。 */
+    /**
+     * 图片 URL 去重：只剔除时效/签名参数后比对，保留首个原始地址与顺序。
+     * 不能整段去掉 query——有些图床靠 ?page= 区分页码，全去掉会误删整章。
+     */
     fun dedupeImages(urls: List<String>): List<String> {
+        val volatile = setOf("token", "expires", "expire", "sign", "signature",
+            "auth", "auth_key", "key", "t", "ts", "timestamp", "rand", "random")
+        fun key(url: String): String {
+            val base = url.substringBefore('#')
+            val query = base.substringAfter('?', "")
+            if (query.isEmpty()) return base.substringBefore('?')
+            val kept = query.split('&').filter { part ->
+                part.substringBefore('=').lowercase() !in volatile
+            }
+            return base.substringBefore('?') +
+                if (kept.isEmpty()) "" else "?" + kept.joinToString("&")
+        }
         val seen = HashSet<String>()
         return urls.map { it.trim() }.filter { it.isNotBlank() }
-            .filter { seen.add(it.substringBefore('?').substringBefore('#')) }
+            .filter { seen.add(key(it)) }
     }
 
     /** 是否接近章末（触发预加载下一章）。 */

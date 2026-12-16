@@ -18,14 +18,15 @@ data class SleepTimerPlan(
 object SleepAidPolicy {
     val TIMER_PRESETS_MINUTES = listOf(15, 30, 45, 60, 90, 120)
 
-    fun plan(totalMinutes: Int, fadeMinutes: Int = 5): SleepTimerPlan {
+    fun plan(totalMinutes: Int, fadeMinutes: Int = 5, loop: Boolean = true): SleepTimerPlan {
         val total = totalMinutes.coerceIn(1, 12 * 60)
         val fade = fadeMinutes.coerceIn(0, total)
-        return SleepTimerPlan(total, fade)
+        return SleepTimerPlan(total, fade, loop)
     }
 
     /** 渐弱曲线：fade 区间内线性降到 0，之前保持 1。 */
     fun volumeAt(plan: SleepTimerPlan, elapsedMs: Long): Float = when {
+        elapsedMs <= 0L || plan.fadeMinutes <= 0 && elapsedMs < plan.totalMs -> 1f
         elapsedMs <= plan.fadeStartMs -> 1f
         elapsedMs >= plan.totalMs -> 0f
         else -> 1f - (elapsedMs - plan.fadeStartMs).toFloat() /

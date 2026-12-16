@@ -22,6 +22,11 @@ object AppLog {
     val entries = _entries.asStateFlow()
     private val _enabled = MutableStateFlow(true)
     val enabled = _enabled.asStateFlow()
+    /** 已知类别（UI 筛选芯片数据源，与 sanitize 白名单同源，不另维护一份）。 */
+    val knownCategories: List<String> = categories.toList()
+    /** 记录级别门槛：低于此级别不落盘，默认 DEBUG 全记；调高可减少噪音与写入。 */
+    private val _minLevel = MutableStateFlow(LogLevel.DEBUG)
+    val minLevel = _minLevel.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var flushJob: Job? = null
     private var epoch = 0L
@@ -30,6 +35,9 @@ object AppLog {
         if (app != null) return
         app = context.applicationContext
         _enabled.value = runCatching { context.getSharedPreferences("app-log", Context.MODE_PRIVATE).getBoolean("enabled", true) }.getOrDefault(true)
+        _minLevel.value = runCatching {
+            LogLevel.parse(context.getSharedPreferences("app-log", Context.MODE_PRIVATE).getString("minLevel", "DEBUG") ?: "DEBUG")
+        }.getOrDefault(LogLevel.DEBUG)
         val started = System.currentTimeMillis()
         val previous = runCatching { SessionDiagnostics.start(context.applicationContext, _enabled.value) }.getOrNull()
         val loadingEpoch = epoch
@@ -67,9 +75,16 @@ object AppLog {
         _enabled.value = value
         app?.getSharedPreferences("app-log", Context.MODE_PRIVATE)?.edit()?.putBoolean("enabled", value)?.apply()
     }
+    @Synchronized fun setMinLevel(value: LogLevel) {
+        if (_minLevel.value == value) return
+        _minLevel.value = value
+        app?.getSharedPreferences("app-log", Context.MODE_PRIVATE)?.edit()?.putString("minLevel", value.name)?.apply()
+    }
     fun record(category: String, title: String, level: String = "INFO", detail: String = "",
         method: String = "", url: String = "", status: Int = 0, elapsedMs: Long = 0) {
         if (!_enabled.value) return
+        // 级别门槛：低于门槛直接丢弃不落盘；「上次退出」报告是诊断证据，永远保留。
+        if (category != "上次退出" && LogLevel.parse(level).rank < _minLevel.value.rank) return
         val safe = sanitize(LogEntry(0, System.currentTimeMillis(), level, category,
             title, detail, method, url, status, elapsedMs))
         synchronized(this) {
@@ -107,6 +122,9 @@ object AppLog {
     }
     fun bytes(): Long = file()?.length() ?: 0L
     fun export(rows: List<LogEntry> = _entries.value): String = rows.joinToString("\n") { encode(it).toString() }
+    /** 人读诊断报告（报告头+诊断摘要+明细），给人看/发给开发者；JSONL 仍走 export()。 */
+    fun exportReadable(rows: List<LogEntry> = _entries.value, filterDesc: String = "全部"): String =
+        LogExport.readable(rows, "映舟 ${dev.yingzhou.app.BuildConfig.VERSION_NAME}", filterDesc)
     private fun file(): File? = app?.let { File(it.filesDir, "diagnostics/events.jsonl") }
     private fun persist(writeEpoch: Long): Boolean {
         val rows = synchronized(this) { if (epoch != writeEpoch) return false else _entries.value }

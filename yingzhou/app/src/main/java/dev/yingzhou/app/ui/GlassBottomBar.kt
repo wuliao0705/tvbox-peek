@@ -20,12 +20,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.ui.appearance.bottomBarSpec
 
-/** Shared navigation for all three workspaces. System inset is supplied once by the owning screen. */
+/**
+ * Shared navigation for all three workspaces. System inset is supplied once by the owning screen.
+ * 右靠紧凑 dock（用户定：功能键多位于右方、不要平铺）：不再整宽等分，
+ * 每键取自然格宽靠右聚簇，左侧留白透出内容；项数越少 dock 越窄、左缘越内收。
+ */
 @Composable
 fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
     style: String = "liquid", reading: Boolean = false, drama: Boolean = false, rootFive: Boolean = false,
@@ -35,9 +41,9 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         "drama" to ("短剧" to "film"), "reading" to ("阅读" to "book"),
         "music" to ("音乐" to "headphones"),
         "settings" to ("设置" to "settings"))
-    val items = if (drama) listOf("推荐" to "library", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
+    val items = if (drama) listOf("推荐" to "compass", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
         // 阅读搜索不在底栏：点搜索进独立搜索界面（无底栏），底栏只留书架/发现/书源/返回主页。
-        else if (reading) listOf("书架" to "bookmark", "发现" to "library", "书源" to "book", "返回主页" to "arrow")
+        else if (reading) listOf("书架" to "bookmark", "发现" to "compass", "书源" to "source", "返回主页" to "arrow")
         else if (rootFive) NavTabs.visible(hiddenRoot).map { key -> rootItems.first { it.first == key }.second }
         else listOf("首页" to "home", "短剧" to "film", "阅读" to "book", "设置" to "settings")
     val c = MaterialTheme.colorScheme
@@ -49,11 +55,13 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         "frosted" -> c.surfaceContainerHigh.copy(alpha = if (wallpaper) .83f else .97f)
         else -> c.surface.copy(alpha = if (wallpaper) .76f else .97f)
     }
-    BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = NavLift.dp), contentAlignment = Alignment.Center) {
-        val width = (maxWidth - 24.dp).coerceIn(8.dp, 528.dp)
-        val cell = (width - 8.dp) / items.size
+    BoxWithConstraints(modifier.fillMaxWidth()
+        // 右侧挖孔/曲面屏安全区：dock 靠右后必须避开 displayCutout，否则末键被遮。
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Right))
+        .padding(end = 12.dp, bottom = NavLift.dp), contentAlignment = Alignment.CenterEnd) {
         val scale = LocalDensity.current.fontScale
-        val horizontal = cell >= 74.dp * scale.coerceAtLeast(1f)
+        val cell = navDockCellDp(maxWidth.value, items.size, scale).dp
+        val width = cell * items.size + 8.dp
         val height = navigationHeight(scale).coerceAtLeast(spec.heightDp).dp
         val index = selectedIndex.coerceIn(items.indices)
         val x by animateDpAsState(cell * index, spring(dampingRatio = .94f, stiffness = 520f), label = "navSelection")
@@ -76,30 +84,32 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                     val color by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, label = "navInk")
                     val returnHome = (drama && itemIndex == 3) || (reading && itemIndex == 3)
                     val displayTitle = if (returnHome && drama) "返回" else title
-                    val glyphName = if (returnHome) "arrow" else if (selected) "$name-filled" else name
+                    val glyphName = if (returnHome) "arrow"
+                        else if (selected && "$name-filled" in YingzhouGlyphs.names) "$name-filled" else name
                     val glyphScale by animateFloatAsState(if (selected) 1.08f else 1f,
                         spring(dampingRatio = .8f, stiffness = 520f), label = "navGlyph")
                     val glyph: @Composable () -> Unit = {
-                        Icon(appGlyph(glyphName),
-                            if (returnHome) "返回主页" else null,
-                            Modifier.size(22.dp).scale(glyphScale), tint = color)
+                        Icon(appGlyph(glyphName), null,
+                            Modifier.size(21.dp).scale(glyphScale), tint = color)
                     }
-                    val text: @Composable () -> Unit = { Text(displayTitle, color = color,
-                        fontSize = if (horizontal) 13.sp else 11.sp,
-                        lineHeight = 15.sp, style = MaterialTheme.typography.labelLarge.copy(shadow = null),
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
+                    // 紧凑竖排：图标上、标签下，每键同宽聚簇，不再横排平铺拉长。
                     val slot: @Composable () -> Unit = {
-                        if (returnHome) {
-                            if (horizontal) Row(verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)) { glyph(); text() }
-                            else Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(1.dp)) { glyph(); text() }
-                        } else if (horizontal) Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) { glyph(); text() }
-                        else Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)) { glyph(); text() }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            glyph()
+                            Text(displayTitle, color = color, fontSize = 11.sp, lineHeight = 14.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(shadow = null),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1)
+                        }
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp))
+                    // 「返回主页」是退出动作不是页签：细分隔线与前三键分开，避免误触当页签。
+                    if (returnHome) Box(Modifier.width(1.dp).fillMaxHeight(.52f)
+                        .align(Alignment.CenterVertically)
+                        .background(c.outlineVariant.copy(alpha = .5f), RoundedCornerShape(1.dp)))
+                    Box(Modifier.width(if (returnHome) cell - 1.dp else cell).fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .semantics { contentDescription = if (returnHome) "返回主页" else title }
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(itemIndex) }),
                         contentAlignment = Alignment.Center) { slot() }
                 }

@@ -89,7 +89,7 @@ internal fun BoxScope.DramaOverlay(
                                 Surface(onClick = { onOpenRelated(season) }, color = Color.White.copy(.16f),
                                     contentColor = Color.White, shape = RoundedCornerShape(999.dp)) {
                                     Text(DramaRules.seasonLabel(season),
-                                        Modifier.heightIn(min = 36.dp).padding(horizontal = 13.dp, vertical = 8.dp),
+                                        Modifier.heightIn(min = 40.dp).padding(horizontal = 13.dp, vertical = 10.dp),
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                 }
                             }
@@ -99,13 +99,17 @@ internal fun BoxScope.DramaOverlay(
                         if (line != null) Surface(onClick = picker, color = Color.White.copy(.16f),
                             contentColor = Color.White, shape = RoundedCornerShape(6.dp), modifier = Modifier.weight(1f, false)) {
                             Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(dev.yingzhou.app.ui.appGlyph("grid"), null, Modifier.size(16.dp))
+                                Icon(dev.yingzhou.app.ui.appGlyph("list"), null, Modifier.size(16.dp))
                                 Text(" ${line.episodes.getOrNull(session.episode)?.name ?: "选集"} / ${line.episodes.size} 集",
                                     style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        if (!continuous && line != null) TextButton(series, contentPadding = PaddingValues(5.dp)) {
-                            Text("连续看 ›", color = Spark, fontWeight = FontWeight.Bold)
+                        if (!continuous && line != null) TextButton(series,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text("连续看", color = Spark, fontWeight = FontWeight.Bold)
+                            Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null,
+                                Modifier.size(16.dp), tint = Spark)
                         }
                     }
                 }

@@ -60,8 +60,12 @@ object RemoteConfigParser {
     )
 
     fun isAllowedUrl(url: String): Boolean {
-        if (!url.startsWith("https://")) return false
-        val host = url.removePrefix("https://").substringBefore('/').substringBefore(':')
+        val trimmed = url.trim()
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return false
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        val authority = trimmed.substring(8).substringBefore('/')
+        if ('@' in authority) return false
+        val host = authority.substringBefore(':').lowercase().trimEnd('.')
         return host in allowedHosts
     }
 
@@ -101,6 +105,9 @@ object RemoteConfigParser {
         val latest = root.optJSONObject("latest")?.let { o ->
             val apkUrl = o.optString("apkUrl", "")
             if (!isAllowedUrl(apkUrl)) return null
+            if (o.optInt("versionCode", 0) <= 0) return null
+            val sha = o.optString("sha256", "")
+            if (sha.isNotBlank() && !Regex("[0-9a-fA-F]{64}").matches(sha)) return null
             LatestRelease(
                 versionCode = o.optInt("versionCode", 0),
                 versionName = o.optString("versionName", ""),
@@ -129,7 +136,7 @@ sealed interface UpdateDecision {
 
 object UpdateDecider {
     fun decide(config: RemoteConfig?, currentVersionCode: Int, nowSec: Long): UpdateDecision {
-        if (config == null) return UpdateDecision.Ok
+        if (config == null || config.isExpired(nowSec)) return UpdateDecision.Ok
         if (config.shouldKill(nowSec)) {
             return UpdateDecision.Killed(
                 config.killMessage.ifBlank { "映舟暂时停用维护，请稍后再试。" }

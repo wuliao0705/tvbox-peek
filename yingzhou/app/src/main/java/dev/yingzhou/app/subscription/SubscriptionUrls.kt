@@ -40,6 +40,10 @@ object SubscriptionUrls {
             } else { host = hostPort; port = "" }
         }
         if (scheme in setOf("http", "https") && host.isBlank()) return null
+        if (port.isNotEmpty()) {
+            val portNumber = port.removePrefix(":").toIntOrNull()
+            if (portNumber == null || portNumber !in 1..65535) return null
+        }
         val asciiHost = when {
             host.startsWith("[") -> host
             host.isEmpty() && scheme == "file" -> ""

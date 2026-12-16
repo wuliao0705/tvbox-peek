@@ -62,6 +62,9 @@ class ReadingWebDav(private val config: ReadingDavConfig, private val transport:
     private val base = config.base()
     private val authorization = Credentials.basic(config.username, config.password, Charsets.UTF_8)
 
+    /** 配置根地址（构造时已由 base() 校验，这里复用同一错误提示，不裸 !!）。 */
+    private fun rootUrl(): HttpUrl = config.url.trim().toHttpUrlOrNull()
+        ?: throw IllegalArgumentException("请输入有效 HTTPS 地址")
     @Volatile private var directoryMissing = false
     internal val isDirectoryMissing: Boolean get() = directoryMissing
 
@@ -72,7 +75,7 @@ class ReadingWebDav(private val config: ReadingDavConfig, private val transport:
         require(bytes.size <= ReadingBackupCodec.MAX_BYTES) { "备份超过16 MiB上限" }
         ReadingBackupCodec.preview(bytes)
         // Create only the explicitly configured directory chain, after the Upload click.
-        val root = config.url.trim().toHttpUrlOrNull()!!
+        val root = rootUrl()
         var parent = root.newBuilder().apply { if (root.pathSegments.last() != "") addPathSegment("") }.build()
         config.directory.trim('/').split('/').forEach { segment ->
             parent = parent.newBuilder().addPathSegment(segment).addPathSegment("").build()
@@ -103,8 +106,8 @@ class ReadingWebDav(private val config: ReadingDavConfig, private val transport:
         // A missing configured collection is a valid first-connection state. Do not attempt
         // MKCOL during Verify/List; creation remains an explicit side effect of Upload only.
         if (result.code in setOf(404, 409)) {
-            val root = config.url.trim().toHttpUrlOrNull()!!.newBuilder().apply {
-                if (config.url.trim().toHttpUrlOrNull()!!.pathSegments.last() != "") addPathSegment("")
+            val root = rootUrl().newBuilder().apply {
+                if (rootUrl().pathSegments.last() != "") addPathSegment("")
             }.build()
             val probe = request("PROPFIND", root, xml.toByteArray(), "application/xml; charset=utf-8", 1024 * 1024, mapOf("Depth" to "0"))
             if (probe.code != 207) fail(probe.code)

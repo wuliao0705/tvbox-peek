@@ -25,7 +25,10 @@ object DanmuApi {
         var s = raw.trim().trimEnd('/')
         if (s.isBlank()) return ""
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "https://$s"
-        val host = s.substringAfter("://").substringBefore('/')
+        val authority = s.substringAfter("://").substringBefore('/')
+        // 带端口的 localhost/局域网地址是自部署常态（localhost:9321），
+        // 判主机时先剥端口，否则 localhost:9321 会被误判非法。
+        val host = authority.substringBefore(':')
         if (host.isBlank() || '.' !in host && host != "localhost" &&
             !host.startsWith("127.") && !host.startsWith("192.168.") &&
             !host.startsWith("10.")

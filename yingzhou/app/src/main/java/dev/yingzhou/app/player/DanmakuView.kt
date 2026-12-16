@@ -63,7 +63,7 @@ class DanmakuView(context: Context) : View(context) {
     private var player: Player? = null
     private var comments: List<DanmakuComment> = emptyList()
     private val active = ArrayList<Flight>()
-    private val laneReady = LongArray(16)
+    private val laneFlights = arrayOfNulls<DanmakuTrackAllocator.Flight>(16)
     private var index = 0
     private var lastTime = -1L
     private var options = PlaybackDisplayOptions()
@@ -154,7 +154,7 @@ class DanmakuView(context: Context) : View(context) {
 
     private fun reset(time: Long) {
         active.clear()
-        laneReady.fill(0)
+        laneFlights.fill(null)
         var low = 0
         var high = comments.size
         val from = (time - 500).coerceAtLeast(0)
@@ -177,7 +177,7 @@ class DanmakuView(context: Context) : View(context) {
         ink.size(px)
         val lineHeight = px * 1.4f
         val areaHeight = height * options.danmakuArea
-        val lanes = (areaHeight / lineHeight).toInt().coerceIn(1, laneReady.size)
+        val lanes = (areaHeight / lineHeight).toInt().coerceIn(1, laneFlights.size)
         for (i in active.lastIndex downTo 0) {
             val f = active[i]
             if (now - f.start >= (if (f.fixed) 3500L else lifespan)) active.removeAt(i)
@@ -191,12 +191,16 @@ class DanmakuView(context: Context) : View(context) {
                 else -> options.showScrolling
             }
             if (!allowed || options.filterDuplicates && active.indices.any { active[it].comment.text == comment.text }) continue
-            val lane = (0 until lanes).firstOrNull { laneReady[it] <= now } ?: continue
             val w = ink.measure(comment.text)
+            // 轨道防追尾：长弹幕更快，只等尾巴进屏会追尾重叠（DanmakuTrackAllocator）。
+            val lane = DanmakuTrackAllocator.chooseLane(
+                laneFlights.take(lanes), now, w, width.toFloat(), lifespan,
+                fixed = comment.mode == 4 || comment.mode == 5,
+            )
+            if (lane < 0) continue
             val flight = Flight(comment, lane, now, w, ink.gradient(w, options))
             active.add(flight)
-            laneReady[lane] = now + if (flight.fixed) 3000 else
-                ((w + 50) / (width + w) * lifespan).toLong().coerceAtLeast(700)
+            laneFlights[lane] = DanmakuTrackAllocator.Flight(now, w, flight.fixed)
         }
 
         var next = comments.getOrNull(index)?.timeMs ?: Long.MAX_VALUE
@@ -232,7 +236,7 @@ class DanmakuView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         // Keep the same timeline on layout changes; stale lane slots settle naturally.
-        laneReady.fill(0)
+        laneFlights.fill(null)
         if (enabledHere) invalidate()
     }
 

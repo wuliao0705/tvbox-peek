@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,8 +47,14 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val library = remember(context) { ThemeLibrary.get(context) }
     val libState by library.state.collectAsState()
-    var draft by remember { mutableStateOf(ThemeDraft()) }
-    var darkEdit by remember { mutableStateOf(false) }
+    // 草稿跨旋转/进程回收保留：以清单 JSON 存取，与导出协议同源，不另造格式。
+    var draft by rememberSaveable(stateSaver = Saver<ThemeDraft, String>(
+        save = { it.toJson() },
+        restore = { runCatching {
+            ThemeDraft.fromManifest(ThemeManifest.parse(it.toByteArray(Charsets.UTF_8)))
+        }.getOrDefault(ThemeDraft()) },
+    )) { mutableStateOf(ThemeDraft()) }
+    var darkEdit by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var importText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -103,10 +111,11 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                 } ?: error("文件读取失败")
             }
             val contents = ThemeArchive.read(bytes)
-            draft = ThemeDraft.fromManifest(contents.manifest)
+            // 导入编辑一律另存副本，保存不会与原主题同 ID 混在库里分不清。
+            draft = ThemeDraft.fromManifest(contents.manifest).copyAsNew()
             if (contents.manifest.wallpaper != null)
-                "已导入「${contents.manifest.name}」编辑（原壁纸不带入草稿，保存后为纯配色主题）"
-            else "已导入「${contents.manifest.name}」，可继续编辑后保存应用"
+                "已导入「${contents.manifest.name}」副本编辑（原壁纸不带入草稿，保存后为纯配色主题）"
+            else "已导入「${contents.manifest.name}」副本，可继续编辑后保存应用"
         }
     }
 
@@ -160,7 +169,8 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                             label = { Text("作者") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(draft.description, { draft = draft.copy(description = it.take(200)) },
                             label = { Text("简介") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        ChipRow("深浅模式", listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
+                        ChipRow("深浅模式（分享时带上；套用不覆盖你的日夜设置）",
+                            listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
                             draft.mode) { draft = draft.copy(mode = it) }
                         ChipRow("底栏样式", listOf("liquid" to "液态", "frosted" to "毛玻璃", "minimal" to "极简"),
                             draft.navigation) { draft = draft.copy(navigation = it) }
@@ -208,6 +218,12 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                         SliderRow("字体缩放（全 App）", draft.fontScale, 0.85f..1.15f, 5) {
                             draft = draft.copy(fontScale = it)
                         }
+                        ChipRow("首页色调", listOf("inherit" to "跟随全局", "white" to "纯白", "ice" to "冰蓝"),
+                            draft.tone) { draft = draft.copy(tone = it) }
+                        SliderRow("卡片边框 ${"%.1f".format(draft.borderWidthDp)}dp",
+                            draft.borderWidthDp, 0f..1f, 9) {
+                            draft = draft.copy(borderWidthDp = it)
+                        }
                     }
                 }
             }
@@ -235,6 +251,8 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                                 context.startActivity(Intent.createChooser(send, "分享主题 JSON"))
                             }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("分享 JSON") }
                             OutlinedButton(onClick = {
+                                val error = draft.validate()
+                                if (error != null) { message = error; return@OutlinedButton }
                                 clipboard.setText(AnnotatedString(draft.toJson()))
                                 message = "主题 JSON 已复制，可粘贴分享"
                             }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("复制 JSON") }
@@ -247,8 +265,8 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                         OutlinedButton(onClick = {
                             runCatching {
                                 val manifest = ThemeManifest.parse(importText.toByteArray(Charsets.UTF_8))
-                                draft = ThemeDraft.fromManifest(manifest)
-                                message = "已导入 ${manifest.name}，可继续编辑"
+                                draft = ThemeDraft.fromManifest(manifest).copyAsNew()
+                                message = "已导入 ${manifest.name} 副本，可继续编辑"
                             }.onFailure { message = it.message ?: "导入失败" }
                         }, enabled = importText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
                             Text("导入编辑")
@@ -351,23 +369,82 @@ private fun ThemePreview(draft: ThemeDraft, dark: Boolean) {
         Text("预览 · ${draft.name}", color = onBg, fontSize = (15 * scale).sp,
             fontWeight = FontWeight.SemiBold)
         if (draft.heroStyle != "none") {
-            Box(Modifier.fillMaxWidth().height((draft.heroHeightDp / 2.4f).dp)
+            val heroFactor = when (draft.heroStyle) {
+                "banner", "flat" -> 4.2f; "split", "deck" -> 3.2f; else -> 2.4f
+            }
+            Box(Modifier.fillMaxWidth().height((draft.heroHeightDp / heroFactor).dp)
                 .clip(RoundedCornerShape(radius))
                 .background(primary.copy(alpha = .85f)).padding(12.dp)) {
                 Column(Modifier.align(Alignment.BottomStart)) {
-                    Text("映舟精选", color = Color.White, fontSize = (18 * scale).sp)
+                    Text("映舟精选 · " + when (draft.heroStyle) {
+                        "immersive" -> "沉浸大图"; "banner" -> "横幅"; "portrait" -> "竖版"
+                        "deck" -> "卡组"; "split" -> "分栏"; "stacked" -> "叠层"; else -> "平铺"
+                    }, color = Color.White, fontSize = (18 * scale).sp)
                     Text("评分 8.7 · 2026 · 剧情", color = Color.White.copy(alpha = .85f),
                         fontSize = (12 * scale).sp)
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            repeat(draft.gridColumns) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(radius))
-                        .background(surface).border(1.dp, primary.copy(alpha = .35f),
-                            RoundedCornerShape(radius)))
-                    Text("影片标题", color = onBg, fontSize = (11 * scale).sp, maxLines = 1)
+        // 筛选样式预览：紧凑一行小字 / 胶囊 / 展开两行，跟着草稿变。
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("全部", "电影", "剧集", "动漫").forEachIndexed { i, label ->
+                val chip = draft.filterStyle != "compact"
+                Box(Modifier.clip(RoundedCornerShape(if (chip) 999.dp else 4.dp))
+                    .background(if (i == 0) primary else variant)
+                    .padding(horizontal = if (chip) 12.dp else 6.dp, vertical = 4.dp)) {
+                    Text(label, color = if (i == 0) onPrimary else onBg,
+                        fontSize = (11 * scale).sp, maxLines = 1)
+                }
+            }
+            if (draft.filterStyle == "expanded") Text("更多筛选 ›", color = primary,
+                fontSize = (11 * scale).sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        // 卡片样式预览：海报网格/横卡/列表/杂志/叠字各长各样，不再一律竖海报。
+        when (draft.cardStyle) {
+            "list" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(2) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(44.dp).aspectRatio(0.72f)
+                            .clip(RoundedCornerShape(radius)).background(surface)
+                            .border(draft.borderWidthDp.dp, primary.copy(alpha = .35f),
+                                RoundedCornerShape(radius)))
+                        Column {
+                            Text("影片标题", color = onBg, fontSize = (13 * scale).sp, maxLines = 1)
+                            Text("评分 8.7 · 剧情", color = onBg.copy(alpha = .6f),
+                                fontSize = (11 * scale).sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            "landscape", "magazine" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(2) { i ->
+                    Column(Modifier.weight(if (draft.cardStyle == "magazine" && i == 0) 1.6f else 1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1.5f)
+                            .clip(RoundedCornerShape(radius)).background(surface)
+                            .border(draft.borderWidthDp.dp, primary.copy(alpha = .35f),
+                                RoundedCornerShape(radius)))
+                        Text("影片标题", color = onBg, fontSize = (11 * scale).sp, maxLines = 1)
+                    }
+                }
+            }
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(draft.gridColumns) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.fillMaxWidth()
+                            .aspectRatio(if (draft.cardStyle == "square") 1f else 0.72f)
+                            .clip(RoundedCornerShape(radius))
+                            .background(surface).border(draft.borderWidthDp.dp,
+                                primary.copy(alpha = .35f), RoundedCornerShape(radius))) {
+                            if (draft.cardStyle == "overlay") Text("影片标题",
+                                color = onBg, fontSize = (11 * scale).sp, maxLines = 1,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                                    .padding(6.dp))
+                        }
+                        if (draft.cardStyle != "overlay")
+                            Text("影片标题", color = onBg, fontSize = (11 * scale).sp, maxLines = 1)
+                    }
                 }
             }
         }
@@ -391,12 +468,28 @@ private fun ThemePreview(draft: ThemeDraft, dark: Boolean) {
             Text("阅读段落示例：夜色漫过江面，船影在雾里缓缓靠岸，灯火一盏盏亮起来。",
                 color = onBg.copy(alpha = .78f), fontSize = (13 * scale).sp, lineHeight = (19 * scale).sp)
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(surface)
+        // 底栏样式预览：液态=悬浮胶囊，毛玻璃=半透明直条，极简=细线文字。
+        val navShape = if (draft.navigation == "liquid") RoundedCornerShape(24.dp)
+            else RoundedCornerShape(6.dp)
+        val navBg = when (draft.navigation) {
+            "frosted" -> surface.copy(alpha = .55f)
+            "minimal" -> bg
+            else -> surface
+        }
+        Row(Modifier.fillMaxWidth().clip(navShape).background(navBg)
+            .then(if (draft.navigation == "minimal")
+                Modifier.border(1.dp, variant, navShape) else Modifier)
             .padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf("首页", "推荐", "短剧", "阅读", "设置").forEachIndexed { index, label ->
                 Text(label, color = if (index == 0) primary else onBg.copy(alpha = .6f),
-                    fontSize = (12 * scale).sp)
+                    fontSize = (12 * scale).sp,
+                    fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
+        Text("底栏 · " + when (draft.navigation) {
+            "frosted" -> "毛玻璃"; "minimal" -> "极简"; else -> "液态玻璃"
+        } + "　色调 · " + when (draft.tone) {
+            "white" -> "纯白"; "ice" -> "冰蓝"; else -> "跟随全局"
+        }, color = onBg.copy(alpha = .55f), fontSize = (11 * scale).sp)
     }
 }

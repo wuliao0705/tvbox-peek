@@ -13,7 +13,7 @@ class DiscoverSearchTest {
         assertEquals("douban:26266893", item.key)
         assertEquals("2019", item.year)
         assertEquals("7.9", item.rating); assertEquals(DiscoverKind.MOVIE, item.kind)
-        assertTrue(item.poster.contains("h/360"))
+        assertTrue(item.poster.contains("h/720"))
         assertTrue(hasMore)
     }
 

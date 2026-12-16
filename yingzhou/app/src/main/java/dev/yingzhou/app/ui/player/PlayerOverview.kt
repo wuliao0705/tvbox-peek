@@ -35,7 +35,8 @@ internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM
  */
 @Composable
 internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, group: Int, episode: Int,
-    onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit, modifier: Modifier = Modifier) {
+    onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit,
+    onSearchTitle: (String) -> Unit = {}, modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val row = rememberLazyListState()
     LaunchedEffect(group, episode, episodes.size) {
@@ -52,8 +53,9 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
             DetailSectionTitle("播放源", "source")
             PlayerSourceRow(item.groups, group, { target ->
-                val last = item.groups.getOrNull(target)?.episodes?.lastIndex ?: -1
-                if (last >= 0) onSelect(target, episode.coerceIn(0, last))
+                val urls = item.groups.getOrNull(target)?.episodes?.map { it.url }.orEmpty()
+                dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(urls, episode)
+                    ?.let { onSelect(target, it) }
             })
         }
         item(key = "episodes") {
@@ -71,13 +73,25 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                     val label = value.name.ifBlank { "第 ${index + 1} 集" }
                     val compact = episodeDisplayLabel(label, "集").let { it.isNotEmpty() && it.all(Char::isDigit) }
                     EpisodeCell(label, index == episode,
-                        onClick = { onSelect(group, index) }, modifier = if (compact) Modifier.width(64.dp) else Modifier.width(168.dp))
+                        onClick = { onSelect(group, index) },
+                        enabled = value.url.isNotBlank(),
+                        modifier = if (compact) Modifier.width(64.dp) else Modifier.width(168.dp))
                 }
             }
             if (episodes.isEmpty()) Text("该线路暂无选集", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        item(key = "address") {
+            // 当前线路与播放地址常驻显示、可复制，不藏进功能面板（用户定）。
+            AddressInfoBlock(
+                title = "当前播放地址",
+                lineName = item.groups.getOrNull(item.groupIndex)?.name.orEmpty(),
+                episodeName = item.episodeName,
+                actualUrl = item.data.url,
+                originalUrl = item.episodeToken,
+            )
+        }
         item(key = "sections") {
-            TitleDetailSections(detail)
+            TitleDetailSections(detail, onSearchTitle)
         }
     }
 }

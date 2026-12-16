@@ -4,12 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,9 +45,20 @@ import kotlinx.coroutines.launch
 
 private enum class LiveTab(val label: String) { ALL("频道"), FAVORITES("收藏"), RECENT("最近"), SOURCES("源管理") }
 
+/** 「全部」伪分组标识（区别于 null=推荐前 60 与真实分组名）。 */
+private const val GROUP_ALL = "__yingzhou_all__"
+
+/** 带所属源的频道：跨源搜索/收藏/最近都靠它从原源播放，不串源。 */
+private data class OwnedVod(val owner: SubscriptionSite?, val vod: Vod)
+private data class OwnedRow(val owner: SubscriptionSite?, val row: LiveChannelRow)
+
 /**
- * 直播专区：独立布局（专区头卡+源切换+分组+频道网格），源管理/EPG节目单/收藏/最近/全源搜索。
- * 播放走快照交接，不切换首页当前源。入口显隐见设置「专区显示」。
+ * 直播专区大升级：独立布局（源切换+分组计数+网格/列表双布局）、
+ * 源管理（全部测速/设为默认/结果持久化）、EPG（正在播进度/节目单弹窗
+ * 直达播放/按节目名搜）、频道收藏与最近（清空/单删）、三档搜索
+ * （当前源/全部源/搜节目）、同名线路合并与选线路、排序与只看有节目单、
+ * 滚动自动加载更多、刷新真失效缓存。播放走快照交接，不切换首页当前源。
+ * 入口显隐见设置「专区显示」；偏好见 LivePrefs，纯逻辑见 LiveRules。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +68,8 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
     val state by subscriptions.state.collectAsState()
     val repo = remember { LiveSourceRepository(subscriptions) }
     val scope = rememberCoroutineScope()
+    val liveContext = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(liveContext) { LivePrefs(liveContext) }
     val sources = remember(state.configs) {
         state.configs.flatMap { config ->
             config.sites.filter { it.kind == AdapterKind.LIVE_M3U || it.kind == AdapterKind.LIVE_TXT }
@@ -60,24 +77,46 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
         }
     }
     var sourceId by remember { mutableStateOf<String?>(null) }
-    val current = sources.firstOrNull { it.third.id == sourceId } ?: sources.firstOrNull()
+    // 进专区先开默认源（源管理可设），默认源被删则回退首源。
+    val current = sources.firstOrNull { it.third.id == sourceId }
+        ?: sources.firstOrNull { it.third.id == prefs.defaultSourceId }
+        ?: sources.firstOrNull()
     var tab by remember { mutableStateOf(LiveTab.ALL) }
     var group by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var groups by remember { mutableStateOf<List<String>>(emptyList()) }
+    var groupCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var channels by remember { mutableStateOf<List<Vod>>(emptyList()) }
     var page by remember { mutableIntStateOf(1) }
     var pageCount by remember { mutableIntStateOf(1) }
+    var total by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var favTick by remember { mutableIntStateOf(0) }
     var epg by remember { mutableStateOf<dev.yingzhou.app.subscription.EpgGuide?>(null) }
-    var programmeOf by remember { mutableStateOf<Vod?>(null) }
-    var searchResults by remember { mutableStateOf<List<Vod>?>(null) }
+    var epgLoading by remember { mutableStateOf(false) }
+    var programmeOf by remember { mutableStateOf<OwnedVod?>(null) }
+    var linesOf by remember { mutableStateOf<OwnedRow?>(null) }
+    var searchOwned by remember { mutableStateOf<List<OwnedVod>?>(null) }
+    var programmeHits by remember {
+        mutableStateOf<List<Pair<String, dev.yingzhou.app.subscription.EpgProgramme>>?>(null)
+    }
+    var searching by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf<LiveTab?>(null) }
+    // 偏好（布局/排序/合并/只看节目单/搜索范围）即改即存。
+    var layout by remember { mutableStateOf(prefs.layout) }
+    var sort by remember { mutableStateOf(prefs.sort) }
+    var mergeLines by remember { mutableStateOf(prefs.mergeLines) }
+    var onlyProgramme by remember { mutableStateOf(prefs.onlyProgramme) }
+    var searchScope by remember { mutableStateOf(prefs.searchScope) }
+    // EPG「正在播」每 30 秒刷新一次，不用手动刷页。
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(30_000); nowMillis = System.currentTimeMillis() }
+    }
     val library = AppGraph.library
     // 区块编辑模式：直播分组顺序/隐藏来自便捷中心。
-    val liveContext = androidx.compose.ui.platform.LocalContext.current
     val groupStore = remember(liveContext) {
         dev.yingzhou.app.convenience.SectionEditStore(liveContext) }
     LaunchedEffect(groups) {
@@ -93,14 +132,26 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
         scope.launch {
             loading = true; if (!append) error = ""
             try {
-                if (targetGroup == null) {
-                    val home = repo.home(site)
-                    groups = home.classes.map { it.typeName }
-                    channels = home.list; page = 1; pageCount = 1
-                } else {
-                    val data = repo.category(site, targetGroup, targetPage)
-                    channels = if (append) channels + data.list else data.list
-                    page = data.page; pageCount = data.pageCount
+                when (targetGroup) {
+                    null -> {
+                        val home = repo.home(site)
+                        groups = home.classes.map { it.typeName }
+                        channels = home.list; page = 1; pageCount = 1
+                        total = home.list.size
+                        groupCounts = runCatching { repo.groupCounts(site) }
+                            .getOrDefault(emptyMap())
+                        if (groupCounts.isNotEmpty()) total = groupCounts.values.sum()
+                    }
+                    GROUP_ALL -> {
+                        val data = repo.all(site, targetPage)
+                        channels = if (append) channels + data.list else data.list
+                        page = data.page; pageCount = data.pageCount; total = data.total
+                    }
+                    else -> {
+                        val data = repo.category(site, targetGroup, targetPage)
+                        channels = if (append) channels + data.list else data.list
+                        page = data.page; pageCount = data.pageCount; total = data.total
+                    }
                 }
             } catch (e: Exception) {
                 error = (e.message ?: "直播源加载失败") + "。可切换其他直播源，或在接口管理更新该接口。"
@@ -109,17 +160,58 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
         }
     }
 
+    fun loadEpg(site: SubscriptionSite) {
+        scope.launch {
+            epgLoading = true
+            epg = runCatching { repo.epg(site) }.getOrNull()
+            epgLoading = false
+        }
+    }
+
+    /** 顶栏刷新：真失效播放列表+节目单缓存后重拉（旧版只重读 5 分钟缓存）。 */
+    fun refresh() {
+        val site = current?.third ?: return
+        repo.invalidate(site)
+        epg = null
+        load(site, group, 1, false)
+        loadEpg(site)
+    }
+
     LaunchedEffect(current?.third?.id) {
         val site = current?.third ?: return@LaunchedEffect
         group = null; epg = null; load(site, null, 1, false)
-        epg = runCatching { repo.epg(site) }.getOrNull()
+        loadEpg(site)
     }
-    // 全源搜索：查整个播放列表，不只当前分组已加载页。
-    LaunchedEffect(query, current?.third?.id, tab) {
+    // 三档搜索：当前源全表 / 全部源并行 / 节目单按节目名。防抖 250ms。
+    LaunchedEffect(query, current?.third?.id, tab, searchScope, epg) {
         val site = current?.third
-        if (tab != LiveTab.ALL || query.isBlank() || site == null) { searchResults = null; return@LaunchedEffect }
+        if (tab != LiveTab.ALL || query.isBlank() || site == null) {
+            searchOwned = null; programmeHits = null; searching = false
+            return@LaunchedEffect
+        }
+        searching = true
         kotlinx.coroutines.delay(250)
-        searchResults = runCatching { repo.search(site, query.trim(), 1).list }.getOrNull()
+        when (searchScope) {
+            LiveSearchScope.CURRENT -> {
+                programmeHits = null
+                searchOwned = runCatching { repo.search(site, query.trim(), 1).list }
+                    .getOrDefault(emptyList()).map { OwnedVod(site, it) }
+            }
+            LiveSearchScope.ALL_SOURCES -> {
+                programmeHits = null
+                searchOwned = runCatching {
+                    repo.searchAcross(sources.map { it.third }, query.trim())
+                }.getOrDefault(emptyList())
+                    .flatMap { (owner, list) -> list.map { OwnedVod(owner, it) } }
+                    .take(240)
+            }
+            LiveSearchScope.PROGRAMME -> {
+                searchOwned = null
+                programmeHits = epg?.searchProgrammes(query.trim(), System.currentTimeMillis())
+                    ?: emptyList()
+            }
+        }
+        searching = false
     }
 
     val favorites = remember(favTick, sources) {
@@ -131,22 +223,61 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
         library.history().filter { it.sourceId in ids }
     }
     fun siteOf(id: String) = sources.firstOrNull { it.third.id == id }?.third
-    val shown = when (tab) {
-        LiveTab.ALL -> searchResults ?: channels.filter { query.isBlank() || it.vodName.contains(query, true) }
-        LiveTab.FAVORITES -> favorites.map { Vod(it.vodId, it.vodName, it.vodPic, typeName = it.typeName) }
-            .filter { query.isBlank() || it.vodName.contains(query, true) }
-        LiveTab.RECENT -> recent.map { Vod(it.vodId, it.vodName, it.vodPic, typeName = it.typeName) }
-            .filter { query.isBlank() || it.vodName.contains(query, true) }
+    val searchingNow = tab == LiveTab.ALL && query.isNotBlank() &&
+        searchScope != LiveSearchScope.PROGRAMME
+    val owned: List<OwnedVod> = when (tab) {
+        LiveTab.ALL -> if (searchingNow) searchOwned.orEmpty()
+            else channels.map { OwnedVod(current?.third, it) }
+        LiveTab.FAVORITES -> favorites.map {
+            OwnedVod(siteOf(it.sourceId),
+                Vod(it.vodId, it.vodName, it.vodPic, typeName = it.typeName))
+        }.filter { query.isBlank() || it.vod.vodName.contains(query, true) }
+        LiveTab.RECENT -> recent.map {
+            OwnedVod(siteOf(it.sourceId),
+                Vod(it.vodId, it.vodName, it.vodPic, typeName = it.typeName))
+        }.filter { query.isBlank() || it.vod.vodName.contains(query, true) }
         LiveTab.SOURCES -> emptyList()
+    }
+    // 同名合并只在同一源内做（跨源同名是不同源的频道，不合并）。
+    val rows: List<OwnedRow> = remember(
+        owned, mergeLines, sort, onlyProgramme, epg, favTick, nowMillis) {
+        val merged = owned.groupBy { it.owner?.id.orEmpty() }.values.flatMap { sameOwner ->
+            LiveRules.mergeLines(sameOwner.map { it.vod }, mergeLines)
+                .map { OwnedRow(sameOwner.first().owner, it) }
+        }
+        val filtered = if (onlyProgramme && epg != null) merged.filter {
+            epg!!.nowNext(it.row.vod.tvgId, it.row.vod.vodName, nowMillis).first != null
+        } else merged
+        // 在 OwnedRow 层排序（跨源同名同址频道不因 Vod 相等而丢行），
+        // 口径与 LiveRules.sort 一致：稳定排序、名称自然序。
+        when (sort) {
+            LiveSort.SOURCE -> filtered
+            LiveSort.FAVORITES -> filtered.sortedByDescending {
+                it.owner?.let { owner -> library.isFavorite(owner.id, it.row.vod.vodId) } == true
+            }
+            LiveSort.EPG -> filtered.sortedByDescending {
+                epg?.nowNext(it.row.vod.tvgId, it.row.vod.vodName, nowMillis)?.first != null
+            }
+            LiveSort.NAME -> filtered.sortedWith { a, b ->
+                LiveRules.naturalCompare(a.row.vod.vodName, b.row.vod.vodName)
+            }
+        }
     }
 
     Scaffold(containerColor = Color.Transparent, topBar = {
-        MediaTopBar("直播专区", onBack, count = if (tab == LiveTab.ALL) channels.size else shown.size) {
+        MediaTopBar("直播专区", onBack,
+            count = if (tab == LiveTab.SOURCES) sources.size else rows.size) {
+            // 接口管理在「源管理」页签里，顶栏不重复放；添加/布局/刷新。
             MediaAction(appGlyph("add"), "添加直播源") { adding = true }
-            MediaAction(appGlyph("interfaces"), "管理接口", onClick = onManageInterfaces)
-            MediaAction(appGlyph("refresh"), "刷新直播源", enabled = current != null && !loading) {
-                current?.third?.let { load(it, group, 1, false) }
+            MediaAction(
+                appGlyph(if (layout == LiveLayout.GRID) "list" else "grid"),
+                if (layout == LiveLayout.GRID) "切换列表布局" else "切换网格布局",
+            ) {
+                layout = if (layout == LiveLayout.GRID) LiveLayout.LIST else LiveLayout.GRID
+                prefs.layout = layout
             }
+            MediaAction(appGlyph("refresh"), "刷新直播源（重新拉取）",
+                enabled = current != null && !loading) { refresh() }
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -166,102 +297,252 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 Box(Modifier.size(7.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.error))
                 Text("${current?.third?.name.orEmpty()} · ${sources.size} 个源 · " +
-                    "${shownGroups.size} 个分组" +
-                    if (epg != null) " · 节目单 ${epg!!.channelCount} 频道" else " · 该源未声明节目单",
+                    "${shownGroups.size} 个分组 · $total 频道" +
+                    when {
+                        epgLoading -> " · 节目单加载中…"
+                        epg != null -> " · 节目单 ${epg!!.channelCount} 频道"
+                        else -> " · 该源未声明节目单"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            // 源切换条
-            LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            // 源切换条（多源才出现，单源不占行）；默认源带标记。
+            if (sources.size > 1) LazyRow(Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sources, key = { it.third.id }) { (label, _, site) ->
                     val selected = site.id == current?.third?.id
-                    FilterChip(selected = selected, onClick = { sourceId = site.id; tab = LiveTab.ALL },
-                        label = { Text(if (label == site.name) site.name else "$label · ${site.name}", maxLines = 1) },
-                        leadingIcon = if (selected) ({ Icon(appGlyph("check"), null, Modifier.size(16.dp)) }) else null)
+                    val isDefault = site.id == prefs.defaultSourceId
+                    FilterChip(selected = selected,
+                        onClick = { sourceId = site.id; tab = LiveTab.ALL },
+                        label = { Text(
+                            (if (label == site.name) site.name else "$label · ${site.name}") +
+                                if (isDefault) " · 默认" else "", maxLines = 1) },
+                        leadingIcon = if (selected) ({
+                            Icon(appGlyph("check"), null, Modifier.size(16.dp))
+                        }) else null)
                 }
             }
-            // 视图页签
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LiveTab.entries.forEach { item ->
-                    FilterChip(selected = tab == item, onClick = { tab = item },
-                        label = { Text(when (item) {
-                            LiveTab.ALL -> item.label
-                            LiveTab.FAVORITES -> "${item.label} ${favorites.size}"
-                            LiveTab.RECENT -> "${item.label} ${recent.size}"
-                            LiveTab.SOURCES -> item.label
-                        }) })
-                }
+            // 视图页签：文字下划线式，与下方源/分组的筛选 chip 区分层级。
+            dev.yingzhou.app.ui.YzTextTabs(
+                LiveTab.entries.map { item -> when (item) {
+                    LiveTab.ALL -> item.label
+                    LiveTab.FAVORITES -> "${item.label} ${favorites.size}"
+                    LiveTab.RECENT -> "${item.label} ${recent.size}"
+                    LiveTab.SOURCES -> item.label
+                } },
+                selected = tab.ordinal,
+                onSelect = { tab = LiveTab.entries[it] },
+            )
+            if (tab != LiveTab.SOURCES) {
+                MediaQuery(query, { query = it },
+                    if (tab == LiveTab.ALL && searchScope == LiveSearchScope.PROGRAMME)
+                        "搜索节目名（如：新闻联播）" else "搜索频道",
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
-            MediaQuery(query, { query = it }, "搜索频道", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            if (tab == LiveTab.ALL && shownGroups.isNotEmpty()) {
+            // 搜索范围三档：当前源全表 / 全部源并行 / 节目单节目名。
+            if (tab == LiveTab.ALL) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    LiveSearchScope.entries.forEach { item ->
+                        FilterChip(selected = searchScope == item, onClick = {
+                            searchScope = item; prefs.searchScope = item
+                        }, label = { Text(item.label) })
+                    }
+                    if (searching) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("搜索中…", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (query.isNotBlank()) {
+                        Text(LiveRules.countLabel(
+                            if (searchScope == LiveSearchScope.PROGRAMME)
+                                programmeHits.orEmpty().size else rows.size,
+                            searching = true, scope = searchScope),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (tab == LiveTab.ALL && query.isBlank() && shownGroups.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = group == null, onClick = {
                         group = null; current?.third?.let { load(it, null, 1, false) }
                     }, label = { Text("推荐") })
+                    FilterChip(selected = group == GROUP_ALL, onClick = {
+                        group = GROUP_ALL; current?.third?.let { load(it, GROUP_ALL, 1, false) }
+                    }, label = { Text(LiveRules.groupLabel("全部", total)) })
                     shownGroups.forEach { name ->
                         FilterChip(selected = group == name, onClick = {
                             group = name; current?.third?.let { load(it, name, 1, false) }
-                        }, label = { Text(name, maxLines = 1) })
+                        }, label = { Text(LiveRules.groupLabel(name, groupCounts[name]),
+                            maxLines = 1) })
                     }
                 }
             }
-            if (tab == LiveTab.SOURCES) {
-                LiveSourceManager(sources, current?.third?.id, repo,
+            // 排序/合并/只看节目单工具条（频道页签；偏好持久化）。
+            if (tab == LiveTab.ALL) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    LiveSort.entries.forEach { item ->
+                        FilterChip(selected = sort == item, onClick = {
+                            sort = item; prefs.sort = item
+                        }, label = { Text(item.label) })
+                    }
+                    FilterChip(selected = mergeLines, onClick = {
+                        mergeLines = !mergeLines; prefs.mergeLines = mergeLines
+                    }, label = { Text("合并线路") })
+                    FilterChip(selected = onlyProgramme, enabled = epg != null || onlyProgramme,
+                        onClick = {
+                            onlyProgramme = !onlyProgramme
+                            prefs.onlyProgramme = onlyProgramme
+                        }, label = { Text(
+                            if (epg == null) "只看有节目单（无节目单）" else "只看有节目单") })
+                }
+            }
+            // 收藏/最近的清空入口（只清直播源的记录，不动影视收藏历史）。
+            if ((tab == LiveTab.FAVORITES && favorites.isNotEmpty()) ||
+                (tab == LiveTab.RECENT && recent.isNotEmpty())) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { confirmClear = tab },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error)) {
+                        Text(if (tab == LiveTab.FAVORITES) "清空直播收藏" else "清空直播历史")
+                    }
+                }
+            }
+            when {
+                tab == LiveTab.SOURCES -> LiveSourceManager(
+                    sources, current?.third?.id, repo, prefs,
                     onSwitch = { sourceId = it; tab = LiveTab.ALL },
                     onAdd = { adding = true }, onManageInterfaces = onManageInterfaces)
-            } else if (loading && channels.isEmpty()) LoadingBlock("正在加载频道…")
-            else if (error.isNotBlank() && shown.isEmpty()) ErrorBlock(error, onRetry = {
-                current?.third?.let { load(it, group, 1, false) }
-            })
-            else if (shown.isEmpty()) EmptyBlock(
-                if (query.isNotBlank()) "没有匹配的频道" else "暂无频道",
-                if (tab == LiveTab.FAVORITES) "点频道卡片上的星标收藏常用频道。"
-                else if (tab == LiveTab.RECENT) "播放过的频道会出现在这里。"
-                else "换个分组或切换直播源试试。")
-            else LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(shown, key = { it.vodId + it.vodName }) { vod ->
-                    val owner = when (tab) {
-                        LiveTab.ALL -> current?.third
-                        LiveTab.FAVORITES -> siteOf(favorites.firstOrNull { it.vodId == vod.vodId }?.sourceId.orEmpty())
-                        LiveTab.RECENT -> siteOf(recent.firstOrNull { it.vodId == vod.vodId }?.sourceId.orEmpty())
-                        LiveTab.SOURCES -> current?.third
-                    }
-                    ChannelCard(vod, owner?.let { library.isFavorite(it.id, vod.vodId) } == true,
-                        nowNext = epg?.nowNext(vod.tvgId, vod.vodName, System.currentTimeMillis()),
-                        onProgramme = { programmeOf = vod },
-                        onPlay = { owner?.let { onPlay(it, vod) } },
-                        onToggleFavorite = {
-                            owner?.let { site ->
-                                if (library.isFavorite(site.id, vod.vodId)) library.removeFavorite(site.id, vod.vodId)
-                                else library.addFavorite(LibraryStore.FavoriteEntry(site.id, vod.vodId,
-                                    vod.vodName, vod.vodPic, typeName = vod.typeName,
-                                    createdAt = System.currentTimeMillis()))
-                                favTick++
+                tab == LiveTab.ALL && query.isNotBlank() &&
+                    searchScope == LiveSearchScope.PROGRAMME ->
+                    ProgrammeHits(programmeHits.orEmpty(), epg != null, nowMillis,
+                        onPlayChannel = { displayName ->
+                            val site = current?.third
+                            if (site != null) scope.launch {
+                                val hit = runCatching {
+                                    repo.search(site, displayName, 1).list
+                                }.getOrDefault(emptyList())
+                                val vod = hit.firstOrNull {
+                                    LiveRules.normalizeName(it.vodName) ==
+                                        LiveRules.normalizeName(displayName)
+                                } ?: hit.firstOrNull()
+                                if (vod != null) onPlay(site, vod)
+                                else error = "节目单频道「$displayName」在当前源里没对齐到频道，换个源或搜频道名试试。"
                             }
-                        })
-                }
-                if (tab == LiveTab.ALL && group != null && page < pageCount) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        OutlinedButton(onClick = {
-                            current?.third?.let { load(it, group, page + 1, true) }
-                        }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (loading) "加载中…" else "加载更多频道（$page/$pageCount）")
+                        },
+                        onClearQuery = { query = "" })
+                loading && channels.isEmpty() && !searchingNow ->
+                    LoadingBlock("正在加载频道…")
+                error.isNotBlank() && rows.isEmpty() -> ErrorBlock(error, onRetry = {
+                    error = ""; refresh()
+                })
+                rows.isEmpty() -> EmptyBlock(
+                    if (query.isNotBlank()) "没有匹配的频道" else "暂无频道",
+                    when {
+                        query.isNotBlank() && searchScope == LiveSearchScope.CURRENT ->
+                            "当前源没搜到，可切到「全部源」再搜。"
+                        tab == LiveTab.FAVORITES -> "点频道卡片上的星标收藏常用频道。"
+                        tab == LiveTab.RECENT -> "播放过的频道会出现在这里。"
+                        onlyProgramme && epg != null ->
+                            "当前列表没有正在播节目的频道，关掉「只看有节目单」看看。"
+                        else -> "换个分组或切换直播源试试。"
+                    },
+                    actionLabel = if (query.isNotBlank()) "清除搜索" else "",
+                    onAction = if (query.isNotBlank()) ({ query = "" }) else null)
+                else -> ChannelList(
+                    rows = rows, layout = layout, epg = epg, nowMillis = nowMillis,
+                    showOwner = searchingNow && searchScope == LiveSearchScope.ALL_SOURCES,
+                    isFavorite = { owner, vod ->
+                        owner?.let { library.isFavorite(it.id, vod.vodId) } == true
+                    },
+                    onPlay = { owner, vod -> owner?.let { onPlay(it, vod) } },
+                    onToggleFavorite = { owner, vod ->
+                        owner?.let { site ->
+                            if (library.isFavorite(site.id, vod.vodId))
+                                library.removeFavorite(site.id, vod.vodId)
+                            else library.addFavorite(LibraryStore.FavoriteEntry(
+                                site.id, vod.vodId, vod.vodName, vod.vodPic,
+                                typeName = vod.typeName,
+                                createdAt = System.currentTimeMillis()))
+                            favTick++
                         }
-                    }
-                }
+                    },
+                    onProgramme = { owner, vod -> programmeOf = OwnedVod(owner, vod) },
+                    onLines = { ownedRow -> linesOf = ownedRow },
+                    onRemove = if (tab == LiveTab.RECENT) ({ owner, vod ->
+                        owner?.let { library.removeHistory(it.id, vod.vodId); favTick++ }
+                    }) else null,
+                    canLoadMore = tab == LiveTab.ALL && query.isBlank() &&
+                        group != null && page < pageCount,
+                    loadingMore = loading,
+                    pageLabel = "$page/$pageCount",
+                    onLoadMore = {
+                        if (!loading) current?.third?.let { load(it, group, page + 1, true) }
+                    },
+                )
             }
         }
     }
     if (adding) AddLiveSourceDialog(onDismiss = { adding = false }, onDone = { adding = false })
-    programmeOf?.let { vod ->
+    confirmClear?.let { clearTab ->
+        AlertDialog(onDismissRequest = { confirmClear = null },
+            title = { Text(if (clearTab == LiveTab.FAVORITES) "清空直播收藏" else "清空直播历史") },
+            text = { Text("只清除直播源的${if (clearTab == LiveTab.FAVORITES) "收藏" else "播放历史"}，影视收藏与历史不受影响。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (clearTab == LiveTab.FAVORITES) favorites.forEach {
+                        library.removeFavorite(it.sourceId, it.vodId)
+                    } else recent.forEach { library.removeHistory(it.sourceId, it.vodId) }
+                    favTick++; confirmClear = null
+                }) { Text("清空") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("取消") } })
+    }
+    linesOf?.let { ownedRow ->
+        AlertDialog(onDismissRequest = { linesOf = null },
+            title = { Text("${ownedRow.row.vod.vodName} · 选线路（${ownedRow.row.lines} 条）") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ownedRow.row.alternatives.forEachIndexed { index, vod ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                linesOf = null
+                                ownedRow.owner?.let { onPlay(it, vod) }
+                            }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(appGlyph("live"), null, Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text("线路 ${index + 1} · ${vod.typeName.ifBlank { "直播" }}",
+                                    style = MaterialTheme.typography.bodyMedium)
+                                Text(LiveRules.hostLabel(vod.vodId),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(appGlyph("play"), "播放此线路", Modifier.size(20.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { linesOf = null }) { Text("关闭") } })
+    }
+    programmeOf?.let { owned ->
+        val vod = owned.vod
         val list = epg?.programmesFor(vod.tvgId, vod.vodName).orEmpty()
-        val now = System.currentTimeMillis()
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
         AlertDialog(onDismissRequest = { programmeOf = null },
             title = { Text("${vod.vodName} · 节目单") },
@@ -269,67 +550,321 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 if (list.isEmpty()) Text("该源节目单里没有这个频道（tvg-id/频道名未对齐）。")
                 else Column(Modifier.heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    list.filter { it.stopMillis > now - 3600_000L }.take(30).forEach { item ->
-                        val live = now in item.startMillis until item.stopMillis
-                        Text("${fmt.format(java.util.Date(item.startMillis))}–" +
-                            "${fmt.format(java.util.Date(item.stopMillis))}  ${item.title}" +
-                            if (live) "  · 正在播" else "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (live) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface)
-                    }
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    list.filter { it.stopMillis > nowMillis - 3600_000L }.take(30)
+                        .forEach { item ->
+                            val live = nowMillis in item.startMillis until item.stopMillis
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("${fmt.format(java.util.Date(item.startMillis))}–" +
+                                    "${fmt.format(java.util.Date(item.stopMillis))}  ${item.title}" +
+                                    if (live) "  · 正在播" else "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (live) FontWeight.SemiBold
+                                        else FontWeight.Normal,
+                                    color = if (live) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface)
+                                if (live && epg != null) {
+                                    LinearProgressIndicator(
+                                        progress = { epg!!.progressOf(item, nowMillis) },
+                                        modifier = Modifier.fillMaxWidth().height(3.dp))
+                                }
+                                if (item.description.isNotBlank()) {
+                                    Text(item.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
                 }
             },
-            confirmButton = { TextButton(onClick = { programmeOf = null }) { Text("关闭") } })
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { programmeOf = null }) { Text("关闭") }
+                    Button(onClick = {
+                        programmeOf = null
+                        owned.owner?.let { onPlay(it, vod) }
+                    }, enabled = owned.owner != null) { Text("播放此频道") }
+                }
+            })
+    }
+}
+
+/** 频道列表：网格/列表双布局共用行数据与按键；滚近尾部自动加载更多。 */
+@Composable
+private fun ChannelList(
+    rows: List<OwnedRow>,
+    layout: LiveLayout,
+    epg: dev.yingzhou.app.subscription.EpgGuide?,
+    nowMillis: Long,
+    showOwner: Boolean,
+    isFavorite: (SubscriptionSite?, Vod) -> Boolean,
+    onPlay: (SubscriptionSite?, Vod) -> Unit,
+    onToggleFavorite: (SubscriptionSite?, Vod) -> Unit,
+    onProgramme: (SubscriptionSite?, Vod) -> Unit,
+    onLines: (OwnedRow) -> Unit,
+    onRemove: ((SubscriptionSite?, Vod) -> Unit)?,
+    canLoadMore: Boolean,
+    loadingMore: Boolean,
+    pageLabel: String,
+    onLoadMore: () -> Unit,
+) {
+    val keyOf = { owned: OwnedRow ->
+        (owned.owner?.id.orEmpty()) + "|" + owned.row.vod.vodId + "|" + owned.row.vod.vodName
+    }
+    if (layout == LiveLayout.GRID) {
+        val gridState = rememberLazyGridState()
+        LaunchedEffect(gridState, rows.size, canLoadMore) {
+            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .collect { last ->
+                    if (canLoadMore && LiveRules.nearEnd(last, rows.size)) onLoadMore()
+                }
+        }
+        LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
+            state = gridState,
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(rows, key = keyOf) { owned ->
+                ChannelCard(owned, epg, nowMillis, showOwner,
+                    favorite = isFavorite(owned.owner, owned.row.vod),
+                    onPlay = { onPlay(owned.owner, owned.row.vod) },
+                    onToggleFavorite = { onToggleFavorite(owned.owner, owned.row.vod) },
+                    onProgramme = { onProgramme(owned.owner, owned.row.vod) },
+                    onLines = { onLines(owned) },
+                    onRemove = onRemove?.let { remove ->
+                        { remove(owned.owner, owned.row.vod) }
+                    })
+            }
+            if (canLoadMore) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    OutlinedButton(onClick = onLoadMore, enabled = !loadingMore,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (loadingMore) "加载中…"
+                            else "加载更多频道（$pageLabel，滚动也会自动加载）")
+                    }
+                }
+            }
+        }
+    } else {
+        val listState = rememberLazyListState()
+        LaunchedEffect(listState, rows.size, canLoadMore) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .collect { last ->
+                    if (canLoadMore && LiveRules.nearEnd(last, rows.size)) onLoadMore()
+                }
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = listState,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(rows, key = keyOf) { owned ->
+                ChannelRowItem(owned, epg, nowMillis, showOwner,
+                    favorite = isFavorite(owned.owner, owned.row.vod),
+                    onPlay = { onPlay(owned.owner, owned.row.vod) },
+                    onToggleFavorite = { onToggleFavorite(owned.owner, owned.row.vod) },
+                    onProgramme = { onProgramme(owned.owner, owned.row.vod) },
+                    onLines = { onLines(owned) },
+                    onRemove = onRemove?.let { remove ->
+                        { remove(owned.owner, owned.row.vod) }
+                    })
+            }
+            if (canLoadMore) {
+                item {
+                    OutlinedButton(onClick = onLoadMore, enabled = !loadingMore,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (loadingMore) "加载中…"
+                            else "加载更多频道（$pageLabel，滚动也会自动加载）")
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun ChannelCard(vod: Vod, favorite: Boolean,
-    nowNext: Pair<dev.yingzhou.app.subscription.EpgProgramme?,
-        dev.yingzhou.app.subscription.EpgProgramme?>? = null,
-    onProgramme: () -> Unit = {}, onPlay: () -> Unit, onToggleFavorite: () -> Unit) {
+private fun ChannelLogo(vod: Vod, size: androidx.compose.ui.unit.Dp) {
+    val c = MaterialTheme.colorScheme
+    Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh),
+        contentAlignment = Alignment.Center) {
+        if (vod.vodPic.isNotBlank()) coil.compose.AsyncImage(vod.vodPic, vod.vodName,
+            Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else Text(vod.vodName.take(1).ifBlank { "视" }, color = c.onSurfaceVariant,
+            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun NowNextText(
+    epg: dev.yingzhou.app.subscription.EpgGuide?, vod: Vod, nowMillis: Long,
+) {
+    val c = MaterialTheme.colorScheme
+    val nowNext = epg?.nowNext(vod.tvgId, vod.vodName, nowMillis) ?: return
+    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
+    nowNext.first?.let { current ->
+        Text("正在播 ${fmt.format(java.util.Date(current.startMillis))} ${current.title}",
+            style = MaterialTheme.typography.bodySmall, color = c.primary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        LinearProgressIndicator(
+            progress = { epg.progressOf(current, nowMillis) },
+            modifier = Modifier.fillMaxWidth().height(3.dp))
+        nowNext.second?.let { next ->
+            Text("接下来 ${fmt.format(java.util.Date(next.startMillis))} ${next.title}",
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChannelCard(
+    owned: OwnedRow,
+    epg: dev.yingzhou.app.subscription.EpgGuide?,
+    nowMillis: Long,
+    showOwner: Boolean,
+    favorite: Boolean,
+    onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onProgramme: () -> Unit,
+    onLines: () -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    val vod = owned.row.vod
     val c = MaterialTheme.colorScheme
     Surface(onClick = onPlay, shape = RoundedCornerShape(12.dp),
         color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center) {
-                    if (vod.vodPic.isNotBlank()) coil.compose.AsyncImage(vod.vodPic, vod.vodName,
-                        Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                    else Text(vod.vodName.take(1).ifBlank { "视" }, color = c.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                }
+                ChannelLogo(vod, 36.dp)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
-                    Icon(appGlyph(if (favorite) "favorite-filled" else "favorite"),
-                        if (favorite) "取消收藏" else "收藏频道", Modifier.size(20.dp),
-                        tint = if (favorite) c.primary else c.onSurfaceVariant)
+                if (owned.row.lines > 1) {
+                    AssistChip(onClick = onLines,
+                        label = { Text("${owned.row.lines} 线路") })
+                }
+                dev.yingzhou.app.ui.YzIconButton(
+                    if (favorite) "favorite-filled" else "favorite",
+                    if (favorite) "取消收藏" else "收藏频道", onToggleFavorite,
+                    tint = if (favorite) c.primary else c.onSurfaceVariant)
+                if (onRemove != null) {
+                    dev.yingzhou.app.ui.YzIconButton(
+                        "close", "移除这条历史", onRemove, tint = c.onSurfaceVariant)
                 }
             }
-            Text(vod.vodName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            Text(vod.vodName, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(appGlyph("play-circle"), null, Modifier.size(16.dp), tint = c.primary)
-                Text(vod.typeName.ifBlank { "直播频道" }, style = MaterialTheme.typography.bodySmall,
-                    color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
-                IconButton(onClick = onProgramme, modifier = Modifier.size(32.dp)) {
-                    Icon(appGlyph("list"), "节目单", Modifier.size(18.dp), tint = c.onSurfaceVariant)
-                }
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(appGlyph("live"), null, Modifier.size(16.dp), tint = c.primary)
+                Text(
+                    listOf(vod.typeName.ifBlank { "直播频道" },
+                        if (showOwner) owned.owner?.name.orEmpty() else "")
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                dev.yingzhou.app.ui.YzIconButton("calendar", "节目单", onProgramme)
             }
-            nowNext?.first?.let { current ->
-                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
-                Text("正在播 ${fmt.format(java.util.Date(current.startMillis))} ${current.title}",
-                    style = MaterialTheme.typography.bodySmall, color = c.primary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                nowNext.second?.let { next ->
-                    Text("接下来 ${fmt.format(java.util.Date(next.startMillis))} ${next.title}",
-                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NowNextText(epg, vod, nowMillis)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChannelRowItem(
+    owned: OwnedRow,
+    epg: dev.yingzhou.app.subscription.EpgGuide?,
+    nowMillis: Long,
+    showOwner: Boolean,
+    favorite: Boolean,
+    onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onProgramme: () -> Unit,
+    onLines: () -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    val vod = owned.row.vod
+    val c = MaterialTheme.colorScheme
+    Surface(onClick = onPlay, shape = RoundedCornerShape(12.dp),
+        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChannelLogo(vod, 44.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(vod.vodName, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(vod.typeName.ifBlank { "直播频道" },
+                        if (showOwner) owned.owner?.name.orEmpty() else "")
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                NowNextText(epg, vod, nowMillis)
+            }
+            if (owned.row.lines > 1) {
+                AssistChip(onClick = onLines,
+                    label = { Text("${owned.row.lines} 线路") })
+            }
+            dev.yingzhou.app.ui.YzIconButton("calendar", "节目单", onProgramme)
+            dev.yingzhou.app.ui.YzIconButton(
+                if (favorite) "favorite-filled" else "favorite",
+                if (favorite) "取消收藏" else "收藏频道", onToggleFavorite,
+                tint = if (favorite) c.primary else c.onSurfaceVariant)
+            if (onRemove != null) {
+                dev.yingzhou.app.ui.YzIconButton(
+                    "close", "移除这条历史", onRemove, tint = c.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** 搜节目结果：节目名命中行，点「播放」对齐到当前源频道直接播。 */
+@Composable
+private fun ProgrammeHits(
+    hits: List<Pair<String, dev.yingzhou.app.subscription.EpgProgramme>>,
+    hasEpg: Boolean,
+    nowMillis: Long,
+    onPlayChannel: (String) -> Unit,
+    onClearQuery: () -> Unit,
+) {
+    if (!hasEpg) {
+        EmptyBlock("当前源没有节目单", "搜节目需要源声明节目单（x-tvg-url），可切换到有节目单的源，或改搜频道名。",
+            actionLabel = "清除搜索", onAction = onClearQuery)
+        return
+    }
+    if (hits.isEmpty()) {
+        EmptyBlock("节目单里没有这个节目", "只搜未结束的节目，换个节目名或切到「当前源」搜频道。",
+            actionLabel = "清除搜索", onAction = onClearQuery)
+        return
+    }
+    val fmt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(hits, key = { it.first + it.second.startMillis + it.second.title }) { (channel, item) ->
+            val live = nowMillis in item.startMillis until item.stopMillis
+            Surface(shape = RoundedCornerShape(12.dp),
+                color = pageAppearanceColor(true,
+                    MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("$channel · ${fmt.format(java.util.Date(item.startMillis))}" +
+                            if (live) " · 正在播" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (live) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Button(onClick = { onPlayChannel(channel) }) { Text("播放频道") }
                 }
             }
         }
@@ -343,26 +878,44 @@ private fun AddLiveSourceDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val urlValid = url.trim().startsWith("http://", true) ||
+        url.trim().startsWith("https://", true)
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("添加直播源") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("填 M3U/TXT 直播地址，或含直播站的接口地址。导入后自动出现在直播源切换条。",
+                Text("填 M3U/TXT 直播地址，或含直播站的接口地址。导入后自动出现在直播源切换条；名称可不填，按地址自动命名。",
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("名称") },
+                OutlinedTextField(name, { if (it.length <= 80) name = it },
+                    label = { Text("名称（可不填）") },
                     placeholder = { Text("例如：我的直播") }, singleLine = true, enabled = !busy)
                 OutlinedTextField(url, { url = it }, label = { Text("直播源地址") },
-                    placeholder = { Text("https://…/live.m3u") }, singleLine = true, enabled = !busy)
+                    placeholder = { Text("https://…/live.m3u") }, singleLine = true,
+                    enabled = !busy,
+                    isError = url.isNotBlank() && !urlValid,
+                    supportingText = if (url.isNotBlank() && !urlValid)
+                        ({ Text("地址须以 http:// 或 https:// 开头") }) else null)
+                OutlinedButton(onClick = {
+                    val pasted = clipboard.getText()?.text.orEmpty().trim()
+                    if (pasted.isBlank()) error = "剪贴板里没有文本，先复制直播源地址再粘贴。"
+                    else { url = pasted; error = "" }
+                }, enabled = !busy) {
+                    Icon(appGlyph("paste"), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("粘贴剪贴板地址")
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && name.isNotBlank() && url.isNotBlank(), onClick = {
+            TextButton(enabled = !busy && urlValid, onClick = {
                 busy = true; error = ""
                 scope.launch {
                     try {
-                        AppGraph.content.subscriptions.edit("", name.trim(), url.trim())
+                        val label = name.trim().ifBlank { LiveRules.hostLabel(url.trim()) }
+                        AppGraph.content.subscriptions.edit("", label, url.trim())
                         onDone()
                     } catch (e: Exception) {
                         error = e.message ?: "导入失败，请检查地址"
@@ -373,26 +926,58 @@ private fun AddLiveSourceDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } })
 }
 
-
 @Composable
 private fun LiveSourceManager(
     sources: List<Triple<String, String, SubscriptionSite>>,
     currentId: String?,
     repo: LiveSourceRepository,
+    prefs: LivePrefs,
     onSwitch: (String) -> Unit,
     onAdd: () -> Unit,
     onManageInterfaces: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var stats by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var stats by remember(sources) {
+        mutableStateOf(sources.associate { it.third.id to prefs.sourceStat(it.third.id) }
+            .filterValues { it.isNotBlank() })
+    }
     var testing by remember { mutableStateOf<String?>(null) }
+    var testingAll by remember { mutableStateOf(false) }
+    var defaultId by remember { mutableStateOf(prefs.defaultSourceId) }
     var deleting by remember { mutableStateOf<Triple<String, String, SubscriptionSite>?>(null) }
+
+    suspend fun testOne(site: SubscriptionSite) {
+        testing = site.id
+        // 测速先失效缓存，测的是源当前状态不是 5 分钟前的快照。
+        repo.invalidate(site)
+        val text = try {
+            val info = repo.stats(site)
+            "${info.channels} 频道 · ${info.groups} 分组 · " +
+                if (info.epgUrl.isNotBlank())
+                    "节目单 ${LiveRules.hostLabel(info.epgUrl)}" else "无节目单声明"
+        } catch (e: Exception) { "加载失败：${e.message ?: "未知错误"}" }
+        stats = stats + (site.id to text)
+        prefs.putSourceStat(site.id, text)
+        testing = null
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onAdd) { Text("添加直播源") }
             OutlinedButton(onClick = onManageInterfaces) { Text("接口管理") }
+            OutlinedButton(enabled = !testingAll && testing == null, onClick = {
+                testingAll = true
+                scope.launch {
+                    // 逐个测（不并行轰源），结果逐个落盘显示。
+                    sources.forEach { testOne(it.third) }
+                    testingAll = false
+                }
+            }) { Text(if (testingAll) "全部测速中…" else "全部测速") }
         }
+        Text("默认源是进直播专区先打开的源；测速结果会保留，下次进来不用重测。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         sources.forEach { entry ->
             val (label, _, site) = entry
             Surface(shape = RoundedCornerShape(12.dp),
@@ -400,29 +985,35 @@ private fun LiveSourceManager(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (label == site.name) site.name else "$label · ${site.name}",
-                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (site.id == currentId) Text("使用中",
                             color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        if (site.id == defaultId) Text(" · 默认",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelMedium)
                     }
+                    Text(
+                        (if (site.kind == AdapterKind.LIVE_TXT) "TXT" else "M3U") +
+                            " · ${LiveRules.hostLabel(site.api)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(stats[site.id] ?: "未测试 · 点测速看频道数与节目单",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { onSwitch(site.id) },
                             enabled = site.id != currentId) { Text("切换") }
-                        OutlinedButton(enabled = testing == null, onClick = {
-                            testing = site.id
-                            scope.launch {
-                                stats = stats + (site.id to try {
-                                    val info = repo.stats(site)
-                                    "${info.channels} 频道 · ${info.groups} 分组 · " +
-                                        if (info.epgUrl.isNotBlank()) "有节目单" else "无节目单声明"
-                                } catch (e: Exception) { "加载失败：${e.message ?: "未知错误"}" })
-                                testing = null
-                            }
+                        OutlinedButton(enabled = testing == null && !testingAll, onClick = {
+                            scope.launch { testOne(site) }
                         }) { Text(if (testing == site.id) "测试中…" else "测速") }
+                        OutlinedButton(enabled = site.id != defaultId, onClick = {
+                            prefs.defaultSourceId = site.id; defaultId = site.id
+                        }) { Text("设为默认") }
                         TextButton(onClick = { deleting = entry },
                             colors = ButtonDefaults.textButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error)) { Text("删除") }
@@ -437,6 +1028,9 @@ private fun LiveSourceManager(
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
+                    if (prefs.defaultSourceId == site.id) {
+                        prefs.defaultSourceId = ""; defaultId = ""
+                    }
                     scope.launch { runCatching { AppGraph.content.subscriptions.remove(configId) } }
                 }) { Text("删除") }
             },

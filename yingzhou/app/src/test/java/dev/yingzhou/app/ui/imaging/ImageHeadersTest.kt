@@ -53,7 +53,7 @@ class ImageHeadersTest {
         assertEquals("https://cdn.example.com/a.jpg", withOptions.url)
         assertEquals("UA", withOptions.headers["User-Agent"])
         assertEquals("https://s.example.org/", withOptions.headers["Referer"])
-        assertEquals("/a.jpg", CoverUrl.parse("/a.jpg 400w, /b.jpg 800w").url)
+        assertEquals("/b.jpg", CoverUrl.parse("/a.jpg 400w, /b.jpg 800w").url) // srcset 取最大
         assertEquals("data:image/png;base64,AA==",
             CoverUrl.parse("data:image/png;base64,AA==").url)
     }

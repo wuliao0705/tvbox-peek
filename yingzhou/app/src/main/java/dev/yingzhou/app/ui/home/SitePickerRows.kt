@@ -27,8 +27,9 @@ internal data class SiteLabel(val title:String, val family:String, val note:Stri
 internal fun SitePickerSite.siteLabel():SiteLabel {
     val parts = name.split('·', limit=3).map { it.trim() }
     val tech = when(type) { "PYTHON", "REMOTE_PYTHON" -> "PY"; "CMS_JSON" -> "CMS"; "CATVOD" -> "JAR"; else -> type }
+    val note = if (badge.isNotBlank()) "$tech · $badge" else tech
     return if (parts.size == 3 && parts.all { it.isNotBlank() } && parts[1] in listOf("正经", "涩涩"))
-        SiteLabel(parts[2], parts[0], "${parts[0]} · ${parts[1]}  /  $tech") else SiteLabel(name,tech,tech)
+        SiteLabel(parts[2], parts[0], "${parts[0]} · ${parts[1]}  /  $note") else SiteLabel(name,tech,note)
 }
 
 @Composable

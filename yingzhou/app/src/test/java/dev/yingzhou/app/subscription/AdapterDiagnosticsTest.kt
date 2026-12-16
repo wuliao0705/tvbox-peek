@@ -44,6 +44,19 @@ class AdapterDiagnosticsTest {
         assertTrue(byKey.getValue("drpy").unsupportedReason.contains("drpy"))
     }
 
+    @Test fun pyUnderscoreSiteUsesExtScript() {
+        // ok线路形态：api=py_cctv（类名），ext=./libs/cctv.py（脚本）
+        val config = SubscriptionParser.parse("https://example.com/box/m.json", """
+            {"sites":[{"key":"cctv","name":"央视py","type":3,
+              "api":"py_cctv","ext":"./libs/cctv.py"}]}
+        """.trimIndent())
+        val site = config.sites.single()
+        assertEquals(AdapterKind.REMOTE_PYTHON, site.kind)
+        assertEquals("https://example.com/box/libs/cctv.py", site.api)
+        assertEquals("", site.extend)
+        assertTrue(site.runtimeSupported)
+    }
+
     @Test fun isolationReasonsCollectedIntoSummary() {
         val config = SubscriptionParser.parse("https://example.com/cfg.json", """
             {"sites":[

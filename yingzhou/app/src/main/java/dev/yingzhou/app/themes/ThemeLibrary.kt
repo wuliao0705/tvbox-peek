@@ -100,10 +100,19 @@ class ThemeLibrary private constructor(context: Context) {
                 publish(state.value.themes.filterNot { it in retired })
             }
         }
-        for (name in app.assets.list("themes").orEmpty().filter { it.endsWith(".yztheme") || it.endsWith(".yzpack") }) {
+        // CI 解码后是 .yzpack；本地/未解码包里是 .yzpack.b64，两种都认，
+        // 否则本地构建的主题库会空无一物。单个内置损坏不拖垮其余内置。
+        for (name in app.assets.list("themes").orEmpty()
+            .filter { it.endsWith(".yztheme") || it.endsWith(".yzpack") || it.endsWith(".yzpack.b64") }) {
             currentCoroutineContext().ensureActive()
-            val c = app.assets.open("themes/$name").use { ThemeArchive.read(ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE)) }
-            install(c, builtin = true)
+            runCatching {
+                val raw = app.assets.open("themes/$name").use {
+                    ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE * 2)
+                }
+                val bytes = if (name.endsWith(".b64"))
+                    android.util.Base64.decode(raw, android.util.Base64.DEFAULT) else raw
+                install(ThemeArchive.read(bytes), builtin = true)
+            }
         }
     }
 
@@ -225,6 +234,23 @@ class ThemeLibrary private constructor(context: Context) {
         // Float.toDouble can put .9f/1.1f just outside the manifest's inclusive bounds.
         home.put("fontScale", home.getDouble("fontScale").coerceIn(.9, 1.1))
         j.put("home", home).put("minAppVersion", "0.11.0")
+        if (item == null) {
+            // 无套用主题时当前配置住在外观设置里：模式/基础配色/字号/底栏/自定义
+            // 配色一并导出，别人导入后才能复现，而不是只剩一个首页布局。
+            val appearance = dev.yingzhou.app.ui.appearance.AppearanceStore.get(app).state.value
+            fun scale(v: Float) = kotlin.math.round(v.toDouble() * 10000) / 10000.0
+            j.put("appearance", JSONObject().put("mode", appearance.themeMode)
+                .put("palette", appearance.palette).put("fontScale", scale(appearance.fontScale))
+                .put("navigation", appearance.bottomBarStyle))
+            val light = ThemeColors.decode(appearance.customLight)
+            val dark = ThemeColors.decode(appearance.customDark)
+            if (light.isNotEmpty() || dark.isNotEmpty()) j.put("colors", JSONObject()
+                .put("light", JSONObject(ThemeColors.encode(light).ifBlank { "{}" }))
+                .put("dark", JSONObject(ThemeColors.encode(dark).ifBlank { "{}" })))
+            // 个人壁纸图片不随主题分享（隐私与体积），只带显示参数供对方参考。
+            j.put("wallpaper", JSONObject().put("opacity", scale(appearance.wallpaperOpacity))
+                .put("blurDp", scale(appearance.wallpaperBlur)).put("scrim", scale(appearance.wallpaperScrim)))
+        }
         writePackage(target, ThemeManifest.parse(j.toString().toByteArray()), item)
     } }
     companion object {

@@ -36,6 +36,14 @@ class DanmakuAggregateTest {
             "https://danmu.example.com/prefix",
             DanmuApi.normalizeBase("danmu.example.com/prefix/api/v2/"),
         )
+        assertEquals("http://localhost:9321",
+            DanmuApi.normalizeBase("http://localhost:9321/"))
+        assertEquals("https://127.0.0.1:9321",
+            DanmuApi.normalizeBase("127.0.0.1:9321"))
+        assertEquals("", DanmuApi.normalizeBase("notahost"))
+        assertEquals("https://danmu.example.com/prefix",
+            DanmuApi.normalizeBase("danmu.example.com/prefix/api/v2/"),
+        )
         assertEquals(
             "https://danmu.example.com/api/v2/fongmi/danmaku?name=%E5%BA%86%E4%BD%99%E5%B9%B4&episode=%E7%AC%AC5%E9%9B%86",
             DanmuApi.fongmiUrl("https://danmu.example.com", "庆余年", "第5集"),

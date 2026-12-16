@@ -20,9 +20,11 @@ data class AudiobookQueue(
     val speed: Float = 1f,
 ) {
     fun normalized(): AudiobookQueue = copy(
-        chapterIndex = chapterIndex.coerceAtLeast(0),
+        chapterIndex = if (chapterCount > 0) {
+            chapterIndex.coerceIn(0, chapterCount - 1)
+        } else chapterIndex.coerceAtLeast(0),
         charOffset = charOffset.coerceAtLeast(0),
-        speed = speed.coerceIn(0.5f, 3f),
+        speed = if (speed.isFinite()) speed.coerceIn(0.5f, 3f) else 1f,
     )
 
     val hasNextChapter: Boolean

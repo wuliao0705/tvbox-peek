@@ -28,6 +28,7 @@ import dev.yingzhou.app.wechat.WxStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.yingzhou.app.ui.InlineEmptyState
 
 // 作者：无聊
 // 更多区块：音乐音源、公众号视频、B站抖音订阅、追剧日历、换源自愈探活。
@@ -99,9 +100,9 @@ private fun MusicSection(onMessage: (String) -> Unit) {
     }
     SettingsSection("音乐音源", description = "洛雪 / MusicFree：粘贴、文件、链接导入；上下排序定优先序") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (plugins.isEmpty()) Text("暂无音源脚本，粘贴脚本导入。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (plugins.isEmpty()) InlineEmptyState(
+                "暂无音源脚本", "在下方粘贴脚本导入，导入后按顺序优先取链。",
+                icon = dev.yingzhou.app.ui.appGlyph("code"))
             plugins.forEachIndexed { index, plugin ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -173,9 +174,9 @@ private fun WechatSection(scope: kotlinx.coroutines.CoroutineScope, onMessage: (
     var busy by remember { mutableStateOf(false) }
     SettingsSection("公众号视频", description = "粘贴 mp.weixin.qq.com 文章链接，解析视频并收藏") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (articles.isEmpty()) Text("暂无收藏文章。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (articles.isEmpty()) InlineEmptyState(
+                "暂无收藏文章", "粘贴公众号文章链接解析视频，收藏会出现在这里。",
+                icon = dev.yingzhou.app.ui.appGlyph("bookmark"))
             articles.forEach { article ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(article.title.ifBlank { "公众号文章" }, style = MaterialTheme.typography.bodyLarge)
@@ -229,9 +230,9 @@ private fun SocialSection(onMessage: (String) -> Unit) {
     var linkText by remember { mutableStateOf("") }
     SettingsSection("B站 / 抖音订阅", description = "粘贴 UP主或作者主页链接订阅追更；只公开内容") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (subs.isEmpty()) Text("暂无订阅。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subs.isEmpty()) InlineEmptyState(
+                "暂无订阅", "粘贴 UP主或作者主页链接订阅追更。",
+                icon = dev.yingzhou.app.ui.appGlyph("heart"))
             subs.forEach { sub ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -281,9 +282,9 @@ private fun FollowSection(onMessage: (String) -> Unit) {
     var titleText by remember { mutableStateOf("") }
     SettingsSection("追剧日历", description = "手动添加追剧，记录看到第几集与更新星期") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (items.isEmpty()) Text("暂无追剧，添加一部开始追。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (items.isEmpty()) InlineEmptyState(
+                "暂无追剧", "在下方添加一部，记录看到第几集与更新星期。",
+                icon = dev.yingzhou.app.ui.appGlyph("film"))
             FollowRules.sorted(items).forEach { item ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {

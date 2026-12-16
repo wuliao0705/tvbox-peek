@@ -25,6 +25,10 @@ data class ThemeDraft(
     val heroHeightDp: Int = 280,
     val light: Map<String, String> = DEFAULT_LIGHT,
     val dark: Map<String, String> = DEFAULT_DARK,
+    // 以此改/导入编辑时保留原主题的版本、首页色调与边框，不在保存时被默认值悄悄覆盖。
+    val version: String = "1.0.0",
+    val tone: String = "inherit",          // inherit/white/ice
+    val borderWidthDp: Float = 0.5f,
 ) {
     fun toJson(): String {
         fun colors(map: Map<String, String>): JSONObject {
@@ -36,7 +40,7 @@ data class ThemeDraft(
         fun scale(v: Float): Double = round(v.toDouble() * 10000) / 10000.0
         return JSONObject()
             .put("format", ThemeManifest.FORMAT).put("schemaVersion", 1)
-            .put("id", id).put("name", name).put("version", "1.0.0")
+            .put("id", id).put("name", name).put("version", version)
             .put("author", author).put("description", description)
             .put("minAppVersion", "0.11.0")
             .put("appearance", JSONObject().put("mode", mode).put("palette", palette)
@@ -47,8 +51,8 @@ data class ThemeDraft(
                 .put("accentRole", "primary").put("filterStyle", filterStyle)
                 .put("cardStyle", cardStyle).put("toolbarStyle", "pill-scroll")
                 .put("gridColumns", gridColumns).put("radiusDp", radiusDp)
-                .put("tone", "inherit").put("fontScale", scale(fontScale.coerceIn(.9f, 1.1f)))
-                .put("borderWidthDp", 0.5))
+                .put("tone", tone).put("fontScale", scale(fontScale.coerceIn(.9f, 1.1f)))
+                .put("borderWidthDp", scale(borderWidthDp.coerceIn(0f, 1f)))
             .toString(2)
     }
 
@@ -187,6 +191,7 @@ data class ThemeDraft(
                 gridColumns = m.home.gridColumns, radiusDp = m.home.radiusDp,
                 heroHeightDp = m.home.heroHeightDp.coerceIn(140, 360),
                 light = DEFAULT_LIGHT + hex(m.light), dark = DEFAULT_DARK + hex(m.dark),
+                version = m.version, tone = m.home.tone, borderWidthDp = m.home.borderWidthDp,
             )
         }
     }

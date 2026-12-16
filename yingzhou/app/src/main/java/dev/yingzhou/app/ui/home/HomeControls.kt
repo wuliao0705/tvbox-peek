@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,7 +51,11 @@ fun InlineFilterPanel(filters: List<VodFilter>, selected: Map<String, String>,
     VideoFilterPanel(filters, selected, onPick, onReset)
 }
 
-/** The source name never scrolls; only the independent tool strip can move sideways. */
+/**
+ * 首页快捷入口：右靠胶囊聚簇（筛选/历史/收藏/接口/刷新/直播/推送），全部可见、不用猜图标。
+ * 用户定：下方功能键多位于右方、不要平铺——不再整宽等分拉开，每键自然宽收进
+ * 右侧一枚胶囊，左侧留白；搜索只留顶部圆钮一处，筛选在分类模式下占簇首并带选中态。
+ */
 @Composable
 fun HomeSourceToolbar(source: String, group: String, count: Int,
     filterVisible: Boolean, hasFilters: Boolean,
@@ -64,49 +67,44 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
     val liveVisible = dev.yingzhou.app.convenience.ZoneVisibilityStore(
         androidx.compose.ui.platform.LocalContext.current)
         .visible(dev.yingzhou.app.convenience.Zones.LIVE)
-    Surface(Modifier.fillMaxWidth(), color = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showSource) {
-                Box(Modifier.width(2.dp).height(24.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f)))
-                Column(Modifier.weight(.43f).heightIn(min = 48.dp).clickable(onClick = onSite).padding(start = 8.dp),
-                    verticalArrangement = Arrangement.Center) {
-                    Text(source, modifier = Modifier.semantics { contentDescription = "当前站源：$source，点击切换并查看完整名称" }, style = MaterialTheme.typography.titleSmall.copy(fontSize=d.n("sourceSp").sp,lineHeight=(d.n("sourceSp")*1.32f).sp), fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("切换站源 · $count 部", style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("sourceMetaSp").sp,lineHeight=(d.n("sourceMetaSp")*1.36f).sp),
+    Column(Modifier.fillMaxWidth()) {
+        if (showSource) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onSite)
+                .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    Text(source, modifier = Modifier.semantics { contentDescription = "当前站源：$source，点击切换并查看完整名称" },
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = d.n("sourceSp").sp, lineHeight = (d.n("sourceSp") * 1.32f).sp),
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("切换站源 · $count 部", style = MaterialTheme.typography.labelSmall.copy(fontSize = d.n("sourceMetaSp").sp, lineHeight = (d.n("sourceMetaSp") * 1.36f).sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.width(8.dp))
-            } else {
-                Text("工具", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-            }
-            LazyRow(if (showSource) Modifier.weight(.57f) else Modifier,
-                horizontalArrangement = Arrangement.spacedBy(1.dp),
-                contentPadding = PaddingValues(end = 0.dp)) {
-                if (hasFilters) item { ToolPill("filter", if (filterVisible) "收起二级分类" else "展开二级分类", onToggleFilter, filterVisible) }
-                item { ToolPill("interfaces", "切换接口：$group", onInterface) }
-                item { ToolPill("search", "搜索", onSearch) }
-                item { ToolPill("push", "推送播放", onPush) }
-                item { ToolPill("history", "历史", onHistory) }
-                item { ToolPill("heart", "收藏", onFavorites) }
-                if (liveVisible) item { ToolPill("play-circle", "直播专区", onLive) }
-                item { ToolPill("refresh", "刷新当前站源", onRefresh) }
+                SvgIcon("down", null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    }
-}
-
-@Composable
-private fun ToolPill(icon: String, description: String, onClick: () -> Unit, selected: Boolean = false) {
-    // Quiet visual glyphs retain full 48dp touch targets.
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center) {
-            val c = MaterialTheme.colorScheme
-            if (selected) Box(Modifier.size(34.dp).background(c.surfaceVariant, RoundedCornerShape(10.dp)))
-            SvgIcon(icon, description, Modifier.size(19.dp), tint = if (selected) c.onSurface else c.onSurfaceVariant)
+        // 右靠聚簇：格宽取自然值（≤52dp），键多/屏窄时等比收窄但不低于 44dp 触摸下限。
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val keyCount = 5 + (if (hasFilters) 1 else 0) + (if (liveVisible) 1 else 0)
+            val cell = minOf(52.dp, (maxWidth - 8.dp) / keyCount).coerceAtLeast(44.dp)
+            Row(Modifier.align(Alignment.CenterEnd)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                if (hasFilters) dev.yingzhou.app.ui.YzQuickAction(
+                    "filter", "筛选", onToggleFilter, Modifier.width(cell), selected = filterVisible,
+                    description = if (filterVisible) "收起二级分类" else "展开二级分类", compact = true)
+                // 按常用排：历史/收藏/接口/刷新在前，直播/推送低频靠后，不堆键。
+                dev.yingzhou.app.ui.YzQuickAction("history", "历史", onHistory, Modifier.width(cell), compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("heart", "收藏", onFavorites, Modifier.width(cell), compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("interfaces", "接口", onInterface, Modifier.width(cell),
+                    description = "切换接口：$group", compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("refresh", "刷新", onRefresh, Modifier.width(cell),
+                    description = "刷新当前站源", compact = true)
+                if (liveVisible) dev.yingzhou.app.ui.YzQuickAction("live", "直播", onLive, Modifier.width(cell),
+                    description = "直播专区", compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("push", "推送", onPush, Modifier.width(cell),
+                    description = "推送播放", compact = true)
+            }
         }
     }
 }

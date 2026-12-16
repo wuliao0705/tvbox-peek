@@ -34,14 +34,16 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
     var zoneTick by remember { mutableIntStateOf(0) }
     fun zoneVisible(zone: String) = zoneTick.let { zoneStore.visible(zone) }
     Scaffold(containerColor = Color.Transparent, topBar = {
-        TopAppBar(title = { Text("设置", style = MaterialTheme.typography.titleLarge) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent,
-                scrolledContainerColor = Color.Transparent),
-            actions = {
-                TextButton(onClick = { editingOrder = !editingOrder }) {
-                    Text(if (editingOrder) "完成排序" else "界面排序")
-                }
-            })
+        dev.yingzhou.app.ui.YzPageHeader("设置", "来源、播放、外观与数据",
+            Modifier.statusBarsPadding()) {
+            TextButton(onClick = { editingOrder = !editingOrder },
+                modifier = Modifier.heightIn(min = 48.dp)) {
+                dev.yingzhou.app.ui.SvgIcon(if (editingOrder) "check" else "sort", null,
+                    Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (editingOrder) "完成" else "排序")
+            }
+        }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp,
@@ -73,13 +75,14 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
             }
             items(order, key = { it }) { section ->
                 when (section) {
-                    "content" -> SettingsSection("") {
+                    "content" -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SettingsSection("内容与来源") {
                         SettingsNavigationRow("接口管理",
                             if (interfaces.configs.isEmpty()) "添加地址或导入文件"
                             else "${interfaces.configs.size} 个配置 · 管理站点", onInterfaces, icon = "interfaces")
                         if (zoneVisible(dev.yingzhou.app.convenience.Zones.LIVE)) {
                             SettingsDivider()
-                            SettingsNavigationRow("直播专区", "直播源 · 分组 · 节目单 · 收藏与最近", onLive, icon = "play-circle")
+                            SettingsNavigationRow("直播专区", "直播源 · 分组 · 节目单 · 收藏与最近", onLive, icon = "live")
                         }
                         if (zoneVisible(dev.yingzhou.app.convenience.Zones.CLOUD_PAN)) {
                             SettingsDivider()
@@ -87,34 +90,37 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                         }
                         if (zoneVisible(dev.yingzhou.app.convenience.Zones.TELEGRAM)) {
                             SettingsDivider()
-                            SettingsNavigationRow("TG 频道", "公开频道免登录 · 粘贴链接刷视频直接播", onTelegram, icon = "film")
+                            SettingsNavigationRow("TG 频道", "公开频道免登录 · 粘贴链接刷视频直接播", onTelegram, icon = "send")
                         }
-                        SettingsDivider()
-                        SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings, icon = "equalizer")
-                        SettingsDivider()
-                        SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃、壁纸与字号", onHomeTheme, icon = "palette")
-                        SettingsDivider()
-                        SettingsNavigationRow("主题制作", "可视化调色布局 · 实时预览 · 导出导入", onThemeMaker, icon = "edit")
-                        SettingsDivider()
-                        SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "grid")
                         SettingsDivider()
                         SettingsNavigationRow("音乐专区", "搜索 · 榜单 · 歌单 · 歌词 · 洛雪/MusicFree 音源", onMusic, icon = "headphones")
                         SettingsDivider()
                         SettingsNavigationRow("更多区块", "音乐音源 · 公众号视频 · B站抖音订阅 · 追剧日历 · 自愈探活", onBlocks, icon = "layers")
-                        SettingsDivider()
-                        SettingsNavigationRow("便捷功能", "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件", onConvenience, icon = "settings")
                     }
-                    "logs" -> SettingsSection("") {
+                    SettingsSection("播放") {
+                        SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings, icon = "equalizer")
+                    }
+                    SettingsSection("个性化与工具") {
+                        SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃、壁纸与字号", onHomeTheme, icon = "palette")
+                        SettingsDivider()
+                        SettingsNavigationRow("主题制作", "可视化调色布局 · 实时预览 · 导出导入", onThemeMaker, icon = "edit")
+                        SettingsDivider()
+                        SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "plug")
+                        SettingsDivider()
+                        SettingsNavigationRow("便捷功能", "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件", onConvenience, icon = "touch")
+                    }
+                    }
+                    "logs" -> SettingsSection("诊断") {
                         SettingsSwitchRow("日志记录",
                             if (recording) "已开启 · 自动隐藏凭据"
                             else "已关闭 · 记录请求与播放错误",
-                            checked = recording, onCheckedChange = AppLog::setEnabled, icon = "list")
+                            checked = recording, onCheckedChange = AppLog::setEnabled, icon = "logs")
                         SettingsDivider()
-                        SettingsNavigationRow("日志查看", "筛选、导出或清空记录", onLogs, icon = "history")
+                        SettingsNavigationRow("日志查看", "筛选、导出或清空记录", onLogs, icon = "list")
                     }
                     "cache" -> AppCacheSection()
                     "backup" -> BackupSection()
-                    "update" -> SettingsSection("") {
+                    "update" -> SettingsSection("更新") {
                         fun open(url: String) {
                             runCatching { context.startActivity(android.content.Intent(
                                 android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
@@ -123,7 +129,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                             { open("https://github.com/wuliao0705/tvbox-peek/actions") }, icon = "refresh")
                         SettingsDivider()
                         SettingsNavigationRow("更新发布页", "Releases 下载与更新说明",
-                            { open("https://github.com/wuliao0705/tvbox-peek/releases") }, icon = "history")
+                            { open("https://github.com/wuliao0705/tvbox-peek/releases") }, icon = "download")
                     }
                 }
             }
@@ -134,7 +140,13 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                         SettingsSwitchRow(label,
                             if (zoneVisible(zone)) "显示中" else "已隐藏",
                             checked = zoneVisible(zone),
-                            onCheckedChange = { zoneStore.setVisible(zone, it); zoneTick++ })
+                            onCheckedChange = { zoneStore.setVisible(zone, it); zoneTick++ },
+                            icon = when (zone) {
+                                dev.yingzhou.app.convenience.Zones.LIVE -> "live"
+                                dev.yingzhou.app.convenience.Zones.MUSIC -> "headphones"
+                                dev.yingzhou.app.convenience.Zones.TELEGRAM -> "send"
+                                else -> "cloud-sync"
+                            })
                     }
                 }
             }

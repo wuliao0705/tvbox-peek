@@ -78,6 +78,10 @@ fun PlayerInfoPane(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
                 if (tab == 0) PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
                     onAllEpisodes = { pane = "episodes" },
+                    onSearchTitle = { title ->
+                        tab = 2
+                        onSearch(title, PlayerSearchScope.ALL, emptySet(), false)
+                    },
                     modifier = Modifier.weight(1f))
                 else if (tab == 1) PlayerRecommendationGrid(recommendations, recommendationOpening,
                     onRetryRecommendations, onOpenRecommendation, Modifier.weight(1f), onLoadMoreRecommendations)

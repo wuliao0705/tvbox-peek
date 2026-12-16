@@ -266,7 +266,7 @@ class DiscoverRepository internal constructor(
         return try {
             val base = config.imageBase.toHttpUrl()
             if (!base.isHttps || base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null) ""
-            else config.imageBase.trimEnd('/') + "/w500" + path
+            else config.imageBase.trimEnd('/') + "/w780" + path
         } catch (_: IllegalArgumentException) { "" }
     }
 
@@ -370,8 +370,8 @@ class DiscoverRepository internal constructor(
                 val parts = o.text("card_subtitle").split(" / ")
                 DiscoverTitle("douban:$id", "douban", id, o.text("title"),
                     year = o.text("year"),
-                    // 签名封面默认 h/120 太糊，放大到 h/360（签名不覆盖 imageView2 参数，实测 200）。
-                    poster = httpsImage(o.text("cover_url").replace("h/120", "h/360")),
+                    // 签名封面默认 h/120 太糊，放大到 h/720（签名不覆盖 imageView2 参数，实测 200）。
+                    poster = httpsImage(o.text("cover_url").replace("h/120", "h/720")),
                     rating = rating(o.objectOrNull("rating")?.text("value")?.toDoubleOrNull()),
                     kind = kind, genres = parts.getOrNull(1)?.split(' ')?.filter { it.isNotBlank() }.orEmpty(),
                     sourceUrl = "https://movie.douban.com/subject/$id/",

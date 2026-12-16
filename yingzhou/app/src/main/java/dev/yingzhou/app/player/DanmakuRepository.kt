@@ -22,7 +22,27 @@ data class DanmakuComment(val timeMs: Long, val text: String, val color: Int = C
 object DanmakuRepository {
     private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private const val LIMIT = 4 * 1024 * 1024
-    suspend fun load(url: String, headers: Map<String, String>): List<DanmakuComment> = withContext(Dispatchers.IO) {
+    suspend fun load(url: String, headers: Map<String, String>): List<DanmakuComment> =
+        parse(fetchText(url, headers))
+
+    /**
+     * 弹幕 API 自动匹配：按片名+集名向用户配置的 danmu_api 服务要候选，
+     * 取匹配分最高的一条拉弹幕。无服务/无候选/拉取为空都返回空表，不抛错挡播放。
+     */
+    suspend fun loadFromService(base: String, title: String, episode: String): List<DanmakuComment> {
+        val query = DanmuApi.fongmiUrl(base, DanmakuMatcher.cleanTitle(title).ifBlank { title }, episode)
+        if (query.isBlank()) return emptyList()
+        val candidates = DanmuApi.parseCandidates(fetchText(query, emptyMap()), title, episode)
+        for (candidate in candidates.take(3)) {
+            val url = PlaybackChainRules.resolveCandidateUrl(base, candidate.url)
+            if (url.isBlank()) continue
+            val comments = runCatching { load(url, emptyMap()) }.getOrDefault(emptyList())
+            if (comments.isNotEmpty()) return comments
+        }
+        return emptyList()
+    }
+
+    private suspend fun fetchText(url: String, headers: Map<String, String>): String = withContext(Dispatchers.IO) {
         require(url.startsWith("http://") || url.startsWith("https://")) { "弹幕地址应为 HTTP(S)" }
         val request = Request.Builder().url(url)
         headers.forEach { (name, value) -> if ('\r' !in value && '\n' !in value) request.header(name, value) }
@@ -48,7 +68,7 @@ object DanmakuRepository {
                 response.use {
                     ensureActive()
                     require(it.isSuccessful) { "弹幕接口 HTTP ${it.code}" }
-                    val body = it.body ?: return@coroutineScope emptyList()
+                    val body = it.body ?: return@coroutineScope ""
                     require(body.contentLength() <= LIMIT) { "弹幕文件超过 4 MiB" }
                     val buffer = java.io.ByteArrayOutputStream()
                     body.byteStream().use { input ->
@@ -62,7 +82,7 @@ object DanmakuRepository {
                         }
                     }
                     ensureActive()
-                    parse(buffer.toString("UTF-8"))
+                    buffer.toString("UTF-8")
                 }
             } finally { closer.cancel() }
         }

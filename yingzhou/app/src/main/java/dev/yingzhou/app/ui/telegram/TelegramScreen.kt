@@ -82,10 +82,12 @@ fun TelegramScreen(onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 if (channels.isEmpty()) {
-                    EmptyBlock("还没有 TG 频道", "点右上角 + 粘贴频道链接添加，例如 t.me/telegram。")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        Button(onClick = { adding = true }) { Text("添加频道") }
-                    }
+                    // 按钮收进空态内部：旧写法 EmptyBlock 占满屏把按钮挤到屏外。
+                    EmptyBlock(
+                        "还没有 TG 频道", "粘贴频道链接添加，例如 t.me/telegram，公开频道免登录直接看。",
+                        modifier = Modifier.weight(1f),
+                        actionLabel = "添加频道", onAction = { adding = true },
+                    )
                 } else LazyColumn(Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,7 +158,7 @@ private fun ChannelRow(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> U
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(appGlyph("delete"), "移除频道", Modifier.size(20.dp), tint = c.onSurfaceVariant)
             }
         }

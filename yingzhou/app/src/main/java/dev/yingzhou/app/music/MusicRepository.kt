@@ -139,8 +139,42 @@ object MusicJsonParser {
                 .getOrNull().orEmpty()
         }
         val o = runCatching { JSONObject(trimmed) }.getOrNull() ?: return ""
-        return o.optString("rawLrc").ifBlank { o.optString("lrc") }
+        val raw = o.optString("rawLrc").ifBlank { o.optString("lrc") }
             .ifBlank { o.optString("lyric") }
+        return decodeLyric(raw)
+    }
+
+    /**
+     * 酷我等插件的 rawLrc 是整份 LRC 文件的 base64（解开后带 tp=content
+     * 等文件头）；不解码歌词页会显示一串 base64。只在解码结果确实像
+     * LRC（带 [mm:ss] 时间戳）时才替换，普通歌词原样返回。
+     */
+    internal fun decodeLyric(raw: String): String {
+        val text = raw.trim()
+        if (text.contains('[') || text.length < 40 ||
+            !text.matches(Regex("[A-Za-z0-9+/=\\r\\n]+"))) return raw
+        val decoded = runCatching {
+            String(base64Decode(text), Charsets.UTF_8)
+        }.getOrNull() ?: return raw
+        if (!decoded.contains(Regex("\\[\\d{1,2}:\\d{2}"))) return raw
+        // 去掉 LRC 文件头（tp=/path=/score= 等非时间戳行）。
+        return decoded.lines()
+            .dropWhile { !it.trimStart().startsWith("[") }
+            .joinToString("\n").ifBlank { raw }
+    }
+
+    /** 纯 Kotlin base64 解码（单测可跑，不依赖 android.util.Base64）。 */
+    private fun base64Decode(text: String): ByteArray {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val clean = text.filter { it in alphabet || it == '=' }
+        val out = java.io.ByteArrayOutputStream(clean.length * 3 / 4)
+        var buffer = 0; var bits = 0
+        for (c in clean) {
+            if (c == '=') break
+            buffer = (buffer shl 6) or alphabet.indexOf(c); bits += 6
+            if (bits >= 8) { bits -= 8; out.write((buffer shr bits) and 0xFF) }
+        }
+        return out.toByteArray()
     }
 
     /** 歌曲来源平台名 -> 洛雪 source id。 */

@@ -15,7 +15,7 @@ internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplay
     ValueSlider("显示高度", "${(o.danmakuArea * 100).toInt()}%", o.danmakuArea, .15f..1f) { change(o.copy(danmakuArea = it)) }
     ValueSlider("文字大小", "${o.danmakuTextSp.toInt()} sp", o.danmakuTextSp, 10f..36f) { change(o.copy(danmakuTextSp = it)) }
     ValueSlider("透明度", "${(o.danmakuOpacity * 100).toInt()}%", o.danmakuOpacity, .1f..1f) { change(o.copy(danmakuOpacity = it)) }
-    ValueSlider("移动速度", "%.1f×".format(o.danmakuSpeed), o.danmakuSpeed, .5f..2.5f) { change(o.copy(danmakuSpeed = it)) }
+    ValueSlider("移动速度", String.format(java.util.Locale.US, "%.1f×", o.danmakuSpeed), o.danmakuSpeed, .5f..2.5f) { change(o.copy(danmakuSpeed = it)) }
     ValueSlider("同时显示上限", "${o.danmakuDensity} 条", o.danmakuDensity.toFloat(), 4f..80f) { change(o.copy(danmakuDensity = it.toInt())) }
     FunctionToggle("使用原弹幕颜色", o.useOriginalColors, { change(o.copy(useOriginalColors = it)) })
     if (!o.useOriginalColors) DanmakuColorPicker(o, change)

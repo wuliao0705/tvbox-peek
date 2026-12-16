@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.push.*
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
+import dev.yingzhou.app.ui.InlineEmptyState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +69,19 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
         if (uri != null) vm.attachSubtitle(uri)
     }
     LaunchedEffect(state.opened) { if (state.opened != 0L) { vm.consumeOpened(); onDismiss(); onOpenPlayer() } }
+    var clipboardHint by remember { mutableStateOf("") }
+    // 打开推送时剪贴板里已有可识别链接（磁力/网盘/直链/接口）就自动填入并切模式，省一次粘贴。
+    LaunchedEffect(Unit) {
+        if (state.input.isBlank() && !state.busy) {
+            val text = clipboard.getText()?.text.orEmpty()
+            val hit = dev.yingzhou.app.push.PushRecognizer.recognize(text)
+            if (hit != null) {
+                if (hit.mode != state.mode) vm.mode(hit.mode)
+                vm.input(hit.extracted.ifBlank { text.trim() })
+                clipboardHint = "已从剪贴板填入：${hit.reason}"
+            }
+        }
+    }
     val importing = state.mode == PushMode.INTERFACE && state.interfaceAction == InterfaceAction.IMPORT_CONFIG
     val error = state.error.ifBlank { pasteError }
     val services = vm.services
@@ -111,8 +125,10 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("推送播放", style = MaterialTheme.typography.titleLarge)
-                Text("粘贴链接，或选择本地视频与音频", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(clipboardHint.ifBlank { "粘贴链接，或选择本地视频与音频" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (clipboardHint.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.primary)
             }
             IconButton(onClick = { vm.cancel(); onDismiss() }, modifier = Modifier.size(48.dp)) {
                 Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭推送播放", Modifier.size(22.dp))
@@ -289,8 +305,9 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                     }
 
                 }
-                if (services.isEmpty()) Text("暂无预设服务，可使用自动嗅探或填写服务地址。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (services.isEmpty()) InlineEmptyState(
+                    "暂无预设解析服务", "可直接用自动嗅探，或在下方填写服务地址。",
+                    icon = dev.yingzhou.app.ui.appGlyph("link"))
                 OutlinedTextField(value = state.parseService, onValueChange = vm::parseService,
                     label = { Text("服务地址（可选）") },
                     supportingText = { Text("支持 {url} 占位符，留空使用自动嗅探。") },

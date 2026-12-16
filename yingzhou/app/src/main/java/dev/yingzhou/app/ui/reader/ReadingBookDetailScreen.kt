@@ -112,6 +112,7 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
         onRead(current, group, chapter)
     } }
     var resumePrompt by remember { mutableStateOf("") }
+    var removingShelf by remember { mutableStateOf(false) }
     fun resume() {
         val exact = readingAt
         if (exact != null) { open(exact.first, exact.second); return }
@@ -179,15 +180,16 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
         if (!directory) Surface(color = surface, tonalElevation = 1.dp) {
             val actions: @Composable (Modifier) -> Unit = { size ->
                 OutlinedButton(onClick = {
-                    if (!busy) scope.launch {
+                    if (saved != null) removingShelf = true
+                    else if (!busy) scope.launch {
                         busy = true
                         try { shelf.add(result ?: target, sourceName); message = "已加入书架" }
                         catch (e: CancellationException) { throw e }
                         catch (_: Exception) { message = "保存书架失败，请重试" }
                         finally { busy = false }
                     }
-                }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), enabled = !busy && saved == null && shelfState.loaded) {
-                    Text(if (saved != null) "已在书架" else if (busy) "正在保存" else "加入书架")
+                }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), enabled = !busy && shelfState.loaded) {
+                    Text(if (saved != null) "已在书架 · 移出" else if (busy) "正在保存" else "加入书架")
                 }
                 Button(onClick = { resume() }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
                     enabled = !loading && result != null && chapters.isNotEmpty() && shelfState.loaded) { Text(readLabel) }
@@ -303,6 +305,21 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             confirmButton = { TextButton(onClick = { resumePrompt = ""; directory = true }) { Text("打开目录") } },
             dismissButton = { TextButton(onClick = { resumePrompt = "" }) { Text("稍后") } })
     }
+    if (removingShelf) AlertDialog(onDismissRequest = { removingShelf = false },
+        title = { Text("移出书架？") },
+        text = { Text("将把「${book.vodName}」从书架移除，阅读进度保留，下次加入可继续。") },
+        confirmButton = { TextButton(onClick = {
+            removingShelf = false
+            val key = saved?.key
+            if (key != null && !busy) scope.launch {
+                busy = true
+                try { shelf.remove(setOf(key)); message = "已移出书架" }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { message = "移出书架失败，请重试" }
+                finally { busy = false }
+            }
+        }) { Text("移出", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { removingShelf = false }) { Text("取消") } })
     if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" }, text = { Text(message) }, confirmButton = { TextButton(onClick = { message = "" }) { Text("确定") } })
 }
 

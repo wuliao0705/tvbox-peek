@@ -103,7 +103,9 @@ object LrcParser {
                 out += LyricLine((min * 60 + sec) * 1000 + frac, text)
             }
         }
-        return out.map { it.copy(timeMs = (it.timeMs + offsetMs).coerceAtLeast(0)) }
+        // offset 异常大时钳制，避免整首歌词被推到天边。
+        val safeOffset = offsetMs.coerceIn(-60_000L, 60_000L)
+        return out.map { it.copy(timeMs = (it.timeMs + safeOffset).coerceAtLeast(0)) }
             .sortedBy { it.timeMs }
     }
 

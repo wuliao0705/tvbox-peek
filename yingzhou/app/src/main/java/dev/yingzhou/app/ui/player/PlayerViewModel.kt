@@ -291,7 +291,8 @@ class PlayerViewModel : ViewModel() {
     private fun autoTarget(vod: Vod, groups: List<PlayGroup>, sourceId: String): Pair<Int, Int> {
         val history = library.findHistory(sourceId, vod.vodId)
         val saved = history?.let { groups.getOrNull(it.groupIndex)?.episodes?.getOrNull(it.episodeIndex) }
-        if (history != null && saved != null && saved.url.isNotBlank() && saved.url == history.episodeUrl)
+        // CMS 线路更新后集地址常变：同线路同集号仍可播就回该集，不从第一集重播。
+        if (history != null && saved != null && saved.url.isNotBlank())
             return history.groupIndex to history.episodeIndex
         val first = groups.indexOfFirst { group -> group.episodes.any { it.url.isNotBlank() } }
         if (first < 0) throw YingzhouException("没有可用的播放选集")
@@ -503,8 +504,9 @@ class PlayerViewModel : ViewModel() {
 
     fun nextEpisode(): Boolean {
         val group = _groups.value.getOrNull(_groupIndex.value) ?: return false
-        if (_episodeIndex.value + 1 >= group.episodes.size) return false
-        switchEpisode(_groupIndex.value, _episodeIndex.value + 1)
+        val next = dev.yingzhou.app.player.PlaybackChainRules.stepPlayable(
+            group.episodes.map { it.url }, _episodeIndex.value, 1) ?: return false
+        switchEpisode(_groupIndex.value, next)
         return true
     }
 

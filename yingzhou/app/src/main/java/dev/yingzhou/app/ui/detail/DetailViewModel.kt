@@ -38,6 +38,23 @@ class DetailViewModel : ViewModel() {
     private val _selectedEpisode = MutableStateFlow(0)
     val selectedEpisode: StateFlow<Int> = _selectedEpisode.asStateFlow()
 
+    /** 历史续播进度（仅当历史线路=当前选中线路时有意义）；主播放键标签带时间。 */
+    private val _resume = MutableStateFlow<dev.yingzhou.app.player.PlaybackChainRules.ResumeDecision?>(null)
+    val resume: StateFlow<dev.yingzhou.app.player.PlaybackChainRules.ResumeDecision?> = _resume.asStateFlow()
+    private var historyGroup = -1
+    private var historyEpisode = -1
+    private var historyPositionMs = 0L
+    private var historyDurationMs = 0L
+
+    private fun refreshResume() {
+        val urls = _groups.value.getOrNull(_selectedGroup.value)?.episodes?.map { it.url }.orEmpty()
+        _resume.value = dev.yingzhou.app.player.PlaybackChainRules.resumeDecision(
+            urls,
+            historyEpisode.takeIf { historyGroup == _selectedGroup.value && it >= 0 },
+            historyPositionMs, historyDurationMs,
+        )
+    }
+
     /** 详情实际所属源（跨源搜索/推荐时不是当前源），收藏与历史按它记。 */
     private var loadedSourceId: String = ""
 
@@ -100,9 +117,12 @@ class DetailViewModel : ViewModel() {
                 _groups.value = groups
                 val previous = library.findHistory(sourceId, vod.vodId)
                 _selectedGroup.value = previous?.groupIndex?.takeIf { it in groups.indices } ?: if (idx >= 0) idx else 0
-                val episodeCount = groups.getOrNull(_selectedGroup.value)?.episodes?.size ?: 0
-                _selectedEpisode.value = if (previous != null && _selectedGroup.value == previous.groupIndex)
-                    previous.episodeIndex.takeIf { it in 0 until episodeCount } ?: 0 else 0
+                historyGroup = previous?.groupIndex ?: -1
+                historyEpisode = previous?.episodeIndex ?: -1
+                historyPositionMs = previous?.positionMs ?: 0L
+                historyDurationMs = previous?.durationMs ?: 0L
+                refreshResume()
+                _selectedEpisode.value = _resume.value?.episodeIndex ?: 0
                 _state.value = LoadState.Success(vod)
                 _isFavorite.value = library.isFavorite(sourceId, vod.vodId)
                 recordHistory(vod, sourceId)
@@ -133,8 +153,10 @@ class DetailViewModel : ViewModel() {
 
     fun selectGroup(index: Int) {
         _selectedGroup.value = index
-        val count = _groups.value.getOrNull(index)?.episodes?.size ?: 0
-        if (_selectedEpisode.value !in 0 until count) _selectedEpisode.value = 0
+        // 切线路后集数跟新线路走：历史线路回到历史集，其他线路从第一集可播集开始，
+        // 不再把旧线路的集号带过去冒充「继续播放」。
+        refreshResume()
+        _selectedEpisode.value = _resume.value?.episodeIndex ?: 0
         _groups.value.getOrNull(index)?.let { AppGraph.settings.lastPlayLine = it.name }
     }
 

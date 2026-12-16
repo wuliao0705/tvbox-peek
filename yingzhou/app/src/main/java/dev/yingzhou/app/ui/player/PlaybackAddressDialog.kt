@@ -30,7 +30,8 @@ import java.net.URI
 fun PlaybackAddressDialog(item: PlaybackItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val blocks = remember(item) { item.addressBlocks() }
-    var revealed by remember(item.identity, blocks) { mutableIntStateOf(-1) }
+    // 用户定：播放地址信息不要隐藏——默认全显，眼键只作手动遮挡（截图防泄）。
+    var hidden by remember(item.identity, blocks) { mutableIntStateOf(-1) }
     var feedback by remember(item.identity, blocks) { mutableStateOf("") }
     var copies by remember { mutableIntStateOf(0) }
     LaunchedEffect(copies) {
@@ -53,7 +54,7 @@ fun PlaybackAddressDialog(item: PlaybackItem, onDismiss: () -> Unit) {
                     blocks.forEachIndexed { index, (label, value) ->
                         val preview = remember(index, value) { addressPreview(index, value) }
                         val masked = preview != value
-                        val showing = revealed == index
+                        val showing = hidden != index
                         val (icon, tint) = when (index) {
                             0 -> dev.yingzhou.app.ui.appGlyph("label") to Color(0xFFE1992E)
                             1 -> dev.yingzhou.app.ui.appGlyph("external") to Color(0xFF459CEA)
@@ -65,7 +66,7 @@ fun PlaybackAddressDialog(item: PlaybackItem, onDismiss: () -> Unit) {
                                 Icon(icon, null, Modifier.size(22.dp), tint = tint)
                                 Spacer(Modifier.width(8.dp))
                                 Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                                if (masked) IconButton({ revealed = if (showing) -1 else index }, Modifier.size(48.dp)) {
+                                if (masked) IconButton({ hidden = if (showing) index else -1 }, Modifier.size(48.dp)) {
                                     Icon(if (showing) dev.yingzhou.app.ui.appGlyph("eye-off") else dev.yingzhou.app.ui.appGlyph("eye"),
                                         if (showing) "隐藏$label" else "查看$label", Modifier.size(22.dp),
                                         tint = colors.onSurfaceVariant)
@@ -100,7 +101,7 @@ fun PlaybackAddressDialog(item: PlaybackItem, onDismiss: () -> Unit) {
     }
 }
 
-// Never put credentials, signed paths, opaque play tokens or headers in the default text tree.
+// 默认全显（用户要求不隐藏）；手动点眼键才遮挡。复制仍标敏感剪贴板。
 private fun addressPreview(index: Int, value: String): String {
     if (value.isEmpty()) return ""
     if (index == 0 && value.none { it in ":=/?@&#\r\n" }) return value

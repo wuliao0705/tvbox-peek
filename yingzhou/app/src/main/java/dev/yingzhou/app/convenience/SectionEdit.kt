@@ -67,8 +67,12 @@ data class SectionLayout(
     fun toggleDynamic(key: String): SectionLayout =
         copy(hidden = if (key in hidden) hidden - key else hidden + key)
 
-    fun encode(): String =
-        order.joinToString(SEP) + FIELD + hidden.joinToString(SEP)
+    fun encode(): String {
+        // 动态 key 是标题，可能混入分隔符控制字符，编码前剔除防串位。
+        fun clean(key: String) = key.filter { it != SEP[0] && it != FIELD[0] }
+        return order.joinToString(SEP) { clean(it) } + FIELD +
+            hidden.joinToString(SEP) { clean(it) }
+    }
 
     companion object {
         private const val SEP = "\u0001"

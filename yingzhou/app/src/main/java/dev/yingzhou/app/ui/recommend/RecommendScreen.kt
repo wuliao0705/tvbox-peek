@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import dev.yingzhou.app.recommendation.*
+import dev.yingzhou.app.ui.InlineEmptyState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,16 +62,14 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
         onCancel = vm::cancelPlaybackSearch, onBack = vm::closeDetail,
         onFind = { vm.findPlayback(detail) }, onPlay = { result -> vm.play(result); vm.takePlayback()?.let(onPlay) })
     else Scaffold(containerColor = Color.Transparent, topBar = {
-        CenterAlignedTopAppBar(title = { Text("影视推荐", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
-            actions = { IconButton(onClick = { showSettings = true }) { Icon(dev.yingzhou.app.ui.appGlyph("settings"), "影视资料设置") } },
-            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent))
+        dev.yingzhou.app.ui.YzPageHeader("推荐", "豆瓣 / TMDB 榜单与资料",
+            Modifier.statusBarsPadding()) {
+            dev.yingzhou.app.ui.YzIconButton("globe", "影视资料设置", { showSettings = true })
+        }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            if (query.isBlank()) item(key = "hero") {
-                state.shelves.firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()?.let { HeroCard(it) { vm.open(it) } }
-            }
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item(key = "search") {
                 OutlinedTextField(query, { vm.search(it) }, Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索电影、剧集、动漫…") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) },
@@ -84,13 +83,25 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
                         focusedBorderColor = MaterialTheme.colorScheme.outlineVariant))
                 if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (query.isNotBlank() && !state.searching && state.search.isEmpty()) {
-                    Text("没有找到匹配影视", Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    InlineEmptyState(
+                        "没有找到匹配影视", "换个片名或只输入关键词试试。",
+                        icon = dev.yingzhou.app.ui.appGlyph("search"),
+                        modifier = Modifier.padding(top = 12.dp),
+                        actionLabel = "清除搜索", onAction = { vm.search("") },
+                    )
                 }
                 if (query.isBlank() && state.error.isNotBlank() && state.shelves.none { it.items.isNotEmpty() }) {
-                    Text(state.error, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { vm.load(true) }) { Text("重试") }
+                    InlineEmptyState(
+                        "推荐加载失败", state.error,
+                        icon = dev.yingzhou.app.ui.appGlyph("alert"),
+                        modifier = Modifier.padding(top = 12.dp),
+                        actionLabel = "重试", onAction = { vm.load(true) },
+                    )
                 }
                 if (query.isBlank() && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            if (query.isBlank()) item(key = "hero") {
+                state.shelves.firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()?.let { HeroCard(it) { vm.open(it) } }
             }
             // 搜索结果走懒加载条目（旧版塞在 hero item 里 forEach 全量组合，敲字即整页重排卡顿）；
             // 搜索时不渲染货架，避免横滑行与结果抢主线程。
@@ -105,12 +116,16 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
             }
             if (query.isBlank()) orderedShelves.forEach { shelf ->
                 item(key = shelf.key) {
-                    Text(shelf.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(shelf.title, style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Text("${shelf.items.size} 条", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (shelf.error.isNotBlank()) Text(shelf.error, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error)
+                            color = MaterialTheme.colorScheme.error, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
                     androidx.compose.foundation.lazy.LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(shelf.items, key = { it.key }) { title -> PosterCard(title, Modifier.width(112.dp)) { vm.open(title) } }
@@ -156,8 +171,13 @@ private fun HeroCard(title: DiscoverTitle, click: () -> Unit) {
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title.title, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(title.year, title.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }, title.kind.name).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = Color.White.copy(.82f))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (title.rating.isNotBlank())
+                    dev.yingzhou.app.ui.YzRating(title.rating, tint = Color.White)
+                Text(listOf(title.year, title.kind.name).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = Color.White.copy(.82f))
+            }
         }
     }
 }
@@ -165,14 +185,18 @@ private fun HeroCard(title: DiscoverTitle, click: () -> Unit) {
 @Composable
 private fun PosterCard(title: DiscoverTitle, modifier: Modifier = Modifier, click: () -> Unit) {
     Column(modifier.clickable(onClick = click), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center) {
             Text(title.title.take(2), style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (title.poster.isNotBlank()) AsyncImage(title.poster, title.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            title.rating.takeIf { it.isNotBlank() }?.let { Text("★ $it", Modifier.align(Alignment.TopStart).padding(6.dp)
-                .background(Color.Black.copy(.55f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
-                color = Color.White, style = MaterialTheme.typography.labelSmall) }
+            title.rating.takeIf { it.isNotBlank() }?.let { rating ->
+                Box(Modifier.align(Alignment.TopStart).padding(6.dp)
+                    .background(Color.Black.copy(.55f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp)) {
+                    dev.yingzhou.app.ui.YzRating(rating, tint = Color.White)
+                }
+            }
         }
         Text(title.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (title.year.isNotBlank()) Text(title.year, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -182,7 +206,7 @@ private fun PosterCard(title: DiscoverTitle, modifier: Modifier = Modifier, clic
 @Composable
 private fun TitleRow(title: DiscoverTitle, click: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center) {
             Text(title.title.take(1), style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -190,8 +214,12 @@ private fun TitleRow(title: DiscoverTitle, click: () -> Unit) {
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOf(title.year, title.kind.name, title.rating.takeIf { it.isNotBlank() }?.let { "★$it" }).filterNotNull().joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(listOf(title.year, title.kind.name).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (title.rating.isNotBlank()) dev.yingzhou.app.ui.YzRating(title.rating)
+            }
         }
     }
 }
@@ -217,8 +245,12 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                     PosterCard(detail?.title ?: title, Modifier.width(104.dp)) { }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(title.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                        Text(listOf(info.year, info.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }, info.genres.joinToString(" / ")).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (info.rating.isNotBlank()) dev.yingzhou.app.ui.YzRating(info.rating)
+                            Text(listOf(info.year, info.genres.joinToString(" / ")).filter { it.isNotBlank() }.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Text(info.overview.ifBlank { if (loading) "正在载入影视资料…" else "暂无简介" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 5, overflow = TextOverflow.Ellipsis)
                         Button(onClick = if (searching) onCancel else onFind) {
                             Text(if (searching) "停止找源" else "在接口中找源播放")
@@ -233,7 +265,16 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                 if (group.items.isNotEmpty() || group.error != null) item {
                     Text(group.source.name + if (group.error != null) " · ${group.error}" else " · ${group.items.size} 项",
                         Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    group.items.forEach { result -> TextButton(onClick = { onPlay(result) }) { Text("▶ ${result.vod.vodName} · ${result.vod.typeName}") } }
+                    group.items.forEach { result ->
+                        TextButton(onClick = { onPlay(result) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("play"), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("${result.vod.vodName} · ${result.vod.typeName}",
+                                Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
             detail?.let { d ->
@@ -268,7 +309,7 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                     if (selectedSeason?.episodeDetails.isNullOrEmpty() && !seasonLoading) Text("暂无可用分集资料", style = MaterialTheme.typography.bodySmall)
                                     selectedSeason?.episodeDetails.orEmpty().forEach { episode ->
                                         ListItem(headlineContent = { Text("${episode.number}. ${episode.name}") },
-                                            supportingContent = { Text(listOf(episode.airDate, episode.rating.takeIf { it.isNotBlank() }?.let { "★$it" } ?: "").filter { it.isNotBlank() }.joinToString(" · ")) },
+                                            supportingContent = { Text(listOf(episode.airDate, episode.rating.takeIf { it.isNotBlank() }?.let { "评分 $it" } ?: "").filter { it.isNotBlank() }.joinToString(" · ")) },
                                             modifier = Modifier.fillMaxWidth(), tonalElevation = 0.dp)
                                     }
                                 }

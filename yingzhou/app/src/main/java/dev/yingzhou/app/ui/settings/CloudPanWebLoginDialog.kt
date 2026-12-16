@@ -100,6 +100,13 @@ fun CloudPanWebLoginDialog(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
                         WebView(context).apply {
+                            // 官方网页版登录须桌面 UA：移动 UA 下夸克/UC 会
+                            // 跳移动入口页（h5.sm.cn/broccoli.uc.cn），登录
+                            // Cookie 落不到规格域名、自动捕获判定失效。
+                            settings.userAgentString =
+                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                                "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                                "Chrome/126.0.0.0 Safari/537.36"
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false

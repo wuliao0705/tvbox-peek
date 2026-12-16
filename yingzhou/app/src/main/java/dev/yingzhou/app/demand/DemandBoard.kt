@@ -50,6 +50,7 @@ object DemandBoardRules {
     /** 提交：额度内、无重复才上榜，自动锁定作者 1 票。返回错误文案，null 为成功。 */
     fun submitError(items: List<DemandItem>, authorId: String, dayKey: String, title: String): String? = when {
         title.isBlank() -> "标题不能为空"
+        title.trim().length > 60 -> "标题太长，请控制在 60 字内"
         remainingToday(items, authorId, dayKey) <= 0 -> "今日额度已用完"
         findDuplicate(items, title) != null -> "已有同名需求，去给它点赞"
         else -> null
@@ -60,7 +61,7 @@ object DemandBoardRules {
 
     /** 作者自己的票锁定不可取消；他人可切换。 */
     fun toggleVote(item: DemandItem, voterId: String): DemandItem = when {
-        voterId == item.authorId -> item
+        voterId.isBlank() || voterId == item.authorId -> item
         voterId in item.votes -> item.copy(votes = item.votes - voterId)
         else -> item.copy(votes = item.votes + voterId)
     }
@@ -69,5 +70,5 @@ object DemandBoardRules {
     fun patrol(items: List<DemandItem>, topN: Int = PATROL_TOP_N): List<DemandItem> =
         items.filter { it.status == DemandStatus.PUBLISHED }
             .sortedByDescending { it.votes.size }
-            .take(topN)
+            .take(topN.coerceAtLeast(0))
 }

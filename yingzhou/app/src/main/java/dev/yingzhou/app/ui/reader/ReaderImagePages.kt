@@ -177,7 +177,7 @@ private fun ReaderImage(item: PlaybackItem, url: String, index: Int, repo: Reade
             modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y })
         if (zoom > 1.01f) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = .9f), shape = MaterialTheme.shapes.small) {
-            TextButton(onClick = { zoom = 1f; pan = Offset.Zero }) { Text("${"%.1f".format(zoom)}× 复位") }
+            TextButton(onClick = { zoom = 1f; pan = Offset.Zero }) { Text("${String.format(java.util.Locale.US, "%.1f", zoom)}× 复位") }
         }
     }
 }

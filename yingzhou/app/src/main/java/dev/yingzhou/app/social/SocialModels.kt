@@ -49,7 +49,7 @@ data class SocialVideo(
 )
 
 object SocialLinkParser {
-    private val BV_RE = Regex("""BV[0-9A-Za-z]{10}""")
+    private val BV_RE = Regex("""BV[0-9A-Za-z]{10}(?![0-9A-Za-z])""")
     private val BILI_SPACE_RE = Regex("""space\.bilibili\.com/(\d+)""")
     private val BILI_AV_RE = Regex("""(?:av|aid=)(\d{3,})""")
     private val DOUYIN_VIDEO_RE = Regex("""douyin\.com/video/(\d+)""")
@@ -60,8 +60,9 @@ object SocialLinkParser {
     /** 从分享文本解析公开视频/UP主/作者引用；短链需联网展开，单独返回 ShortLink。 */
     fun parse(text: String): SocialRef? {
         BV_RE.find(text)?.let { return SocialRef.BiliVideo(bvid = it.value) }
-        BILI_SPACE_RE.find(text)?.let {
-            return SocialRef.BiliUp(it.groupValues[1].toLong())
+        BILI_SPACE_RE.find(text)?.let { m ->
+            m.groupValues[1].toLongOrNull()?.takeIf { it > 0 }
+                ?.let { return SocialRef.BiliUp(it) }
         }
         DOUYIN_VIDEO_RE.find(text)?.let { return SocialRef.DouyinVideo(it.groupValues[1]) }
         DOUYIN_USER_RE.find(text)?.let { return SocialRef.DouyinUser(it.groupValues[1]) }
@@ -72,8 +73,9 @@ object SocialLinkParser {
             return SocialRef.ShortLink(SocialPlatform.BILIBILI, it.value)
         }
         if ("bilibili.com" in text) {
-            BILI_AV_RE.find(text)?.let {
-                return SocialRef.BiliVideo(aid = it.groupValues[1].toLong())
+            BILI_AV_RE.find(text)?.let { m ->
+                m.groupValues[1].toLongOrNull()?.takeIf { it > 0 }
+                    ?.let { return SocialRef.BiliVideo(aid = it) }
             }
         }
         // 纯数字按 B站 mid 处理（用户手动输入 UP 主 ID）

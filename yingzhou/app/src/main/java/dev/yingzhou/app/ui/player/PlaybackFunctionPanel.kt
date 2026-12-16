@@ -38,14 +38,14 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     onAdvanced: (dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions) -> Unit = {},
     orderLabel: String = "顺序下一集", timerLabel: String = "未设置", skipLabel: String = "未设置",
     onOrder: () -> Unit = {}, onTimer: () -> Unit = {}, onSkip: () -> Unit = {}, onReload: () -> Unit = {},
-    onReloadDanmaku: () -> Unit = {}, onTrack: (Int) -> Unit = {}, onSubtitleStyle: () -> Unit = {}, onInformation: () -> Unit = {},
+    onReloadDanmaku: () -> Unit = {}, danmakuStatus: String = "", onTrack: (Int) -> Unit = {}, onSubtitleStyle: () -> Unit = {}, onInformation: () -> Unit = {},
     pipSupported: Boolean = false, onPictureInPicture: () -> Unit = {}) {
     var tab by remember { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(8.dp), contentAlignment = Alignment.CenterEnd) {
             Surface(Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = 760.dp).fillMaxHeight(),
-                shape = RoundedCornerShape(8.dp), color = colors.surface) {
+                shape = RoundedCornerShape(20.dp), color = colors.surface) {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("播放功能", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -75,7 +75,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", onReload)
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("link"), "播放地址", onAddress)
                                         Shortcut(dev.yingzhou.app.ui.appGlyph("info"), "播放信息", onInformation)
-                                        if (pipSupported) Shortcut(dev.yingzhou.app.ui.appGlyph("expand"), "画中画", onPictureInPicture)
+                                        if (pipSupported) Shortcut(dev.yingzhou.app.ui.appGlyph("corner"), "画中画", onPictureInPicture)
                                     }
                                     }
                                     FunctionGroup("播放") {
@@ -101,7 +101,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     }
                                     FunctionGroup("视频") {
                                     FunctionAction(dev.yingzhou.app.ui.appGlyph("hd"), "视频轨选择") { onTrack(C.TRACK_TYPE_VIDEO) }
-                                    FunctionAction(dev.yingzhou.app.ui.appGlyph("settings"), "解码与缓冲", onClick = onDecoder)
+                                    FunctionAction(dev.yingzhou.app.ui.appGlyph("kernel"), "解码与缓冲", onClick = onDecoder)
                                     }
                                 }
                                 2 -> {
@@ -112,7 +112,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     FunctionGroup("字幕") {
                                     FunctionToggle(if (subtitlesAvailable) "显示字幕" else "无可用字幕轨道", options.showSubtitles,
                                         { onOptions(options.copy(showSubtitles = it)) }, subtitlesAvailable, dev.yingzhou.app.ui.appGlyph("subtitle"))
-                                    FunctionAction(dev.yingzhou.app.ui.appGlyph("subtitle"), "字幕选择") { onTrack(C.TRACK_TYPE_TEXT) }
+                                    FunctionAction(dev.yingzhou.app.ui.appGlyph("list"), "字幕选择") { onTrack(C.TRACK_TYPE_TEXT) }
                                     FunctionAction(dev.yingzhou.app.ui.appGlyph("font"), "字幕样式", "${advanced.subtitleSizeSp.roundToInt()} sp", onSubtitleStyle)
                                     }
                                 }
@@ -132,6 +132,9 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 }
                                 else -> {
                                     FunctionGroup("弹幕来源") {
+                                        if (danmakuStatus.isNotBlank()) Text(danmakuStatus,
+                                            Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp),
+                                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                                         FunctionAction(dev.yingzhou.app.ui.appGlyph("refresh"), "重新加载弹幕", onClick = onReloadDanmaku)
                                     }
                                     FunctionGroup("显示与配色") { DanmakuSettings(options, onOptions) }
@@ -150,7 +153,9 @@ private fun FunctionGroup(title: String, content: @Composable ColumnScope.() -> 
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
         Text(title, Modifier.padding(start = 3.dp, bottom = 7.dp).semantics { heading() },
-            style = MaterialTheme.typography.labelLarge, color = c.primary)
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            color = c.onSurfaceVariant)
         HorizontalDivider(thickness = .5.dp, color = c.outlineVariant)
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), content = content)
     }

@@ -180,9 +180,11 @@ internal fun yingzhouTypography(wallpaper: Boolean, dark: Boolean): Typography {
         color = if (dark) Color.Black.copy(alpha = .52f) else Color.White.copy(alpha = .55f),
         offset = androidx.compose.ui.geometry.Offset(0f, .6f), blurRadius = 2f) else null
     return Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = family, shadow = textShadow),
-        displayMedium = base.displayMedium.copy(fontFamily = family, shadow = textShadow),
-        displaySmall = base.displaySmall.copy(fontFamily = family, shadow = textShadow),
+        // 全层级写死字号/行高（display 原为 M3 默认 57/45/36，与其余层级断档）：
+        // 32/28/24 -> 标题 19/15.5/14.5 -> 正文 15/13.5/12.5 -> 标签 13/11.5/11。
+        displayLarge = base.displayLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.3).sp),
+        displayMedium = base.displayMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.3).sp),
+        displaySmall = base.displaySmall.copy(fontFamily = family, shadow = textShadow, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
         headlineLarge = base.headlineLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
         headlineMedium = base.headlineMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
         headlineSmall = base.headlineSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
@@ -194,7 +196,7 @@ internal fun yingzhouTypography(wallpaper: Boolean, dark: Boolean): Typography {
         bodySmall = base.bodySmall.copy(fontFamily = family, shadow = textShadow, fontSize = 12.5.sp, lineHeight = 18.sp),
         labelLarge = base.labelLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
         labelMedium = base.labelMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-        labelSmall = base.labelSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 11.sp, lineHeight = 15.sp),
+        labelSmall = base.labelSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
     )
 }
 

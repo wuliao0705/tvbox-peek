@@ -26,6 +26,14 @@ internal class LivePlaylistCache(private val download: (SubscriptionSite) -> Sub
         }
     }
 
+    /**
+     * 失效某源缓存（直播专区「刷新」/源管理「测速」用）：下次 get 重新下载。
+     * 在途加载可能回填旧快照，属可接受竞态（刷新后手动再点一次即新）。
+     */
+    fun invalidate(siteId: String) {
+        synchronized(slots) { slots[siteId]?.snapshot = null }
+    }
+
     suspend fun get(site: SubscriptionSite): LivePlaylist {
         val slot = synchronized(slots) {
             slots.getOrPut(site.id) { Slot() }.also { it.users++; trim() }
@@ -73,6 +81,10 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
     val groupCount: Int get() = groups.size
     private val groups = byUrl.values.groupBy { it.group }
     private val classes = groups.keys.map { VodClass(it, it) }
+    /** 分组 -> 频道数（直播专区分组条显示计数，不用逐组加载）。 */
+    fun groupCounts(): Map<String, Int> = groups.mapValues { it.value.size }
+    /** 全部频道分页（「全部」分组用，区别于 home 的推荐前 60）。 */
+    fun all(page: Int) = byUrl.values.toList().page(page)
     fun home() = HomeData(classes, byUrl.values.take(LIMIT).map { it.vod() })
     fun detail(id: String) = byUrl[id]?.vod()
     /** 播放通路：站点 header 打底，频道自己的 UA/Referer 覆盖。 */

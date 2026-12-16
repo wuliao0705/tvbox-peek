@@ -190,7 +190,18 @@ object SubscriptionParser {
                 val site = entries.optJSONObject(index) ?: error("站点不是对象")
                 val rawApi = (site.opt("api") as? String)?.trim().orEmpty()
                 require(rawApi.isNotBlank()) { "站点缺少api" }
-                val api = if (rawApi.startsWith("csp_") || rawApi.startsWith("com.github.catvod.")) rawApi else resolve(url, rawApi)
+                // py_xxx 形态：api 是类名、ext 才是 .py 脚本地址（ok线路等
+                // 多仓常见）。不识别会整站 UNKNOWN 不可用；改写 api 为脚本
+                // 地址并清空 ext（ext 原本不是 extend 参数）。
+                val extText = (site.opt("ext") as? String)?.trim().orEmpty()
+                val pyExt = if (rawApi.startsWith("py_") &&
+                    extText.substringBefore('?').endsWith(".py", true)) extText else ""
+                if (pyExt.isNotEmpty()) site.put("ext", "")
+                val api = when {
+                    pyExt.isNotEmpty() -> resolve(url, pyExt)
+                    rawApi.startsWith("csp_") || rawApi.startsWith("com.github.catvod.") -> rawApi
+                    else -> resolve(url, rawApi)
+                }
                 val uri = URI(api)
                 val protocol = uri.scheme?.lowercase()
                 require((protocol in setOf("http", "https") && !uri.host.isNullOrBlank()) || protocol == "file" ||

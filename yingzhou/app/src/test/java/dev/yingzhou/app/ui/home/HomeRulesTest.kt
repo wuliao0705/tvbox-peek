@@ -34,7 +34,7 @@ class HomeRulesTest {
     fun `海报徽章评分画质集数均为真实文本`() {
         val vod = Vod(vodName = "空枪", vodRemarks = "更新至第8集", vodScore = "6.7",
             vodPlayFrom = "4K HDR")
-        assertEquals(listOf("★ 6.7", "4K", "HDR"), HomeRules.posterBadges(vod))
+        assertEquals(listOf("6.7分", "4K", "HDR"), HomeRules.posterBadges(vod))
         assertEquals("更新至第8集", HomeRules.episodeLabel(vod))
         assertEquals(listOf("Web"), MediaBadges.of("Movie.2024.WEB-DL"))
         assertEquals(listOf("Dolby"), MediaBadges.of("Movie Dolby"))

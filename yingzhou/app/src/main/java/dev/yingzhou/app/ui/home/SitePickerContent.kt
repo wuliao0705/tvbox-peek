@@ -33,7 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class SitePickerSite(val id: String, val name: String, val type: String)
+internal data class SitePickerSite(val id: String, val name: String, val type: String,
+    val badge: String = "")
 private data class SitePickerCatalog(val group: String = "", val entries: List<LocalSource> = emptyList(),
     val sites: List<SitePickerSite> = emptyList())
 
@@ -70,7 +71,10 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             }.map { SitePickerSite(it.id, it.name, it.kind.name) }
             else state.configs.firstOrNull { it.id == group }?.sites.orEmpty().filter { source ->
                 ReadingSourceClassifier.classify(source.name, source.api) != ReadingSourceClassifier.Group.NOVEL
-            }.map { SitePickerSite(it.id, it.name, it.kind.name) }
+            }.map {
+                SitePickerSite(it.id, it.name, it.kind.name,
+                    dev.yingzhou.app.player.PlaybackChainRules.siteBadge(it.kind.name, it.needsPanConfig))
+            }
             SitePickerCatalog(group, entries, sites)
         }
     }
