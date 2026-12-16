@@ -154,22 +154,43 @@ class LocalSourceStore(
             }
         } catch (e: Throwable) { file.delete(); throw e }
     }
-    /** 内置脚本首次落盘（不选中、不改首页源）；用户删过则不复活。 */
+    /**
+     * 内置脚本落盘（不选中、不改首页源）；用户删过则不复活。
+     * 已落盘的旧版必须随包更新：旧逻辑"有记录就返回"，资产更新永远到不了
+     * 手机（内置精选停在旧版只有 2 部、黄果停在无分类旧版）。现比对资产
+     * 字节与落盘文件，不同则换新文件并更新记录（id/选择不变）。
+     */
     suspend fun ensureBundledPython(name: String, sourceKey: String, input: () -> java.io.InputStream): LocalSource? =
         withContext(Dispatchers.IO) {
             awaitLoaded()
-            synchronized(lock) {
+            val existing = synchronized(lock) {
                 ready()
                 if ("bundled:$sourceKey" in metadata.tombstones) return@withContext null
                 state.value.entries.firstOrNull { it.sourceKey == sourceKey }
-            }?.let { return@withContext it }
+            }
+            val assetBytes = input().use { it.readBytes() }
+            if (existing != null) {
+                val current = runCatching { File(existing.path).readBytes() }.getOrNull()
+                if (current != null && current.contentEquals(assetBytes)) return@withContext existing
+            }
             val draft = LocalSourceDraft(name, LocalSourceKind.PYTHON, sourceKey = sourceKey)
             LocalSourceJson.validate(draft)
-            val (file, meta) = input().use { files.stage(it, LocalSourceKind.PYTHON) }
+            val (file, meta) = files.stage(assetBytes.inputStream(), LocalSourceKind.PYTHON)
             try {
                 synchronized(lock) {
-                    state.value.entries.firstOrNull { it.sourceKey == sourceKey }?.also { file.delete() }
-                        ?: save(draft, file.absolutePath, meta)
+                    val now = state.value.entries.firstOrNull { it.sourceKey == sourceKey }
+                    when {
+                        now == null -> save(draft, file.absolutePath, meta)
+                        now.path == file.absolutePath -> now
+                        else -> {
+                            val updated = now.copy(name = name, path = file.absolutePath,
+                                scriptMeta = meta, updatedAt = System.currentTimeMillis())
+                            commit(state.value.copy(entries = state.value.entries.map {
+                                if (it.id == now.id) updated else it }))
+                            if (state.value.selectedId == now.id) syncSelection(updated)
+                            updated
+                        }
+                    }
                 }
             } catch (e: Throwable) { file.delete(); throw e }
         }
@@ -211,7 +232,9 @@ class LocalSourceStore(
             val active = state.value.selectedId == id
             val deleted = metadata.tombstones.toMutableSet().apply {
                 if (record.path.isNotBlank()) add(record.path)
-                if (record.sourceKey.startsWith("builtin_")) add("bundled:${record.sourceKey}")
+                // 内置源删了不复活：builtin_ 与 huangguo_ 都算（旧逻辑漏黄果，删了又回来）。
+                if (record.sourceKey.startsWith("builtin_") ||
+                    record.sourceKey.startsWith("huangguo_")) add("bundled:${record.sourceKey}")
                 if (record.url.isNotBlank()) add("cms:${LocalSourceMetadata.hash(record.url)}")
             }
             commit(state.value.copy(entries = state.value.entries.filterNot { it.id == id },

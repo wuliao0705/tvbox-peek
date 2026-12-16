@@ -173,7 +173,7 @@ fun DetailScreen(
                                 itemsIndexed(groups, key = { index, group -> index.toString() + "|" + group.name }) { index, group ->
                                     val active = index == selected
                                     Box(
-                                        Modifier.heightIn(min = 48.dp)
+                                        Modifier.heightIn(min = 40.dp)
                                             .clip(RoundedCornerShape(999.dp))
                                             .background(if (active) MaterialTheme.colorScheme.onSurface
                                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
@@ -214,20 +214,6 @@ fun DetailScreen(
                             }
                         }
                     }
-                    if (groups.isNotEmpty()) {
-                        item(key = "address") {
-                            // 所选线路/选集地址直接显示可复制，不隐藏（用户定）。
-                            val ep = groups.getOrNull(selected)?.episodes
-                                ?.getOrNull(selectedEpisode)
-                            dev.yingzhou.app.ui.player.AddressInfoBlock(
-                                title = "播放地址信息",
-                                lineName = groups.getOrNull(selected)?.name.orEmpty(),
-                                episodeName = ep?.name.orEmpty(),
-                                actualUrl = ep?.url.orEmpty(),
-                                actualLabel = "选集地址（原始）",
-                            )
-                        }
-                    }
                     item(key = "sections") { TitleDetailSections(detail, onSearchTitle) }
                 }
             }
@@ -265,28 +251,37 @@ private fun EpisodeGrid(
             "这条线路没有剧集", "换一条播放线路试试。", icon = appGlyph("list"))
         return
     }
+    val maxLabel = episodes.maxOfOrNull { it.name.length } ?: 0
+    val columns = when {
+        maxLabel <= 6 -> 6
+        maxLabel <= 10 -> 4
+        else -> 3
+    }
     LazyVerticalGridCompat(
         count = episodes.size,
+        columns = columns,
         contentPadding = PaddingValues(0.dp),
     ) { index ->
         val ep = episodes[index]
         Box(
             Modifier
-                .padding(2.dp)
+                .padding(1.5.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(
                     if (index == selectedIndex) MaterialTheme.colorScheme.onSurface
                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)
                 )
-                .heightIn(min = 48.dp)
+                .heightIn(min = 40.dp)
                 .semantics { contentDescription = ep.name }
                 .clickable(enabled = ep.url.isNotBlank()) { onPick(index) }
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 ep.name,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = when {
                     ep.url.isBlank() -> MaterialTheme.colorScheme.outline
                     index == selectedIndex -> MaterialTheme.colorScheme.surface
@@ -297,14 +292,17 @@ private fun EpisodeGrid(
     }
 }
 
-/** 简单的四列网格（用 Row 拼，避免嵌套滚动冲突；大字号退三列）。 */
+/** 紧凑网格（用 Row 拼，避免嵌套滚动冲突；短集名六列，大字号退四列）。 */
 @Composable
 private fun LazyVerticalGridCompat(
     count: Int,
+    columns: Int,
     contentPadding: PaddingValues,
     cell: @Composable (Int) -> Unit,
 ) {
-    val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f) 3 else 4
+    // 紧凑选集：列数按集名长度定，大字号退一档防截断。
+    val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f)
+        (columns - 1).coerceAtLeast(3) else columns
     Column(Modifier.fillMaxWidth().padding(contentPadding)) {
         var i = 0
         while (i < count) {
@@ -324,7 +322,7 @@ private fun LazyVerticalGridCompat(
 }
 
 /**
- * 长剧选集分段：超过 60 集时按 60 集一段只渲染当前段（默认含续播集的那段），
+ * 长剧选集分段：超过 90 集时按 90 集一段只渲染当前段（默认含续播集的那段），
  * 段签可点切换；短剧直接全量网格。避免上千集全量拼 Row 卡顿。
  */
 @Composable
@@ -334,7 +332,7 @@ private fun EpisodeWindow(
     groupKey: Int,
     onPick: (Int) -> Unit,
 ) {
-    val pageSize = 60
+    val pageSize = 90
     if (episodes.size <= pageSize) {
         Box(Modifier.padding(horizontal = 16.dp)) {
             EpisodeGrid(episodes, selectedIndex, onPick)

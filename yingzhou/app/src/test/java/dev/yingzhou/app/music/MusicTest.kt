@@ -65,4 +65,33 @@ class MusicTest {
             MusicPluginParser.parse("console.log(1)").kind,
         )
     }
+
+    @Test fun parseObfuscatedLxChangqingShape() {
+        // 长青 latest.js 形态：on 解构改名、sources 嵌套对象、@update_url。
+        // 回归：sources 正则未转义 } 在 Android ICU 崩 PatternSyntaxException。
+        val script = """
+            /**
+             * @name 长青SVIP音源
+             * @version 1.3.0
+             * @author SVIP
+             * @update_url https://example.com/changqing.json
+             */
+            const{EVENT_NAMES:_e,request:_r,on:_o,send:_s}=globalThis.lx;
+            const cfg={sources:{kg:{name:'x',type:'music'},tx:{name:'y'},wy:{name:'z'}}};
+            _o(_e.request,()=>{});
+        """.trimIndent()
+        val meta = MusicPluginParser.parse(script)
+        assertEquals(MusicPluginKind.LX_SCRIPT, meta.kind)
+        assertEquals("长青SVIP音源", meta.name)
+        assertEquals(listOf("kg", "tx", "wy"), meta.searchTypes)
+        assertTrue(meta.usable)
+    }
+
+    @Test fun parseNeverThrowsOnGarbage() {
+        assertEquals(MusicPluginKind.UNKNOWN,
+            MusicPluginParser.parse("@name x sources:{kg:{").kind)
+        assertEquals(MusicPluginKind.UNKNOWN, MusicPluginParser.parse("").kind)
+        assertEquals(MusicPluginKind.UNKNOWN,
+            MusicPluginParser.parse("module.exports={platform:").kind)
+    }
 }

@@ -42,9 +42,7 @@ object PlaybackSource {
                 "UNSUPPORTED" -> throw YingzhouException("该源类型暂不支持运行")
                 else -> throw YingzhouException("尚未配置可播放数据源")
             }
-            if (data.parse != 0) throw YingzhouException("该线路需要网页解析（parse=${data.parse}）")
-            if (data.url.isBlank()) throw YingzhouException("源返回的播放地址为空")
-            return data
+            return finish(data, site, flag)
         }
         val path = pythonPath
         val bridge = AppGraph.pythonBridge
@@ -57,7 +55,6 @@ object PlaybackSource {
             "path" to path, "extend" to extend, "sourceKey" to key, "flag" to flag, "id" to token,
         ))
         val parse = result.optInt("parse", 0)
-        if (parse != 0) throw YingzhouException("该线路需要网页解析（parse=$parse）", "请选择直链线路。")
         val headers = buildMap<String, String> {
             result.optJSONObject("header")?.let { obj -> obj.keys().forEach { put(it, obj.optString(it)) } }
         }
@@ -66,11 +63,52 @@ object PlaybackSource {
             ?: throw YingzhouException("源返回的播放地址为空")
         url = bridge.normalizeProxyUrl(url, key)
         // Keep the existing HLS/headers relay behavior, including localProxy normalization.
-        if (url.startsWith("http") && (url.substringBefore('?').endsWith(".m3u8", true) || headers.isNotEmpty()))
+        // parse!=0 的网页不能先中继成本机地址，否则 finish 会误判直链跳过解析还原。
+        if (parse == 0 && url.startsWith("http") && (url.substringBefore('?').endsWith(".m3u8", true) || headers.isNotEmpty()))
             url = bridge.relayUrl(url, headers)
-        return PlayerData(url = url, parse = parse, header = headers, format = result.optString("format"),
+        return finish(PlayerData(url = url, parse = parse, header = headers,
+            format = result.optString("format"),
             subtitle = bridge.normalizeProxyUrl(result.optString("subtitle", result.optString("subt")), key),
-            danmaku = bridge.normalizeProxyUrl(result.optString("danmaku"), key))
+            danmaku = bridge.normalizeProxyUrl(result.optString("danmaku"), key)), site, flag)
+    }
+
+    /**
+     * 所有站源（CMS/T4/JAR/PY）出口统一收尾，旧版 parse!=0 直接判死、
+     * pipe 头不拆、无 Referer 裸请求，是「很多接口播放不了」的三处根因：
+     * 1) pipe 头拆出并合并；2) parse!=0 但已是直链的直接播；
+     * 3) parse!=0 / 分享网页走订阅 parses + 嗅探还原；4) 头归一补同源 Referer。
+     */
+    private suspend fun finish(data: PlayerData,
+        site: dev.yingzhou.app.subscription.SubscriptionSite?, flag: String): PlayerData {
+        val (cleanUrl, pipeHeaders) = PlaybackChainRules.splitPipeHeaders(data.url)
+        var out = data.copy(url = cleanUrl.trim().trim('"', '\''),
+            header = pipeHeaders + data.header)
+        if (out.url.isBlank()) throw YingzhouException(
+            if (site?.needsPanConfig == true)
+                "网盘站未返回地址：先在网盘配置登录对应网盘，再回来播放"
+            else "源返回的播放地址为空",
+            "线路「$flag」playerContent 的 url 为空，可换一条线路或换站源。")
+        val needsParse = out.parse != 0 || PlaybackChainRules.looksLikeWebPage(out.url)
+        if (needsParse && !PlaybackChainRules.isDirectMediaUrl(out.url)) {
+            if (!out.url.startsWith("http://", true) && !out.url.startsWith("https://", true))
+                throw YingzhouException("该线路需解析但地址不是网页链接，无法还原",
+                    "线路「$flag」parse=${out.parse}，可换一条直链线路。")
+            val payload = try {
+                dev.yingzhou.app.push.PushResolver(AppGraph.settings.applicationContext)
+                    .resolveViaParses(out.url, out.header)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                throw YingzhouException(e.message ?: "解析线还原失败",
+                    "线路「$flag」是解析线（parse=${out.parse}）。")
+            }
+            out = out.copy(url = payload.url, parse = 0,
+                header = out.header + payload.headers,
+                format = out.format.ifBlank { payload.format },
+                subtitle = out.subtitle.ifBlank { payload.subtitle })
+        }
+        return out.copy(parse = 0,
+            header = PlaybackChainRules.normalizeHeaders(out.url, out.header),
+            format = PlaybackChainRules.inferFormat(out.url, out.format))
     }
 
     /** Evict only this playback's slot. Never evict the browsing source or global gateway. */

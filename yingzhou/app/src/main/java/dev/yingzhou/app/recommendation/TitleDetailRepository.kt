@@ -83,12 +83,27 @@ class TitleDetailRepository internal constructor(
             val detailJob = async { get(base, referer = "https://movie.douban.com/") }
             val castJob = async { safe { get("$base/celebrities", referer = "https://movie.douban.com/") } }
             val photosJob = async { safe { get("$base/photos?start=0&count=12", referer = "https://movie.douban.com/") } }
+            // 短评做厚：热门两页共约 40 条（旧版只拉 10 条），去重后 UI 分段展开；
+            // 长评单独拉一页。任一失败只丢该页，不影响详情与播放。
             val commentsJob = async {
-                safe { get("$base/interests?start=0&count=10&order_by=hot", referer = "https://movie.douban.com/") }
+                safe { get("$base/interests?start=0&count=20&order_by=hot", referer = "https://movie.douban.com/") }
+            }
+            val comments2Job = async {
+                safe { get("$base/interests?start=20&count=20&order_by=hot", referer = "https://movie.douban.com/") }
+            }
+            val reviewsJob = async {
+                safe { get("$base/reviews?start=0&count=10&order_by=hot", referer = "https://movie.douban.com/") }
             }
             parseDoubanDetail(
                 detailJob.await(), castJob.await(), photosJob.await(), commentsJob.await(),
-            )
+            ).let { parsed ->
+                val extra = parseDoubanComments(comments2Job.await())
+                parsed.copy(
+                    comments = (parsed.comments + extra).distinctBy { it.author + "|" + it.text },
+                    reviews = parseDoubanReviews(reviewsJob.await()),
+                    doubanId = match.id, doubanType = match.type,
+                )
+            }
         }
     }
 
@@ -318,22 +333,10 @@ class TitleDetailRepository internal constructor(
                     }
                 }.getOrNull()
             }.orEmpty()
-            val comments = interestsText?.let { text ->
-                runCatching {
-                    obj(text).rows("interests").mapNotNull { interest ->
-                        val comment = interest.text("comment").trim()
-                        if (comment.isBlank()) return@mapNotNull null
-                        CommentInfo(
-                            author = interest.objectOrNull("user")?.text("name").orEmpty().ifBlank { "豆瓣用户" },
-                            avatar = interest.objectOrNull("user")?.text("avatar").orEmpty(),
-                            stars = interest.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
-                            text = comment,
-                            time = interest.text("create_time").take(10),
-                            votes = interest.number("vote_count"),
-                        )
-                    }
-                }.getOrNull()
-            }.orEmpty()
+            val comments = parseDoubanComments(interestsText)
+            val commentTotal = interestsText?.let {
+                runCatching { obj(it).number("total") }.getOrNull()
+            } ?: 0
             return ExternalDetail(
                 source = "豆瓣",
                 title = d.text("title"),
@@ -361,7 +364,51 @@ class TitleDetailRepository internal constructor(
                     )
                 },
                 comments = comments,
+                commentTotal = commentTotal,
             )
         }
+
+        internal fun parseDoubanComments(interestsText: String?): List<CommentInfo> =
+            interestsText?.let { text ->
+                runCatching {
+                    obj(text).rows("interests").mapNotNull { interest ->
+                        val comment = interest.text("comment").trim()
+                        if (comment.isBlank()) return@mapNotNull null
+                        CommentInfo(
+                            author = interest.objectOrNull("user")?.text("name").orEmpty().ifBlank { "豆瓣用户" },
+                            avatar = interest.objectOrNull("user")?.text("avatar").orEmpty(),
+                            stars = interest.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
+                            text = comment,
+                            time = interest.text("create_time").take(10),
+                            votes = interest.number("vote_count"),
+                        )
+                    }
+                }.getOrNull()
+            }.orEmpty()
+
+        /** 长评解析：字段名各版本不一，防御式取 title/abstract/content 与有用数。 */
+        internal fun parseDoubanReviews(reviewsText: String?): List<ReviewInfo> =
+            reviewsText?.let { text ->
+                runCatching {
+                    obj(text).rows("reviews").mapNotNull { review ->
+                        val title = review.text("title").trim()
+                        val summary = review.text("abstract").ifBlank { review.text("content") }
+                            .replace(Regex("<[^>]+>"), "").trim()
+                        if (title.isBlank() && summary.isBlank()) return@mapNotNull null
+                        val user = review.objectOrNull("author") ?: review.objectOrNull("user")
+                        ReviewInfo(
+                            title = title.ifBlank { "豆瓣长评" },
+                            author = user?.text("name").orEmpty().ifBlank { "豆瓣用户" },
+                            avatar = user?.text("avatar").orEmpty(),
+                            stars = review.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
+                            summary = summary,
+                            time = review.text("create_time").take(10),
+                            votes = review.number("useful_count").takeIf { it > 0 }
+                                ?: review.number("vote_count"),
+                            url = review.text("sharing_url").ifBlank { review.text("url") },
+                        )
+                    }
+                }.getOrNull()
+            }.orEmpty()
     }
 }

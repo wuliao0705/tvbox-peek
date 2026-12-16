@@ -26,7 +26,10 @@ internal object CoverUrl {
             value = value.substring(1, value.length - 1).trim()
         }
         val headers = linkedMapOf<String, String>()
-        headers.putAll(headerMap(headersJson, value))
+        // External headers are parsed AFTER the URL is normalized below:
+        // a relative Referer can only be completed against the final
+        // (protocol-completed) cover origin, and cleaning it against a
+        // protocol-relative cover dropped it entirely.
         if (value.startsWith("data:") && !value.startsWith("data:image/", true)) value = ""
         if (!value.startsWith("data:")) {
             val at = value.indexOf("@headers:")
@@ -59,6 +62,12 @@ internal object CoverUrl {
             if (value.startsWith("//")) value = "https:$value"
             if (value.equals("null", true) || value.equals("undefined", true) ||
                 value.startsWith("javascript:", true)) value = ""
+            // Now that the cover URL is absolute, relative Referers in the
+            // external header map can be completed against its origin.
+            // Embedded @headers already parsed above win on conflict.
+            for ((name, headerValue) in headerMap(headersJson, value)) {
+                if (name !in headers) headers[name] = headerValue
+            }
             // 已知图床按目标宽度选档（失败由 CoverHiResInterceptor 回退原图）。
             // request() 构建时还不知道布局尺寸，传 upgrade=false 留给拦截器选档。
             if (upgrade) value = CoverHiRes.upgrade(value, targetWidthPx)
@@ -103,8 +112,10 @@ internal object CoverUrl {
         }
         if (value.isEmpty() || value.any { it.isWhitespace() } ||
             value.startsWith("javascript:", true)) return null
+        val cover = coverUrl.trim().replace('\\', '/')
         val origin = Regex("^(https?://[^/]+)", RegexOption.IGNORE_CASE)
-            .find(coverUrl.trim())?.groupValues?.get(1)
+            .find(cover)?.groupValues?.get(1)
+            ?: Regex("^//([^/]+)").find(cover)?.groupValues?.get(1)?.let { "https://$it" }
         return when {
             value.startsWith("//") -> "https:$value"
             value.startsWith("http://", true) || value.startsWith("https://", true) -> value
@@ -141,7 +152,16 @@ internal object CoverUrl {
                 .diskCachePolicy(CachePolicy.WRITE_ONLY)
         }
         if (onError != null) {
-            builder.listener(onError = { _, _ -> onError() })
+            builder.listener(onError = { _, result ->
+                // Keep the failure class + host in diagnostics: a wall of
+                // grey placeholders with no recorded cause is undebuggable.
+                val host = Regex("(?i)^https?://([^/?#]+)").find(parsed.url)
+                    ?.groupValues?.get(1).orEmpty()
+                dev.yingzhou.app.diagnostics.AppLog.record(
+                    "封面", "封面加载失败", "WARN",
+                    "attempt=$attempt host=$host error=${result.throwable.javaClass.simpleName}")
+                onError()
+            })
         }
         return builder.build()
     }

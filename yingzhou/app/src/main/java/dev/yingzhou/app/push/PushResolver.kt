@@ -94,10 +94,61 @@ class PushResolver(private val context: Context) {
         val found = PushWebSniffer.sniff(context, result.url, result.headers)
         found.copy(title = original.title.ifBlank { found.title })
     }
-    fun parseServices(): List<Pair<String, String>> = AppGraph.content.subscriptions.all().flatMap { config ->
-        val array = config.raw.optJSONArray("parses") ?: return@flatMap emptyList()
-        (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { obj ->
-            val url = obj.optString("url"); if (url.startsWith("http")) obj.optString("name", "订阅解析") to url else null
-        } }
+    fun parseServices(): List<Pair<String, String>> =
+        parseServiceEntries().map { it.name to it.url }
+
+    data class ParseService(val name: String, val url: String, val type: Int)
+
+    /** 订阅 parses 全量（带 type：1=JSON 解析接口，0=网页解析需嗅探）。 */
+    fun parseServiceEntries(): List<ParseService> =
+        AppGraph.content.subscriptions.all().flatMap { config ->
+            val array = config.raw.optJSONArray("parses") ?: return@flatMap emptyList()
+            (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { obj ->
+                val url = obj.optString("url")
+                if (url.startsWith("http")) ParseService(
+                    obj.optString("name", "订阅解析"), url, obj.optInt("type", 0)) else null
+            } }
+        }.distinctBy { it.url }
+
+    /**
+     * parse=1 线路的确定性还原（播放链用）：先逐个试 JSON 解析接口（type=1，
+     * 只 probe 不嗅探，单个失败快速跳过），再试一个网页解析（type=0，含嗅探），
+     * 最后直接嗅探原网页。全部失败抛带人话原因的异常，不静默。
+     */
+    suspend fun resolveViaParses(url: String, headers: Map<String, String> = emptyMap()): PushPayload {
+        val services = parseServiceEntries()
+        val errors = mutableListOf<String>()
+        // JSON 解析接口：probe 后解 {url}，不进 WebView，快失败快换下一个。
+        for (service in services.filter { it.type == 1 }.take(4)) {
+            try {
+                val target = if (service.url.contains("{url}"))
+                    service.url.replace("{url}", Uri.encode(url))
+                else service.url + Uri.encode(url)
+                val result = probe(target, SubscriptionParser.scopedHeaders(url, target, headers))
+                if (result.text.isBlank())
+                    return PushPayload(result.url, format = result.mime, headers = result.headers)
+                val decoded = runCatching { PushPayloadCodec.decode(result.text) }.getOrNull()
+                    ?: PushPayloadCodec.scriptPayload(result.text)
+                if (decoded != null && decoded.parse == 0 && PushPayloadCodec.isMedia(decoded.url))
+                    return decoded.copy(headers =
+                        SubscriptionParser.scopedHeaders(result.url, decoded.url, result.headers) +
+                            decoded.headers)
+                errors += "${service.name} 未返回直链"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { errors += "${service.name} ${e.message?.take(40).orEmpty()}" }
+        }
+        // 网页解析服务（只试第一个，嗅探最长 20 秒）或直接嗅探原页。
+        val webService = services.firstOrNull { it.type != 1 }
+        try {
+            return resolve(url, PushMode.PARSE, webService?.url.orEmpty())
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            val tried = if (services.isEmpty()) "订阅未带解析服务（parses），已直接嗅探原网页仍失败"
+                else "已试 ${minOf(4, services.count { it.type == 1 })} 个 JSON 解析" +
+                    (if (webService != null) " + 1 个网页解析" else "")
+            throw IllegalStateException(
+                "解析线还原失败：$tried。${errors.take(2).joinToString("；")}" +
+                    "。可换一条直链线路，或在接口管理换带解析的订阅。", e)
+        }
     }
 }

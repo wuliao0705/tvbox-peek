@@ -34,6 +34,18 @@ data class TrailerInfo(
     val source: String = "",
 )
 
+/** 豆瓣长评（影评）：标题 + 摘要/正文 + 有用数，入口可跳豆瓣原文。 */
+data class ReviewInfo(
+    val title: String,
+    val author: String,
+    val avatar: String = "",
+    val stars: Int = 0,
+    val summary: String = "",
+    val time: String = "",
+    val votes: Int = 0,
+    val url: String = "",
+)
+
 data class CommentInfo(
     val author: String,
     val avatar: String = "",
@@ -62,6 +74,11 @@ data class ExternalDetail(
     val stills: List<StillImage> = emptyList(),
     val trailers: List<TrailerInfo> = emptyList(),
     val comments: List<CommentInfo> = emptyList(),
+    val reviews: List<ReviewInfo> = emptyList(),
+    /** 豆瓣短评总数（接口 total，未知 0）；豆瓣条目 id/type 供长评入口。 */
+    val commentTotal: Int = 0,
+    val doubanId: String = "",
+    val doubanType: String = "",
     val related: List<DiscoverTitle> = emptyList(),
 )
 
@@ -80,6 +97,10 @@ data class EnrichedTitleDetail(
     val stills: List<StillImage> = emptyList(),
     val trailers: List<TrailerInfo> = emptyList(),
     val comments: List<CommentInfo> = emptyList(),
+    val reviews: List<ReviewInfo> = emptyList(),
+    val commentTotal: Int = 0,
+    val doubanId: String = "",
+    val doubanType: String = "",
     val related: List<DiscoverTitle> = emptyList(),
     /** 实际命中的外部来源，如 ["豆瓣", "TMDB"]；空表示只有站点数据。 */
     val matchedSources: List<String> = emptyList(),
@@ -252,6 +273,10 @@ object TitleDetailRules {
             stills = externals.firstOrNull { it.stills.isNotEmpty() }?.stills.orEmpty(),
             trailers = externals.flatMap { it.trailers }.distinctBy { it.url },
             comments = douban?.comments.orEmpty(),
+            reviews = douban?.reviews.orEmpty(),
+            commentTotal = douban?.commentTotal ?: 0,
+            doubanId = douban?.doubanId.orEmpty(),
+            doubanType = douban?.doubanType.orEmpty(),
             related = tmdb?.related.orEmpty(),
             matchedSources = externals.map { it.source },
         )

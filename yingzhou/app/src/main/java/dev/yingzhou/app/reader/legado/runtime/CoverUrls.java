@@ -25,7 +25,14 @@ final class CoverUrls {
     static final class Parsed {
         final String url;
         final Map<String, String> headers;
-        Parsed(String url, Map<String, String> headers) { this.url = url; this.headers = headers; }
+        /** Legado url,{js:...} resolver script, "" when absent. Archive runs
+         *  it before loading the cover (fresh signed URL); dropping it left
+         *  the stale/unsigned original, which CDNs answer 403. */
+        final String js;
+        Parsed(String url, Map<String, String> headers) { this(url, headers, ""); }
+        Parsed(String url, Map<String, String> headers, String js) {
+            this.url = url; this.headers = headers; this.js = js == null ? "" : js;
+        }
     }
 
     private static final Pattern HEADERS_SUFFIX =
@@ -57,11 +64,14 @@ final class CoverUrls {
         m = OPTIONS_SUFFIX.matcher(value);
         if (m.matches()) {
             JSONObject options = jsonOrNull(m.group(2));
-            if (options != null && (options.has("headers") || options.has("header"))) {
+            if (options != null && (options.has("headers") || options.has("header")
+                    || options.has("js"))) {
                 JSONObject h = options.optJSONObject("headers");
                 if (h == null) h = options.optJSONObject("header");
                 headers.putAll(RuntimeHttp.headers(h));
+                String js = options.optString("js").trim();
                 value = clean(m.group(1));
+                return new Parsed(value, headers, js.length() <= 100_000 ? js : "");
             }
         }
         return new Parsed(value, headers);

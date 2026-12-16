@@ -99,6 +99,9 @@ class TgAuthStore(context: Context) {
     /** 只报是否已保存，永不回显值。 */
     fun has(key: String): Boolean = readAll()[key].orEmpty().isNotBlank()
     fun isConfigured(): Boolean = has("api_id") && has("api_hash")
+    fun hasBotToken(): Boolean = has("bot_token")
+    /** 仅供本机调用 Bot API，禁止回显/落日志/进历史记录。 */
+    internal fun secret(key: String): String = readAll()[key].orEmpty()
     fun clear() { file.delete() }
 
     private fun key(): SecretKey {

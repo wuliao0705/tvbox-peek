@@ -146,7 +146,7 @@ public final class LegadoRuntime {
         final Context cx; final ScriptableObject scope; RuleEvaluator rules;
         final JSONArray events=new JSONArray(); final Map<String,String> selection=new LinkedHashMap<>();
         final RuleClock clock;
-        int requests=0,received=0;boolean refresh=false,click=false,selectionDirty=false,checkingLogin=false;JSONArray renderedMenu=null;
+        int requests=0,received=0,coverJsResolved=0;boolean refresh=false,click=false,selectionDirty=false,checkingLogin=false;JSONArray renderedMenu=null;
         Object current="";String base=definition.optString("bookSourceUrl"), currentUrl=base;
         // book.setType(n) from source rules (aggregate sources switch novel/video
         // per item); reset per listing row / detail, then drives contentType.
@@ -191,7 +191,7 @@ public final class LegadoRuntime {
             function(scope,"refreshExplore",a->{refresh=true;return null;});
             String lib=definition.optString("jsLib");if(lib.length()>1024*1024)throw new IllegalArgumentException("JS 库过大");if(!lib.trim().isEmpty()) {
                 try { compiledLibrary(lib).exec(cx,scope); }
-                catch (RhinoException e) { throw new Failure("library","js"); }
+                catch (RhinoException e) { throw new Failure("library","js",e); }
             }
         }
         void check(){if(Thread.currentThread().isInterrupted()||clock.expired(System.nanoTime()))throw new Limit();}
@@ -243,14 +243,37 @@ public final class LegadoRuntime {
             String code=script.trim();if(code.startsWith("@js:"))code=code.substring(4);if(code.startsWith("<js>")&&code.endsWith("</js>"))code=code.substring(4,code.length()-5);
             Object result;
             try { result=cx.evaluateString(scope,code,"source-rule",1,null); }
-            catch (EvaluatorException e) {
+            catch (RhinoException e) {
                 // Legado @js scripts commonly use top-level return; wrap and retry.
-                if (e.getMessage()==null||!e.getMessage().contains("invalid return")) throw e;
-                result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
+                if (e.getMessage()!=null&&e.getMessage().contains("invalid return")) {
+                    result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
+                    check();syncBookType();return plain(result);
+                }
+                // Every rule shares one scope with jsLib, so a let/const name
+                // already declared by the library or by an earlier field rule
+                // (aggregate detail rules re-declare e.g. `const tab` per
+                // field) throws "redeclaration of const tab" on the second
+                // eval. Retry inside a block: let/const stay block-scoped,
+                // the completion value is still the last expression, and
+                // var/function/bare assignments keep their old behaviour.
+                // Scripts with a top-level return fall through to the IIFE.
+                if (!isRedeclaration(e)) throw e;
+                try { result=cx.evaluateString(scope,"{\n"+code+"\n}","source-rule",1,null); }
+                catch (EvaluatorException blocked) {
+                    if (blocked.getMessage()==null||!blocked.getMessage().contains("invalid return")) throw blocked;
+                    result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
+                }
             }
             check();syncBookType();return plain(result);
         }
         Object evalAction(String script) throws Exception {click=true;try{return eval(script,current);}catch(UiRequired e){return null;}finally{click=false;renderedMenu=null;}}
+        // Rhino localizes this message (en "redeclaration of const tab",
+        // zh "重新声明常量 tab"); match the declaration wording, not one locale.
+        static boolean isRedeclaration(RhinoException e){
+            String msg=String.valueOf(e.getMessage())+" "+e.details();
+            return msg.contains("redeclaration")||msg.contains("already been declared")
+                ||msg.contains("重新声明")||msg.contains("重复声明");
+        }
         // book.type=X assignment (not just book.setType(X)) must drive the item
         // media; read the property back after every eval and sync the declared
         // media when the script changed it.
@@ -723,6 +746,32 @@ public final class LegadoRuntime {
             try{headers.putAll(state.headersFor(sourceId,url));}catch(Exception ignored){}
             headers.putAll(scriptHeaders);headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie="";try{cookie=state.cookie(sourceId,url);}catch(Exception ignored){}if(!cookie.isEmpty()&&!hasHeader(headers,"Cookie"))headers.put("Cookie",cookie);
             if(headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("User-Agent")))headers.put("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
+            // Browser-shaped defaults, only where the source declared none:
+            // same-origin site APIs (Alice chapter API answers
+            // "请通过浏览器正常访问阅读页面") reject bare OkHttp requests
+            // with no Referer/Origin/Sec-Fetch. Referer is the page we came
+            // from when it is same-origin, else the source origin; Origin
+            // and Sec-Fetch-Site only claim same-origin when it is true.
+            try{
+                String urlOrigin=RuntimeHttp.origin(url);
+                boolean sameOrigin=urlOrigin.equals(RuntimeHttp.origin(base))
+                    ||urlOrigin.equals(RuntimeHttp.origin(resolveBase(currentUrl)));
+                if(!hasHeader(headers,"Referer")){
+                    String referer=null;
+                    try{String page=resolveBase(currentUrl);
+                        if(urlOrigin.equals(RuntimeHttp.origin(page)))referer=page;}catch(Exception ignored){}
+                    if(referer==null){try{referer=RuntimeHttp.origin(base)+"/";}catch(Exception ignored){}}
+                    if(referer!=null)headers.put("Referer",referer);
+                }
+                if(sameOrigin&&!hasHeader(headers,"Origin"))headers.put("Origin",urlOrigin);
+                if(!hasHeader(headers,"Sec-Fetch-Site")){
+                    headers.put("Sec-Fetch-Site",sameOrigin?"same-origin":"cross-site");
+                    if(!hasHeader(headers,"Sec-Fetch-Mode"))headers.put("Sec-Fetch-Mode","cors");
+                    if(!hasHeader(headers,"Sec-Fetch-Dest"))headers.put("Sec-Fetch-Dest","empty");
+                }
+                if(!hasHeader(headers,"Accept-Language"))
+                    headers.put("Accept-Language","zh-CN,zh;q=0.9,en;q=0.8");
+            }catch(Exception ignored){}
             if(!body.isEmpty()&&headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("Content-Type")))headers.put("Content-Type","application/x-www-form-urlencoded");
             check();long beforeTransport=System.nanoTime();int remain=clock.remainingMillis(beforeTransport);if(remain<=0)throw new Limit();RuntimeHttp.Response response;
             try {
@@ -1025,12 +1074,32 @@ public final class LegadoRuntime {
             return msg.isEmpty()?"书源 JavaScript 执行失败":"书源提示："+msg;
         }
         JSONArray htmlActions(String html)throws Exception {JSONArray actions=new JSONArray();for(Element marker:Jsoup.parse(html).select("button,a,span")){String label=marker.ownText();int at=label.indexOf("@onclick:");if(at>=0){String script=label.substring(at+9).trim(),title=label.substring(0,at).trim();if(!script.isEmpty())actions.put(new JSONObject().put("title",title).put("script",script));}}for(Element marker:Jsoup.parse(html).select("a[href],*[onclick],img[src]")){String ref=marker.hasAttr("src")?marker.attr("src"):marker.attr("href"),script=marker.attr("onclick");if(ref.startsWith("javascript:"))script=ref.substring(11);if(ref.contains(",{")){JSONObject meta=RuntimeHttp.parseOptions(ref.substring(ref.indexOf(",{")+1));if(meta!=null&&meta.has("click"))script=meta.optString("click");}if(!script.isEmpty())actions.put(new JSONObject().put("title",marker.text().isEmpty()?marker.attr("alt"):marker.text()).put("script",script));}return actions;}
+        /** Run a cover ,{"js":...} resolver (fresh signed URL), bounded. */
+        CoverUrls.Parsed resolveCoverJs(CoverUrls.Parsed parsed){
+            if(parsed.js.isEmpty()||coverJsResolved>=24||requests>=26)return parsed;
+            coverJsResolved++;
+            String savedJavaUrl=javaUrlOverride;
+            try{
+                javaUrlOverride=parsed.url;
+                String resolved=RuleEvaluator.text(eval(parsed.js,parsed.url)).trim();
+                if(!resolved.isEmpty()){
+                    CoverUrls.Parsed again=CoverUrls.parse(resolved);
+                    if(!again.url.isEmpty()){
+                        Map<String,String> merged=new LinkedHashMap<>(parsed.headers);
+                        merged.putAll(again.headers);
+                        return new CoverUrls.Parsed(again.url,merged);
+                    }
+                }
+            }catch(Exception ignored){}finally{javaUrlOverride=savedJavaUrl;}
+            return parsed;
+        }
         JSONObject vod(Object row,JSONObject rule,String id)throws Exception {
             String title=field(row,rule,"name"),author=field(row,rule,"author"),genre=field(row,rule,"kind"),words=field(row,rule,"wordCount"),introHtml=rawField(row,rule,"intro");
             String cover=rawField(row,rule,"coverUrl");
             String coverDecode=definition.optString("coverDecodeJs").trim();
             if(!cover.trim().isEmpty()&&!coverDecode.isEmpty()){try{Object v=eval(coverDecode,cover);String s=RuleEvaluator.text(v).trim();if(s.matches("(?is)^(https?://|data:image/).*"))cover=s;}catch(Exception ignored){}}
             CoverUrls.Parsed parsed=CoverUrls.parse(cover);
+            parsed=resolveCoverJs(parsed);
             if(parsed.url.isEmpty()){
                 // Explore/search rules often omit coverUrl (or its selector
                 // misses) while the row/detail HTML still carries the cover
@@ -1134,7 +1203,7 @@ public final class LegadoRuntime {
                         RuntimeHttp.Response detail=request(id,"","",null);
                         if(detail.code<400){
                             currentUrl=detail.url;current=detail.body;
-                            CoverUrls.Parsed parsed=CoverUrls.parse(rawField(detail.body,info,"coverUrl"));
+                            CoverUrls.Parsed parsed=resolveCoverJs(CoverUrls.parse(rawField(detail.body,info,"coverUrl")));
                             if(parsed.url.isEmpty()){
                                 String fallback=CoverUrls.fallbackFromHtml(detail.body,book.optString("vod_name"));
                                 if(!fallback.isEmpty())parsed=CoverUrls.parse(fallback);

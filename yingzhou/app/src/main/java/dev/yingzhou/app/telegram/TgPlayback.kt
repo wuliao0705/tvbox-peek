@@ -50,7 +50,33 @@ object TgPlayback {
             resumeMs = resumeMs, vod = vod, groups = listOf(group),
             sourceExtend = "", sourceKey = "", pythonPath = "", sourceKind = "TG",
         )
-        return withContext(Dispatchers.Main.immediate) {
+        return accept(context, item)
+    }
+
+    /**
+     * 机器人转发直链播放：直链含 bot token，只进播放器内存，
+     * episodeToken/历史只存 chat/post 标识，绝不落 token。
+     */
+    suspend fun playDirect(context: Context, post: TgBotPost): PlaybackItem {
+        require(post.playable) { "这条媒体取不到直链（可能超过 Bot API 20MB 上限）" }
+        val group = PlayGroup("TG 私有 · ${post.chatTitle}",
+            listOf(Episode(post.title, "bot/${post.chatId}/${post.postId}")))
+        val vod = Vod(vodId = post.postId.toString(), vodName = post.title,
+            vodRemarks = post.chatTitle, typeName = "Telegram", vodPlayFrom = group.name)
+        return accept(context, PlaybackItem(
+            title = post.title, episodeName = post.title,
+            data = PlayerData(url = post.mediaUrl,
+                header = mapOf("User-Agent" to TgRepository.UA)),
+            sourceId = "tg-bot:${post.chatId}", vodId = post.postId.toString(),
+            groupIndex = 0, episodeIndex = 0,
+            episodeToken = "bot/${post.chatId}/${post.postId}",
+            resumeMs = 0, vod = vod, groups = listOf(group),
+            sourceExtend = "", sourceKey = "", pythonPath = "", sourceKind = "TG_BOT",
+        ))
+    }
+
+    private suspend fun accept(context: Context, item: PlaybackItem): PlaybackItem =
+        withContext(Dispatchers.Main.immediate) {
             val connection = PlaybackConnection(context)
             try {
                 connection.bind()
@@ -63,7 +89,6 @@ object TgPlayback {
                 accepted
             } finally { connection.close() }
         }
-    }
 
     /** PlaybackSource kind=TG 入口：token=channel/postId，重取新直链。 */
     suspend fun resolveToken(sourceId: String, token: String): PlayerData {

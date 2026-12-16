@@ -35,15 +35,20 @@ object MusicPluginParser {
         "getTopLists", "getRecommendSheetsByTag",
     )
 
-    fun parse(script: String): MusicPluginMeta {
-        val head = script.take(200_000)
-        return when {
-            "module.exports" in head && "platform" in head -> parseMusicFree(head)
-            "@name" in head && ("lx.on" in head || "globalThis.lx" in head) ->
-                parseLx(head)
+    /** 静态解析永不抛：正则在 Android ICU 下与 JVM 语义不同（如未转义 } 直接
+     * PatternSyntaxException 崩导入），任何异常都降级为 UNKNOWN 由上层给原因。 */
+    fun parse(script: String): MusicPluginMeta = runCatching {
+        val head = script.removePrefix("\uFEFF").take(200_000)
+        when {
+            ("module.exports" in head || "exports.platform" in head) && "platform" in head ->
+                parseMusicFree(head)
+            // 洛雪：混淆源常把 on 解构改名（const{on:_ej}=globalThis.lx），
+            // 不能只认 lx.on 字面量；@name 头 + 任一 lx 运行时标记即认。
+            "@name" in head && ("globalThis.lx" in head || "lx.on" in head ||
+                "EVENT_NAMES" in head || "@update_url" in head) -> parseLx(head)
             else -> MusicPluginMeta(MusicPluginKind.UNKNOWN)
         }
-    }
+    }.getOrDefault(MusicPluginMeta(MusicPluginKind.UNKNOWN))
 
     private fun parseMusicFree(s: String): MusicPluginMeta {
         fun strField(key: String): String =
@@ -51,7 +56,7 @@ object MusicPluginParser {
                 .find(s)?.groupValues?.get(1)?.trim().orEmpty()
         fun listField(key: String): List<String> {
             val body = Regex(
-                """["']?${Regex.escape(key)}["']?\s*:\s*\[([^\]]*)]""",
+                """["']?${Regex.escape(key)}["']?\s*:\s*\[([^\]]*)\]""",
             ).find(s)?.groupValues?.get(1).orEmpty()
             return Regex("""["']([^"']+)["']""").findAll(body)
                 .map { it.groupValues[1] }.toList()
@@ -74,11 +79,14 @@ object MusicPluginParser {
     private fun parseLx(s: String): MusicPluginMeta {
         fun tag(name: String): String =
             Regex("""@${Regex.escape(name)}\s+(.+)""").find(s)
-                ?.groupValues?.get(1)?.trim().orEmpty()
-        val sources = Regex("""sources\s*:\s*\{([^}]*)}""").find(s)
-            ?.groupValues?.get(1).orEmpty()
-        val platforms = Regex("""(\w+)\s*:""").findAll(sources)
-            .map { it.groupValues[1] }.distinct().toList()
+                ?.groupValues?.get(1)?.trim()?.removeSuffix("*/")?.trim().orEmpty()
+        // ICU 正则：字面 } 必须转义为 \}，未转义在 Android 直接崩（JVM 不崩，
+        // 单测测不出来）。sources 是嵌套对象，[^}]* 只截到第一个内层 }，
+        // 平台只剩一个；改在 sources 段内按已知平台键扫描。
+        val sourcesAt = Regex("""sources\s*:\s*\{""").find(s)?.range?.last ?: -1
+        val segment = if (sourcesAt >= 0) s.substring(sourcesAt, minOf(s.length, sourcesAt + 6000)) else ""
+        val platforms = listOf("kg", "tx", "wy", "kw", "mg", "bd", "xm")
+            .filter { Regex("""(?:^|[,{\s])$it\s*:\s*\{""").containsMatchIn(segment) }
         return MusicPluginMeta(
             kind = MusicPluginKind.LX_SCRIPT,
             name = tag("name"),

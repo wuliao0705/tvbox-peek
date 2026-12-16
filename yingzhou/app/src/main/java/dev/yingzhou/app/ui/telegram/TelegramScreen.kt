@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.telegram
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +29,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.yingzhou.app.telegram.TgAuthStore
+import dev.yingzhou.app.telegram.TgBotPost
+import dev.yingzhou.app.telegram.TgBotRepository
+import dev.yingzhou.app.telegram.TgInvitePreview
 import dev.yingzhou.app.telegram.TgChannel
 import dev.yingzhou.app.telegram.TgChannelStore
 import dev.yingzhou.app.telegram.TgLink
@@ -63,6 +68,7 @@ fun TelegramScreen(onBack: () -> Unit) {
     var current by remember { mutableStateOf<TgChannel?>(null) }
     var adding by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
+    var inviteSeed by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
 
     val channel = current
@@ -74,7 +80,7 @@ fun TelegramScreen(onBack: () -> Unit) {
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Text("公开频道免登录：粘贴 t.me/频道名 直接刷视频点开播。私有频道走账号授权（二期）。",
+                Text("公开频道免登录：粘贴 t.me/频道名 直接刷视频。私有频道免申请 api_id：邀请链接预览或自备机器人转发，点右上角锁。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -132,11 +138,15 @@ fun TelegramScreen(onBack: () -> Unit) {
                         }
                         .onFailure { notice = tgErrorText(it, "添加失败") }
                 }
-                is TgLink.Invite -> notice = "这是私有频道邀请链接，网页预览读不了。点右上角锁走账号授权（二期接入）。"
+                is TgLink.Invite -> { inviteSeed = link.raw; showAuth = true }
+                is TgLink.PrivatePost -> notice =
+                    "这是私有频道消息链接（t.me/c/${link.chatId}/${link.postId}），网页读不了正文；" +
+                    "点右上角锁用机器人转发新帖，或在 Telegram 里打开原消息。"
                 is TgLink.Invalid -> notice = link.reason
             }
         })
-    if (showAuth) TgAuthDialog(onDismiss = { showAuth = false })
+    if (showAuth) TgAuthDialog(inviteSeed, onDismiss = { showAuth = false; inviteSeed = "" },
+        onNotice = { notice = it })
 }
 
 @Composable
@@ -402,50 +412,190 @@ private fun AddChannelDialog(onDismiss: () -> Unit, onAdd: (TgLink) -> Unit) {
 }
 
 /**
- * 私有频道授权入口（二期）：只保存用户自己的 api_id/api_hash（my.telegram.org 申请），
- * 加密存本机不回显；不收集手机号/密码/验证码明文，不代登录。
- * MTProto 接入后 session 同样加密保存，登录在官方流程完成。
+ * 私有频道免 api_id 入口（api_id 申请不好过，不再只甩申请表单）：
+ * ① 邀请链接预览：免登录读频道名/简介/成员数，跳 Telegram 打开；
+ * ② 自备机器人转发：BotFather 建机器人（免 api_id）加为频道管理员，
+ *    拉 channel_post 新帖在映舟里播（20MB 内）；
+ * ③ api_id/api_hash 账号授权只作可选兜底，折叠在最后。
  */
 @Composable
-private fun TgAuthDialog(onDismiss: () -> Unit) {
+private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (String) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { TgAuthStore(context) }
+    val repo = remember { TgRepository() }
+    val botRepo = remember { TgBotRepository() }
+    var invite by remember(inviteSeed) { mutableStateOf(inviteSeed) }
+    var preview by remember { mutableStateOf<TgInvitePreview?>(null) }
+    var botToken by remember { mutableStateOf("") }
+    var botSaved by remember { mutableStateOf(store.hasBotToken()) }
+    var posts by remember { mutableStateOf<List<TgBotPost>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var showApi by remember { mutableStateOf(false) }
     var apiId by remember { mutableStateOf("") }
     var apiHash by remember { mutableStateOf("") }
     var configured by remember { mutableStateOf(store.isConfigured()) }
-    var message by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("私有频道授权") },
+
+    fun openExternal(url: String) {
+        runCatching {
+            context.startActivity(android.content.Intent(
+                android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }.onFailure { message = "没找到能打开链接的应用，请装 Telegram 后重试" }
+    }
+
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("私有频道（免申请）") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("公开频道免登录已可用。私有频道需你自己的 Telegram 账号授权（二期 MTProto 接入）：先在 my.telegram.org 申请 api_id / api_hash 填这里，加密存本机、不回显。映舟不收集手机号、密码和验证码。",
+            Column(Modifier.heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("公开频道免登录已可用。私有频道不用申请 api_id，下面两条路任选：",
                     style = MaterialTheme.typography.bodySmall)
-                Text(if (configured) "状态：已保存授权凭据（不回显）" else "状态：未保存",
+
+                Text("① 邀请链接预览", fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall)
+                Text("粘贴 t.me/+xxxx，免登录看频道名/简介/成员数，再跳 Telegram 加入观看。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(apiId, { apiId = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("api_id") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(apiHash, { apiHash = it.trim() },
-                    label = { Text("api_hash") }, singleLine = true,
+                OutlinedTextField(invite, { invite = it },
+                    label = { Text("私有频道邀请链接") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = invite.isNotBlank() && !busy, onClick = {
+                        busy = true; message = ""
+                        scope.launch {
+                            runCatching { repo.invitePreview(invite.trim()) }
+                                .onSuccess { preview = it }
+                                .onFailure { message = tgErrorText(it, "预览失败") }
+                            busy = false
+                        }
+                    }) { Text("解析预览") }
+                    OutlinedButton(enabled = invite.isNotBlank(),
+                        onClick = { openExternal(invite.trim()) }) { Text("在 Telegram 打开") }
+                }
+                preview?.let { pv ->
+                    Text(pv.title.ifBlank { "私有频道" } +
+                        if (pv.members.isNotBlank()) " · ${pv.members} 成员/订阅" else "",
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (pv.description.isNotBlank()) Text(pv.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                HorizontalDivider()
+                Text("② 自备机器人转发（推荐）", fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall)
+                Text("在 Telegram 找 @BotFather 发 /newbot 建机器人（免 api_id）→ " +
+                    "把机器人加为私有频道管理员 → 把 token 填这里。之后频道新帖能在映舟里刷和播" +
+                    "（历史帖 Bot API 拿不到，20MB 以上媒体跳 Telegram 看）。token 加密存本机、不回显。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (botSaved) "状态：机器人 token 已保存" else "状态：未保存机器人",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(botToken, { botToken = it.trim() },
+                    label = { Text("机器人 token") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth())
-                if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = botToken.isNotBlank() && !busy, onClick = {
+                        busy = true; message = ""
+                        scope.launch {
+                            runCatching {
+                                val name = botRepo.verify(botToken)
+                                store.put(mapOf("bot_token" to botToken)); name
+                            }.onSuccess {
+                                botSaved = true; botToken = ""
+                                message = "机器人 @$it 已保存，把它加为频道管理员后点拉取新帖"
+                            }.onFailure { message = tgErrorText(it, "机器人校验失败") }
+                            busy = false
+                        }
+                    }) { Text("保存并校验") }
+                    Button(enabled = botSaved && !busy, onClick = {
+                        busy = true; message = ""
+                        scope.launch {
+                            runCatching { botRepo.channelPosts(store.secret("bot_token")) }
+                                .onSuccess { (list, _) ->
+                                    posts = list
+                                    message = if (list.isEmpty())
+                                        "还没收到新帖：确认机器人已是频道管理员，等频道发新帖后再拉"
+                                    else "收到 ${list.size} 条频道新帖，点可播的直接播放"
+                                }
+                                .onFailure { message = tgErrorText(it, "拉取新帖失败") }
+                            busy = false
+                        }
+                    }) { Text(if (busy) "处理中…" else "拉取频道新帖") }
+                }
+                posts.forEach { post ->
+                    Surface(onClick = {
+                        if (post.playable) scope.launch {
+                            runCatching { TgPlayback.playDirect(context, post) }
+                                .onFailure { onNotice(tgErrorText(it, "播放失败")) }
+                        } else message = when {
+                            post.overBotLimit -> "这条超过 Bot API 20MB 上限，请在 Telegram 里看"
+                            else -> "这条是${post.kind.label}，暂不支持在映舟打开"
+                        }
+                    }, shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(post.title, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("${post.chatTitle} · ${post.kind.label}" +
+                                if (post.overBotLimit) " · 超 20MB" else if (post.playable) " · 可播放" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (botSaved) TextButton(onClick = {
+                    store.put(mapOf("bot_token" to "")); botSaved = false; posts = emptyList()
+                    message = "已清除机器人 token"
+                }) { Text("清除机器人 token") }
+
+                HorizontalDivider()
+                TextButton(onClick = { showApi = !showApi }) {
+                    Text(if (showApi) "③ api_id 账号授权（可选兜底）▲"
+                        else "③ api_id 账号授权（可选兜底）▼")
+                }
+                if (showApi) {
+                    Text("已有 my.telegram.org 的 api_id/api_hash 才填这里，加密存本机、不回显；" +
+                        "没有就用上面两条路，不用申请。映舟不收集手机号、密码和验证码。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (configured) "状态：已保存授权凭据（不回显）" else "状态：未保存",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(apiId, { apiId = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("api_id") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(apiHash, { apiHash = it.trim() },
+                        label = { Text("api_hash") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = apiId.isNotBlank() && apiHash.length >= 16,
+                            onClick = {
+                                runCatching { store.put(mapOf("api_id" to apiId, "api_hash" to apiHash)) }
+                                    .onSuccess {
+                                        configured = true; apiId = ""; apiHash = ""
+                                        message = "已加密保存（可选兜底）"
+                                    }
+                                    .onFailure { message = it.message ?: "保存失败" }
+                            }) { Text("加密保存") }
+                        if (configured) TextButton(onClick = {
+                            store.put(mapOf("api_id" to "", "api_hash" to ""))
+                            configured = false; message = "已清除授权凭据"
+                        }) { Text("清除凭据") }
+                    }
+                }
+                if (message.isNotBlank()) Text(message,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
-                if (configured) TextButton(onClick = {
-                    store.clear(); configured = false; message = "已清除授权凭据"
-                }) { Text("清除已保存凭据") }
             }
         },
-        confirmButton = {
-            TextButton(enabled = apiId.isNotBlank() && apiHash.length >= 16, onClick = {
-                runCatching { store.put(mapOf("api_id" to apiId, "api_hash" to apiHash)) }
-                    .onSuccess {
-                        configured = true; apiId = ""; apiHash = ""
-                        message = "已加密保存，二期接入后即可读私有频道"
-                    }
-                    .onFailure { message = it.message ?: "保存失败" }
-            }) { Text("加密保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
 }
 
 /** 错误文案带诊断详情（如需开代理），不只给一句失败。 */

@@ -44,6 +44,16 @@ class TgRepository(
             TgParser.parsePage(html, username)
         }
 
+    /** 私有频道邀请链接预览（免登录、免 api_id）：只读 og 元信息。 */
+    suspend fun invitePreview(inviteUrl: String): TgInvitePreview =
+        withContext(Dispatchers.IO) {
+            val path = inviteUrl.substringAfter("t.me", "")
+                .substringAfter("telegram.me", "").substringAfter("telegram.dog", "")
+                .ifBlank { throw YingzhouException("邀请链接无效", "粘贴 t.me/+xxxx 形式的私有频道邀请链接。") }
+            val (_, html) = fetchAnyHost(path)
+            TgParser.parseInvitePreview(html, inviteUrl)
+        }
+
     /** 播放前重取新直链（token 过期自动刷新）。返回 mediaUrl to thumb。 */
     suspend fun freshMedia(channel: String, postId: Long): Pair<String, String> =
         withContext(Dispatchers.IO) {

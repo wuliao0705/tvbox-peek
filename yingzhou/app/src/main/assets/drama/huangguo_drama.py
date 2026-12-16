@@ -610,11 +610,12 @@ class Spider(_BaseSpider):
         return str(n)
 
     # ================= 分类树 =================
-    def _tag_groups(self):
+    def _tag_groups(self, offline=False):
         if self._tgroups is not None:
             return self._tgroups
         groups = []
-        d = self._req('/api/tags', ttl=3600)
+        # offline（homeContent 用）：只用内置标签表，不联网拖慢/拖垮首页分类。
+        d = None if offline else self._req('/api/tags', ttl=3600)
         if d and (d.get('categories') or []):
             for g in d['categories']:
                 tags = [str(t.get('name') or '').strip() for t in (g.get('tags') or [])]
@@ -626,7 +627,8 @@ class Spider(_BaseSpider):
         if not groups:
             for name, tags in TAG_GROUPS_FALLBACK.items():
                 groups.append({'code': '', 'name': name, 'tags': list(tags)})
-        self._tgroups = groups
+        if not offline:
+            self._tgroups = groups
         return groups
 
     def _probe_tag(self, name):
@@ -706,40 +708,32 @@ class Spider(_BaseSpider):
             out.append({'n': t, 'v': t})
         return out
 
+    # 一级分类静态表：分类必须开箱就有，不能等联网探测——旧逻辑先请求
+    # /api/site/categories/video 再逐个分类 probe，任一请求慢/失败整页
+    # homeContent 超时，App 侧 classes 为空表现为"黄果没有分类"。
+    # 路由为站点实测固定序列，categoryContent 已逐个处理。
+    _STATIC_CLASSES = [
+        {'type_id': 'cat:ai-duanju', 'type_name': '🎭 AI短剧'},
+        {'type_id': 'cat:ai-manju', 'type_name': '🎨 AI漫剧'},
+        {'type_id': 'cat:ai-mogai', 'type_name': '🌀 AI魔改'},
+        {'type_id': 'cat:ai-huanlian', 'type_name': '🔄 AI换脸'},
+        {'type_id': 'sort:new', 'type_name': '🆕 最近更新'},
+        {'type_id': 'rank:hot', 'type_name': '🏆 热播榜'},
+        {'type_id': 'post:all', 'type_name': '💬 全部吃瓜'},
+        {'type_id': 'post:ai-yuanchuang', 'type_name': '💬 AI原创'},
+    ]
+
     def _classes(self):
-        """一级分类：严格 8 个以内；实测站点只有 4 条独立序列
-        cat:ai-duanju ≡ sort:popular ≡ rec:home ≡ feed:recommend（同一序列）
-        sort:new ≡ /api/home/latest；post:remen-chigua ⊂ post:all"""
+        """一级分类：静态直出（不联网），站点新增分类不影响已有入口。"""
         if self._cats:
             return self._cats
-        cats = []
-        v = self._req('/api/site/categories/video', ttl=1800)
-        icon = {'ai-duanju': '🎭', 'ai-manju': '🎨', 'ai-mogai': '🌀', 'ai-huanlian': '🔄'}
-        if v:
-            for c in (v.get('items') or []):
-                route = str(c.get('route') or '')
-                if not route:
-                    continue
-                probe = self._req('/api/videos/category/%s?page=1' % urllib.parse.quote(route), ttl=1800)
-                if not (probe and (probe.get('items') or [])):
-                    continue
-                cats.append({'type_id': 'cat:' + route,
-                             'type_name': '%s %s' % (icon.get(route, '📺'), c.get('name') or route)})
-        cats.append({'type_id': 'sort:new', 'type_name': '🆕 最近更新'})
-        cats.append({'type_id': 'rank:hot', 'type_name': '🏆 热播榜'})
-        cats.append({'type_id': 'post:all', 'type_name': '💬 全部吃瓜'})
-        cats.append({'type_id': 'post:ai-yuanchuang', 'type_name': '💬 AI原创'})
-        cats.append({'type_id': 'mirror', 'type_name': '🌐 线路自检'})
-        if len(cats) > 8:
-            cats = [c for c in cats if c['type_id'] != 'mirror']
-        cats = cats[:8]
-        self._cats = cats
-        return cats
+        self._cats = [dict(c) for c in self._STATIC_CLASSES]
+        return self._cats
 
     def _filters(self, tid):
         """二级目录：宿主标准格式 filters[tid] = [{key,name,value:[{n,v}]}]"""
         tid = str(tid)
-        groups = self._tag_groups()
+        groups = self._tag_groups(offline=True)
         name2g = {g['name']: g for g in groups}
         if tid.startswith('cat:ai-duanju'):
             want = ['短剧题材', '短剧架空', '短剧男频', '短剧女频', '短剧伦理',

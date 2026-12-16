@@ -53,16 +53,26 @@ class MusicStore(context: Context) {
         if (script.length > MAX_SCRIPT) {
             return Result.failure(IllegalArgumentException("脚本超过 2MB 上限"))
         }
-        val meta = MusicPluginParser.parse(script)
+        // 解析/落盘任何异常都转 Result，导入入口永不崩。
+        val meta = runCatching { MusicPluginParser.parse(script) }
+            .getOrDefault(MusicPluginMeta(MusicPluginKind.UNKNOWN))
         if (!meta.usable) {
             return Result.failure(
-                IllegalArgumentException("无法识别的音源脚本（需 MusicFree 插件或洛雪音源格式）"),
+                IllegalArgumentException(when {
+                    meta.kind == MusicPluginKind.UNKNOWN ->
+                        "无法识别的音源脚本（需 MusicFree 插件或洛雪音源格式；" +
+                            "链接导入请确认是脚本直链而非网页）"
+                    meta.name.isBlank() -> "音源脚本缺少名称（@name/platform），无法导入"
+                    else -> "音源脚本缺少搜索/取链入口，无法导入"
+                }),
             )
         }
         val id = "${meta.kind.name}:${meta.name}".lowercase()
         val safeName = fileName.replace(Regex("""[^\w.\-]"""), "_")
             .ifBlank { "plugin.js" }
-        File(dir, safeName).writeText(script)
+        runCatching { File(dir, safeName).writeText(script) }.getOrElse {
+            return Result.failure(IllegalArgumentException("音源脚本保存失败：${it.message ?: "存储不可用"}"))
+        }
         val plugin = ImportedPlugin(
             id, meta, safeName, enabled = true,
             addedAt = System.currentTimeMillis(),

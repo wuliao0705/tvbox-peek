@@ -27,6 +27,7 @@ internal fun AddressInfoBlock(
     actualUrl: String,
     originalUrl: String = "",
     actualLabel: String = "实际播放地址",
+    extra: String = "",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -55,6 +56,9 @@ internal fun AddressInfoBlock(
         }
         val line = listOf(lineName, episodeName).filter { it.isNotBlank() }
             .joinToString(" · ")
+        if (extra.isNotBlank()) Text(extra,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (line.isNotBlank()) Text("线路：$line",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -249,7 +249,8 @@ class PlayerViewModel : ViewModel() {
                 val detail = resolver.detail(vod.vodId)
                 if (gen != generation) return@launch
                 val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
-                val group = groups.indexOfFirst { it.episodes.any { episode -> episode.url.isNotBlank() } }
+                val group = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
+                    groups.map { it.name to it.episodes.map { ep -> ep.url } })
                 if (group < 0) throw YingzhouException("该推荐没有可用选集")
                 val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
                 resolve(gen, detail, groups, group, episode, anchor.sourceId, RecommendationSnapshot.from(anchor))
@@ -276,7 +277,8 @@ class PlayerViewModel : ViewModel() {
                 val detail = searchResolver.detail(result)
                 if (gen != generation) return@launch
                 val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
-                val group = groups.indexOfFirst { it.episodes.any { episode -> episode.url.isNotBlank() } }
+                val group = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
+                    groups.map { it.name to it.episodes.map { ep -> ep.url } })
                 if (group < 0) throw YingzhouException("该结果没有可用选集")
                 val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
                 resolve(gen, detail, groups, group, episode, result.origin.sourceId, result.origin)
@@ -294,8 +296,11 @@ class PlayerViewModel : ViewModel() {
         // CMS 线路更新后集地址常变：同线路同集号仍可播就回该集，不从第一集重播。
         if (history != null && saved != null && saved.url.isNotBlank())
             return history.groupIndex to history.episodeIndex
-        val first = groups.indexOfFirst { group -> group.episodes.any { it.url.isNotBlank() } }
-        if (first < 0) throw YingzhouException("没有可用的播放选集")
+        // 默认最优线路（直链优先），第一条常是网盘/解析线。
+        val first = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
+            groups.map { it.name to it.episodes.map { ep -> ep.url } })
+        if (first < 0) throw YingzhouException("没有可用的播放选集",
+            "详情未返回任何播放地址（vod_play_url 为空或全空），可换站源搜同名。")
         return first to groups[first].episodes.indexOfFirst { it.url.isNotBlank() }
     }
 
@@ -516,7 +521,9 @@ class PlayerViewModel : ViewModel() {
         catch (e: YingzhouException) {
             if (gen == generation) _state.value = LoadState.Failure(e.message ?: "解析失败", e.detail)
         } catch (e: Exception) {
-            if (gen == generation) _state.value = LoadState.Failure("解析失败：${e.javaClass.simpleName}", e.message.orEmpty())
+            if (gen == generation) _state.value = LoadState.Failure(
+                "解析播放地址失败：${e.message?.take(80)?.ifBlank { null } ?: e.javaClass.simpleName}。可重试或换线路",
+                e.javaClass.simpleName)
         }
     }
 
@@ -558,7 +565,10 @@ class PlayerViewModel : ViewModel() {
         val key = if (pythonPath.isNotBlank() || sourceKind == "JAR") PlaybackSource.newKey(sourceKind) else ""
         var delivered = false
         val data = try {
-            val result = PlaybackSource.resolve(sourceId, sourceExtend, group.name, episode.url, key, pythonPath, site, sourceKind, vod.vodId)
+            val result = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                PlaybackSource.resolve(sourceId, sourceExtend, group.name, episode.url, key, pythonPath, site, sourceKind, vod.vodId)
+            } ?: throw YingzhouException("解析播放地址超时（60 秒）",
+                "线路「${group.name}」源站无响应或网盘转码太慢，可换一条线路。")
             if (gen != generation) { stage("旧选集解析结果已丢弃"); return }
             stage("手动选集解析完成", "第 ${episodeIndex + 1} 集")
             pendingKey = key

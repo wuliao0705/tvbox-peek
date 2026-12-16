@@ -218,7 +218,14 @@ internal object ReaderRichMarkup {
     private fun cleanStyle(style: String): String = style.split(';').mapNotNull {
         val key = it.substringBefore(':').trim().lowercase()
         val value = it.substringAfter(':', "").trim()
-        if (key !in css || value.length > 160 || !value.matches(Regex("[a-zA-Z0-9#.,%() +\\-]*")) ||
+        // Viewport/percentage heights from source markup (min-height:100vh
+        // wrappers, height:100% spacers) turn a whole paged column blank;
+        // the reader owns column height, source blocks size to content.
+        val viewportSized = key in setOf("height", "min-height", "max-height") &&
+            (value.contains("vh", true) || value.contains('%') ||
+                (value.removeSuffix("px").toIntOrNull() ?: 0) > 600)
+        if (key !in css || viewportSized || value.length > 160 ||
+            !value.matches(Regex("[a-zA-Z0-9#.,%() +\\-]*")) ||
             Regex("(?i)url|expression|var\\(|attr\\(|image|behavior|javascript").containsMatchIn(value)) null else "$key:$value"
     }.joinToString(";")
 

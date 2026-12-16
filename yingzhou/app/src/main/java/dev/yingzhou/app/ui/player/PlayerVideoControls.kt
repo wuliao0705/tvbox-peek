@@ -141,9 +141,10 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         if (feedback != null && (!visible || locked)) PlaybackFeedback(feedback, feedbackLoading,
             Modifier.align(Alignment.Center).padding(horizontal = 24.dp))
         if (visible && !locked) {
+            // 遮罩只压上下带，画面中央不糊（旧版中段 .56 遮挡）。
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = .80f), .44f to Color.Black.copy(alpha = .56f),
-                .56f to Color.Black.copy(alpha = .56f), 1f to Color.Black.copy(alpha = .84f)
+                0f to Color.Black.copy(alpha = .72f), .22f to Color.Transparent,
+                .78f to Color.Transparent, 1f to Color.Black.copy(alpha = .78f)
             )))
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = if (fullscreen) 10.dp else 4.dp)) {
@@ -158,12 +159,17 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         else if (info.isNotEmpty()) Text(info.joinToString("  "), color = Color.White.copy(alpha = .8f),
                             fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    // 顶部键按常用排：弹幕（竖屏也常驻，不再只在全屏出现）→ 播放地址 → 播放功能。
-                    TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                        if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) })
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("link"), "播放地址信息", { action(onAddress) },
-                        iconSize = 25.dp, angle = -45f)
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) })
+                    // 功能键右靠聚簇成胶囊，不平铺占顶栏。
+                    Row(Modifier.background(Color.Black.copy(alpha = .38f),
+                        androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                        .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("link"), "播放地址信息", { action(onAddress) },
+                            iconSize = 25.dp, angle = -45f, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 44.dp)
+                    }
                 }
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -209,18 +215,24 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     if (!fullscreen) TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, iconSize = 26.dp)
                 }
                 if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Column(Modifier.widthIn(max = 220.dp).padding(horizontal = 10.dp)) {
                         Text(item?.episodeName.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item?.vod?.vodRemarks.orEmpty(), color = Color.White.copy(alpha = .7f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Row(Modifier.widthIn(max = 336.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Spacer(Modifier.weight(1f))
+                    // 全屏功能键右靠聚簇胶囊，不再平铺整排。
+                    Row(Modifier.background(Color.Black.copy(alpha = .38f),
+                        androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                        .padding(horizontal = 2.dp)
+                        .horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         // 全屏底排按常用排：选集/倍速/比例在前，低频的定时/锁定靠后。
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) })
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) })
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) })
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) })
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) })
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ })
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ }, target = 44.dp)
                     }
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) }, iconSize = 26.dp)
                 }

@@ -269,9 +269,48 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     val episodes = item.groups.getOrNull(item.groupIndex)?.episodes.orEmpty()
     val resolving = state is LoadState.Loading || opening || search.opening
     val problem = failure ?: session.error ?: (state as? LoadState.Failure)?.message
+    // 自动恢复：Exo 失败先重新取址重试一次（签名过期/瞬时断网最常见），
+    // 仍失败且开了自动换源就换同集其他线路；两次都失败才把诊断留给用户。
+    var recoveryNotice by remember { mutableStateOf("") }
+    val recoveryAttempts = remember { mutableMapOf<String, Int>() }
+    val recoveryKey = "${item.sourceId}|${item.vodId}|${item.episodeIndex}"
+    LaunchedEffect(renderedFrame, recoveryKey) {
+        if (renderedFrame) { recoveryAttempts.remove(recoveryKey); recoveryNotice = "" }
+    }
+    val exoProblem = (failure ?: session.error)?.takeUnless {
+        it.startsWith("画中画") || it.startsWith("设置应用失败") }
+    LaunchedEffect(exoProblem, item.identity) {
+        if (exoProblem == null || resolving) return@LaunchedEffect
+        val attempt = recoveryAttempts[recoveryKey] ?: 0
+        when {
+            attempt == 0 -> {
+                recoveryAttempts[recoveryKey] = 1
+                recoveryNotice = "播放失败，正在自动重试重新取址…"
+                kotlinx.coroutines.delay(1_200)
+                failure = null
+                playback.saveProgress(); playback.beginManualSelection(); manual = true
+                vm.retryEpisode(item.groupIndex, item.episodeIndex)
+            }
+            attempt == 1 && dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource -> {
+                val alt = item.groups.indices
+                    .filter { it != item.groupIndex &&
+                        item.groups[it].episodes.getOrNull(item.episodeIndex)?.url?.isNotBlank() == true }
+                    .minByOrNull { dev.yingzhou.app.player.PlaybackChainRules.lineRank(
+                        item.groups[it].name, item.groups[it].episodes[item.episodeIndex].url) }
+                if (alt == null) { recoveryNotice = ""; return@LaunchedEffect }
+                recoveryAttempts[recoveryKey] = 2
+                recoveryNotice = "重试仍失败，正在自动换到「${item.groups[alt].name}」线路…"
+                kotlinx.coroutines.delay(800)
+                failure = null
+                select(alt, item.episodeIndex)
+            }
+            else -> recoveryNotice = ""
+        }
+    }
     val feedback = when {
         session.nextError != null -> "下一集载入失败，可重试或手动选集"
         session.resolvingNext -> "正在准备下一集…"
+        recoveryNotice.isNotBlank() -> recoveryNotice
         problem != null -> "播放未就绪，请重试或切换线路"
         resolving -> "正在解析播放地址…"
         playbackState == Player.STATE_ENDED -> "播放已结束"
@@ -282,7 +321,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         !renderedFrame -> "正在等待视频画面…"
         else -> null
     }
-    val feedbackLoading = problem == null && (resolving || session.resolvingNext || playbackState == Player.STATE_BUFFERING ||
+    val feedbackLoading = recoveryNotice.isNotBlank() || problem == null && (resolving || session.resolvingNext || playbackState == Player.STATE_BUFFERING ||
         (!renderedFrame && !audioOnly && !advanced.audioMode && playbackState != Player.STATE_ENDED))
     val resize = when (display.resizeMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
@@ -332,7 +371,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(problem, Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
                     TextButton(onClick = {
-                        failure = null
+                        failure = null; recoveryAttempts.remove(recoveryKey); recoveryNotice = "" 
                         playback.saveProgress(); playback.beginManualSelection(); manual = true
                         vm.retryEpisode(item.groupIndex, item.episodeIndex)
                     }) { Text("重试") }

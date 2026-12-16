@@ -116,7 +116,17 @@ class DetailViewModel : ViewModel() {
                 loadedSourceId = sourceId
                 _groups.value = groups
                 val previous = library.findHistory(sourceId, vod.vodId)
-                _selectedGroup.value = previous?.groupIndex?.takeIf { it in groups.indices } ?: if (idx >= 0) idx else 0
+                // 无历史时默认最优线路（直链优先，网盘/解析线靠后），不再默认第一条；
+                // 上次线路仅在同为直链档时优先，避免把网盘线记忆带到新片。
+                val best = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
+                    groups.map { it.name to it.episodes.map { ep -> ep.url } })
+                val remembered = idx.takeIf { it >= 0 && best >= 0 &&
+                    dev.yingzhou.app.player.PlaybackChainRules.lineRank(
+                        groups[it].name, groups[it].episodes.firstOrNull { ep -> ep.url.isNotBlank() }?.url.orEmpty()) <=
+                    dev.yingzhou.app.player.PlaybackChainRules.lineRank(
+                        groups[best].name, groups[best].episodes.firstOrNull { ep -> ep.url.isNotBlank() }?.url.orEmpty()) }
+                _selectedGroup.value = previous?.groupIndex?.takeIf { it in groups.indices }
+                    ?: remembered ?: best.coerceAtLeast(0)
                 historyGroup = previous?.groupIndex ?: -1
                 historyEpisode = previous?.episodeIndex ?: -1
                 historyPositionMs = previous?.positionMs ?: 0L

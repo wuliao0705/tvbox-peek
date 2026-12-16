@@ -64,6 +64,8 @@ object PluginRuntime {
             }
         }
         http.newCall(builder.build()).execute().use { response ->
+            // 404/403 的错误页不是脚本：明确失败，别拿错误页去解析报"无法识别"。
+            require(response.isSuccessful) { "链接返回 HTTP ${response.code}" }
             val body = response.body ?: return ""
             val bytes = body.byteStream().use { input ->
                 val out = java.io.ByteArrayOutputStream(); val block = ByteArray(16384)

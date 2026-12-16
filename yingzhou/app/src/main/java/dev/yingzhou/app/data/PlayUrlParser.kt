@@ -34,11 +34,14 @@ object PlayUrlParser {
                     // 裸地址里可能含 $（签名参数），整段是链接时不当集名分隔符。
                     val cut = if (raw.startsWith("http://", true) ||
                         raw.startsWith("https://", true)) -1 else raw.indexOf(NAME_SEP)
+                    // 地址常带引号/&amp; 转义，不清洗 Exo 请求的就不是原地址。
+                    fun clean(link: String) = link.trim().trim('"', '\'', '`')
+                        .replace("&amp;", "&").replace("\\/", "/")
                     if (cut < 0) {
-                        Episode("第${epIndex + 1}集", raw)
+                        Episode("第${epIndex + 1}集", clean(raw))
                     } else {
                         val name = raw.substring(0, cut).trim()
-                        val link = raw.substring(cut + 1).trim()
+                        val link = clean(raw.substring(cut + 1))
                         Episode(if (name.isEmpty()) "第${epIndex + 1}集" else name, link)
                     }
                 }

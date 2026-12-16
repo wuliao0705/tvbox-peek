@@ -7,9 +7,9 @@ import dev.yingzhou.app.player.PlaybackItem
 class ReaderProgressStore internal constructor(private val prefs: android.content.SharedPreferences) {
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences("reader_progress_v1", Context.MODE_PRIVATE))
     data class Position(val index: Int = 0, val offset: Int = 0)
-    data class Settings(val size: Float = 20f, val spacing: Float = 1.8f, val theme: Int = 0, val serif: Boolean = true, val horizontal: Boolean = false,
+    data class Settings(val size: Float = 19f, val spacing: Float = 1.65f, val theme: Int = 0, val serif: Boolean = true, val horizontal: Boolean = false,
         // 原生排版面板数值（截图口径）：段距/字距以 em 计，粗细 100-900，缩进以字计，边距为附加 dp。
-        val paragraphSpacing: Float = 0.5f, val letterSpacing: Float = 0.07f, val fontWeight: Int = 415,
+        val paragraphSpacing: Float = 0.35f, val letterSpacing: Float = 0.02f, val fontWeight: Int = 415,
         val indent: Float = 2f, val marginDp: Float = 0f,
         val pageMode: String = ReaderPageMode.SLIDE.name, val pageSpeed: String = ReaderPageSpeed.STANDARD.name,
         val sharedLayout: Boolean = true, val infoVisible: Boolean = true) {
@@ -37,9 +37,9 @@ class ReaderProgressStore internal constructor(private val prefs: android.conten
             .drop(499).forEach { edit.remove(it.key).remove(it.key.removePrefix("time_")) }
         edit.apply()
     }
-    fun settings() = ReaderUpgradeRules.clamp(Settings(prefs.getFloat("font", 20f), prefs.getFloat("line", 1.8f),
+    fun settings() = ReaderUpgradeRules.clamp(Settings(prefs.getFloat("font", 19f), prefs.getFloat("line", 1.65f),
         prefs.getInt("theme", 0), prefs.getBoolean("serif", true), prefs.getBoolean("horizontal", false),
-        paragraphSpacing = prefs.getFloat("para", 0.5f), letterSpacing = prefs.getFloat("letter", 0.07f),
+        paragraphSpacing = prefs.getFloat("para", 0.35f), letterSpacing = prefs.getFloat("letter", 0.02f),
         fontWeight = prefs.getInt("weight", 415), indent = prefs.getFloat("indent", 2f),
         marginDp = prefs.getFloat("margin", 0f),
         pageMode = prefs.getString("page_mode", ReaderPageMode.SLIDE.name) ?: ReaderPageMode.SLIDE.name,

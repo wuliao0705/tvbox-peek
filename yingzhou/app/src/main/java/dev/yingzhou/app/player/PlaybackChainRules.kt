@@ -84,6 +84,146 @@ object PlaybackChainRules {
         else -> ""
     }
 
+    // ---------- 接口播放确定性规则（默认线路 / 直链判定 / pipe 头 / 格式推断） ----------
+
+    private val mediaExt = Regex(
+        "(?i)\\.(m3u8|mpd|mp4|m4v|mkv|webm|mov|ts|flv|mp3|m4a|aac|flac|ogg|wav)(?:[?#]|$)")
+    private val panLine = Regex(
+        "夸克|阿里|UC网盘|uc盘|115|天翼|百度|迅雷|磁力|网盘|pan|quark|aliyun|baidu|xunlei|magnet",
+        RegexOption.IGNORE_CASE)
+    private val parseLine = Regex("解析|jx|parse|网页|分享", RegexOption.IGNORE_CASE)
+
+    /** 地址本身就是媒体直链（带媒体扩展名，或本机代理/网关地址）。 */
+    fun isDirectMediaUrl(url: String): Boolean {
+        val raw = url.trim().substringBefore('|')
+        if (raw.isBlank()) return false
+        if (raw.startsWith("content://") || raw.startsWith("file://")) return true
+        if (raw.contains("127.0.0.1") || raw.contains("localhost")) return true
+        return mediaExt.containsMatchIn(raw)
+    }
+
+    /** 看着像分享/播放网页（需解析或嗅探），不是媒体端点。 */
+    fun looksLikeWebPage(url: String): Boolean {
+        val raw = url.trim().substringBefore('|').lowercase()
+        if (!raw.startsWith("http://") && !raw.startsWith("https://")) return false
+        if (isDirectMediaUrl(raw)) return false
+        val path = raw.substringBefore('?').substringBefore('#')
+        return path.endsWith(".html") || path.endsWith(".htm") || path.endsWith(".php") ||
+            "/share/" in path || "/play/" in path && path.endsWith('/') ||
+            "/vodplay/" in path || "/video/" in path && '.' !in path.substringAfterLast('/')
+    }
+
+    /**
+     * 线路质量分（越小越优先）：直链 m3u8/mp4 线最稳，普通 http 次之，
+     * 解析/分享线要过解析服务，网盘线没登录基本播不了排最后。
+     * 旧逻辑默认第一条，第一条常是夸克/解析线，是「接口播放不了」主因之一。
+     */
+    fun lineRank(name: String, sampleUrl: String): Int {
+        val url = sampleUrl.trim()
+        return when {
+            url.isBlank() -> 90
+            panLine.containsMatchIn(name) -> 60
+            isDirectMediaUrl(url) -> if (url.contains(".m3u8", true)) 0 else 5
+            url.startsWith("magnet:", true) -> 70
+            parseLine.containsMatchIn(name) || looksLikeWebPage(url) -> 40
+            url.startsWith("http://", true) || url.startsWith("https://", true) -> 20
+            else -> 30 // py/jar 的不透明 token，要靠源 playerContent 还原
+        }
+    }
+
+    /** 线路的人话标注（详情/播放页地址块用，不隐藏）。 */
+    fun lineKindLabel(name: String, sampleUrl: String): String = when {
+        sampleUrl.isBlank() -> "无地址"
+        panLine.containsMatchIn(name) -> "网盘线 · 需登录对应网盘"
+        isDirectMediaUrl(sampleUrl) -> "直链线"
+        parseLine.containsMatchIn(name) || looksLikeWebPage(sampleUrl) -> "解析线 · 自动走订阅解析/嗅探"
+        sampleUrl.startsWith("http", true) -> "网络线"
+        else -> "源内线 · 由站源还原地址"
+    }
+
+    /**
+     * 默认选哪条线路：优先在目标集有地址的线路里按 lineRank 取最优；
+     * 目标集没地址时退到任意集可播的最优线路。全空返回 -1。
+     */
+    fun bestGroupIndex(groups: List<Pair<String, List<String>>>, episodeIndex: Int = 0): Int {
+        if (groups.isEmpty()) return -1
+        fun rankOf(index: Int): Int {
+            val (name, urls) = groups[index]
+            val sample = urls.getOrNull(episodeIndex)?.takeIf { it.isNotBlank() }
+                ?: urls.firstOrNull { it.isNotBlank() }.orEmpty()
+            return lineRank(name, sample)
+        }
+        val atEpisode = groups.indices.filter {
+            groups[it].second.getOrNull(episodeIndex)?.isNotBlank() == true
+        }
+        val pool = atEpisode.ifEmpty {
+            groups.indices.filter { i -> groups[i].second.any { it.isNotBlank() } }
+        }
+        if (pool.isEmpty()) return -1
+        return pool.minWithOrNull(compareBy<Int> { rankOf(it) }.thenBy { it }) ?: -1
+    }
+
+    /**
+     * CMS/直播常见的 pipe 头：`https://…/a.m3u8|Referer=https://…&User-Agent=…`。
+     * 不拆的话 Exo 会把 `|Referer=…` 当路径请求，必 404。值做 URL 解码。
+     */
+    fun splitPipeHeaders(raw: String): Pair<String, Map<String, String>> {
+        val text = raw.trim()
+        val cut = text.indexOf('|')
+        if (cut <= 0) return text to emptyMap()
+        val tail = text.substring(cut + 1)
+        if ('=' !in tail) return text to emptyMap()
+        val headers = LinkedHashMap<String, String>()
+        tail.split('&').forEach { pair ->
+            val eq = pair.indexOf('=')
+            if (eq > 0) {
+                val key = pair.substring(0, eq).trim()
+                val value = runCatching {
+                    java.net.URLDecoder.decode(pair.substring(eq + 1).trim(), "UTF-8")
+                }.getOrDefault(pair.substring(eq + 1).trim())
+                if (key.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) && value.isNotBlank() &&
+                    '\r' !in value && '\n' !in value) headers[key] = value
+            }
+        }
+        return if (headers.isEmpty()) text to emptyMap()
+        else text.substring(0, cut).trim() to headers
+    }
+
+    /** 从地址推断容器格式（无扩展名 HLS 端点靠路径/query 里的 m3u8 痕迹）。 */
+    fun inferFormat(url: String, declared: String = ""): String {
+        val known = declared.trim().lowercase()
+        if (known.isNotBlank()) return known
+        val raw = url.lowercase()
+        return when {
+            ".m3u8" in raw || "/hls/" in raw || "type=m3u8" in raw ||
+                "format=hls" in raw -> "m3u8"
+            ".mpd" in raw || "type=mpd" in raw || "format=dash" in raw -> "mpd"
+            ".mp4" in raw || ".m4v" in raw -> "mp4"
+            else -> ""
+        }
+    }
+
+    /** 请求头归一：去空/Host、同名大小写去重（后到优先）、无 Referer 时补同源 Referer。 */
+    fun normalizeHeaders(url: String, headers: Map<String, String>): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        val seen = HashMap<String, String>()
+        headers.forEach { (key, value) ->
+            val name = key.trim()
+            val v = value.trim()
+            if (name.isBlank() || v.isBlank() || name.equals("host", true)) return@forEach
+            if ('\r' in v || '\n' in v) return@forEach
+            seen.put(name.lowercase(), name)?.let { out.remove(it) }
+            out[name] = v
+        }
+        // 很多 CDN 防盗链只认同源 Referer；源没给时补 origin，比裸请求成功率高。
+        if (out.keys.none { it.equals("referer", true) }) {
+            val origin = Regex("(?i)^(https?://[^/?#]+)").find(url.trim())?.groupValues?.get(1)
+            if (origin != null && !origin.contains("127.0.0.1") && !origin.contains("localhost"))
+                out["Referer"] = "$origin/"
+        }
+        return out
+    }
+
     /** danmu_api 候选 url 可能是相对路径，按服务 base 归一为绝对地址；非法返回空。 */
     fun resolveCandidateUrl(base: String, url: String): String {
         val raw = url.trim()

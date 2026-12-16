@@ -118,6 +118,20 @@ object TgParser {
         else -> PageKind.UNKNOWN
     }
 
+    /** 私有频道邀请页预览：og 元信息 + 成员数（消息正文不可读，不编造）。 */
+    fun parseInvitePreview(html: String, url: String): TgInvitePreview {
+        val members = Regex("""([0-9][0-9.,]*[KMB]?)\s*(?:subscribers|members)""",
+            RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1).orEmpty()
+        return TgInvitePreview(
+            url = url,
+            title = cleanText(og(html, "og:title"))
+                .removePrefix("Telegram: Join Group Chat").trim(),
+            description = cleanText(og(html, "og:description")),
+            avatar = og(html, "og:image"),
+            members = members,
+        )
+    }
+
     private fun og(html: String, property: String): String =
         Regex("""property="$property" content="([^"]*)"""").find(html)?.groupValues?.get(1)
             ?.let(::unescape).orEmpty()

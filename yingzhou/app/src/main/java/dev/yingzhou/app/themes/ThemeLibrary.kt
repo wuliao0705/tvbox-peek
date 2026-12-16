@@ -20,6 +20,16 @@ data class ThemeLibraryState(val themes: List<LibraryTheme> = emptyList(), val a
 class ThemeLibrary private constructor(context: Context) {
     private val retiredBuiltinIds = setOf("studio.mist", "studio.film", "studio.paper", "studio.tide",
         "studio.neon", "studio.grove", "studio.orbit", "studio.vinyl")
+    // 内置只留这 7 套；八号放映厅及之后那批（橘园午后/环星漫游/纸鹤来信/逐浪蓝潮等）
+    // 资产已删，但旧版已装进 filesDir/themes 的副本还在、会冒充"我的主题"，
+    // 必须按名/id 清理落盘副本，用户自制主题（非 yingzhou.* 内置命名空间）不动。
+    private val keptBuiltinIds = setOf("yingzhou.mist-white", "yingzhou.disc-shelf",
+        "yingzhou.midnight", "yingzhou.celadon-study", "yingzhou.neon-market",
+        "yingzhou.paper-cinema", "yingzhou.deepsea-radio")
+    private val retiredBuiltinNames = setOf("八号放映厅", "橘园午后", "环星漫游", "纸鹤来信", "逐浪蓝潮")
+    private fun isRetiredBuiltin(theme: LibraryTheme): Boolean =
+        theme.manifest.id in retiredBuiltinIds || theme.manifest.name in retiredBuiltinNames ||
+            (theme.manifest.id.startsWith("yingzhou.") && theme.manifest.id !in keptBuiltinIds)
     private val app = context.applicationContext
     private val folder = File(app.filesDir, "themes").apply { mkdirs() }
     private val prefs = app.getSharedPreferences("yingzhou_theme_library", Context.MODE_PRIVATE)
@@ -101,11 +111,17 @@ class ThemeLibrary private constructor(context: Context) {
     }
     suspend fun installBuiltins(): Unit = withContext(Dispatchers.IO) {
         awaitLoaded()
-        // Retired builtins (old studio.* eight): purge already-installed copies.
+        // Retired builtins: purge already-installed copies (assets 已删不等于
+        // 手机上落盘副本消失）。当前套用的若是被删主题，一并恢复默认布局。
         mutex.withLock {
-            val retired = state.value.themes.filter { it.manifest.id in retiredBuiltinIds }
+            val retired = state.value.themes.filter(::isRetiredBuiltin)
             if (retired.isNotEmpty()) {
+                val activeRetired = retired.any { it.key == state.value.active || it.key == active() }
                 retired.forEach { it.folder.deleteRecursively() }
+                if (activeRetired) {
+                    prefs.edit().putString("active", "").commit()
+                    runCatching { HomeThemeStore.get(app).applyThemeDurably(HomeLayoutSpec()) }
+                }
                 publish(state.value.themes.filterNot { it in retired })
             }
         }
@@ -120,7 +136,8 @@ class ThemeLibrary private constructor(context: Context) {
                 }
                 val bytes = if (name.endsWith(".b64"))
                     android.util.Base64.decode(raw, android.util.Base64.DEFAULT) else raw
-                install(ThemeArchive.read(bytes), builtin = true)
+                val contents = ThemeArchive.read(bytes)
+                if (contents.manifest.id in keptBuiltinIds) install(contents, builtin = true)
             }
         }
     }

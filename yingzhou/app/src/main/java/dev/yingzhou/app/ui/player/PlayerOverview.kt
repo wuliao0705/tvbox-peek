@@ -91,6 +91,11 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 episodeName = item.episodeName,
                 actualUrl = item.data.url,
                 originalUrl = item.episodeToken,
+                extra = dev.yingzhou.app.player.PlaybackChainRules.lineKindLabel(
+                    item.groups.getOrNull(item.groupIndex)?.name.orEmpty(), item.episodeToken) +
+                    (if (item.data.format.isNotBlank()) " · 格式 ${item.data.format}" else "") +
+                    (if (item.data.header.isNotEmpty())
+                        " · 请求头 ${item.data.header.keys.joinToString("/")}" else " · 无特殊请求头"),
             )
         }
         item(key = "sections") {

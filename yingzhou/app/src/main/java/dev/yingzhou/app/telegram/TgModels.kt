@@ -7,7 +7,13 @@ package dev.yingzhou.app.telegram
  * https://t.me/s/<username>（每页 20 条，?before=<postId> 向前翻页，?q= 服务端搜索），
  * 消息块 data-post="channel/id"，视频为 telesco.pe mp4 直链（带 token、会过期），
  * 单条 https://t.me/<channel>/<id>?embed=1 可随时重取新直链。
- * 私有频道（t.me/+invite、joinchat）网页预览不可读，一期只识别并引导，二期账号授权。
+ * 私有频道免 api_id 路径（不申请、不登录账号）：
+ *  ① 邀请链接网页预览：t.me/+hash 页面 og 元信息可读频道名/简介/头像/成员数，
+ *     识别保存并可跳 Telegram 打开（消息正文网页读不了，不冒充能读）。
+ *  ② 自备机器人转发：BotFather 建机器人（免 api_id）→ 加为私有频道管理员 →
+ *     Bot API getUpdates 收 channel_post 新帖，20MB 内媒体可直链播放。
+ *  ③ 私有消息链接 t.me/c/<内部id>/<帖id> 识别保存、跳 Telegram 打开。
+ * api_id/api_hash 账号授权只作可选兜底，不再是唯一入口。
  * 只借鉴公开预览协议与同类开源思路（telegram-me Apache-2.0、telegram-channel-viewer MIT），不抄代码。
  */
 
@@ -60,6 +66,12 @@ data class TgMessage(
         kind == TgMediaKind.AUDIO || kind == TgMediaKind.VOICE
 }
 
+/** 私有频道邀请链接预览（免登录可读的元信息）。 */
+data class TgInvitePreview(
+    val url: String, val title: String = "", val description: String = "",
+    val avatar: String = "", val members: String = "",
+)
+
 data class TgPage(
     val channel: TgChannel?,
     val messages: List<TgMessage>,
@@ -71,8 +83,10 @@ data class TgPage(
 sealed interface TgLink {
     data class Channel(val username: String) : TgLink
     data class Post(val username: String, val postId: Long) : TgLink
-    /** 私有频道邀请链接，一期不可读。 */
+    /** 私有频道邀请链接：可解析预览元信息，消息需机器人转发/跳 TG。 */
     data class Invite(val raw: String) : TgLink
+    /** 私有频道单条消息 t.me/c/<内部id>/<帖id>：识别保存、跳 TG 打开。 */
+    data class PrivatePost(val chatId: String, val postId: Long) : TgLink
     data class Invalid(val reason: String) : TgLink
 }
 
@@ -89,9 +103,28 @@ object TgLinkParser {
     fun parse(input: String): TgLink {
         val text = input.trim()
         if (text.isEmpty()) return TgLink.Invalid("请输入频道链接或用户名")
+        // tg:// 深链：resolve?domain= / join?invite=
+        Regex("""tg://resolve\?domain=([A-Za-z][A-Za-z0-9_]{3,31})(?:&post=(\d+))?""")
+            .find(text)?.let { m ->
+                val post = m.groupValues[2].toLongOrNull()
+                return if (post != null && post > 0) TgLink.Post(m.groupValues[1], post)
+                    else TgLink.Channel(m.groupValues[1])
+            }
+        Regex("""tg://join\?invite=([\w-]+)""").find(text)?.let {
+            return TgLink.Invite("https://t.me/+" + it.groupValues[1])
+        }
+        // 私有消息链接 t.me/c/<内部id>/<帖id>（c 是保留段，别当用户名）。
+        Regex("""(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/c/(\d+)/(\d+)""")
+            .find(text)?.let { m ->
+                return TgLink.PrivatePost(m.groupValues[1],
+                    m.groupValues[2].toLongOrNull() ?: 0L)
+            }
         // 邀请链接优先判别，避免把 +xxx 当用户名。
         Regex("""(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/(\+[\w-]+|joinchat/[\w-]+)""")
-            .find(text)?.let { return TgLink.Invite(it.value) }
+            .find(text)?.let {
+                val raw = it.value
+                return TgLink.Invite(if (raw.startsWith("http")) raw else "https://$raw")
+            }
         Regex("""(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/(?:s/)?([A-Za-z][A-Za-z0-9_]{3,31})(?:/(\d+))?""")
             .find(text)?.let { m ->
                 val name = m.groupValues[1]

@@ -73,15 +73,17 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
                     "text/plain", "*/*"))
             }, modifier = Modifier.weight(1f)) { Text("从文件导入") }
             OutlinedButton(onClick = {
-                val url = linkText.trim()
-                if (!url.startsWith("http")) { onMessage("请填音源脚本链接"); return@OutlinedButton }
+                // 分享文字里抠链接；GitHub 网页链接自动换 raw 直链。
+                val url = normalizeScriptUrl(linkText)
+                if (url == null) { onMessage("请填音源脚本链接（https://….js）"); return@OutlinedButton }
                 busy = true
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {
                         runCatching { PluginRuntime.httpGet(url) }
                     }
                     result.onSuccess { script ->
-                        store.import(script, url.substringAfterLast('/').ifBlank { "link.js" })
+                        store.import(script, url.substringAfterLast('/')
+                            .substringBefore('?').ifBlank { "link.js" })
                             .onSuccess {
                                 onMessage("已导入音源 ${it.meta.name}")
                                 plugins = store.list(); linkText = ""
@@ -188,4 +190,15 @@ private fun MusicPluginRow(
             }
         }
     }
+}
+
+/** 链接导入归一：抠出首个 http(s) 链接，github.com/.../blob/... 换 raw 直链。 */
+internal fun normalizeScriptUrl(input: String): String? {
+    val url = Regex("""https?://[^\s"'<>]+""").find(input)?.value
+        ?.trimEnd(')', ']', '}', ',', '。') ?: return null
+    val blob = Regex("""^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$""").find(url)
+    return if (blob != null) {
+        val (owner, repo, rest) = blob.destructured
+        "https://raw.githubusercontent.com/$owner/$repo/$rest"
+    } else url
 }

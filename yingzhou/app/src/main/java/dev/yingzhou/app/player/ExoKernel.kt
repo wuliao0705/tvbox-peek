@@ -75,14 +75,19 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         if (data.url.isBlank()) {
             throw IllegalArgumentException("播放地址为空")
         }
+        // 源给的 UA 必须顶掉默认 UA 且只出现一次：双 UA 头会被部分 CDN 直接 400。
+        val headers = PlaybackChainRules.normalizeHeaders(data.url, data.header)
+        val sourceUa = headers.entries.firstOrNull { it.key.equals("user-agent", true) }?.value
         val okHttpFactory = OkHttpDataSource.Factory(httpClient)
-            .setUserAgent(USER_AGENT)
-            .setDefaultRequestProperties(data.header.filterKeys { it.isNotBlank() })
+            .setUserAgent(sourceUa?.takeIf { it.isNotBlank() } ?: USER_AGENT)
+            .setDefaultRequestProperties(headers.filterKeys {
+                it.isNotBlank() && !it.equals("user-agent", true) })
         val factory = DefaultDataSource.Factory(appContext, okHttpFactory)
         val mediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
             .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                 .setTitle(title).setSubtitle(episode).setArtist(episode).setDisplayTitle("$title · $episode").build())
-        when (data.format.lowercase()) {
+        // 无扩展名 HLS 端点（/hls/…、?type=m3u8）靠推断定 mime，否则被当渐进文件必失败。
+        when (PlaybackChainRules.inferFormat(data.url, data.format)) {
             "m3u8", "hls", "application/vnd.apple.mpegurl", "application/x-mpegurl" -> mediaItem.setMimeType("application/x-mpegURL")
             "mpd", "dash", "application/dash+xml" -> mediaItem.setMimeType("application/dash+xml")
             "mp4", "video/mp4" -> mediaItem.setMimeType("video/mp4")

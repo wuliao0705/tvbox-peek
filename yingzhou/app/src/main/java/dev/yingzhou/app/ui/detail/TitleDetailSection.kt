@@ -92,7 +92,7 @@ internal fun TitleDetailHeader(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(188.dp)) {
+            Box(Modifier.fillMaxWidth().height(208.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> AsyncImage(
                         detail.backdrop, "${vod.vodName}剧照大图",
@@ -118,15 +118,16 @@ internal fun TitleDetailHeader(
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = .18f),
-                            .45f to Color.Transparent,
+                            0f to Color.Black.copy(alpha = .42f),
+                            .28f to Color.Black.copy(alpha = .12f),
+                            .5f to Color.Transparent,
                             1f to surface,
                         )
                     )
                 )
                 overlay()
             }
-            Spacer(Modifier.height(52.dp))
+            Spacer(Modifier.height(58.dp))
         }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -135,7 +136,7 @@ internal fun TitleDetailHeader(
             verticalAlignment = Alignment.Bottom,
         ) {
             Box(
-                Modifier.width(92.dp).aspectRatio(2f / 3f)
+                Modifier.width(104.dp).aspectRatio(2f / 3f)
                     .shadow(4.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -623,22 +624,109 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
 }
 
 @Composable
-internal fun DetailCommentsSection(comments: List<CommentInfo>) {
-    if (comments.isEmpty()) return
-    DetailSectionTitle("短评", "danmaku")
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        comments.forEachIndexed { index, comment ->
-            CommentRow(comment)
-            if (index < comments.lastIndex) HorizontalDivider(
-                Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
-            )
+internal fun DetailCommentsSection(detail: EnrichedTitleDetail) {
+    val comments = detail.comments
+    if (comments.isEmpty() && detail.reviews.isEmpty()) return
+    val context = LocalContext.current
+    if (comments.isNotEmpty()) {
+        val totalLabel = if (detail.commentTotal > comments.size)
+            "短评 · 共 ${formatCount(detail.commentTotal)} 条" else "短评 · ${comments.size} 条"
+        DetailSectionTitle(totalLabel, "danmaku")
+        // 分段展开：先 8 条，每次 +10，避免 40 条一次铺满详情页。
+        var shown by remember(comments) { mutableIntStateOf(8) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            comments.take(shown).forEachIndexed { index, comment ->
+                CommentRow(comment)
+                if (index < minOf(shown, comments.size) - 1) HorizontalDivider(
+                    Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "短评来自豆瓣公开数据 · 热门排序",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (shown < comments.size) TextButton(onClick = { shown += 10 }) {
+                    Text("展开更多（还剩 ${comments.size - shown} 条）")
+                } else if (comments.size > 8) TextButton(onClick = { shown = 8 }) {
+                    Text("收起短评")
+                }
+            }
         }
-        Text(
-            "短评来自豆瓣公开数据",
-            Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    }
+    if (detail.reviews.isNotEmpty()) {
+        DetailSectionTitle("长评 · ${detail.reviews.size} 篇", "book")
+        var shownReviews by remember(detail.reviews) { mutableIntStateOf(3) }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            detail.reviews.take(shownReviews).forEach { review ->
+                var expanded by remember(review.title, review.author) { mutableStateOf(false) }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
+                    modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                ) {
+                    Column(
+                        Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(review.title, style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = if (expanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(review.author, style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            if (review.stars > 0) StarRow(review.stars.toDouble())
+                            if (review.time.isNotBlank()) Text(review.time,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (review.votes > 0) Text("${formatCount(review.votes)} 有用",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (review.summary.isNotBlank()) Text(
+                            review.summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f),
+                            maxLines = if (expanded) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(if (expanded) "收起" else "展开长评",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (shownReviews < detail.reviews.size) TextButton(
+                    onClick = { shownReviews += 4 }) {
+                    Text("更多长评（还剩 ${detail.reviews.size - shownReviews} 篇）")
+                } else Spacer(Modifier.width(1.dp))
+                // 长评原文入口：豆瓣条目页（短评/长评全量在那边）。
+                if (detail.doubanId.isNotBlank()) TextButton(onClick = {
+                    val url = "https://movie.douban.com/subject/${detail.doubanId}/reviews"
+                    runCatching {
+                        context.startActivity(android.content.Intent(
+                            android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    }
+                }) { Text("去豆瓣看全部长评") }
+            }
+        }
     }
 }
 
@@ -737,7 +825,7 @@ internal fun TitleDetailSections(detail: EnrichedTitleDetail, onSearchTitle: (St
     DetailCastSection(detail.cast)
     DetailStillsSection(detail.stills)
     DetailTrailersSection(detail.trailers)
-    DetailCommentsSection(detail.comments)
+    DetailCommentsSection(detail)
     DetailRelatedSection(detail, onSearchTitle)
     Spacer(Modifier.height(24.dp))
 }

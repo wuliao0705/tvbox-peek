@@ -8,10 +8,33 @@ import androidx.media3.datasource.HttpDataSource
 object PlaybackErrorText {
     private val safeCode = Regex("[A-Za-z0-9_.:-]{1,100}")
 
+    /** 错误码/HTTP 状态 -> 人话原因 + 下一步（纯函数可单测）。 */
+    fun humanReason(errorCodeName: String, httpCode: Int = 0): String = when {
+        httpCode == 401 || httpCode == 403 ->
+            "源站拒绝访问（HTTP $httpCode）：多半是防盗链或网盘未登录。已自动重试/换线仍不行就换线路，网盘线先去网盘配置登录"
+        httpCode == 404 || httpCode == 410 ->
+            "播放地址已失效（HTTP $httpCode）：源站删了这集或签名过期。重试会重新取址，仍不行换线路"
+        httpCode == 416 -> "源站不支持断点续播（HTTP 416）：重试从头播，或换线路"
+        httpCode == 429 -> "源站限流（HTTP 429）：稍等一会再重试，或换线路"
+        httpCode in 500..599 -> "源站服务器错误（HTTP $httpCode）：源站自己的问题，换线路或稍后再试"
+        httpCode > 0 -> "源站返回 HTTP $httpCode：换一条线路试试"
+        "TIMEOUT" in errorCodeName -> "连接源站超时：网络慢或源站挂了。已自动重试，仍不行换线路"
+        "NETWORK" in errorCodeName || "CONNECTION" in errorCodeName ->
+            "连不上源站：检查网络，或源站已失效，换一条线路"
+        "PARSING" in errorCodeName || "CONTAINER" in errorCodeName ->
+            "地址返回的不是可播媒体（多半是解析页/分享页没还原成功）：换直链线路"
+        "DECODING" in errorCodeName || "DECODER" in errorCodeName ->
+            "本机解不了这个编码：可在播放功能里切软解/硬解，或换线路"
+        "FILE_NOT_FOUND" in errorCodeName -> "播放地址不存在：重试重新取址，或换线路"
+        "BEHIND_LIVE_WINDOW" in errorCodeName -> "直播窗口已过期：重新打开该频道"
+        else -> "播放失败：可重试重新取址，或换一条线路"
+    }
+
     fun describe(error: PlaybackException): String {
         val http = generateSequence<Throwable>(error) { it.cause }
             .take(12).filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-        if (http == null) return "播放失败 ${error.errorCodeName}\n${error.message.orEmpty()}"
+        if (http == null) return humanReason(error.errorCodeName) +
+            "\n（${error.errorCodeName}）"
         val code = header(http.headerFields, "X-HG-Error-Code")
         val stage = header(http.headerFields, "X-HG-Stage")
         val route = try {
@@ -25,7 +48,8 @@ object PlaybackErrorText {
             }
         } catch (_: Exception) { "媒体请求" }
         return buildString {
-            append("$route HTTP ${http.responseCode}\n${error.errorCodeName}")
+            append(humanReason(error.errorCodeName, http.responseCode))
+            append("\n（$route HTTP ${http.responseCode} · ${error.errorCodeName}）")
             if (safeCode.matches(code)) append("\n源错误：$code")
             if (safeCode.matches(stage)) append(" · $stage")
         }

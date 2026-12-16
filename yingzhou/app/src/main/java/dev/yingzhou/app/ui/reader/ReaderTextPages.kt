@@ -178,10 +178,11 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
             with(density) { 34.dp.roundToPx() }, settings.infoVisible, 0, 0)
         val linePx = with(density) { (settings.size * settings.spacing).sp.toPx() }
         val headingPx = with(density) {
-            // 横屏高度矮：标题占比再压一档，正文先填满，不让半屏只剩章名。
-            val share = if (viewport.width > viewport.height) .20f else .32f
-            minOf(192.dp.roundToPx(), (height * share).toInt(), (height - linePx).toInt())
-                .coerceAtLeast(0).takeIf { it >= 46.dp.roundToPx() } ?: 0
+            // Archive 式紧凑章名：标题只占一小条，正文从第一页就上下填满，
+            // 不再用 192dp 装饰标题把首屏挤成半屏空白。
+            val share = if (viewport.width > viewport.height) .12f else .16f
+            minOf(96.dp.roundToPx(), (height * share).toInt(), (height - linePx).toInt())
+                .coerceAtLeast(0).takeIf { it >= 40.dp.roundToPx() } ?: 0
         }
         val heading = with(density) { headingPx.toDp() }
         // Keep the previous pages on screen while remeasuring (insets settle, rotation,
