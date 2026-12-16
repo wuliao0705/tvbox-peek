@@ -3,7 +3,7 @@ package dev.yingzhou.app.ui
 import org.junit.Assert.*
 import org.junit.Test
 
-/** 右靠紧凑 dock：格宽取自然值不平铺，窄屏收窄有下限，项少 dock 窄。 */
+/** 居中紧凑 dock：格宽取自然值不平铺，窄屏收窄有下限，项少 dock 窄。 */
 class NavDockRulesTest {
     @Test fun dockDoesNotStretchAcrossWideScreen() {
         // 412dp 屏 6 项：自然格宽 54，dock 总宽 332，左侧留白而非整宽平铺。

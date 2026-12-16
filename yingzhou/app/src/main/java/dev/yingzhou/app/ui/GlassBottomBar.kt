@@ -29,8 +29,8 @@ import dev.yingzhou.app.ui.appearance.bottomBarSpec
 
 /**
  * Shared navigation for all three workspaces. System inset is supplied once by the owning screen.
- * 右靠紧凑 dock（用户定：功能键多位于右方、不要平铺）：不再整宽等分，
- * 每键取自然格宽靠右聚簇，左侧留白透出内容；项数越少 dock 越窄、左缘越内收。
+ * 居中紧凑 dock（用户定：底部导航栏居中，阅读/短剧/主页共用）：不再整宽等分，
+ * 每键取自然格宽聚簇居中，两侧留白透出内容；项数越少 dock 越窄、仍居中。
  */
 @Composable
 fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
@@ -56,9 +56,9 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         else -> c.surface.copy(alpha = if (wallpaper) .76f else .97f)
     }
     BoxWithConstraints(modifier.fillMaxWidth()
-        // 右侧挖孔/曲面屏安全区：dock 靠右后必须避开 displayCutout，否则末键被遮。
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Right))
-        .padding(end = 12.dp, bottom = NavLift.dp), contentAlignment = Alignment.CenterEnd) {
+        // 两侧挖孔/曲面屏安全区：dock 居中后仍避开 displayCutout，两侧对称留边。
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        .padding(horizontal = 12.dp, bottom = NavLift.dp), contentAlignment = Alignment.Center) {
         val scale = LocalDensity.current.fontScale
         val cell = navDockCellDp(maxWidth.value, items.size, scale).dp
         val width = cell * items.size + 8.dp
