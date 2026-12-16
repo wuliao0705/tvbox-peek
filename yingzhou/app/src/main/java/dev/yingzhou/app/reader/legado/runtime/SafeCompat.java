@@ -107,7 +107,7 @@ final class SafeCompat {
         ScriptableObject b64=obj();fn(b64,"getEncoder",a->encoderFacade(0,true));fn(b64,"getDecoder",a->decoderFacade(0));
         fn(b64,"getUrlEncoder",a->encoderFacade(1,true));fn(b64,"getUrlDecoder",a->decoderFacade(1));
         fn(b64,"getMimeEncoder",a->encoderFacade(2,true));fn(b64,"getMimeDecoder",a->decoderFacade(2));path(p,"java.util.Base64",b64);
-        BaseFunction key=bytesConstructor(),iv=bytesConstructor();path(p,"javax.crypto.spec.SecretKeySpec",key);path(p,"javax.crypto.spec.IvParameterSpec",iv);path(p,"javax.crypto.spec.DESedeKeySpec",bytesConstructor());
+        BaseFunction secretKeySpec=bytesConstructor(),ivSpec=bytesConstructor();path(p,"javax.crypto.spec.SecretKeySpec",secretKeySpec);path(p,"javax.crypto.spec.IvParameterSpec",ivSpec);path(p,"javax.crypto.spec.DESedeKeySpec",bytesConstructor());
         BaseFunction gcmSpec=makeCtor(a->{int tagBits=num(a,0);byte[] rawIv=bytes(a[1]);final byte[] ivBytes=a.length>=4?Arrays.copyOfRange(rawIv,num(a,2),num(a,2)+num(a,3)):rawIv;ScriptableObject o=obj();ScriptableObject.putProperty(o,"bytes",array(ivBytes));ScriptableObject.putProperty(o,"tagBits",tagBits);fn(o,"getIV",b->array(ivBytes));fn(o,"getTLen",b->tagBits);return o;});
         path(p,"javax.crypto.spec.GCMParameterSpec",gcmSpec);
         ScriptableObject cipher=obj();ScriptableObject.putProperty(cipher,"ENCRYPT_MODE",1);ScriptableObject.putProperty(cipher,"DECRYPT_MODE",2);
