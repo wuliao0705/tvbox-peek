@@ -282,7 +282,7 @@ private fun TgChannelDetail(
                     if (query.isNotBlank()) "没有匹配的消息" else "这一页没有视频",
                     if (filter == TgFilter.VIDEO) "切到「全部媒体」，或点下方加载更早消息。"
                     else "点下方加载更早消息，或刷新频道。")
-                else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
+                else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {

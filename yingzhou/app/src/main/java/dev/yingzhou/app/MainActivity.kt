@@ -81,7 +81,9 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
                     ) {
-                        dev.yingzhou.app.ui.RefinedNavHost()
+                        dev.yingzhou.app.ui.update.UpdateGateHost {
+                            dev.yingzhou.app.ui.RefinedNavHost()
+                        }
                         dev.yingzhou.app.ui.reader.ReadingActionHost()
                         PythonImportOverlay(importModel, onConfirm = {
                             importModel.confirm { file, sourceName, key ->
