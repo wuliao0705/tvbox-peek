@@ -56,7 +56,7 @@ object SubscriptionCodec {
         if (depth > MAX_DEPTH) return null
         val compact = text.filterNot { it.isWhitespace() }
         if (compact.length < 16) return null
-        val candidate: String? = when {
+        val candidate: String = when {
             compact.length >= 4 && compact.substring(0, 4) in setOf("2423", "2424", "2425", "2426") &&
                 isHex(compact) -> {
                 val hexText = hexDecode(compact)?.let { strictText(it, "UTF-8") }
@@ -110,7 +110,7 @@ object SubscriptionCodec {
     private fun extractFromImage(bytes: ByteArray): String? {
         // 先试图片结束标记之后（PNG IEND / JPEG EOI），再全局找配置标记
         val ends = mutableListOf<Int>()
-        indexOf(bytes, byteArrayOf(0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82))
+        indexOf(bytes, byteArrayOf(0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte()))
             .takeIf { it >= 0 }?.let { ends += it + 8 }
         lastIndexOf(bytes, byteArrayOf(0xFF.toByte(), 0xD9.toByte()))
             .takeIf { it >= 0 }?.let { ends += it + 2 }

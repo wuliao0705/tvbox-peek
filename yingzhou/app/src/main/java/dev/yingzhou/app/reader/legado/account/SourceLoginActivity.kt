@@ -192,7 +192,7 @@ class SourceLoginActivity : Activity() {
         view.evaluateJavascript(script) { raw ->
             var saved = false
             try {
-                val text = org.json.JSONTokener(raw ?: "\"{}""").nextValue() as? String ?: "{}"
+                val text = org.json.JSONTokener(raw ?: "\"{}\"").nextValue() as? String ?: "{}"
                 val tokens = org.json.JSONObject(text)
                 val access = listOf("access_token", "accessToken", "token", "auth_token")
                     .firstNotNullOfOrNull { tokens.optString(it).takeIf { v -> v.isNotBlank() } }
