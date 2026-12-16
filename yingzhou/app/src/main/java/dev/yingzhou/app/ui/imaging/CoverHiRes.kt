@@ -35,10 +35,13 @@ internal object CoverHiRes {
                     target <= 560 -> "m"
                     else -> "l"
                 }
-                out = out.replace(Regex("(?i)(/view/photo/)[sml]_ratio_poster/"), "$1${tier}_ratio_poster/")
+                out = out.replace(Regex("(?i)(/view/photo/)[sml]_ratio_poster/")) { m ->
+                    m.groupValues[1] + tier + "_ratio_poster/"
+                }
                 out = out.replace(
-                    Regex("(?i)(/view/(?:photo|subject|celebrity|movie_poster_cover)/)[sml](/public/)"),
-                    "$1$tier$2")
+                    Regex("(?i)(/view/(?:photo|subject|celebrity|movie_poster_cover)/)[sml](/public/)")) { m ->
+                    m.groupValues[1] + tier + m.groupValues[2]
+                }
             }
             host == "image.tmdb.org" -> {
                 out = out.replace(Regex("(?i)(/t/p/)(w92|w154|w185|w300|w342|w500|h632|w780)/")) { m ->
@@ -62,7 +65,9 @@ internal object CoverHiRes {
                     target <= 420 -> "c"
                     else -> "l"
                 }
-                out = out.replace(Regex("(?i)(/pic/(?:cover|photo)/)[smcg]/"), "$1$tier/")
+                out = out.replace(Regex("(?i)(/pic/(?:cover|photo)/)[smcg]/")) { m ->
+                    m.groupValues[1] + tier + "/"
+                }
             }
         }
         // 七牛 imageView2 / 阿里云 OSS 缩略参数：签名不覆盖处理参数（豆瓣实测），

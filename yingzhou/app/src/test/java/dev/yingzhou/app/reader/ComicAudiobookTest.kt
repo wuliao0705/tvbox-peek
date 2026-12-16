@@ -16,10 +16,18 @@ class ComicAudiobookTest {
         val preload = ComicRules.preloadPages(ComicPrefs(preloadAhead = 3), 5, 20)
         assertEquals(listOf(4, 6, 7, 8), preload.sorted())
         assertEquals(50, ComicRules.restorePage(25, 50, 100))
+        // 只剔时效/签名参数去重；?page= 这类区分页码的参数必须保留，
+        // 整段去掉 query 会把整章不同页误删成一页。
         assertEquals(
-            listOf("https://a/1.jpg?x=1", "https://a/2.jpg"),
+            listOf("https://a/1.jpg?token=aaa", "https://a/2.jpg"),
             ComicRules.dedupeImages(
-                listOf("https://a/1.jpg?x=1", "https://a/1.jpg?x=2", "https://a/2.jpg"),
+                listOf("https://a/1.jpg?token=aaa", "https://a/1.jpg?token=bbb", "https://a/2.jpg"),
+            ),
+        )
+        assertEquals(
+            listOf("https://a/p.jpg?page=1", "https://a/p.jpg?page=2"),
+            ComicRules.dedupeImages(
+                listOf("https://a/p.jpg?page=1", "https://a/p.jpg?page=2"),
             ),
         )
         assertTrue(ComicRules.nearEnd(18, 20))
