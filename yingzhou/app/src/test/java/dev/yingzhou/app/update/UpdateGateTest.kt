@@ -19,7 +19,7 @@ class UpdateGateTest {
         apkUrl: String = "https://github.com/wuliao0705/tvbox-peek/releases/download/v0.16.0/yingzhou.apk",
         checksumOverride: String? = null,
     ): String {
-        val latest = LatestRelease(latestCode, "0.16.0", apkUrl, "abc", "说明", force)
+        val latest = LatestRelease(latestCode, "0.16.0", apkUrl, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "说明", force)
         val checksum = checksumOverride ?: RemoteConfigParser.sha256Hex(
             RemoteConfigParser.canonical(
                 configVersion, 1000, expiresAt, enabled, "维护中", minVersionCode, latest
@@ -37,7 +37,7 @@ class UpdateGateTest {
                 .put("versionCode", latestCode)
                 .put("versionName", "0.16.0")
                 .put("apkUrl", apkUrl)
-                .put("sha256", "abc")
+                .put("sha256", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
                 .put("notes", "说明")
                 .put("force", force))
             .put("checksum", checksum)
