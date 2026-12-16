@@ -257,7 +257,7 @@ fun SettingsScreen(
                     Bullet("外部 SRT/VTT/ASS 字幕；字幕与媒体请求头跟随当前播放上下文。")
                     Bullet("本机服务端口：${AppGraph.pythonBridge.gatewayPort}。${AppGraph.pythonBridge.gatewayError.orEmpty()}")
                     Bullet("原生时间轴弹幕：B站 XML 与常见 JSON，支持暂停、seek 跟随及开关。")
-                    Bullet("后续扩展：网页嗅探、投屏、下载、多内核与其他媒体库。")
+                    Bullet("画中画、后台播放、失败自动换源与 m3u8 广告过滤在播放器设置中调整。")
                 }
             }
 
@@ -294,7 +294,7 @@ internal fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
@@ -319,7 +319,7 @@ internal fun SourceRow(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

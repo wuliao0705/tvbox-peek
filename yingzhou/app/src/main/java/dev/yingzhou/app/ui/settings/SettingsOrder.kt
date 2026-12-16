@@ -26,7 +26,7 @@ object SettingsOrder {
 
     fun label(key: String): String = when (key) {
         "content" -> "内容与播放"; "logs" -> "日志"; "cache" -> "缓存"
-        "backup" -> "数据备份"; "update" -> "更新"; else -> key
+        "backup" -> "数据备份"; "update" -> "更新与关于"; else -> key
     }
 }
 

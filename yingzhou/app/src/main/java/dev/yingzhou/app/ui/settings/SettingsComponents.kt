@@ -23,7 +23,7 @@ internal fun SettingsSection(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
         color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true,
             surface = MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -65,7 +65,7 @@ internal fun SettingsNavigationRow(
             SettingsRowIcon(icon)
             SettingsRowText(title, subtitle, Modifier.weight(1f))
             SvgIcon("chevron", null, Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f))
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -113,7 +113,7 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
 @Composable
 internal fun SettingsRowIcon(icon: String?) {
     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-        if (icon != null) SvgIcon(icon, null, Modifier.size(20.dp),
+        if (icon != null) SvgIcon(icon, null, Modifier.size(22.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

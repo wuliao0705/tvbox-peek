@@ -1,5 +1,7 @@
 package dev.yingzhou.app.update
 
+import dev.yingzhou.app.data.stringBounded
+
 import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +39,7 @@ object UpdateGate {
     private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        dev.yingzhou.app.net.SharedHttp.builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
             .build()
@@ -60,7 +62,7 @@ object UpdateGate {
     fun cachedConfig(context: Context): RemoteConfig? {
         val file = File(context.filesDir, CACHE_FILE)
         if (!file.exists()) return null
-        val text = runCatching { file.readText() }.getOrNull() ?: return null
+        val text = runCatching { if (file.length() > 1024 * 1024) null else file.readText() }.getOrNull() ?: return null
         return RemoteConfigParser.parse(text, 0)
     }
 
@@ -79,7 +81,7 @@ object UpdateGate {
             for (url in configUrls) {
                 val text = runCatching {
                     client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                        if (!resp.isSuccessful) null else resp.body?.string()
+                        if (!resp.isSuccessful) null else resp.body.stringBounded(1024 * 1024)
                     }
                 }.getOrNull() ?: continue
                 val config = RemoteConfigParser.parse(text, lastSeen) ?: continue

@@ -248,7 +248,9 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                                     putExtra(Intent.EXTRA_SUBJECT, "映舟主题：${draft.name}")
                                     putExtra(Intent.EXTRA_TEXT, draft.toJson())
                                 }
-                                context.startActivity(Intent.createChooser(send, "分享主题 JSON"))
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(send, "分享主题 JSON"))
+                                }.onFailure { message = "没有可用的分享应用" }
                             }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("分享 JSON") }
                             OutlinedButton(onClick = {
                                 val error = draft.validate()
@@ -338,7 +340,7 @@ private fun ColorRoleRow(label: String, current: String, onPick: (String) -> Uni
                 textStyle = MaterialTheme.typography.bodySmall)
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(ThemeDraft.SWATCHES) { swatch ->
+            items(ThemeDraft.SWATCHES, key = { it }) { swatch ->
                 Box(Modifier.size(30.dp).clip(CircleShape).background(parseHex(swatch))
                     .border(if (swatch.equals(current, true)) 2.dp else 1.dp,
                         if (swatch.equals(current, true)) MaterialTheme.colorScheme.primary

@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class ExportKind(val suffix: String) { READABLE("txt"), JSONL("jsonl") }
 
@@ -49,9 +50,9 @@ private enum class ExportKind(val suffix: String) { READABLE("txt"), JSONL("json
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LogScreen(onBack: () -> Unit) {
-    val liveRows by AppLog.entries.collectAsState()
-    val enabled by AppLog.enabled.collectAsState()
-    val recordLevel by AppLog.minLevel.collectAsState()
+    val liveRows by AppLog.entries.collectAsStateWithLifecycle()
+    val enabled by AppLog.enabled.collectAsStateWithLifecycle()
+    val recordLevel by AppLog.minLevel.collectAsStateWithLifecycle()
     var paused by rememberSaveable { mutableStateOf(false) }
     var frozen by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
     val rows = if (paused) frozen else liveRows
@@ -151,7 +152,7 @@ fun LogScreen(onBack: () -> Unit) {
         }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             // 统计头：总量/错误/警告/请求/占用，一眼看健康度；开关与记录级别同卡。
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f),
+            Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f),
                 modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -181,7 +182,7 @@ fun LogScreen(onBack: () -> Unit) {
                 }
             }
             // 诊断摘要：结论先行，原始条目在下方。
-            if (rows.isNotEmpty()) Surface(shape = RoundedCornerShape(16.dp),
+            if (rows.isNotEmpty()) Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -199,7 +200,7 @@ fun LogScreen(onBack: () -> Unit) {
             if (report != null && "上次退出" !in categories) Surface(onClick = {
                 categories = setOf("上次退出"); minLevelName = LogLevel.DEBUG.name; query = ""
                 onlyRequests = false; slowOnly = false
-            }, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp),
+            }, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {

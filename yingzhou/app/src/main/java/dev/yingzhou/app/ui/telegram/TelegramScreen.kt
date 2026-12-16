@@ -261,22 +261,27 @@ private fun TgChannelDetail(
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TgFilter.entries.forEach { item ->
-                    FilterChip(selected = filter == item, onClick = { filter = item },
-                        label = { Text(item.label) })
+                    dev.yingzhou.app.ui.YzChip(item.label, selected = filter == item,
+                        onClick = { filter = item })
                 }
-                if (query.isNotBlank()) FilterChip(selected = true,
-                    onClick = { load(null, false, query) },
-                    label = { Text("服务端搜索") })
+                if (query.isNotBlank()) dev.yingzhou.app.ui.YzChip("服务端搜索", selected = true,
+                    onClick = { load(null, false, query) })
             }
             MediaQuery(query, { query = it }, "搜索本频道消息",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 onSubmit = { load(null, false, query) })
-            if (error.isNotBlank() && shown.isNotEmpty()) Row(
+            if (error.isNotBlank() && shown.isNotEmpty()) Surface(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(error, color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { load(cursor, cursor != null && messages.isNotEmpty()) }) { Text("重试") }
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
+                Row(Modifier.padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(error, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = { load(cursor, cursor != null && messages.isNotEmpty()) },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
+                }
             }
             when {
                 loading && messages.isEmpty() -> LoadingBlock("正在读取频道…")

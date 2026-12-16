@@ -72,7 +72,7 @@ internal fun StudioSearch(query: String, onQuery: (String) -> Unit, labels: List
                 }
             },
             placeholder = { Text("搜索主题、作者或关键词", style = MaterialTheme.typography.bodyLarge) },
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outlineVariant,
                 unfocusedContainerColor = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
                 focusedContainerColor = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface)))
@@ -112,7 +112,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
         "magazine" -> "杂志编排"
         else -> "${theme.home.effectiveColumns} 列海报"
     }
-    Surface(shape = RoundedCornerShape(16.dp), color = pageAppearanceColor(true, colors.surface),
+    Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = pageAppearanceColor(true, colors.surface),
         border = if (active) BorderStroke(1.dp, colors.primary) else null) {
         Column(Modifier.fillMaxWidth().semantics { selected = active }
             .clickable(enabled, onClickLabel = "预览主题", role = Role.Button, onClick = preview)) {
@@ -132,7 +132,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                     IconButton(onClick = { expanded = true }, enabled = enabled) {
                         Box(Modifier.size(29.dp).background(Color.Black.copy(alpha = .54f), CircleShape),
                             contentAlignment = Alignment.Center) {
-                            Icon(dev.yingzhou.app.ui.appGlyph("more"), "管理${theme.name}", Modifier.size(19.dp), tint = Color.White)
+                            Icon(dev.yingzhou.app.ui.appGlyph("more"), "管理${theme.name}", Modifier.size(18.dp), tint = Color.White)
                         }
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -154,7 +154,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                     Text(theme.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                         color = colors.onSurface, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+                    Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                 }
                 Text("$hero · $view", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

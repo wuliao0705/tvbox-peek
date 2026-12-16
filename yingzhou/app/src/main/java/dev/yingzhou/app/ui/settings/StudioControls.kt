@@ -19,12 +19,11 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun StudioPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
         color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
         contentColor = colors.onSurface,
         content = content)
@@ -76,15 +75,15 @@ internal fun StudioSwitch(
         .padding(4.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         labels.forEachIndexed { index, label ->
             val checked = selected == index
-            Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                 .selectable(checked, role = Role.RadioButton, onClick = { onSelect(index) }).padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.matchParentSize().background(if (checked) colors.surface else Color.Transparent,
                     RoundedCornerShape(8.dp)))
-                Text(label, Modifier.padding(horizontal = 3.dp, vertical = 7.dp), textAlign = TextAlign.Center,
+                Text(label, Modifier.padding(horizontal = 4.dp, vertical = 7.dp), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelLarge,
                     color = if (checked) colors.onSurface else colors.onSurfaceVariant,
-                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 13.sp, lineHeight = 18.sp)
+                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium)
             }
         }
     }

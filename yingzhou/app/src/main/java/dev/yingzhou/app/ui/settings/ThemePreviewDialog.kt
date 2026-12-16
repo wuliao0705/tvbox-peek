@@ -57,7 +57,7 @@ internal fun ThemePreviewDialog(
                         Button(enabled = !busy && !applied, onClick = { onApply?.invoke() },
                             contentPadding = PaddingValues(horizontal = 15.dp, vertical = 10.dp)) {
                             if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                            else Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(17.dp))
+                            else Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (applied) "已应用" else "应用主题", fontSize = 14.sp)
                         }
@@ -76,7 +76,7 @@ internal fun ThemePreviewDialog(
                     if (canApply) {
                         Spacer(Modifier.weight(.08f))
                         TextButton(enabled = !busy, onClick = { source = !source }) {
-                            Icon(if (source) dev.yingzhou.app.ui.appGlyph("eye") else dev.yingzhou.app.ui.appGlyph("code"), null, Modifier.size(19.dp))
+                            Icon(if (source) dev.yingzhou.app.ui.appGlyph("eye") else dev.yingzhou.app.ui.appGlyph("code"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (source) "返回预览" else "查看源码", fontSize = 14.sp)
                         }
@@ -100,7 +100,7 @@ private fun ThemeSource(original: String) {
     val colors = MaterialTheme.colorScheme
     val lines = remember(original) { original.lines() }
     LazyColumn(Modifier.fillMaxSize().background(colors.background), contentPadding = PaddingValues(vertical = 14.dp)) {
-        itemsIndexed(lines) { index, line ->
+        itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Text((index + 1).toString().padStart(lines.size.toString().length), fontSize = 12.sp,
                     lineHeight = 21.sp, color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace)

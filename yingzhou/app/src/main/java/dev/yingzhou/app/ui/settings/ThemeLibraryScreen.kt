@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.themes.LibraryTheme
 import dev.yingzhou.app.themes.ThemeLibrary
 import dev.yingzhou.app.ui.home.HomeThemeStore
+import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.home.HomeViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -166,12 +167,15 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                 StudioPanel {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (query.isNotBlank()) {
-                            Text("没有匹配的主题", style = MaterialTheme.typography.titleSmall)
-                            TextButton(onClick = { query = ""; filter = 0; focus.clearFocus() }) { Text("查看全部主题") }
+                            InlineEmptyState("没有匹配的主题", "换个关键词，或查看全部主题。",
+                                icon = dev.yingzhou.app.ui.appGlyph("search"),
+                                actionLabel = "查看全部",
+                                onAction = { query = ""; filter = 0; focus.clearFocus() })
                         } else {
-                            Text("从文件导入主题", style = MaterialTheme.typography.titleSmall)
-                            StudioNote("支持 .yztheme 和 .yzpack。导入只保存文件，预览后再决定是否应用。")
-                            FilledTonalButton(onClick = openPicker) { Text("选择文件") }
+                            InlineEmptyState("从文件导入主题",
+                                "支持 .yztheme 和 .yzpack。导入只保存文件，预览后再决定是否应用。",
+                                icon = dev.yingzhou.app.ui.appGlyph("folder"),
+                                actionLabel = "选择文件", onAction = openPicker)
                         }
                     }
                 }
