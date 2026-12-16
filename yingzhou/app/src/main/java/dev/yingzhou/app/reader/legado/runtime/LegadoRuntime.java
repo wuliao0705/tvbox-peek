@@ -400,7 +400,7 @@ public final class LegadoRuntime {
             for(int i=0;i<value.length();i++){char c=value.charAt(i);int at=from.indexOf(c);out.append(at>=0&&at<to.length()?to.charAt(at):c);}
             return out.toString();
         }
-        Object response(RuntimeHttp.Response r){ScriptableObject o=object();function(o,"body",a->r.body);function(o,"code",a->r.code);function(o,"url",a->r.url);function(o,"header",a->{for(Map.Entry<String,List<String>> h:r.headers.entrySet())if(h.getKey()!=null&&h.getKey().equalsIgnoreCase(arg(a,0)))return RuntimeText.join("; ",h.getValue());return "";});return o;}
+        ScriptableObject response(RuntimeHttp.Response r){ScriptableObject o=object();function(o,"body",a->r.body);function(o,"code",a->r.code);function(o,"url",a->r.url);function(o,"header",a->{for(Map.Entry<String,List<String>> h:r.headers.entrySet())if(h.getKey()!=null&&h.getKey().equalsIgnoreCase(arg(a,0)))return RuntimeText.join("; ",h.getValue());return "";});return o;}
         // Run with this source's existing bridges and jsLib. Never replace an HTTP response
         // or infer an authenticated account from a script return value.
         private void checkLogin(String script,RuntimeHttp.Response r) {
