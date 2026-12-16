@@ -120,13 +120,8 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
                 color = colors.onSurfaceVariant)
             Spacer(Modifier.height(26.dp)); return@Column
         }
-        // 数值滑杆（实时预览、松手持久化并重排）
-        ValueSlider("字号", settings.size, 14f..40f, { it.roundToInt().toString() }) { onChange(settings.copy(size = it)) }
-        ValueSlider("字距", settings.letterSpacing, -0.05f..0.3f, { "%.2f".format(it) }) { onChange(settings.copy(letterSpacing = it)) }
-        ValueSlider("行距", settings.spacing, 1.0f..2.8f, { "%.1f".format(it) }) { onChange(settings.copy(spacing = it)) }
-        ValueSlider("段距", settings.paragraphSpacing, 0f..2f, { "%.1f".format(it) }) { onChange(settings.copy(paragraphSpacing = it)) }
-        Spacer(Modifier.height(8.dp))
-        Text("翻页方式", style = MaterialTheme.typography.titleSmall)
+        // 阅读方向放最前：上下滚动与左右翻页的切换不要埋在滑杆下面。
+        Text("阅读方向与翻页方式", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(6.dp))
         ChipRow(dev.yingzhou.app.reader.ReaderPageMode.entries.map { it.label },
             settings.mode.ordinal) { index ->
@@ -134,6 +129,12 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
             onTextMode(mode.paged)
             onChange(settings.copy(pageMode = mode.name))
         }
+        Spacer(Modifier.height(12.dp))
+        // 数值滑杆（实时预览、松手持久化并重排）
+        ValueSlider("字号", settings.size, 14f..40f, { it.roundToInt().toString() }) { onChange(settings.copy(size = it)) }
+        ValueSlider("字距", settings.letterSpacing, -0.05f..0.3f, { "%.2f".format(it) }) { onChange(settings.copy(letterSpacing = it)) }
+        ValueSlider("行距", settings.spacing, 1.0f..2.8f, { "%.1f".format(it) }) { onChange(settings.copy(spacing = it)) }
+        ValueSlider("段距", settings.paragraphSpacing, 0f..2f, { "%.1f".format(it) }) { onChange(settings.copy(paragraphSpacing = it)) }
         Spacer(Modifier.height(12.dp))
         Text("翻页动画速度", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(6.dp))

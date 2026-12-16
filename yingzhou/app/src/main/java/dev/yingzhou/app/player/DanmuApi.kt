@@ -30,6 +30,10 @@ object DanmuApi {
             !host.startsWith("127.") && !host.startsWith("192.168.") &&
             !host.startsWith("10.")
         ) return ""
+        // 分享链接常带完整接口路径（/api/v2/fongmi/...?name=），截到部署前缀为止。
+        val apiIndex = s.indexOf("/api/v2")
+        if (apiIndex > 0) s = s.substring(0, apiIndex)
+        s = s.substringBefore('?').trimEnd('/')
         while (s.endsWith("/api/v2")) s = s.removeSuffix("/api/v2").trimEnd('/')
         return s
     }

@@ -73,3 +73,70 @@ class CloudPanLoginTest {
             CloudPanProvider.credentialKeyToProvider["guangya_cookie"])
     }
 }
+
+class CloudPanWebLoginTest {
+
+    @Test
+    fun `十家网盘都有App内登录规格`() {
+        assertEquals(10, CloudPanWebLoginSpecs.all.size)
+        CloudPanWebLoginSpecs.all.forEach {
+            assertTrue(it.loginUrl.startsWith("https://"))
+            assertTrue(it.cookieUrls.isNotEmpty())
+        }
+        assertEquals("https://www.guangyapan.com",
+            CloudPanWebLoginSpecs.of(CloudPanProvider.GUANGYA)!!.loginUrl)
+        assertTrue(CloudPanLoginMethod.WEB in
+            CloudPanLoginSpecs.of(CloudPanProvider.GUANGYA)!!.methods)
+    }
+
+    @Test
+    fun `Cookie合并去重`() {
+        assertEquals("a=1; b=3; c=4",
+            CloudPanWebCapture.mergeCookies(listOf("a=1; b=2", "b=3; c=4", "")))
+    }
+
+    @Test
+    fun `自动保存只认登录标记`() {
+        // 匿名访客 Cookie 不自动保存
+        assertNull(CloudPanWebCapture.credential(CloudPanProvider.QUARK,
+            "visitor=abcdefghijklmnop; other=value123456", emptyMap(), auto = true))
+        // 有 __puus 标记才自动保存
+        val cred = CloudPanWebCapture.credential(CloudPanProvider.QUARK,
+            "__puus=abc123; __uid=xyz789; other=value123456", emptyMap(), auto = true)
+        assertNotNull(cred)
+        assertTrue(cred!!["quark_cookie"]!!.contains("__puus=abc123"))
+        // 手动完成登录可捕获无标记 Cookie
+        assertNotNull(CloudPanWebCapture.credential(CloudPanProvider.MOBILE139,
+            "session=abcdefghijklmnop; other=value123456", emptyMap(), auto = false))
+    }
+
+    @Test
+    fun `Token类网盘从页面存储捕获`() {
+        // 阿里 refresh_token 藏在 token JSON 里
+        val ali = CloudPanWebCapture.credential(CloudPanProvider.ALIYUN, "",
+            mapOf("token" to """{"access_token":"a1","refresh_token":"r1234567890abcdef"}"""),
+            auto = true)
+        assertEquals("r1234567890abcdef", ali!!["aliyun_refresh_token"])
+        // 123 authorToken 去 Bearer 前缀
+        val pan123 = CloudPanWebCapture.credential(CloudPanProvider.PAN123, "",
+            mapOf("authorToken" to "Bearer eyJhbGciOiJIUzI1NiJ9token"), auto = true)
+        assertEquals("eyJhbGciOiJIUzI1NiJ9token", pan123!!["pan123_token"])
+        // AList token
+        val alist = CloudPanWebCapture.credential(CloudPanProvider.ALIST, "",
+            mapOf("token" to "alist-token-123456"), auto = true)
+        assertEquals("alist-token-123456", alist!!["alist_token"])
+        // 光鸭 token 存入 guangya_cookie 且格式校验放行
+        val gy = CloudPanWebCapture.credential(CloudPanProvider.GUANGYA, "",
+            mapOf("access_token" to "guangya-token-123456"), auto = true)
+        assertEquals("guangya-token-123456", gy!!["guangya_cookie"])
+        assertNull(CloudPanCredentialCheck.check(CloudPanProvider.GUANGYA, gy))
+    }
+
+    @Test
+    fun `页面存储解析`() {
+        val raw = "\"{\\\"token\\\":\\\"abc123456789\\\"}\""
+        assertEquals("abc123456789", CloudPanWebCapture.parseStorage(raw)["token"])
+        assertTrue(CloudPanWebCapture.parseStorage("null").isEmpty())
+        assertTrue(CloudPanWebCapture.parseStorage(null).isEmpty())
+    }
+}

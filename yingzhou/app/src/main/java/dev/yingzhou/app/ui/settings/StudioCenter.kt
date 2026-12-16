@@ -22,8 +22,8 @@ import dev.yingzhou.app.ui.appearance.AppearanceScreen
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.ui.home.HomeViewModel
 
-private val studioPages = listOf("主题库", "首页布局", "壁纸与显示")
-private val studioIcons = listOf(dev.yingzhou.app.ui.appGlyph("palette"), dev.yingzhou.app.ui.appGlyph("grid"), dev.yingzhou.app.ui.appGlyph("image"))
+private val studioPages = listOf("主题库", "首页布局", "壁纸与显示", "主题制作")
+private val studioIcons = listOf(dev.yingzhou.app.ui.appGlyph("palette"), dev.yingzhou.app.ui.appGlyph("grid"), dev.yingzhou.app.ui.appGlyph("image"), dev.yingzhou.app.ui.appGlyph("edit"))
 
 /** Existing indices deep-link into a feature; the default entry is the 3-action hub. */
 @Composable
@@ -45,7 +45,8 @@ fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel, initialTab: Int 
         when (page) {
             0 -> ThemeLibraryScreen(nav, homeVm)
             1 -> HomeThemeScreen(nav, homeVm)
-            else -> AppearanceScreen(nav)
+            2 -> AppearanceScreen(nav)
+            else -> ThemeMakerScreen(onBack = nav.back)
         }
     }
 }
@@ -63,7 +64,8 @@ private fun StudioHub(nav: StudioNav) {
             Text("主题、首页与显示方式", Modifier.padding(top = 5.dp, bottom = 18.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             studioPages.forEachIndexed { index, label ->
-                StudioFeatureRow(label, listOf("浏览与管理主题", "调整首页布局与预览", "壁纸开关、字号与日夜模式")[index],
+                StudioFeatureRow(label, listOf("浏览与管理主题", "调整首页布局与预览", "壁纸开关、字号与日夜模式",
+                    "套用内置主题改配色布局，保存即应用")[index],
                     studioIcons[index], index < studioPages.lastIndex) { nav.select(index) }
             }
         }

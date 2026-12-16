@@ -44,10 +44,34 @@ class ReaderUpgradeRulesTest {
         assertFalse(none.any)
     }
 
+    @Test fun reviewSupportWithDefinitionGatesVideoAndReadsDefinedSignals() {
+        // 视频源不套书评：详情信号再明确也整组关闭。
+        val video = ReaderUpgradeRules.reviewSupport(
+            "[{\"id\":\"段评\"}]", "书评", """{"bookSourceType":4}""")
+        assertFalse(video.any)
+        // 定义里的 customButton 书评信号生效，详情无信号也可。
+        val defined = ReaderUpgradeRules.reviewSupport(
+            "[]", "", """{"bookSourceType":0,"customButton":[{"name":"书评"}]}""")
+        assertTrue(defined.book)
+        assertFalse(defined.paragraph)
+        // 坏定义不抛错，退回详情信号（旧行为）。
+        val broken = ReaderUpgradeRules.reviewSupport("[{\"id\":\"段评\"}]", "", "{oops")
+        assertTrue(broken.paragraph); assertTrue(broken.chapter)
+    }
+
     @Test fun pageSpeedsOrdered() {
         val speeds = ReaderPageSpeed.entries.map { it.millis }
         assertEquals(speeds.sorted(), speeds)
-        assertEquals(listOf("覆盖", "微读", "滑动", "仿真", "滚动", "无动画"),
+        assertEquals(listOf("覆盖", "微读", "左右滑动", "仿真", "上下滚动", "无动画"),
             ReaderPageMode.entries.map { it.label })
+    }
+
+    @Test fun directionToggleRoundTripsAndRestoresLastPagedVariant() {
+        assertEquals(ReaderPageMode.SCROLL,
+            ReaderUpgradeRules.toggledMode(ReaderPageMode.COVER, ReaderPageMode.COVER))
+        assertEquals(ReaderPageMode.COVER,
+            ReaderUpgradeRules.toggledMode(ReaderPageMode.SCROLL, ReaderPageMode.COVER))
+        assertEquals(ReaderPageMode.SLIDE,
+            ReaderUpgradeRules.toggledMode(ReaderPageMode.SCROLL, ReaderPageMode.SCROLL))
     }
 }

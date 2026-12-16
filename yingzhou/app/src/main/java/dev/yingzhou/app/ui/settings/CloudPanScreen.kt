@@ -1,7 +1,5 @@
 package dev.yingzhou.app.ui.settings
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +25,7 @@ import dev.yingzhou.app.cloudpan.CloudPanLoginStatus
 import dev.yingzhou.app.cloudpan.CloudPanLoginTester
 import dev.yingzhou.app.cloudpan.CloudPanProvider
 import dev.yingzhou.app.cloudpan.CloudPanStore
+import dev.yingzhou.app.cloudpan.CloudPanWebLoginSpecs
 import dev.yingzhou.app.ui.SvgIcon
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -35,7 +34,8 @@ import java.util.Locale
 
 /**
  * 网盘一键登录区：十家网盘 + AList/WebDAV 登录卡片。
- * 每家显示登录状态，可网页/扫码登录后粘贴凭据、粘贴凭据、测试、退出登录；
+ * 每家显示登录状态，可 App 内 WebView 登录自动捕获凭据（不跳外部）、
+ * 粘贴凭据兜底、测试、退出登录；
  * 凭据加密存本机不回显，登录后自动分发给需要该网盘的源。
  * 一键导入 JSON 保留为批量配置入口。
  */
@@ -158,7 +158,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            Text("说明：网页/扫码登录在各网盘官方页面完成，映舟不收集账号密码；" +
+            Text("说明：登录在映舟内打开各网盘官方页面完成，不跳外部浏览器，映舟不收集账号密码；" +
                 "AList/WebDAV 可真实连通测试，各家 Cookie/Token 无公开校验接口，测试为格式校验并如实标注。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -249,10 +249,28 @@ private fun StatusChip(status: CloudPanLoginStatus) {
 @Composable
 private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
     onDismiss: () -> Unit, onSaved: (String) -> Unit) {
-    val context = LocalContext.current
     var method by remember { mutableStateOf(spec.methods.first()) }
     var fields by remember { mutableStateOf(spec.provider.credentialKeys.associateWith { "" }) }
     var error by remember { mutableStateOf("") }
+    var webLogin by remember { mutableStateOf(false) }
+    val webSpec = CloudPanWebLoginSpecs.of(spec.provider)
+
+    if (webLogin) {
+        // AList 登录页是用户自己的服务地址；其余十家用官方入口规格
+        val loginSpec = webSpec ?: alistWebLoginSpec(fields["alist_server"].orEmpty())
+        if (loginSpec != null) {
+            CloudPanWebLoginDialog(loginSpec,
+                extraValues = if (spec.provider == CloudPanProvider.ALIST)
+                    mapOf("alist_server" to fields["alist_server"].orEmpty().trim()) else emptyMap(),
+                onDismiss = { webLogin = false },
+                onSave = { values ->
+                    store.putAll(values)
+                    onSaved("已登录${spec.provider.label}，凭据已自动捕获并加密保存，将分发给相关源")
+                })
+            return
+        }
+    }
+
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("${spec.provider.label}一键登录") },
         text = {
@@ -268,35 +286,49 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
                 }
                 Text(method.detail, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if ((method == CloudPanLoginMethod.WEB || method == CloudPanLoginMethod.SCAN) &&
-                    spec.webUrl.isNotBlank()) {
-                    OutlinedButton(onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.webUrl)))
-                        }.onFailure { error = "无法打开浏览器，请手动访问 ${spec.webUrl}" }
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        SvgIcon("external", null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("打开${spec.provider.label}官方网页版")
+                if (method == CloudPanLoginMethod.WEB || method == CloudPanLoginMethod.SCAN) {
+                    Button(onClick = { webLogin = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text("在映舟内打开${spec.provider.label}登录页")
                     }
-                    Text("在官方页面完成${if (method == CloudPanLoginMethod.SCAN) "扫码" else ""}登录后，" +
-                        "回到这里粘贴${spec.credentialLabel}保存。${spec.provider.credentialHint}",
+                    Text("登录全程在映舟内完成，不跳外部浏览器/App；" +
+                        "登录成功后自动保存${spec.credentialLabel}，无需手动复制。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                spec.provider.credentialKeys.forEach { key ->
-                    OutlinedTextField(
-                        value = fields[key].orEmpty(),
-                        onValueChange = { fields = fields + (key to it); error = "" },
-                        label = { Text(CloudPanCredentialCheck.fieldLabel(key)
-                            .takeIf { spec.provider.credentialKeys.size > 1 } ?: spec.credentialLabel) },
-                        visualTransformation = if (key.endsWith("_server"))
-                            androidx.compose.ui.text.input.VisualTransformation.None
-                        else PasswordVisualTransformation(),
-                        singleLine = key.endsWith("_server"),
-                        minLines = if (key.endsWith("_server")) 1 else 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth())
+                } else {
+                    spec.provider.credentialKeys.forEach { key ->
+                        OutlinedTextField(
+                            value = fields[key].orEmpty(),
+                            onValueChange = { fields = fields + (key to it); error = "" },
+                            label = { Text(CloudPanCredentialCheck.fieldLabel(key)
+                                .takeIf { spec.provider.credentialKeys.size > 1 } ?: spec.credentialLabel) },
+                            visualTransformation = if (key.endsWith("_server") || key.endsWith("_username"))
+                                androidx.compose.ui.text.input.VisualTransformation.None
+                            else PasswordVisualTransformation(),
+                            singleLine = key.endsWith("_server") || key.endsWith("_username"),
+                            minLines = if (key.endsWith("_server")) 1 else 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                    if (spec.provider == CloudPanProvider.ALIST) {
+                        OutlinedButton(onClick = {
+                            if (alistWebLoginSpec(fields["alist_server"].orEmpty()) == null)
+                                error = "请先填写以 http:// 或 https:// 开头的服务地址，再打开登录页"
+                            else webLogin = true
+                        },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("打开服务登录页自动获取令牌")
+                        }
+                        Text("填好服务地址后点上面按钮，在映舟内登录你的 AList，令牌自动保存；" +
+                            "也可以直接粘贴令牌保存。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (spec.provider == CloudPanProvider.WEBDAV) {
+                        Text("WebDAV 没有网页登录页，在这里填服务地址与账号即完成登录，保存后可一键测试连通。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
@@ -306,15 +338,17 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val values = fields.mapValues { it.value.trim() }
-                val problem = CloudPanCredentialCheck.check(spec.provider, values)
-                if (problem != null) error = problem
-                else {
-                    store.putAll(values)
-                    onSaved("已登录${spec.provider.label}，凭据已加密保存并将分发给相关源")
-                }
-            }) { Text("保存并登录") }
+            if (method == CloudPanLoginMethod.PASTE || method == CloudPanLoginMethod.SERVICE) {
+                Button(onClick = {
+                    val values = fields.mapValues { it.value.trim() }
+                    val problem = CloudPanCredentialCheck.check(spec.provider, values)
+                    if (problem != null) error = problem
+                    else {
+                        store.putAll(values)
+                        onSaved("已登录${spec.provider.label}，凭据已加密保存并将分发给相关源")
+                    }
+                }) { Text("保存并登录") }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
 }

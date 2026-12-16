@@ -21,11 +21,12 @@ import dev.yingzhou.app.reader.ReaderUpgradeRules
 internal fun ReaderInteractionSheet(
     chapter: String, sourceName: String, actions: String, detailHtml: String,
     paragraphText: String = "", onDismiss: () -> Unit,
+    onLaunchAction: (BookAction) -> Unit = {},
 ) {
     val support = remember(actions, detailHtml) { ReaderUpgradeRules.reviewSupport(actions, detailHtml) }
+    val rows = remember(actions, detailHtml) { readingBookActions(actions, detailHtml) }
     var tab by remember { mutableIntStateOf(0) }
     var sortHot by remember { mutableStateOf(true) }
-    var draft by remember { mutableStateOf("") }
     val tabs = listOf("本章说", "作家说", "本书记评论", "讨论圈")
     ModalBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -61,7 +62,16 @@ internal fun ReaderInteractionSheet(
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            val supported = when (tab) {
+            // Source panels (e.g. 番茄 fq3Tap) contain 本章说/书籍讨论/作家说 tabs
+            // internally, so a chapter action also serves the book tab here.
+            val tabRows = when (tab) {
+                2 -> rows.filter { it.reviewKind() == "book" }
+                    .ifEmpty { rows.filter { it.reviewKind() == "chapter" } }
+                0, 3 -> rows.filter { it.reviewKind() == "chapter" }
+                    .ifEmpty { rows.filter { it.reviewKind() != null } }
+                else -> rows.filter { it.reviewKind() != null }
+            }.ifEmpty { if (support.any) rows else emptyList() }
+            val supported = tabRows.isNotEmpty() || when (tab) {
                 0, 3 -> support.chapter
                 2 -> support.book
                 else -> support.any
@@ -80,21 +90,30 @@ internal fun ReaderInteractionSheet(
                     }
                 }
             } else {
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text("该书源提供互动数据：正文段落旁的段评图标可打开本段神评、回复展开与点赞；章末互动入口由书源页面呈现。排序偏好已记录为${if (sortHot) "热度" else "时间"}。",
-                        Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (tabRows.isEmpty()) {
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text("该书源提供互动数据：正文段落旁的段评图标可打开本段神评；章末互动卡片也可直接点开。",
+                                Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    tabRows.forEach { row ->
+                        Button(onClick = { onLaunchAction(row) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text(when (row.reviewKind()) {
+                                "book" -> "打开书籍讨论 · 评论与回复"
+                                "paragraph" -> "打开段评"
+                                else -> "打开本章说 · 章评与书籍讨论"
+                            } + if (row.title.isNotBlank() && row.title != "查看讨论") "（${row.title.take(24)}）" else "")
+                        }
+                    }
+                    Text("评论列表、回复、点赞与发表都在书源面板内完成；游客可读，发表/点赞需登录书源账号。段评需在书源设置开启后，正文段落旁才会出现段评气泡。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            OutlinedTextField(draft, { draft = it.take(500) }, Modifier.fillMaxWidth(),
-                label = { Text(if (paragraphText.isNotBlank()) "写段评" else "写章评 / 书评") },
-                placeholder = { Text(if (supported) "说点什么…" else "书源不支持时无法发布") },
-                enabled = supported, minLines = 2)
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("关闭") }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { draft = "" }, enabled = supported && draft.isNotBlank()) { Text("发布") }
             }
             Spacer(Modifier.height(18.dp))
         }
@@ -114,15 +133,10 @@ internal fun ReadingReviewSection(score: String, doubanScore: String, actions: S
             if (doubanScore.isNotBlank()) Text("  豆瓣 $doubanScore", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("短评", "长评", "讨论").forEachIndexed { index, label ->
-                FilterChip(selected = tab == index, onClick = { tab = index }, label = { Text(label) })
-            }
-        }
+        // 调用方已按 support.book 门控整块显隐；真正的书籍讨论入口在简介区
+        // （源富文本 button 解析出的可点行），这里只给评分与说明，不编造短评。
         Text(
-            if (support.book) "该书源提供书评数据，进入阅读后可在章节互动面板查看与发表；详情页不重复拉取以免与书源登录态冲突。"
-            else "当前书源未提供书评数据，暂无短评/长评可显示。换支持书评的书源后这里会呈现真实评论，不编造评分与评论。",
+            "点上方简介里的「书籍讨论 · 评论与回复」即可看书籍评论；阅读时章末「本章说」可看章评，段落旁气泡可看段评。游客可读，发表需登录书源账号。",
             Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

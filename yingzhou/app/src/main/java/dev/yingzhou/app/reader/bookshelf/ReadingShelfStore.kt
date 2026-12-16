@@ -282,6 +282,7 @@ class ReadingShelfStore internal constructor(
         author = fresh.author.ifBlank { old.author }, latest = fresh.latest.ifBlank { old.latest },
         wordCount = fresh.wordCount.ifBlank { old.wordCount },
         vodName = fresh.vodName.ifBlank { old.vodName }, vodPic = fresh.vodPic.ifBlank { old.vodPic },
+        vodPicHeaders = if (fresh.vodPic.isBlank()) old.vodPicHeaders else fresh.vodPicHeaders.ifBlank { old.vodPicHeaders },
         vodRemarks = fresh.vodRemarks.ifBlank { old.vodRemarks }, vodYear = fresh.vodYear.ifBlank { old.vodYear },
         vodArea = fresh.vodArea.ifBlank { old.vodArea }, typeName = fresh.typeName.ifBlank { old.typeName },
         vodContent = fresh.vodContent.ifBlank { old.vodContent }, vodPlayFrom = fresh.vodPlayFrom.ifBlank { old.vodPlayFrom },

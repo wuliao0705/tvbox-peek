@@ -54,6 +54,13 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     val ui = remember(context) { ReaderUiPreferences(context) }
     val repo = remember { ReaderRepository() }
     var showLogin by remember(item.sourceId) { mutableStateOf(false) }
+    // No loginUrl/loginUi/loginCheckJs: no account entry in the reader either.
+    var sourceHasLogin by remember(item.sourceId) { mutableStateOf(false) }
+    LaunchedEffect(item.sourceId) {
+        if (item.sourceKind == "LEGADO") sourceHasLogin = runCatching {
+            dev.yingzhou.app.reader.legado.LegadoStore.records()[item.sourceId]?.hasLogin == true
+        }.getOrDefault(false)
+    }
     val screenScope = rememberCoroutineScope()
     var settings by remember(item.sourceId, item.vodId) {
         val base = ui.initialSettings(store)
@@ -75,7 +82,12 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
         catch (_: Exception) { AppLog.record("阅读", "书源显示状态保存失败", "WARN", "当前排版可继续使用") }
     }
     val setMode: (Boolean) -> Unit = { textPaged = it; ui.textPaged = it }
+    // Last horizontal-paged variant, restored when leaving 上下滚动 via the direction switch.
+    var lastPagedMode by remember {
+        mutableStateOf(settings.mode.takeIf { it.paged } ?: ReaderPageMode.SLIDE)
+    }
     val updateSettings: (ReaderProgressStore.Settings) -> Unit = { value ->
+        if (value.mode.paged) lastPagedMode = value.mode
         if (value.theme != settings.theme) {
             ui.daylight = if (InkReaderRules.night(value.theme)) settings.theme else value.theme
         }
@@ -212,7 +224,14 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
             document = loaded
         } catch (e: CancellationException) { throw e }
         catch (e: ReaderException) { error = e.message ?: "内容加载失败，请重试" }
-        catch (_: Exception) { error = "阅读内容暂时不可用，请重试" }
+        catch (e: Exception) {
+            // Surface the source/runtime diagnosis (付费/登录/未取得正文/HTTP…)
+            // instead of a generic blank failure; strip URLs/tokens.
+            val msg = e.message.orEmpty().trim()
+            error = if (msg.length in 1..220 &&
+                !msg.contains(Regex("(?i)(https?://|cookie|authorization|source-library)")))
+                msg else "阅读内容暂时不可用，请重试"
+        }
     }
     val palette = readerPalette(if (images) -1 else settings.theme)
     val wallpaperAvailable = !images && appearanceState.activeWallpaperPath != null
@@ -229,7 +248,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                     if (!images) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(chapter, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                             color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (item.sourceKind == "LEGADO") IconButton(onClick = { showLogin = true }) {
+                        if (sourceHasLogin) IconButton(onClick = { showLogin = true }) {
                             Icon(dev.yingzhou.app.ui.appGlyph("user"), "账号与阅读设置", Modifier.size(20.dp))
                         }
                     }
@@ -262,9 +281,18 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                 }
                             }
                             is ResolvedDocument.Text -> key(item.identity) {
-                                val rich = effectiveItem.sourceKind == "LEGADO" && effectiveItem.data.html.isNotBlank() &&
+                                val richCandidate = effectiveItem.sourceKind == "LEGADO" && effectiveItem.data.html.isNotBlank() &&
                                     (effectiveItem.data.actions.isNotBlank() && effectiveItem.data.actions != "[]" ||
                                         effectiveItem.data.html.contains("<img", ignoreCase = true) || effectiveItem.data.html.contains("@onclick:"))
+                                // Rich markup that fails to prepare or yields no visible
+                                // text must fall back to plain text, never white-screen.
+                                val rich = richCandidate && remember(effectiveItem.identity, effectiveItem.data.html) {
+                                    runCatching {
+                                        dev.yingzhou.app.reader.ReaderRichMarkup.prepare(
+                                            effectiveItem.data.html, effectiveItem.data.actions,
+                                            dev.yingzhou.app.reader.ReaderRichMarkup.chapterBaseUrl(effectiveItem))
+                                    }.getOrNull()?.let { it.textLength > 0 || it.images.isNotEmpty() } == true
+                                }
                                 if (rich) ReaderRichPages(item = effectiveItem, settings = settings, paged = textPaged,
                                     auto = auto, speed = speed, zones = zones, onAction = action,
                                     onPreviousChapter = previous, onNextChapter = next,
@@ -326,7 +354,14 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                     autoActive = auto, settings = { auto = false; panel = ReaderPanel.TOUCH },
                                     type = type, config = { auto = false; panel = ReaderPanel.THEME },
                                     touch = { auto = false; panel = ReaderPanel.TOUCH },
-                                    switchMode = { setMode(!textPaged); dismiss() }, star = onFavorite,
+                                    // Persist pageMode (not just the transient textPaged flag) so the
+                                    // panel chips, bottom-bar switch and next launch all agree;
+                                    // anchor offset is kept by ReaderTextPages/RichPages reflow.
+                                    switchMode = {
+                                        val target = ReaderUpgradeRules.toggledMode(settings.mode, lastPagedMode)
+                                        updateSettings(settings.copy(pageMode = target.name))
+                                        dismiss()
+                                    }, star = onFavorite,
                                     jump = { panel = ReaderPanel.JUMP },
                                     listen = if (current is ResolvedDocument.Text) ({
                                         ReaderListenTool(text = listenText, offset = listenOffset,
@@ -365,7 +400,26 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
         if (panel == ReaderPanel.INTERACTION) ReaderInteractionSheet(
             chapter = chapter, sourceName = sourceName,
             actions = effectiveItem.data.actions, detailHtml = effectiveItem.data.html,
-            onDismiss = dismiss)
+            onDismiss = dismiss,
+            onLaunchAction = { row ->
+                dismiss()
+                screenScope.launch {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            dev.yingzhou.app.reader.legado.account.ReadingAccountStore.put(
+                                effectiveItem.sourceId, "__ui_dark",
+                                InkReaderRules.night(settings.theme).toString())
+                        }
+                        dev.yingzhou.app.reader.legado.account.ReadingActions.launch(
+                            effectiveItem.sourceId, row.script,
+                            dev.yingzhou.app.reader.ReaderRichMarkup.actionContext(effectiveItem))
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) {
+                        dev.yingzhou.app.reader.legado.account.ReadingActions.message(
+                            "评论暂未打开，请重试或检查书源账号")
+                    }
+                }
+            })
         if (cacheMessage.isNotBlank()) AlertDialog(onDismissRequest = { cacheMessage = "" },
             text = { Text(cacheMessage) },
             confirmButton = { TextButton(onClick = { cacheMessage = "" }) { Text("确定") } })

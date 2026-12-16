@@ -54,6 +54,7 @@ private sealed interface UiRoute {
     data object Plugins : UiRoute
     data object ThemeMaker : UiRoute
     data object Blocks : UiRoute
+    data object Convenience : UiRoute
     data class Library(val tab: LibraryTab) : UiRoute
 }
 
@@ -171,7 +172,8 @@ fun RefinedNavHost() {
                         onHomeTheme = { push(UiRoute.HomeTheme) }, onLive = { push(UiRoute.Live) },
                         onCloudPan = { push(UiRoute.CloudPan) },
                         onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
-                        onThemeMaker = { push(UiRoute.ThemeMaker) }, onBlocks = { push(UiRoute.Blocks) })
+                        onThemeMaker = { push(UiRoute.ThemeMaker) }, onBlocks = { push(UiRoute.Blocks) },
+                        onConvenience = { push(UiRoute.Convenience) })
                 }
                 route?.let { current -> key(current) {
                     DestinationScope {
@@ -221,6 +223,10 @@ fun RefinedNavHost() {
                                 UiRoute.Plugins -> PluginManagerScreen(pop)
                                 UiRoute.ThemeMaker -> ThemeMakerScreen(pop)
                                 UiRoute.Blocks -> BlocksHubScreen(pop)
+                                UiRoute.Convenience -> ConvenienceScreen(pop,
+                                    onInterfaces = { url -> push(UiRoute.Interfaces(url)) },
+                                    onBlocks = { push(UiRoute.Blocks) },
+                                    onLive = { push(UiRoute.Live) })
                                 is UiRoute.Library -> LibraryScreen(current.tab,
                                     { source, id -> openRecorded(source, id, false) },
                                     { source, id -> openRecorded(source, id, true) }, { push(UiRoute.Interfaces()) })

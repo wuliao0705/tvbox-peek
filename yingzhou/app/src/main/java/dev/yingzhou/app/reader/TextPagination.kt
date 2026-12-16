@@ -52,6 +52,51 @@ object TextPagination {
         return page(text, start, start + lineEnds[line])
     }
 
+    /** Paragraph segments of one rendered page: split on LF exactly as the renderer does. */
+    data class SegmentStats(val segments: Int, val blankSegments: Int)
+
+    fun segmentStats(display: String): SegmentStats {
+        if (display.isEmpty()) return SegmentStats(0, 0)
+        var segments = 1
+        var blank = 0
+        var segmentStart = 0
+        for (i in display.indices) {
+            if (display[i] == '\n') {
+                if (display.substring(segmentStart, i).isBlank()) blank++
+                segments++
+                segmentStart = i + 1
+            }
+        }
+        if (display.substring(segmentStart).isBlank()) blank++
+        return SegmentStats(segments, blank)
+    }
+
+    /**
+     * Rendered height minus measured height for a page rendered paragraph-by-paragraph:
+     * each LF boundary adds one paragraph spacer, while a blank segment that the text
+     * layout measured as a full line paints nothing. Negative when blank lines dominate
+     * (the old fixed reserve left the lower half of such pages empty); the caller feeds
+     * this back into the measured budget until rendered height fills the page.
+     */
+    fun renderedCorrectionPx(display: String, lineHeightPx: Float, spacerPx: Int): Int {
+        if (spacerPx <= 0) return 0
+        val stats = segmentStats(display)
+        if (stats.segments == 0) return 0
+        val spacers = (stats.segments - 1) * spacerPx
+        val collapsedBlanks = stats.blankSegments * lineHeightPx
+        return kotlin.math.round(spacers - collapsedBlanks).toInt()
+    }
+
+    /**
+     * Text height available on one page. The folio row is reserved only while it is
+     * actually shown; the chapter heading only on the first page (caller passes 0
+     * afterwards). [correctionPx] is [renderedCorrectionPx] of the candidate page.
+     */
+    fun pageTextBudgetPx(viewportPx: Int, folioPx: Int, infoVisible: Boolean,
+        headingPx: Int, correctionPx: Int): Int =
+        (viewportPx - (if (infoVisible) folioPx else 0) - headingPx - correctionPx)
+            .coerceAtLeast(1)
+
     fun pageAt(pages: List<TextPage>, offset: Int): Int {
         if (pages.isEmpty()) return 0
         var low = 0

@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.reader.ReadingResumeRules
+import dev.yingzhou.app.reader.legado.LegadoStore
+import dev.yingzhou.app.reader.legado.SourceCapability
+import dev.yingzhou.app.reader.legado.SourceDetailSignals
 import dev.yingzhou.app.reader.ReaderProgressStore
 import dev.yingzhou.app.reader.ReaderUiPreferences
 import dev.yingzhou.app.AppGraph
@@ -71,6 +74,19 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
         line.episodes.mapIndexed { index, episode -> Triple(group, index, episode) }.filter { it.third.url.isNotBlank() }
     } }
     val format = remember(book, groups) { readingFormat(book, groups) }
+    // 按源能力决定分区显隐：Legado 源读定义 JSON 解析能力集；非 Legado 源无定义，
+    // 只认详情 actions/detailHtml 信号（与旧行为一致）。定义读取失败不隐藏已知入口。
+    var sourceDefinition by remember(target.key) { mutableStateOf<String?>(null) }
+    var definitionChecked by remember(target.key) { mutableStateOf(false) }
+    LaunchedEffect(target.key) {
+        if (target.origin.kind == "LEGADO") {
+            sourceDefinition = runCatching { LegadoStore.read(target.origin.sourceId) }.getOrNull()
+        }
+        definitionChecked = true
+    }
+    val capabilities = remember(sourceDefinition, book.actions, book.detailHtml) {
+        SourceCapability.parse(sourceDefinition, SourceDetailSignals(book.actions, book.detailHtml))
+    }
     val refreshing by rememberUpdatedState(loading)
     val currentRequest by rememberUpdatedState(retry)
     val readingAt = remember(target.key, saved?.chapterToken, saved?.groupIndex, chapters) {
@@ -150,7 +166,9 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                 Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
             }
         }, actions = {
-            if (target.origin.kind == "LEGADO") IconButton(onClick = { account = true }) {
+            // 登录入口按源能力显示：定义明确无登录才隐藏，未读到定义时保留。
+            if (target.origin.kind == "LEGADO" &&
+                (!definitionChecked || sourceDefinition == null || capabilities.login)) IconButton(onClick = { account = true }) {
                 Icon(dev.yingzhou.app.ui.appGlyph("user"), "当前书源账号")
             }
             IconButton(onClick = { refresh() }, enabled = !loading) {
@@ -209,22 +227,49 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                     Text("上次位置 · $it", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-            val intro = remember(book.vodContent) { readingPlainText(book.vodContent) }
-            if (intro.isNotEmpty()) SettingsSection("内容简介") {
-                var expanded by remember(intro) { mutableStateOf(false) }
-                var overflow by remember(intro) { mutableStateOf(false) }
-                Text(intro, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow }, style = MaterialTheme.typography.bodyLarge)
-                if (overflow || expanded) TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp)) {
-                    Text(if (expanded) "收起简介" else "展开简介")
+                if (capabilities.download) {
+                    Text("下载源 · 文件阅读尚未适配，可换源阅读",
+                        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            SettingsSection("书评与讨论") {
-                ReadingReviewSection(book.vodScore, book.vodDoubanScore, book.actions, book.detailHtml)
+            val intro = remember(book.vodContent) { readingPlainText(book.vodContent) }
+            // Rich intro actions (番茄: "💬 书籍讨论 评论与回复 ›@onclick:…") are the
+            // BOOK discussion entry: hide the raw script, render a tappable row
+            // right under the intro text (emoji facts stay in the intro).
+            val discussionRows = remember(book.actions, book.detailHtml) {
+                readingBookActions(book.actions, book.detailHtml).filter { it.isBookDiscussion() }
             }
-            ReadingBookActions(result ?: target)
+            val launchDiscussion = rememberBookActionLauncher(result ?: target)
+            if (intro.isNotEmpty() || discussionRows.isNotEmpty()) SettingsSection("内容简介") {
+                var expanded by remember(intro) { mutableStateOf(false) }
+                var overflow by remember(intro) { mutableStateOf(false) }
+                if (intro.isNotEmpty()) Text(intro, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow }, style = MaterialTheme.typography.bodyLarge)
+                if (intro.isNotEmpty() && (overflow || expanded)) TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp)) {
+                    Text(if (expanded) "收起简介" else "展开简介")
+                }
+                discussionRows.forEach { row ->
+                    TextButton(onClick = { launchDiscussion(row) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null, Modifier.size(21.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(row.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        dev.yingzhou.app.ui.SvgIcon("chevron", null)
+                    }
+                }
+            }
+            // 书评区按源能力显示：定义或详情明确提供书评信号（如番茄）的源才出现，
+            // 不支持的源整块隐藏，不占位、不说明；视频条目（聚合源）不套书评。
+            if (capabilities.bookReview && format.label != "视频") {
+                SettingsSection("书评与讨论") {
+                    ReadingReviewSection(book.vodScore, book.vodDoubanScore, book.actions, book.detailHtml)
+                }
+            }
+            ReadingBookActions(result ?: target,
+                excludeScripts = discussionRows.map { it.script }.toSet())
         }
     } }
     if (account) ReadingLoginDialog(target.origin.sourceId, sourceName.ifBlank { "当前书源" }) { account = false }
@@ -261,7 +306,7 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
             book.vodRemarks.takeIf { it.isNotBlank() && it != book.latest }?.let { "来源备注 · $it" },
         ).distinct()
         val cover: @Composable () -> Unit = {
-            ReadingCover(book.vodPic, book.vodName, Modifier.width(86.dp).height(118.dp))
+            ReadingCover(book.vodPic, book.vodName, Modifier.width(86.dp).height(118.dp), book.vodPicHeaders)
         }
         val details: @Composable ColumnScope.() -> Unit = {
             Text(book.vodName.ifBlank { "未命名作品" }, style = MaterialTheme.typography.titleLarge,
@@ -299,14 +344,17 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
 }
 
 private fun readingPlainText(raw: String): String = try {
-    android.text.Html.fromHtml(raw.take(64 * 1024), android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+    // Defence for cached intros: never show a raw "@onclick:script" tail.
+    val cleaned = raw.replace(Regex("@onclick:[^\\s<]+"), "")
+    android.text.Html.fromHtml(cleaned.take(64 * 1024), android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+        .replace(Regex("@onclick:[^\\s]+"), "")
         .replace('\u00a0', ' ').replace(Regex("[\\t ]+"), " ")
         .replace(Regex("\\n{3,}"), "\n\n").trim()
-} catch (_: Exception) { raw.take(64 * 1024).trim() }
+} catch (_: Exception) { raw.replace(Regex("@onclick:[^\\s<]+"), "").take(64 * 1024).trim() }
 
 private fun readingDetailMessage(error: Throwable): String {
     val message = error.message.orEmpty().trim()
-    return if (message.length in 1..96 && !message.contains(Regex("(?i)(https?://|cookie|token|authorization|source-rule|source-library)")))
+    return if (message.length in 1..180 && !message.contains(Regex("(?i)(https?://|cookie|token|authorization|source-rule|source-library)")))
         "书籍信息暂未更新：$message" else "书籍信息加载失败，请重试；已保存书架与阅读进度保留。"
 }
 

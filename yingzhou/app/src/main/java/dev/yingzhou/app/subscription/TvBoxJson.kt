@@ -53,7 +53,8 @@ object TvBoxJson {
                 vodBackdrop = normalize(o.firstString("vod_pic_slide", "vod_backdrop", "backdrop", "vod_pic_thumb")),
                 vodLang = o.firstString("vod_lang", "lang"),
                 vodDuration = o.firstString("vod_duration", "duration"),
-                vodClass = o.firstString("vod_class", "class"))
+                vodClass = o.firstString("vod_class", "class"),
+                vodPicHeaders = o.optString("vod_pic_headers"))
         } }
     }
     fun filters(data: JSONObject): Map<String,List<VodFilter>> {

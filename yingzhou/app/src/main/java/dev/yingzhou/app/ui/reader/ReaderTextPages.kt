@@ -62,15 +62,19 @@ private fun indented(text: String, indentSp: Float): AnnotatedString {
     }
 }
 
+/**
+ * [height] is the settled page height (viewport minus the folio row while shown).
+ * Paragraph rendering differs from raw text layout: LF boundaries paint a spacer and
+ * blank segments paint nothing, although layout measured them as full lines. A fixed
+ * reserve therefore underfilled blank-line chapters (lower half empty) and overflowed
+ * spacer-heavy ones. Iterate the exact correction for the candidate page until its
+ * rendered height fills [height] (first page also carries the chapter heading).
+ */
 private suspend fun measurePages(text: String, width: Int, height: Int, style: TextStyle,
-    measurer: TextMeasurer, maxLines: Int, headingPx: Int, indentSp: Float = 0f,
-    paragraphReservePx: Int = 0): List<MeasuredPage> {
-    val result = ArrayList<MeasuredPage>()
-    var start = 0
-    while (start < text.length) {
-        // Header is outside the chapter string. Only the first page has less room.
-        val available = (height - paragraphReservePx - if (start == 0) headingPx else 0).coerceAtLeast(1)
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+    measurer: TextMeasurer, linePx: Float, headingPx: Int, indentSp: Float = 0f,
+    spacerPx: Int = 0): List<MeasuredPage> {
+    fun measureWindow(start: Int, available: Int): TextPage {
+        val maxLines = (floor(available / linePx).toInt() + 4).coerceAtLeast(2)
         var windowEnd = (start + 4096).coerceAtMost(text.length)
         var layout: TextLayoutResult
         while (true) {
@@ -80,9 +84,28 @@ private suspend fun measurePages(text: String, width: Int, height: Int, style: T
             if (windowEnd == text.length || layout.didOverflowHeight || layout.getLineBottom(layout.lineCount - 1) > available) break
             windowEnd = (start + (windowEnd - start) * 2).coerceAtMost(text.length)
         }
-        val range = TextPagination.measuredPage(text, start,
+        return TextPagination.measuredPage(text, start,
             IntArray(layout.lineCount) { layout.getLineEnd(it, visibleEnd = false) },
             FloatArray(layout.lineCount) { layout.getLineBottom(it) }, available)
+    }
+    val result = ArrayList<MeasuredPage>()
+    var start = 0
+    while (start < text.length) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        // Header is outside the chapter string. Only the first page has less room.
+        val heading = if (start == 0) headingPx else 0
+        var correction = 0
+        var range: TextPage
+        var iterations = 0
+        while (true) {
+            val available = TextPagination.pageTextBudgetPx(height, 0, false, heading, correction)
+            range = measureWindow(start, available)
+            if (spacerPx <= 0 || range.end >= text.length || ++iterations >= 4) break
+            val next = TextPagination.renderedCorrectionPx(
+                TextPagination.displayText(text, range), linePx, spacerPx)
+            if (next == correction) break
+            correction = next
+        }
         val exact = measurer.measure(indented(TextPagination.displayText(text, range), indentSp), style = style,
             constraints = Constraints(maxWidth = width), overflow = TextOverflow.Clip)
         result += MeasuredPage(range, exact)
@@ -133,32 +156,48 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
     val progress by rememberUpdatedState(onProgress)
     val dark = InkReaderRules.night(settings.theme)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val margin = (when { maxWidth < 340.dp -> 14.dp; maxWidth < 600.dp -> 22.dp; else -> maxOf(32.dp, (maxWidth - 670.dp) / 2) } + settings.marginDp.dp).coerceAtLeast(6.dp)
-        val width = (constraints.maxWidth - with(density) { margin.roundToPx() } * 2).coerceAtLeast(1)
-        val height = (constraints.maxHeight - with(density) { 34.dp.roundToPx() }).coerceAtLeast(1)
+        // Pagination height is this reader's own settled viewport, never a shared or
+        // cached height from another screen. Insets dispatch can report two heights in
+        // quick succession (before/after status+navigation bars); debounce so that
+        // flip does not thrash pagination, then repaginate once at the settled size.
+        var settled by remember { mutableStateOf<androidx.compose.ui.unit.IntSize?>(null) }
+        LaunchedEffect(constraints.maxWidth, constraints.maxHeight) {
+            val candidate = androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight)
+            if (settled == null) settled = candidate
+            else { delay(120); settled = candidate }
+        }
+        val viewport = settled ?: androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight)
+        val viewportWidthDp = with(density) { viewport.width.toDp() }
+        val margin = (when { viewportWidthDp < 340.dp -> 14.dp; viewportWidthDp < 600.dp -> 22.dp; else -> maxOf(32.dp, (viewportWidthDp - 670.dp) / 2) } + settings.marginDp.dp).coerceAtLeast(6.dp)
+        val width = (viewport.width - with(density) { margin.roundToPx() } * 2).coerceAtLeast(1)
+        // Reserve the 34dp folio row only while it is rendered below the pager/list.
+        val height = TextPagination.pageTextBudgetPx(viewport.height,
+            with(density) { 34.dp.roundToPx() }, settings.infoVisible, 0, 0)
         val linePx = with(density) { (settings.size * settings.spacing).sp.toPx() }
         val headingPx = with(density) {
             minOf(192.dp.roundToPx(), (height * .32f).toInt(), (height - linePx).toInt())
                 .coerceAtLeast(0).takeIf { it >= 46.dp.roundToPx() } ?: 0
         }
         val heading = with(density) { headingPx.toDp() }
-        // Never feed synthetic whitespace, decoration or heading text into the pagination engine.
-        val pages by key(text, width, height, style, density, headingPx, settings.indent, settings.paragraphSpacing) {
-            produceState<List<MeasuredPage>?>(null) {
-                val reserve = with(density) { (settings.paragraphSpacing * settings.size * 4).dp.roundToPx() }
-                value = measurePages(text, width, height, style, measurer,
-                    (floor(height / linePx).toInt() + 4).coerceAtLeast(2), headingPx,
-                    indentSp = settings.size * settings.indent, paragraphReservePx = reserve)
-            }
+        // Keep the previous pages on screen while remeasuring (insets settle, rotation,
+        // typesetting change) instead of blanking to a spinner; the swap below re-anchors
+        // by source offset, so the reading position survives every reflow.
+        var measured by remember(text) { mutableStateOf<List<MeasuredPage>?>(null) }
+        LaunchedEffect(text, width, height, style, density, headingPx, settings.indent, settings.paragraphSpacing) {
+            val spacerPx = if (settings.paragraphSpacing > 0f)
+                with(density) { (settings.paragraphSpacing * settings.size).dp.roundToPx() } else 0
+            measured = measurePages(text, width, height, style, measurer, linePx, headingPx,
+                indentSp = settings.size * settings.indent, spacerPx = spacerPx)
         }
-        val measured = pages
-        if (measured == null) {
+        val currentPages = measured
+        if (currentPages == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else if (measured.isEmpty()) {
+        } else if (currentPages.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("本章正文没有可显示的内容，请重试或更换章节")
             }
-        } else key(measured, paged) {
+        } else key(currentPages, paged) {
+            val measured = currentPages
             val ranges = remember { measured.map { it.range } }
             val initialPage = remember { TextPagination.pageAt(ranges, anchor) }
             fun lineOffset(index: Int, offset: Int): Int {

@@ -75,6 +75,18 @@ class MusicStore(context: Context) {
     fun setEnabled(id: String, enabled: Boolean) =
         save(list().map { if (it.id == id) it.copy(enabled = enabled) else it })
 
+    /** 上下移动排序，顺序即搜索/播放时的优先序。 */
+    @Synchronized
+    fun move(id: String, delta: Int) {
+        val items = list().toMutableList()
+        val index = items.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val target = (index + delta).coerceIn(0, items.lastIndex)
+        if (target == index) return
+        val item = items.removeAt(index); items.add(target, item)
+        save(items)
+    }
+
     @Synchronized
     fun remove(id: String) {
         list().firstOrNull { it.id == id }?.let { File(dir, it.fileName).delete() }

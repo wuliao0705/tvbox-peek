@@ -187,13 +187,21 @@ private class SourcePageBridge(private val page: ReadingPage, private val alive:
         if (!alive.get() || !ReadingActions.pageCurrent(page.id) || script.length > 100_000)
             return JSONObject().put("ok", false).put("error", "页面已关闭或动作过长").toString()
         return try {
-            val result = runBlocking { withTimeout(25_000) {
+            // First comment open may register a guest device + sign + list;
+            // match the runtime wall clock instead of cutting it at 25s.
+            val result = runBlocking { withTimeout(58_000) {
                 dev.yingzhou.app.reader.legado.BookRules.action(page.sourceId, script, mapOf("baseUrl" to page.url))
             } }
             if (!alive.get() || !ReadingActions.pageCurrent(page.id)) return JSONObject().put("ok", false).put("error", "页面已关闭").toString()
             events(result)
             JSONObject().put("ok", true).put("value", result.opt("value") ?: JSONObject.NULL).toString()
-        } catch (_: Exception) { JSONObject().put("ok", false).put("error", "书源动作执行失败，请检查登录或重试").toString() }
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty().trim()
+            val safe = if (msg.length in 1..220 &&
+                !msg.contains(Regex("(?i)(https?://|cookie|authorization|source-library)"))) msg
+                else "书源动作执行失败，请检查登录或重试"
+            JSONObject().put("ok", false).put("error", safe).toString()
+        }
     }
     @JavascriptInterface fun dismiss() { if (alive.get()) close() }
 }

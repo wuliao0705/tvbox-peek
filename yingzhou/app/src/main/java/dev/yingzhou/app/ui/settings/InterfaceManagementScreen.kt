@@ -238,7 +238,7 @@ internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismi
                         .heightIn(min = 48.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(site.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                            if (!site.runtimeSupported) Text(site.unsupportedReason, style = MaterialTheme.typography.bodySmall)
+                            if (site.usabilityNote.isNotBlank()) Text(site.usabilityNote, style = MaterialTheme.typography.bodySmall)
                         }
                         if (site.id == state.selectedSiteId) Icon(dev.yingzhou.app.ui.appGlyph("check"), "当前站点", Modifier.size(22.dp),
                             tint = MaterialTheme.colorScheme.primary)

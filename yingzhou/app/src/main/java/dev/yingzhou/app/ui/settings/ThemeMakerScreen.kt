@@ -1,5 +1,8 @@
 package dev.yingzhou.app.ui.settings
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,15 +21,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.yingzhou.app.themes.LibraryTheme
 import dev.yingzhou.app.themes.ThemeArchive
 import dev.yingzhou.app.themes.ThemeDraft
 import dev.yingzhou.app.themes.ThemeLibrary
+import dev.yingzhou.app.themes.ThemeManifest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // 作者：无聊
-// 主题制作：可视化调色/布局/字体/圆角，实时预览，保存进主题库，导出导入 JSON。
+// 主题制作：从内置/已存主题一键套用或以此改，调色/布局/字体/圆角实时预览，
+// 保存并立即应用到全 App，导出 .yzpack 文件 / 分享 JSON / 文件与粘贴导入。
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -34,15 +43,71 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val library = remember(context) { ThemeLibrary.get(context) }
+    val libState by library.state.collectAsState()
     var draft by remember { mutableStateOf(ThemeDraft()) }
     var darkEdit by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var importText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
     val colors = if (darkEdit) draft.dark else draft.light
 
-    fun setColor(role: String, hex: String) {
-        draft = if (darkEdit) draft.copy(dark = draft.dark + (role to hex))
-        else draft.copy(light = draft.light + (role to hex))
+    LaunchedEffect(library) {
+        runCatching { library.installBuiltins() }
+    }
+
+    fun act(success: (String) -> Unit, block: suspend () -> String) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching { block() }
+                .onSuccess { message = it; success(it) }
+                .onFailure { message = it.message ?: "操作失败" }
+            busy = false
+        }
+    }
+
+    fun save(apply: Boolean) {
+        val error = draft.validate()
+        if (error != null) { message = error; return }
+        act({}) {
+            val contents = ThemeArchive.read(draft.toJson().toByteArray(Charsets.UTF_8))
+            val item = library.importContents(contents)
+            if (apply) {
+                library.apply(item.key)
+                "已保存并应用「${draft.name}」，全 App 配色/布局/字体/圆角已跟随"
+            } else "已保存到主题库：${draft.name}，在主题库点套用即可"
+        }
+    }
+
+    val exporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) act({}) {
+            val error = draft.validate()
+            check(error == null) { error ?: "主题无效" }
+            val manifest = ThemeManifest.parse(draft.toJson().toByteArray(Charsets.UTF_8))
+            val bytes = ThemeArchive.write(manifest, emptyMap())
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                    ?: error("导出失败")
+            }
+            "已导出 ${draft.id}.yzpack，可分享给别人导入"
+        }
+    }
+    val importer = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) act({}) {
+            val bytes = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use {
+                    ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE)
+                } ?: error("文件读取失败")
+            }
+            val contents = ThemeArchive.read(bytes)
+            draft = ThemeDraft.fromManifest(contents.manifest)
+            if (contents.manifest.wallpaper != null)
+                "已导入「${contents.manifest.name}」编辑（原壁纸不带入草稿，保存后为纯配色主题）"
+            else "已导入「${contents.manifest.name}」，可继续编辑后保存应用"
+        }
     }
 
     Scaffold(containerColor = Color.Transparent, topBar = {
@@ -54,6 +119,36 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { ThemePreview(draft, darkEdit) }
+            if (message.isNotBlank()) item {
+                Text(message, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+            item {
+                SettingsSection("从现有主题开始",
+                    description = "套用立即生效；以此改载入草稿，保存为新主题不覆盖原版") {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (libState.themes.isEmpty()) {
+                            Text("主题库加载中…", style = MaterialTheme.typography.bodySmall)
+                        }
+                        libState.themes.forEach { item ->
+                            ExistingThemeRow(item, active = item.key == libState.active, busy = busy,
+                                onApply = {
+                                    act({}) {
+                                        library.apply(item.key)
+                                        "已套用「${item.manifest.name}」"
+                                    }
+                                },
+                                onEdit = {
+                                    draft = ThemeDraft.fromManifest(item.manifest).copyAsNew()
+                                    message = "已载入「${item.manifest.name}」副本，改完保存并应用"
+                                })
+                        }
+                        OutlinedButton(onClick = {
+                            draft = ThemeDraft(); message = "已重置为新主题草稿"
+                        }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("空白新建") }
+                    }
+                }
+            }
             item {
                 SettingsSection("基本") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -63,6 +158,8 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                             label = { Text("主题 ID（小写英文）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(draft.author, { draft = draft.copy(author = it.take(80)) },
                             label = { Text("作者") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(draft.description, { draft = draft.copy(description = it.take(200)) },
+                            label = { Text("简介") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         ChipRow("深浅模式", listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
                             draft.mode) { draft = draft.copy(mode = it) }
                         ChipRow("底栏样式", listOf("liquid" to "液态", "frosted" to "毛玻璃", "minimal" to "极简"),
@@ -71,13 +168,15 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                SettingsSection("配色", description = "点色板换色；正文对比度不足会提醒") {
+                SettingsSection("配色", description = "点色板换色，关联角色自动跟随；对比度不足会提醒") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ChipRow("编辑", listOf("light" to "浅色套", "dark" to "深色套"),
                             if (darkEdit) "dark" else "light") { darkEdit = it == "dark" }
                         listOf("primary" to "主色", "background" to "背景", "surface" to "卡片",
                             "onBackground" to "正文", "surfaceVariant" to "次级面").forEach { (role, label) ->
-                            ColorRoleRow(label, colors[role] ?: "#000000") { setColor(role, it) }
+                            ColorRoleRow(label, colors[role] ?: "#000000") { hex ->
+                                draft = draft.withColor(darkEdit, role, hex)
+                            }
                         }
                         draft.contrastWarnings().forEach {
                             Text(it, style = MaterialTheme.typography.bodySmall,
@@ -87,7 +186,7 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                SettingsSection("布局") {
+                SettingsSection("布局与字体") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ChipRow("首页轮播", listOf("immersive" to "沉浸大图", "banner" to "横幅",
                             "portrait" to "竖版", "deck" to "卡组", "none" to "无"),
@@ -97,55 +196,87 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                             draft.cardStyle) { draft = draft.copy(cardStyle = it) }
                         ChipRow("筛选样式", listOf("compact" to "紧凑", "chips" to "胶囊", "expanded" to "展开"),
                             draft.filterStyle) { draft = draft.copy(filterStyle = it) }
+                        SliderRow("轮播高度 ${draft.heroHeightDp}dp", draft.heroHeightDp.toFloat(), 140f..360f, 21) {
+                            draft = draft.copy(heroHeightDp = it.toInt())
+                        }
                         SliderRow("网格列数", draft.gridColumns.toFloat(), 2f..4f, 1) {
                             draft = draft.copy(gridColumns = it.toInt())
                         }
-                        SliderRow("圆角 ${draft.radiusDp}dp", draft.radiusDp.toFloat(), 8f..20f, 11) {
+                        SliderRow("圆角 ${draft.radiusDp}dp（全 App 卡片/按钮）", draft.radiusDp.toFloat(), 8f..20f, 11) {
                             draft = draft.copy(radiusDp = it.toInt())
                         }
-                        SliderRow("字体缩放", draft.fontScale, 0.85f..1.15f, 5) {
+                        SliderRow("字体缩放（全 App）", draft.fontScale, 0.85f..1.15f, 5) {
                             draft = draft.copy(fontScale = it)
                         }
                     }
                 }
             }
             item {
-                SettingsSection("保存与分享") {
+                SettingsSection("保存、应用与分享") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val error = draft.validate()
-                            if (error != null) { message = error; return@Button }
-                            scope.launch {
-                                runCatching {
-                                    val contents = ThemeArchive.read(draft.toJson().toByteArray(Charsets.UTF_8))
-                                    ThemeLibrary.get(context).importContents(contents)
-                                }.onSuccess { message = "已保存到主题库：${draft.name}，去外观页应用" }
-                                    .onFailure { message = it.message ?: "保存失败" }
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("保存到主题库") }
-                        OutlinedButton(onClick = {
-                            clipboard.setText(AnnotatedString(draft.toJson()))
-                            message = "主题 JSON 已复制，可分享给别人导入"
-                        }, modifier = Modifier.fillMaxWidth()) { Text("导出 JSON 到剪贴板") }
+                        Button(onClick = { save(apply = true) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()) { Text("保存并立即应用") }
+                        OutlinedButton(onClick = { save(apply = false) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()) { Text("只保存到主题库") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                val error = draft.validate()
+                                if (error != null) message = error
+                                else exporter.launch("${draft.id}.yzpack")
+                            }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出文件") }
+                            OutlinedButton(onClick = {
+                                val error = draft.validate()
+                                if (error != null) { message = error; return@OutlinedButton }
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "映舟主题：${draft.name}")
+                                    putExtra(Intent.EXTRA_TEXT, draft.toJson())
+                                }
+                                context.startActivity(Intent.createChooser(send, "分享主题 JSON"))
+                            }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("分享 JSON") }
+                            OutlinedButton(onClick = {
+                                clipboard.setText(AnnotatedString(draft.toJson()))
+                                message = "主题 JSON 已复制，可粘贴分享"
+                            }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("复制 JSON") }
+                        }
+                        OutlinedButton(onClick = { importer.launch(arrayOf("*/*")) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()) { Text("从文件导入编辑（.yzpack / .yztheme / JSON）") }
                         OutlinedTextField(importText, { importText = it },
                             label = { Text("粘贴主题 JSON 导入编辑") }, minLines = 2, maxLines = 5,
                             modifier = Modifier.fillMaxWidth())
                         OutlinedButton(onClick = {
                             runCatching {
-                                val manifest = dev.yingzhou.app.themes.ThemeManifest.parse(
-                                    importText.toByteArray(Charsets.UTF_8))
+                                val manifest = ThemeManifest.parse(importText.toByteArray(Charsets.UTF_8))
                                 draft = ThemeDraft.fromManifest(manifest)
                                 message = "已导入 ${manifest.name}，可继续编辑"
                             }.onFailure { message = it.message ?: "导入失败" }
-                        }, enabled = importText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                        }, enabled = importText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
                             Text("导入编辑")
                         }
-                        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExistingThemeRow(item: LibraryTheme, active: Boolean, busy: Boolean,
+    onApply: () -> Unit, onEdit: () -> Unit) {
+    val manifest = item.manifest
+    val swatch = parseHex("#%06X".format((manifest.light["primary"] ?: 0xFF0B6BCBL) and 0xFFFFFF))
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(26.dp).clip(CircleShape).background(swatch)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))
+        Column(Modifier.weight(1f)) {
+            Text(manifest.name + if (active) "（当前）" else "",
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text("${manifest.author} · ${manifest.id}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        TextButton(onClick = onApply, enabled = !busy && !active) { Text("套用") }
+        TextButton(onClick = onEdit, enabled = !busy) { Text("以此改") }
     }
 }
 
@@ -203,25 +334,30 @@ private fun ColorRoleRow(label: String, current: String, onPick: (String) -> Uni
 private fun parseHex(hex: String): Color =
     if (ThemeDraft.isHexColor(hex)) Color(0xFF000000 or hex.substring(1).toLong(16)) else Color.Gray
 
-/** 实时预览：首页 hero + 海报网格 + 底栏 mock，与草稿字段同源。 */
+/** 实时预览：首页 hero + 海报网格 + 按钮/设置行/阅读段落 + 底栏，与草稿字段同源。 */
 @Composable
 private fun ThemePreview(draft: ThemeDraft, dark: Boolean) {
     val map = if (dark) draft.dark else draft.light
     val bg = parseHex(map["background"] ?: "#FFFFFF")
     val surface = parseHex(map["surface"] ?: "#FFFFFF")
+    val variant = parseHex(map["surfaceVariant"] ?: "#EEEEEE")
     val primary = parseHex(map["primary"] ?: "#0B6BCB")
+    val onPrimary = parseHex(map["onPrimary"] ?: "#FFFFFF")
     val onBg = parseHex(map["onBackground"] ?: "#000000")
     val radius = draft.radiusDp.dp
+    val scale = draft.fontScale / 0.95f
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("预览 · ${draft.name}", color = onBg, fontSize = (15 * draft.fontScale).sp)
+        Text("预览 · ${draft.name}", color = onBg, fontSize = (15 * scale).sp,
+            fontWeight = FontWeight.SemiBold)
         if (draft.heroStyle != "none") {
-            Box(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(radius))
+            Box(Modifier.fillMaxWidth().height((draft.heroHeightDp / 2.4f).dp)
+                .clip(RoundedCornerShape(radius))
                 .background(primary.copy(alpha = .85f)).padding(12.dp)) {
                 Column(Modifier.align(Alignment.BottomStart)) {
-                    Text("映舟精选", color = Color.White, fontSize = (18 * draft.fontScale).sp)
+                    Text("映舟精选", color = Color.White, fontSize = (18 * scale).sp)
                     Text("评分 8.7 · 2026 · 剧情", color = Color.White.copy(alpha = .85f),
-                        fontSize = (12 * draft.fontScale).sp)
+                        fontSize = (12 * scale).sp)
                 }
             }
         }
@@ -231,15 +367,35 @@ private fun ThemePreview(draft: ThemeDraft, dark: Boolean) {
                     Box(Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(radius))
                         .background(surface).border(1.dp, primary.copy(alpha = .35f),
                             RoundedCornerShape(radius)))
-                    Text("影片标题", color = onBg, fontSize = (11 * draft.fontScale).sp, maxLines = 1)
+                    Text("影片标题", color = onBg, fontSize = (11 * scale).sp, maxLines = 1)
                 }
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.clip(RoundedCornerShape(radius)).background(primary)
+                .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("开始播放", color = onPrimary, fontSize = (13 * scale).sp)
+            }
+            Box(Modifier.clip(RoundedCornerShape(radius)).background(variant)
+                .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("收藏", color = onBg, fontSize = (13 * scale).sp)
+            }
+            Box(Modifier.clip(CircleShape).background(primary.copy(alpha = .16f))
+                .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Text("国产剧", color = primary, fontSize = (12 * scale).sp)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(radius)).background(surface)
+            .padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("设置行示例", color = onBg, fontSize = (14 * scale).sp, fontWeight = FontWeight.Medium)
+            Text("阅读段落示例：夜色漫过江面，船影在雾里缓缓靠岸，灯火一盏盏亮起来。",
+                color = onBg.copy(alpha = .78f), fontSize = (13 * scale).sp, lineHeight = (19 * scale).sp)
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(surface)
             .padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf("首页", "推荐", "短剧", "阅读", "设置").forEachIndexed { index, label ->
                 Text(label, color = if (index == 0) primary else onBg.copy(alpha = .6f),
-                    fontSize = (12 * draft.fontScale).sp)
+                    fontSize = (12 * scale).sp)
             }
         }
     }

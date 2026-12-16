@@ -24,6 +24,8 @@ data class Vod(
     /** 横版大图（vod_pic_slide 等）；无则详情页用海报模糊兜底。 */
     val vodBackdrop: String = "",
     val vodLang: String = "", val vodDuration: String = "", val vodClass: String = "",
+    /** 封面请求头 JSON（源站 Referer/UA 或规则 @headers）；空则图片层按域名推导。 */
+    val vodPicHeaders: String = "",
 ) {
     val subtitle: String
         get() = listOf(vodRemarks, vodYear, vodArea).filter { it.isNotBlank() }.joinToString(" · ")

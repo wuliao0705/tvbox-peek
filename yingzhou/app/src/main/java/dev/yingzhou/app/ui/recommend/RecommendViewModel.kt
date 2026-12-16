@@ -18,6 +18,7 @@ internal data class RecommendState(
     val shelves: List<DiscoverShelf> = emptyList(), val loading: Boolean = false,
     val refreshing: Boolean = false, val error: String = "", val query: String = "",
     val search: List<DiscoverTitle> = emptyList(), val searching: Boolean = false,
+    val searchHasMore: Boolean = false, val searchLoadingMore: Boolean = false,
     val detail: DiscoverDetail? = null, val detailLoading: Boolean = false,
     val selected: DiscoverTitle? = null,
     val playback: List<SourceSearchGroup> = emptyList(), val playbackLoading: Boolean = false,
@@ -89,23 +90,69 @@ internal class RecommendViewModel(
         _state.value = _state.value.copy(selected = null, detail = null, selectedSeason = null,
             detailLoading = false, seasonLoading = false, playback = emptyList(), playbackLoading = false, playbackError = "")
     }
+    // 搜索结果缓存：同词重复搜（改字回退、切页回来）直接命中，不再打网络。
+    private val searchCache = object : LinkedHashMap<String, Pair<List<DiscoverTitle>, Boolean>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<List<DiscoverTitle>, Boolean>>?) = size > 32
+    }
+    private var searchGeneration = 0
+    private var searchPage = 0
+
     fun search(query: String) {
         searchJob?.cancel()
         val raw = query.take(120)
         val q = discoverQuery(raw)
-        _state.value = _state.value.copy(query = raw, searching = q.isNotEmpty(), search = emptyList())
-        if (q.isEmpty()) { _state.value = _state.value.copy(search = emptyList(), searching = false); return }
+        val generation = ++searchGeneration
+        searchPage = 0
+        if (q.isEmpty()) {
+            _state.value = _state.value.copy(query = raw, search = emptyList(), searching = false,
+                searchHasMore = false, searchLoadingMore = false)
+            return
+        }
+        searchCache[q.lowercase()]?.let { (rows, hasMore) ->
+            _state.value = _state.value.copy(query = raw, search = rows, searching = false,
+                searchHasMore = hasMore, searchLoadingMore = false)
+            return
+        }
+        // 不清空旧结果等新结果，避免每敲一字列表闪空、整页重排。
+        _state.value = _state.value.copy(query = raw, searching = true, searchLoadingMore = false)
         searchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(300)
-            val local = _state.value.shelves.flatMap { it.items }.filter {
-                it.title.contains(q, ignoreCase = true) || it.originalTitle.contains(q, ignoreCase = true)
+            kotlinx.coroutines.delay(250) // 防抖：连打只发最后一次
+            val shelves = _state.value.shelves
+            val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                shelves.flatMap { it.items }.filter {
+                    it.title.contains(q, ignoreCase = true) || it.originalTitle.contains(q, ignoreCase = true)
+                }.distinctBy { it.key }
             }
-            val remote = try { repository.search(q) }
+            if (generation != searchGeneration) return@launch
+            if (local.isNotEmpty()) _state.value = _state.value.copy(search = local) // 本地先出，不等网络
+            val remote = try { repository.searchPage(q, 0) }
                 catch (e: CancellationException) { throw e }
-                catch (_: Exception) { emptyList() }
+                catch (_: Exception) { DiscoverRepository.SearchPage(emptyList(), false) }
             currentCoroutineContext().ensureActive()
-            val rows = (remote + local).distinctBy { it.key }
-            if (discoverQuery(_state.value.query) == q) _state.value = _state.value.copy(search = rows, searching = false)
+            if (generation != searchGeneration) return@launch
+            val rows = (remote.items + local).distinctBy { it.key }
+            if (rows.isNotEmpty()) searchCache[q.lowercase()] = rows to remote.hasMore
+            _state.value = _state.value.copy(search = rows, searching = false, searchHasMore = remote.hasMore)
+        }
+    }
+
+    fun loadMoreSearch() {
+        val q = discoverQuery(_state.value.query)
+        if (q.isEmpty() || _state.value.searching || _state.value.searchLoadingMore || !_state.value.searchHasMore) return
+        val generation = searchGeneration
+        val nextPage = searchPage + 1
+        _state.value = _state.value.copy(searchLoadingMore = true)
+        searchJob = viewModelScope.launch {
+            val remote = try { repository.searchPage(q, nextPage) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { DiscoverRepository.SearchPage(emptyList(), false) }
+            currentCoroutineContext().ensureActive()
+            if (generation != searchGeneration) return@launch
+            searchPage = nextPage
+            val rows = (_state.value.search + remote.items).distinctBy { it.key }
+            searchCache[q.lowercase()] = rows to remote.hasMore
+            _state.value = _state.value.copy(search = rows, searchLoadingMore = false,
+                searchHasMore = remote.hasMore && remote.items.isNotEmpty())
         }
     }
     fun findPlayback(title: DiscoverTitle) {
@@ -159,7 +206,9 @@ internal class RecommendViewModel(
         job?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel()
         prefs.write(value)
         repository = DiscoverRepository(AppGraph.settings.applicationContext, prefs.read())
-        _state.value = _state.value.copy(search = emptyList(), searching = false)
+        searchCache.clear(); searchGeneration++
+        _state.value = _state.value.copy(search = emptyList(), searching = false,
+            searchHasMore = false, searchLoadingMore = false)
         load(force = true)
     }
     override fun onCleared() { generation++; job?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel(); playbackJob?.cancel(); playbackResolver?.close(); super.onCleared() }

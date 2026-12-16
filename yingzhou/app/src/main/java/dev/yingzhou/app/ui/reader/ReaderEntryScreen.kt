@@ -41,7 +41,7 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().heightIn(max = metadataLimit).verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!compact) ReadingCover(item.vod.vodPic, item.title, Modifier.width(54.dp).height(74.dp))
+                    if (!compact) ReadingCover(item.vod.vodPic, item.title, Modifier.width(54.dp).height(74.dp), item.vod.vodPicHeaders)
                     Column(Modifier.weight(1f).padding(start = if (compact) 0.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(item.vod.vodRemarks.ifBlank { if (text) "选择章节开始阅读" else "每话一项 · 每集打开完整图集" },

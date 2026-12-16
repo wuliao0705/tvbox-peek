@@ -33,7 +33,21 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
 
     override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
         .okHttpClient(okhttp3.OkHttpClient.Builder()
+            // 豆瓣图片防盗链：无 Referer 418、okhttp UA 403，先补头再记日志。
+            .addInterceptor(dev.yingzhou.app.recommendation.DoubanMedia.imageInterceptor)
+            // Bangumi/CMS 海报同理补浏览器 UA + 同源 Referer（已有头不覆盖）。
+            .addInterceptor(dev.yingzhou.app.ui.imaging.ImageHeadersInterceptor())
             .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("图片")).build())
+        // 海报站常回 no-cache，尊重它会导致每次进页全量重下；海报按 URL 不可变，强制走磁盘缓存。
+        .respectCacheHeaders(false)
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+        .diskCache {
+            coil.disk.DiskCache.Builder()
+                .directory(java.io.File(cacheDir, "image_cache"))
+                .maxSizeBytes(256L * 1024 * 1024)
+                .build()
+        }
+        .crossfade(true)
         .build()
 
     companion object {

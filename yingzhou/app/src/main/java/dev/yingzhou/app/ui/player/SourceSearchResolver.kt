@@ -62,10 +62,11 @@ object SourceSearchCatalog {
 
 /** One bounded batch. Browser instances are per request and cannot evict the playing instance. */
 class SourceSearchResolver(
-    private val sourceTimeoutMs: Long = 12_000,
-    private val batchTimeoutMs: Long = 28_000,
+    private val sourceTimeoutMs: Long = 9_000,
+    private val batchTimeoutMs: Long = 20_000,
 ) {
-    companion object { const val BATCH_SIZE = 4; const val CONCURRENCY = 3 }
+    // 自动连批后批次加大减少轮次；并发仍限 3，Python/JAR 源重活不挤爆 CPU。
+    companion object { const val BATCH_SIZE = 6; const val CONCURRENCY = 3 }
     @Volatile private var closed = false
     private val permits = Semaphore(CONCURRENCY)
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)

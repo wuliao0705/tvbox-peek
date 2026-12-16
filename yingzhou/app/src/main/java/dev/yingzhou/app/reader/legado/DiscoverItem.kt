@@ -24,6 +24,11 @@ data class DiscoverItem(val id: String, val title: String, val url: String = "",
     }
     val interactive: Boolean get() = url.isNotBlank() || action.isNotBlank() || type in setOf("select", "toggle", "text", "password", "button")
     companion object {
+        /** "——"/"···"/blank separator labels carry no category or heading. */
+        fun symbolOnly(value: String): Boolean {
+            val text = value.trim()
+            return text.isEmpty() || text.equals("null", true) || text.none { it.isLetterOrDigit() }
+        }
         /**
          * Tolerant menu decoding: a structure mismatch must degrade to the rows
          * that do parse instead of an empty discovery page. Object rows keep
@@ -46,17 +51,27 @@ data class DiscoverItem(val id: String, val title: String, val url: String = "",
                         // "标题::url" line rows from plain-text exploreUrl shapes.
                         val parts = rawRow.split("::", limit = 2)
                         val title = parts[0].trim().take(600)
-                        if (title.isNotEmpty()) out += DiscoverItem("control:${out.size}", title,
+                        if (!symbolOnly(title)) out += DiscoverItem("control:${out.size}", title,
                             parts.getOrNull(1)?.trim().orEmpty(), width = 1f)
                         continue
                     }
                     val row = rawRow as? JSONObject ?: continue
                     val title = firstString(row, "title", "name", "label", "text").take(600)
                     val url = firstString(row, "url", "href", "link")
+                    // cat:N ordinal counts every linked row even when the row
+                    // itself is a symbol separator we drop from display.
                     val id = if (url.isNotBlank()) "cat:${link++}" else "control:${out.size}"
                     val chars = row.optJSONArray("chars") ?: row.optJSONArray("choices")
                         ?: row.optJSONArray("options") ?: JSONArray()
                     val style = row.optJSONObject("style") ?: JSONObject()
+                    val label = row.optString("displayTitle").ifBlank { title }
+                    val control = row.optString("type") in setOf("select", "toggle", "text", "password") ||
+                        row.optString("action").isNotBlank()
+                    if (!control && symbolOnly(label)) {
+                        (row.optJSONArray("items") ?: row.optJSONArray("children")
+                            ?: row.optJSONArray("data"))?.let { append(it, depth + 1) }
+                        continue
+                    }
                     out += DiscoverItem(id, title, url, row.optString("type"), row.optString("action"),
                         (0 until minOf(chars.length(), 5000)).map { chars.optString(it) }, row.optString("default", chars.optString(0)),
                         style.optDouble("layout_flexBasisPercent", if (url.isBlank()) 1.0 else .25).toFloat().let {

@@ -72,6 +72,18 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
     var adding by remember { mutableStateOf(false) }
     var favTick by remember { mutableIntStateOf(0) }
     val library = AppGraph.library
+    // 区块编辑模式：直播分组顺序/隐藏来自便捷中心。
+    val liveContext = androidx.compose.ui.platform.LocalContext.current
+    val groupStore = remember(liveContext) {
+        dev.yingzhou.app.convenience.SectionEditStore(liveContext) }
+    LaunchedEffect(groups) {
+        if (groups.isNotEmpty()) groupStore.noteSeen(
+            dev.yingzhou.app.convenience.SectionCatalogs.PAGE_LIVE_GROUPS, groups)
+    }
+    val shownGroups = remember(groups) {
+        groupStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_LIVE_GROUPS)
+            .applyDynamic(groups)
+    }
 
     fun load(site: SubscriptionSite, targetGroup: String?, targetPage: Int, append: Boolean) {
         scope.launch {
@@ -156,13 +168,13 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 }
             }
             MediaQuery(query, { query = it }, "搜索频道", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            if (tab == LiveTab.ALL && groups.isNotEmpty()) {
+            if (tab == LiveTab.ALL && shownGroups.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = group == null, onClick = {
                         group = null; current?.second?.let { load(it, null, 1, false) }
                     }, label = { Text("推荐") })
-                    groups.forEach { name ->
+                    shownGroups.forEach { name ->
                         FilterChip(selected = group == name, onClick = {
                             group = name; current?.second?.let { load(it, name, 1, false) }
                         }, label = { Text(name, maxLines = 1) })

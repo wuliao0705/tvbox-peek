@@ -50,6 +50,14 @@ class ReaderRichMarkupTest {
         assertTrue(document.body.startsWith("<p><img"))
     }
 
+    @Test fun blankCachedDocumentIsNotUsable() {
+        assertFalse(ReaderChapterCache.isUsable(ResolvedDocument.Text("第1章", "  \n\u3000\u200B")))
+        assertFalse(ReaderChapterCache.isUsable(ResolvedDocument.Images("第1话", emptyList())))
+        assertTrue(ReaderChapterCache.isUsable(ResolvedDocument.Text("第1章", "正文")))
+        assertTrue(ReaderChapterCache.isUsable(
+            ResolvedDocument.Images("第1话", listOf("https://example.invalid/1.jpg"))))
+    }
+
     @Test fun normalParagraphsAndSingleSpacerSurvive() {
         val html = "<p>甲</p><p><br></p><p>乙</p>"
         val body = ReaderRichMarkup.prepare(html).body

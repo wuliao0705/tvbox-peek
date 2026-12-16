@@ -6,7 +6,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -15,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 
 @Composable
 internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
@@ -26,7 +28,11 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         if (pic.isNotBlank()) {
             val context = LocalContext.current
-            AsyncImage(model = remember(context, pic) { ImageRequest.Builder(context).data(pic).crossfade(true).build() },
+            var attempt by remember(pic) { mutableIntStateOf(0) }
+            AsyncImage(model = remember(context, pic, attempt) {
+                    dev.yingzhou.app.ui.imaging.CoverUrl.request(context, pic, attempt = attempt,
+                        onError = { if (attempt == 0) attempt = 1 })
+                },
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         if (badges.isNotEmpty()) {

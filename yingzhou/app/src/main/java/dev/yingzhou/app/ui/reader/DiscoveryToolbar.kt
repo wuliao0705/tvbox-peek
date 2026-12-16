@@ -3,6 +3,8 @@ package dev.yingzhou.app.ui.reader
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -53,7 +55,7 @@ internal fun DiscoveryTitle(name: String?, hasMenu: Boolean, pick: () -> Unit, f
         .combinedClickable(role = Role.Button, onClickLabel = "切换书源", onClick = pick,
             onLongClickLabel = if (hasMenu) "打开本源全部分类和筛选" else null,
             onLongClick = if (hasMenu) full else null), verticalAlignment = Alignment.CenterVertically) {
-        Text(name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
+        Text(name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(appGlyph("expand"), null, Modifier.size(19.dp))
     }
@@ -88,16 +90,55 @@ internal fun AzFilter(facets: List<DiscoveryFacet>, active: Int, enabled: Boolea
     }
 }
 
+/**
+ * Archive discovery header, per the reference screenshot:
+ * row 1 plain-text dropdowns — inline source selectors （频道： 男生）,
+ * the facet selector （浏览： 榜单） and layout （布局： 紧凑）;
+ * row 2 horizontally scrolling entry labels （推荐榜/完本榜/…),
+ * selected one on a light pill, the rest plain text.
+ */
 @Composable
 internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,String>, index: Int,
-    active: String, enabled: Boolean, change: (DiscoverItem, String?) -> Unit) {
-    if (filters.inline.isNotEmpty()) {
-        LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(filters.inline, key = { it.id }) { item ->
-                Box(Modifier.widthIn(max = 285.dp)) {
-                    DiscoverControl(item, values[item.title], enabled) { value -> change(item, value) }
+    active: String, enabled: Boolean, change: (DiscoverItem, String?) -> Unit,
+    twoColumns: Boolean = false, gridAllowed: Boolean = true,
+    onLayout: (Boolean) -> Unit = {}, onFacet: (Int) -> Unit = {}) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        .padding(horizontal = 14.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        filters.inline.forEach { item ->
+            Box(Modifier.widthIn(max = 220.dp)) {
+                DiscoverControl(item, values[item.title], enabled) { value -> change(item, value) }
+            }
+        }
+        if (filters.facets.isNotEmpty()) {
+            var open by remember(filters) { mutableStateOf(false) }
+            Box {
+                Text("浏览: ${filters.facets.getOrNull(index)?.title.orEmpty()}",
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .selectable(false, enabled, Role.Button) { open = true }
+                        .padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyLarge, color = c.onSurface, maxLines = 1)
+                DropdownMenu(open, { open = false }) {
+                    filters.facets.forEachIndexed { i, facet ->
+                        DropdownMenuItem(text = { Text(facet.title) },
+                            onClick = { open = false; onFacet(i) })
+                    }
                 }
+            }
+        }
+        var layoutOpen by remember { mutableStateOf(false) }
+        Box {
+            Text("布局: ${if (twoColumns) "双列" else "紧凑"}",
+                Modifier.clip(RoundedCornerShape(8.dp))
+                    .selectable(false, true, Role.Button) { layoutOpen = true }
+                    .padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodyLarge, color = c.onSurface, maxLines = 1)
+            DropdownMenu(layoutOpen, { layoutOpen = false }) {
+                DropdownMenuItem(text = { Text("紧凑") }, onClick = { layoutOpen = false; onLayout(false) })
+                DropdownMenuItem(text = { Text("双列") }, enabled = gridAllowed || twoColumns,
+                    onClick = { layoutOpen = false; onLayout(true) })
             }
         }
     }
@@ -108,19 +149,18 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
         if (tags.layoutInfo.visibleItemsInfo.none { it.index == target && it.offset >= 0 &&
                 it.offset + it.size <= tags.layoutInfo.viewportEndOffset }) tags.scrollToItem(target)
     }
-    val c = MaterialTheme.colorScheme
-    LazyRow(Modifier.fillMaxWidth(), state = tags, contentPadding = PaddingValues(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyRow(Modifier.fillMaxWidth(), state = tags,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(facet.entries, key = { it.id }) { item ->
             val selected = item.id == active
-            Box(Modifier.heightIn(min = 48.dp).selectable(selected, enabled, Role.Tab) { change(item, null) },
+            Box(Modifier.heightIn(min = 40.dp).selectable(selected, enabled, Role.Tab) { change(item, null) },
                 contentAlignment = Alignment.Center) {
                 Text(item.label, Modifier.widthIn(max = 166.dp).clip(RoundedCornerShape(50))
-                    .background(if (selected) c.primaryContainer.copy(alpha = .65f)
-                        else c.surfaceVariant.copy(alpha = .6f))
-                    .padding(vertical = 7.dp, horizontal = 13.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    .background(if (selected) c.surface else Color.Transparent)
+                    .padding(vertical = 6.dp, horizontal = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (selected) c.onPrimaryContainer else c.onSurface)
+                    color = if (selected) c.primary else c.onSurface)
             }
         }
     }

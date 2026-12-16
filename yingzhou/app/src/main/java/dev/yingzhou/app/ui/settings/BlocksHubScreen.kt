@@ -52,12 +52,22 @@ fun BlocksHubScreen(onBack: () -> Unit) {
                 Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
             }
-            item { MusicSection { message = it } }
-            item { WechatSection(scope) { message = it } }
-            item { SocialSection { message = it } }
-            item { FollowSection { message = it } }
-            item { HealSection(scope) { message = it } }
-            item { DanmakuSection { message = it } }
+            // 区块编辑模式：顺序/隐藏来自便捷中心，立即生效。
+            val blockLayout = dev.yingzhou.app.convenience.SectionEditStore(context)
+                .read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_BLOCKS)
+            blockLayout.visibleKeys(dev.yingzhou.app.convenience.SectionCatalogs.BLOCKS)
+                .forEach { key ->
+                    item(key = "block:$key") {
+                        when (key) {
+                            "music" -> MusicSection { message = it }
+                            "wechat" -> WechatSection(scope) { message = it }
+                            "social" -> SocialSection { message = it }
+                            "follow" -> FollowSection { message = it }
+                            "heal" -> HealSection(scope) { message = it }
+                            "danmaku" -> DanmakuSection { message = it }
+                        }
+                    }
+                }
         }
     }
 }
@@ -68,12 +78,29 @@ private fun MusicSection(onMessage: (String) -> Unit) {
     val store = remember { MusicStore(context) }
     var plugins by remember { mutableStateOf(store.list()) }
     var scriptText by remember { mutableStateOf("") }
-    SettingsSection("音乐音源", description = "洛雪 / MusicFree 脚本导入管理；搜索播放宿主二期接线") {
+    var linkText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val script = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                }.getOrNull()
+            }
+            if (script.isNullOrBlank()) onMessage("音源文件读取失败")
+            else store.import(script, uri.lastPathSegment ?: "imported.js")
+                .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list() }
+                .onFailure { onMessage(it.message ?: "导入失败") }
+        }
+    }
+    SettingsSection("音乐音源", description = "洛雪 / MusicFree：粘贴、文件、链接导入；上下排序定优先序") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (plugins.isEmpty()) Text("暂无音源脚本，粘贴脚本导入。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            plugins.forEach { plugin ->
+            plugins.forEachIndexed { index, plugin ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(plugin.meta.name.ifBlank { plugin.fileName }.ifBlank { plugin.fileName },
@@ -82,6 +109,12 @@ private fun MusicSection(onMessage: (String) -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    IconButton(onClick = { store.move(plugin.id, -1); plugins = store.list() },
+                        enabled = index > 0) {
+                        dev.yingzhou.app.ui.SvgIcon("up", "上移", Modifier.size(20.dp)) }
+                    IconButton(onClick = { store.move(plugin.id, 1); plugins = store.list() },
+                        enabled = index < plugins.lastIndex) {
+                        dev.yingzhou.app.ui.SvgIcon("down", "下移", Modifier.size(20.dp)) }
                     FilterChip(selected = plugin.enabled, onClick = {
                         store.setEnabled(plugin.id, !plugin.enabled); plugins = store.list()
                     }, label = { Text(if (plugin.enabled) "启用" else "禁用") })
@@ -92,6 +125,32 @@ private fun MusicSection(onMessage: (String) -> Unit) {
             }
             OutlinedTextField(scriptText, { scriptText = it }, label = { Text("粘贴音源脚本") },
                 minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    filePicker.launch(arrayOf("text/javascript", "application/javascript",
+                        "text/plain", "*/*"))
+                }, modifier = Modifier.weight(1f)) { Text("从文件导入") }
+                OutlinedButton(onClick = {
+                    val url = linkText.trim()
+                    if (!url.startsWith("http")) { onMessage("请填音源脚本链接"); return@OutlinedButton }
+                    busy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { PluginRuntime.httpGet(url) }
+                        }
+                        result.onSuccess { script ->
+                            store.import(script, url.substringAfterLast('/').ifBlank { "link.js" })
+                                .onSuccess { onMessage("已导入音源 ${it.meta.name}")
+                                    plugins = store.list(); linkText = "" }
+                                .onFailure { onMessage(it.message ?: "导入失败") }
+                        }.onFailure { onMessage("下载音源失败：${it.message ?: it.javaClass.simpleName}") }
+                        busy = false
+                    }
+                }, enabled = linkText.isNotBlank() && !busy,
+                    modifier = Modifier.weight(1f)) { Text(if (busy) "下载中…" else "从链接导入") }
+            }
+            OutlinedTextField(linkText, { linkText = it }, label = { Text("音源脚本链接 https://….js") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
             Button(onClick = {
                 store.import(scriptText, "pasted.js")
                     .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list(); scriptText = "" }

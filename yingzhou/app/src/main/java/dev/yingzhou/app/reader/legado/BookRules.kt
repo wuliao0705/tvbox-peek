@@ -47,7 +47,7 @@ object BookRules {
     }
 
     private fun runtimeMessage(error: Exception): String = when (error) {
-        is IllegalArgumentException -> error.message?.takeIf { !it.contains("http", true) && it.length <= 100 }
+        is IllegalArgumentException -> error.message?.takeIf { !it.contains("http", true) && it.length <= 220 }
         else -> null
     } ?: "书源规则执行失败，请检查规则或登录状态"
 

@@ -137,6 +137,23 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
             }
             if (!images) Box(Modifier.padding(horizontal = 10.dp)) { ReaderFontSlider(fontSize, onFontSize) }
             HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = colors.outline.copy(alpha = .14f))
+            if (!images) {
+                // Direction switch lives here, not buried in the typesetting panel:
+                // 上下滚动 (vertical scroll) <-> 左右翻页 (horizontal paged).
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("上下滚动" to !paged, "左右翻页" to paged).forEach { (label, selected) ->
+                        Surface(shape = RoundedCornerShape(50),
+                            color = if (selected) colors.primary else colors.surfaceVariant,
+                            modifier = Modifier.weight(1f).clickable(enabled = !selected) { switchMode() }) {
+                            Text(label, Modifier.padding(vertical = 8.dp),
+                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+            }
             if (images) {
                 Row(Modifier.fillMaxWidth()) {
                     InkTool(dev.yingzhou.app.ui.appGlyph("list"), "目录", { directory(false) })

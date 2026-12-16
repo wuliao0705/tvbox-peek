@@ -105,7 +105,7 @@ class ReaderUiPreferences internal constructor(
     private fun key(item: PlaybackItem): String = "text_" + ReadingChapterIdentity.storageHash(item)
 }
 
-/** 我的阅读空间里的阅读模式；段评/共读是否可用取决于书源是否提供对应数据。 */
+/** 阅读模式偏好；段评/共读是否可用取决于书源是否提供对应数据。 */
 enum class ReadingMode(val label: String, val hint: String) {
     FAST("快读", "只看正文，翻页最轻"),
     COMMENT("段评互动", "正文旁显示段落评论（书源支持时）"),

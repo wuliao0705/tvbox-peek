@@ -33,7 +33,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         "drama" to ("短剧" to "film"), "reading" to ("阅读" to "book"),
         "settings" to ("设置" to "settings"))
     val items = if (drama) listOf("推荐" to "library", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
-        else if (reading) listOf("书架" to "bookmark", "发现" to "library", "搜索" to "search", "书源" to "book", "我的" to "user")
+        else if (reading) listOf("书架" to "bookmark", "发现" to "library", "搜索" to "search", "书源" to "book", "返回主页" to "arrow")
         else if (rootFive) NavTabs.visible(hiddenRoot).map { key -> rootItems.first { it.first == key }.second }
         else listOf("首页" to "home", "短剧" to "film", "阅读" to "book", "设置" to "settings")
     val c = MaterialTheme.colorScheme
@@ -67,8 +67,8 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 items.forEachIndexed { itemIndex, (title, name) ->
                     val selected = itemIndex == index
                     val color by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, label = "navInk")
-                    val returnHome = drama && itemIndex == 3
-                    val displayTitle = if (returnHome) "返回" else title
+                    val returnHome = (drama && itemIndex == 3) || (reading && itemIndex == 4)
+                    val displayTitle = if (returnHome && drama) "返回" else title
                     val glyphName = if (returnHome) "arrow" else if (selected) "$name-filled" else name
                     val glyph: @Composable () -> Unit = {
                         // 悬浮胶囊选中圆盘：图标落在强调色圆内，未选中保持安静。

@@ -2,6 +2,7 @@ package dev.yingzhou.app.ui.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
@@ -62,7 +63,7 @@ private object DiscoveryScreenMemory {
 @Composable
 internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSourceSettings,
     onExit: () -> Unit, onSources: () -> Unit, onSelect: (SearchSource) -> Unit, onBook: (SourceSearchResult) -> Unit,
-    initialSearching: Boolean = false, onSpace: () -> Unit = {}) {
+    initialSearching: Boolean = false) {
     val state by vm.state.collectAsState()
     val source = state.selected
     val enabled = remember(state.sources, settings) { settings.enabledSources(state.sources) }
@@ -86,7 +87,6 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     val uiContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val uiPrefs = remember(uiContext) { dev.yingzhou.app.reader.ReaderUiPreferences(uiContext) }
     var history by remember { mutableStateOf(uiPrefs.searchHistory) }
-    var railOverride by remember { mutableStateOf(uiPrefs.discoveryRail) }
     val searchFocus = remember { FocusRequester() }
     var query by rememberSaveable(source?.id, state.keyword) { mutableStateOf(state.keyword) }
     val focus = LocalFocusManager.current
@@ -153,10 +153,9 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     }
     val filterStrip: @Composable () -> Unit = {
         if (inlineFilters)
-            SourceFilterStrip(filters, state.controlValues, active, state.category, allowFilter, ::choose)
+            SourceFilterStrip(filters, state.controlValues, active, state.category, allowFilter, ::choose,
+                twoColumns, gridAllowed, { twoColumns = it }, changeFacet)
     }
-    val railVisible = (railOverride ?: (filters.facets.size > 1)) &&
-        !searching && !isResult && LocalConfiguration.current.screenWidthDp >= 360
     Scaffold(containerColor = Color.Transparent, topBar = {
         Column {
             TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = {
@@ -168,9 +167,6 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 }
                 if (filters.hasAz && !isResult && !searching) key(source?.id) {
                     AzFilter(filters.facets, active, allowFilter, changeFacet)
-                }
-                IconButton(onSpace) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("user"), "我的阅读空间，登录与账号")
                 }
                 Box {
                     IconButton(showTools) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多发现操作") }
@@ -184,11 +180,8 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                             onClick = { tools = false; vm.retry() })
                         DropdownMenuItem(text = { Text("刷新发现菜单") }, enabled = !busy && source != null,
                             onClick = { tools = false; vm.refreshMenu() })
-                        DropdownMenuItem(text = { Text(if (railVisible) "隐藏左侧筛选栏" else "显示左侧筛选栏") },
-                            onClick = { tools = false; railOverride = !railVisible; uiPrefs.discoveryRail = railOverride })
                         if (account) DropdownMenuItem(text = { Text("登录与书源设置") },
                             onClick = { tools = false; login = true })
-                        DropdownMenuItem(text = { Text("我的阅读空间") }, onClick = { tools = false; onSpace() })
                         DropdownMenuItem(text = { Text("管理与导入书源") }, onClick = { tools = false; onSources() })
                     }
                 }
@@ -218,18 +211,14 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     }
                 }
             }
-            if (pin) filterStrip()
         }
     }) { padding ->
-        Row(Modifier.fillMaxSize().padding(padding)) {
-        if (railVisible) DiscoveryRail(filters, active, allowFilter, twoColumns, gridAllowed,
-            onFacet = changeFacet, onLayout = { twoColumns = it },
-            onFullMenu = { menu = true },
-            modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 10.dp))
+        Column(Modifier.fillMaxSize().padding(padding)) {
+        if (pin) filterStrip()
         LazyVerticalGrid(columns = GridCells.Fixed(if (displayGrid) 2 else 1), state = list,
-            modifier = Modifier.weight(1f).fillMaxHeight().imePadding(),
+            modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp)) {
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 18.dp)) {
             if (!pin) fullRow("filters") { Column { filterStrip() } }
             if (state.keyword.isNotEmpty()) fullRow("keyword") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -263,20 +252,6 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     Text("点上方操作，或用 A^Z 选择其他栏目", style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
-            if (state.books.isNotEmpty()) fullRow("layout") {
-                Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("已加载 ${state.books.size} 本", Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconToggleButton(checked = !displayGrid, onCheckedChange = { twoColumns = false }) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("list"), "列表")
-                    }
-                    IconToggleButton(checked = displayGrid, enabled = gridAllowed,
-                        onCheckedChange = { twoColumns = true }) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("grid"), "双列书卡")
-                    }
-                }
-            }
             items(state.books, key = { "book:${it.vodId}" }) { book ->
                 val open: () -> Unit = { vm.target(book)?.let(onBook) }
                 if (displayGrid) DiscoveryBookCard(book, source?.name.orEmpty(), open)
@@ -390,7 +365,7 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit) {
         .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface))
         .clickable(onClick = open).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ReadingCover(book.vodPic, book.vodName, Modifier.align(Alignment.CenterHorizontally)
-            .widthIn(max = 192.dp).fillMaxWidth().aspectRatio(.75f))
+            .widthIn(max = 192.dp).fillMaxWidth().aspectRatio(.75f), book.vodPicHeaders)
         Text(book.vodName, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
         if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall,
@@ -407,41 +382,45 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit) {
 
 @Composable
 private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(MaterialTheme.shapes.medium)
-        .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface))
-        .clickable(onClick = open).padding(10.dp)) {
-        ReadingCover(book.vodPic, book.vodName, Modifier.width(72.dp).height(96.dp))
-        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(book.vodName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)
+        .clip(RoundedCornerShape(24.dp))
+        .background(pageAppearanceColor(true, c.surface.copy(alpha = .72f)))
+        .border(1.dp, c.outlineVariant.copy(alpha = .65f), RoundedCornerShape(24.dp))
+        .clickable(onClick = open).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(book.vodName, style = MaterialTheme.typography.titleLarge, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Row {
+        ReadingCover(book.vodPic, book.vodName, Modifier.width(96.dp).height(128.dp), book.vodPicHeaders)
+        Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (book.author.isNotBlank()) Text("作者：${book.author}",
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
             val format = remember(book.contentType, book.typeName) { readingFormat(book) }
-            val info = listOf(format.label, book.typeName).map { it.trim() }
-                .filter { it.isNotBlank() }.distinct().joinToString(" · ")
-            if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // Compat Archive-style tag capsules: word count / status from remarks.
-            val tags = (listOf(book.wordCount) + book.vodRemarks.split('·', '/', ' ', '，', ','))
-                .map { it.trim() }.filter { it.isNotBlank() && it != book.author && it != book.typeName }
-                .distinct().take(5)
+            val tags = (listOf(book.wordCount) + book.vodRemarks.split('·', '/', ' ', '，', ',') +
+                listOf(book.typeName, format.label))
+                .map { it.trim() }.filter { it.isNotBlank() && it != book.author }
+                .distinct().take(6)
             if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 tags.forEach { tag ->
                     Surface(shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
-                        Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        color = c.primaryContainer.copy(alpha = .55f)) {
+                        Text(tag, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                            color = c.primary)
                     }
                 }
             }
-            if (book.latest.isNotBlank()) Text("更新 · ${book.latest}", style = MaterialTheme.typography.bodySmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (book.latest.isNotBlank()) Text("最新：${book.latest}",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
             if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
                 android.text.Html.fromHtml(book.vodContent.take(1000), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-            }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                color = c.onSurfaceVariant)
+        }
         }
     }
 }

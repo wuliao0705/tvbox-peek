@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -132,7 +133,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                                 onClick = { if (managing) selected = if (book.key in selected) selected - book.key else selected + book.key else onRead(book) },
                                 onLongClick = { onBook(book) })) {
                                 Surface(shape = RoundedCornerShape(5.dp), border = if (book.key in selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
-                                    ReadingCover(book.vod.vodPic, book.vod.vodName, Modifier.fillMaxWidth().aspectRatio(.75f))
+                                    ReadingCover(book.vod.vodPic, book.vod.vodName, Modifier.fillMaxWidth().aspectRatio(.75f), book.vod.vodPicHeaders)
                                 }
                                 if (managing) Checkbox(book.key in selected, { selected = if (it) selected + book.key else selected - book.key },
                                     Modifier.align(Alignment.TopEnd))
@@ -163,7 +164,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                         if (managing) Checkbox(book.key in selected, {
                             selected = if (it) selected + book.key else selected - book.key
                         })
-                        ReadingCover(book.vod.vodPic, book.vod.vodName, Modifier.width(72.dp).height(96.dp))
+                        ReadingCover(book.vod.vodPic, book.vod.vodName, Modifier.width(72.dp).height(96.dp), book.vod.vodPicHeaders)
                         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text((if (book.pinned) "置顶 · " else "") + book.vod.vodName,
                                 style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -215,11 +216,22 @@ private fun ShelfStatusPanel(modifier: Modifier, icon: @Composable () -> Unit, t
 }
 
 @Composable
-internal fun ReadingCover(url: String, name: String, modifier: Modifier = Modifier) {
+internal fun ReadingCover(url: String, name: String, modifier: Modifier = Modifier, headers: String = "") {
     Surface(modifier.clip(RoundedCornerShape(5.dp)), color = MaterialTheme.colorScheme.surfaceVariant) {
         Box(contentAlignment = Alignment.Center) {
             Text(name.take(8), Modifier.padding(8.dp), style = MaterialTheme.typography.labelMedium, maxLines = 3)
-            if (url.isNotBlank()) AsyncImage(model = url, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (url.isNotBlank()) {
+                val context = LocalContext.current
+                // One automatic retry with Referer dropped + cache reads bypassed:
+                // covers hosts that reject the source Referer. The interceptor
+                // already retries anti-hotlink status codes inside attempt 0.
+                var attempt by remember(url, headers) { mutableIntStateOf(0) }
+                val model = remember(context, url, headers, attempt) {
+                    dev.yingzhou.app.ui.imaging.CoverUrl.request(context, url, headers, attempt,
+                        onError = { if (attempt == 0) attempt = 1 })
+                }
+                AsyncImage(model = model, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
         }
     }
 }

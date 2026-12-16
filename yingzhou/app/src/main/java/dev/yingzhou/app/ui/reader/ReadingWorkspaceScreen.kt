@@ -28,6 +28,9 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val settings by sources.state.collectAsState()
     val shelf = remember(context) { ReadingShelfStore.get(context) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Bottom bar: 书架/发现/搜索/书源 + 返回主页 (index 4 exits, never a page).
+    // Clamp a restored index from the old five-page layout (4 was 我的）.
+    val currentTab = if (tab in 0..3) tab else 0
     val navigation: ReadingWorkspaceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     var detail by navigation::detail
     var detailSource by navigation::sourceName
@@ -38,7 +41,7 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val navigationStyle = dev.yingzhou.app.ui.LocalThemeNavigation.current
     val barClearance = dev.yingzhou.app.ui.bottomBarClearance()
     LaunchedEffect(revision, ruleVersion) { vm.refreshSources() }
-    BackHandler { when { detail != null -> detail = null; tab != 0 -> tab = 0; else -> onExit() } }
+    BackHandler { when { detail != null -> detail = null; currentTab != 0 -> tab = 0; else -> onExit() } }
     val showDetail: (SourceSearchResult, String) -> Unit = { book, name ->
         autoRead = false
         detailSource = name
@@ -62,11 +65,11 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
             }, autoRead = autoRead, onResumeConsumed = { autoRead = false })
         else Scaffold(containerColor = Color.Transparent,
             bottomBar = {
-                GlassBottomBar(tab, { index -> tab = index },
+                GlassBottomBar(currentTab, { index -> if (index == 4) onExit() else tab = index },
                     Modifier.navigationBarsPadding(), navigationStyle, reading = true)
             }) { padding ->
             Box(Modifier.fillMaxSize().padding(bottom = barClearance).consumeWindowInsets(PaddingValues(bottom = barClearance))) {
-                when (tab) {
+                when (currentTab) {
                     0 -> ReadingBookshelfScreen(shelf, onExit, onDiscover = { tab = 1 }, onBook = { saved ->
                         showDetail(SourceSearchResult(saved.vod, saved.origin), saved.sourceName)
                     }, onRead = { saved ->
@@ -75,12 +78,10 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
                     })
                     1, 2 -> ReadingDiscoveryScreen(vm, settings, onExit, onSources = { tab = 3 }, onSelect = chooseSource,
                         onBook = { result -> showDetail(result, state.selected?.name.orEmpty()) },
-                        initialSearching = tab == 2, onSpace = { tab = 4 })
-                    3 -> ReadingSourcesScreen(vm, sources, onExit, onInterfaces, onDiscover = { source ->
+                        initialSearching = currentTab == 2)
+                    else -> ReadingSourcesScreen(vm, sources, onExit, onInterfaces, onDiscover = { source ->
                         chooseSource(source); tab = 1
                     })
-                    else -> ReadingSpaceScreen(vm, shelf, onExit, onSources = { tab = 3 },
-                        onDiscover = { tab = 1 })
                 }
             }
         }

@@ -1,7 +1,5 @@
 package dev.yingzhou.app.ui.detail
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -397,7 +395,9 @@ private fun StillViewerDialog(
 @Composable
 internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
     if (trailers.isEmpty()) return
-    val context = LocalContext.current
+    // 预告片一律 App 内播放（豆瓣 mp4 直链走内置 ExoPlayer，YouTube 走内嵌页），
+    // 不再 ACTION_VIEW 跳外部「打开方式」。
+    var playing by remember(trailers) { mutableStateOf<TrailerInfo?>(null) }
     DetailSectionTitle("预告片", "play-circle")
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -405,13 +405,7 @@ internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
     ) {
         items(trailers, key = { it.url }) { trailer ->
             Column(
-                Modifier.width(196.dp).clickable {
-                    runCatching {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trailer.url))
-                        if (trailer.url.contains(".mp4")) intent.setDataAndType(Uri.parse(trailer.url), "video/*")
-                        context.startActivity(intent)
-                    }
-                },
+                Modifier.width(196.dp).clickable { playing = trailer },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
@@ -450,6 +444,130 @@ internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+    playing?.let { trailer -> TrailerPlayerDialog(trailer) { playing = null } }
+}
+
+/** YouTube 观看页提取视频 id（TMDB 预告）；非 YouTube 返回 null。 */
+internal fun youtubeVideoId(url: String): String? {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    val host = uri.host.orEmpty().lowercase()
+    val segments = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
+    return when {
+        host == "youtu.be" -> segments.firstOrNull()
+        host == "youtube.com" || host.endsWith(".youtube.com") ->
+            uri.query.orEmpty().split('&').firstNotNullOfOrNull { pair ->
+                pair.split('=', limit = 2).takeIf { it.size == 2 && it[0] == "v" }?.get(1)
+            } ?: segments.getOrNull(1)?.takeIf { segments.firstOrNull() == "embed" }
+        else -> null
+    }?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * 预告片 App 内播放弹窗：豆瓣 mp4/m3u8 直链用内置 ExoPlayer（带豆瓣防盗链头，
+ * 无 Referer 时 vt*.doubanio.com 回 418），YouTube 用内嵌播放页。关闭即释放播放器。
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun TrailerPlayerDialog(trailer: TrailerInfo, onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(Color.Black),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(appGlyph("close"), "关闭预告片", tint = Color.White)
+                }
+                Text(
+                    trailer.title, Modifier.weight(1f), color = Color.White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            val youtubeId = remember(trailer.url) { youtubeVideoId(trailer.url) }
+            if (youtubeId != null) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            loadUrl("https://www.youtube.com/embed/$youtubeId?autoplay=1&playsinline=1")
+                        }
+                    },
+                    onRelease = { it.destroy() },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                )
+            } else {
+                TrailerExoPlayer(trailer)
+            }
+            if (trailer.source.isNotBlank()) Text(
+                "来源：${trailer.source}",
+                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                color = Color.White.copy(alpha = .7f),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun TrailerExoPlayer(trailer: TrailerInfo) {
+    val context = LocalContext.current
+    var error by remember(trailer.url) { mutableStateOf<String?>(null) }
+    val player = remember(trailer.url) {
+        val headers = dev.yingzhou.app.recommendation.DoubanMedia.headersFor(trailer.url)
+        val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(
+            context,
+            androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient())
+                .setUserAgent(headers["User-Agent"] ?: "Yingzhou/0.15 (Android)")
+                .setDefaultRequestProperties(headers),
+        )
+        androidx.media3.exoplayer.ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSource)
+            )
+            .build().apply {
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(trailer.url))
+                addListener(object : androidx.media3.common.Player.Listener {
+                    override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
+                        error = "预告片播放失败：${e.errorCodeName}"
+                    }
+                })
+                prepare()
+                playWhenReady = true
+            }
+    }
+    androidx.compose.runtime.DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                androidx.media3.ui.PlayerView(ctx).apply {
+                    this.player = player
+                    useController = true
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        error?.let { message ->
+            Text(
+                message, Modifier.padding(16.dp), color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

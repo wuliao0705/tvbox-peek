@@ -16,8 +16,9 @@ import java.util.concurrent.TimeUnit
  * 可一键测试登录是否仍有效，失效时引导重新登录。
  *
  * 登录方式如实分级，不假装：
- * - 网页登录/扫码：打开该网盘官方网页版，用户在官方页面登录（含官方扫码），
- *   再把 Cookie/Token 粘贴回来保存。映舟不收集账号密码、不代登录。
+ * - 网页登录/扫码：App 内 WebView 打开该网盘官方网页版，用户在官方页面
+ *   登录（含官方扫码），登录后自动捕获 Cookie/Token 加密保存，不跳外部
+ *   浏览器/App。映舟不收集账号密码、不代登录。
  * - 粘贴凭据：Cookie / Token / RefreshToken 直接粘贴，加密存本机不回显。
  * - 服务配置：AList/WebDAV 填服务地址与令牌，可真实连通测试。
  *
@@ -26,8 +27,8 @@ import java.util.concurrent.TimeUnit
  * 「格式有效，未联网验证」，不冒充已验证登录。
  */
 enum class CloudPanLoginMethod(val label: String, val detail: String) {
-    WEB("网页登录", "打开官方网页版登录后，复制 Cookie/Token 粘贴保存"),
-    SCAN("扫码登录", "打开官方网页版，用对应 App 扫码登录后复制凭据粘贴保存"),
+    WEB("App 内登录", "在映舟内打开官方登录页，登录后自动保存，不跳外部"),
+    SCAN("扫码登录", "在映舟内打开官方登录页，用对应 App 扫码，登录后自动保存"),
     PASTE("粘贴凭据", "直接粘贴 Cookie / Token / RefreshToken"),
     SERVICE("服务配置", "填写服务地址与令牌，可真实连通测试"),
 }
@@ -67,7 +68,7 @@ object CloudPanLoginSpecs {
             "天翼 Cookie", "天翼源免重复填 Cookie"),
         CloudPanLoginSpec(CloudPanProvider.ALIYUN, "https://www.alipan.com", tokenMethods,
             "阿里 RefreshToken", "阿里源免重复填 RefreshToken"),
-        CloudPanLoginSpec(CloudPanProvider.GUANGYA, "", listOf(CloudPanLoginMethod.PASTE),
+        CloudPanLoginSpec(CloudPanProvider.GUANGYA, "https://www.guangyapan.com", cookieMethods,
             "光鸭 Cookie", "光鸭源免重复填 Cookie"),
         CloudPanLoginSpec(CloudPanProvider.ALIST, "", listOf(CloudPanLoginMethod.SERVICE),
             "AList 服务地址与令牌", "挂载的各家网盘统一列目录、取直链播放"),
@@ -158,7 +159,8 @@ object CloudPanCredentialCheck {
                 val main = values[provider.credentialKeys.first()]?.trim().orEmpty()
                 when {
                     main.length < 16 -> "凭据太短，请确认复制完整"
-                    provider.credentialKeys.first().endsWith("_cookie") && '=' !in main ->
+                    provider.credentialKeys.first().endsWith("_cookie") &&
+                        provider != CloudPanProvider.GUANGYA && '=' !in main ->
                         "Cookie 应包含键值对（如 key=value; …），请重新复制"
                     else -> null
                 }

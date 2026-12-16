@@ -1,8 +1,11 @@
 package dev.yingzhou.app.reader
 
-/** 翻页方式（原生面板：覆盖/微读/滑动/仿真/滚动/无动画）。 */
+import dev.yingzhou.app.reader.legado.SourceCapability
+import dev.yingzhou.app.reader.legado.SourceDetailSignals
+
+/** 翻页方式（原生面板：覆盖/微读/左右滑动/仿真/上下滚动/无动画）。方向写进名称，避免与滚动混淆。 */
 enum class ReaderPageMode(val label: String) {
-    COVER("覆盖"), MICRO("微读"), SLIDE("滑动"), SIMULATE("仿真"), SCROLL("滚动"), NONE("无动画");
+    COVER("覆盖"), MICRO("微读"), SLIDE("左右滑动"), SIMULATE("仿真"), SCROLL("上下滚动"), NONE("无动画");
     val paged get() = this != SCROLL
     companion object { fun from(raw: String?) = entries.firstOrNull { it.name == raw } ?: SLIDE }
 }
@@ -17,6 +20,15 @@ enum class ReaderPageSpeed(val label: String, val millis: Int) {
 data class ReaderThemePreset(val name: String, val day: Int, val night: Int)
 
 object ReaderUpgradeRules {
+    /**
+     * One-tap direction switch: paged (左右翻页) <-> SCROLL (上下滚动). Returning to
+     * paged restores the reader's last paged variant instead of forcing SLIDE, and the
+     * caller persists the result as pageMode so panel, bottom bar and textPaged agree.
+     */
+    fun toggledMode(current: ReaderPageMode, lastPaged: ReaderPageMode): ReaderPageMode =
+        if (current.paged) ReaderPageMode.SCROLL
+        else lastPaged.takeIf { it.paged } ?: ReaderPageMode.SLIDE
+
     val themePresets = listOf(
         ReaderThemePreset("好看的", 3, 6),
         ReaderThemePreset("无聊优选", 0, 4),
@@ -63,13 +75,18 @@ object ReaderUpgradeRules {
         ))
     }
 
-    /** 段评/书评是否真实可用：只认书源明确提供的 actions/detailHtml 信号，不编造。 */
-    fun reviewSupport(actions: String, detailHtml: String): ReviewSupport {
-        val a = actions.lowercase()
-        val h = detailHtml.lowercase()
-        val paragraph = listOf("段评", "paragraph", "comment").any { it in a }
-        val book = listOf("书评", "review", "短评", "长评").any { it in a || it in h }
-        return ReviewSupport(paragraph = paragraph, book = book, chapter = paragraph || "章评" in a)
+    /**
+     * 段评/书评是否真实可用：只认明确信号，不编造。
+     * 无书源定义时（Python 源等）只看详情 actions/detailHtml，行为与旧版一致；
+     * 给了定义则并入定义信号（customButton/评论规则键），且视频/下载源整组关闭。
+     */
+    fun reviewSupport(actions: String, detailHtml: String): ReviewSupport =
+        reviewSupport(actions, detailHtml, definitionJson = null)
+
+    fun reviewSupport(actions: String, detailHtml: String, definitionJson: String?): ReviewSupport {
+        val caps = SourceCapability.parse(definitionJson, SourceDetailSignals(actions, detailHtml))
+        return ReviewSupport(paragraph = caps.paragraphReview, book = caps.bookReview,
+            chapter = caps.chapterReview)
     }
 }
 

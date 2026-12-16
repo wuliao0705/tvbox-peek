@@ -29,6 +29,7 @@ internal data class ImportRecord private constructor(
     val source: SearchSource, val json: String, val url: String, val group: String,
     val type: String, val compatibility: String, val comment: String,
     val hasLogin: Boolean = false,
+    val exploreEnabled: Boolean = true,
 ) {
     val host: String get() = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
     fun modified(name: String?, group: String?): ImportRecord {
@@ -65,7 +66,10 @@ internal data class ImportRecord private constructor(
             val type = ReadingMediaTypes.sourceLabel(sourceType)!!
             val compatibility = if (sourceType == "3") "$note · 下载源，文件阅读尚未适配" else note
             return ImportRecord(source, json, url, group, type, compatibility, obj.text("bookSourceComment").take(1500),
-                hasLogin = listOf("loginUrl", "loginUi", "loginCheckJs").any { obj.text(it).isNotBlank() })
+                hasLogin = listOf("loginUrl", "loginUi", "loginCheckJs").any { obj.text(it).isNotBlank() },
+                exploreEnabled = obj.get("enabledExplore")?.takeIf {
+                    it.isJsonPrimitive && it.asJsonPrimitive.isBoolean
+                }?.asBoolean ?: true)
         }
     }
 }

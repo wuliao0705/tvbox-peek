@@ -40,6 +40,22 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
     val detail = state.selected
     val list = rememberLazyListState()
     BackHandler(enabled = detail != null && !showSettings) { vm.closeDetail() }
+    // 区块编辑模式：货架顺序/隐藏来自便捷中心。
+    val shelfContext = LocalContext.current
+    val shelfStore = remember(shelfContext) {
+        dev.yingzhou.app.convenience.SectionEditStore(shelfContext) }
+    val presentShelves = state.shelves
+        .filter { it.items.isNotEmpty() || it.error.isNotBlank() || it.calendarDay > 0 }
+    LaunchedEffect(presentShelves.map { it.title }) {
+        if (presentShelves.isNotEmpty()) shelfStore.noteSeen(
+            dev.yingzhou.app.convenience.SectionCatalogs.PAGE_RECOMMEND,
+            presentShelves.map { it.title })
+    }
+    val orderedShelves = remember(presentShelves) {
+        val byTitle = presentShelves.associateBy { it.title }
+        shelfStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_RECOMMEND)
+            .applyDynamic(presentShelves.map { it.title }).mapNotNull { byTitle[it] }
+    }
     if (detail != null) RecommendDetailScreen(detail, state.detail, state.detailLoading, state.playback,
         state.playbackLoading, state.playbackError, state.selectedSeason, state.seasonLoading, vm::loadSeason,
         onCancel = vm::cancelPlaybackSearch, onBack = vm::closeDetail,
@@ -52,8 +68,10 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
         LazyColumn(Modifier.fillMaxSize().padding(padding), state = list,
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            item(key = "hero") {
+            if (query.isBlank()) item(key = "hero") {
                 state.shelves.firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()?.let { HeroCard(it) { vm.open(it) } }
+            }
+            item(key = "search") {
                 OutlinedTextField(query, { vm.search(it) }, Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索电影、剧集、动漫…") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton({ vm.search("") }) {
@@ -63,14 +81,24 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
                 if (query.isNotBlank() && !state.searching && state.search.isEmpty()) {
                     Text("没有找到匹配影视", Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (query.isNotBlank()) state.search.forEach { item -> TitleRow(item) { vm.open(item) } }
-                if (state.error.isNotBlank() && state.shelves.none { it.items.isNotEmpty() }) {
+                if (query.isBlank() && state.error.isNotBlank() && state.shelves.none { it.items.isNotEmpty() }) {
                     Text(state.error, color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { vm.load(true) }) { Text("重试") }
                 }
-                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (query.isBlank() && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            state.shelves.filter { it.items.isNotEmpty() || it.error.isNotBlank() || it.calendarDay > 0 }.forEach { shelf ->
+            // 搜索结果走懒加载条目（旧版塞在 hero item 里 forEach 全量组合，敲字即整页重排卡顿）；
+            // 搜索时不渲染货架，避免横滑行与结果抢主线程。
+            if (query.isNotBlank()) {
+                items(state.search, key = { "search:${it.key}" }) { item -> TitleRow(item) { vm.open(item) } }
+                if (state.searchHasMore || state.searchLoadingMore) item(key = "search-more") {
+                    TextButton(onClick = { vm.loadMoreSearch() }, enabled = !state.searchLoadingMore,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (state.searchLoadingMore) "加载中…" else "加载更多结果")
+                    }
+                }
+            }
+            if (query.isBlank()) orderedShelves.forEach { shelf ->
                 item(key = shelf.key) {
                     Text(shelf.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -84,7 +112,7 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
                     }
                 }
             }
-            item { TextButton(onClick = { vm.load(true) }, enabled = !state.refreshing) {
+            if (query.isBlank()) item { TextButton(onClick = { vm.load(true) }, enabled = !state.refreshing) {
                 Text(if (state.refreshing) "正在更新…" else "刷新推荐")
             } }
         }
@@ -133,7 +161,10 @@ private fun HeroCard(title: DiscoverTitle, click: () -> Unit) {
 @Composable
 private fun PosterCard(title: DiscoverTitle, modifier: Modifier = Modifier, click: () -> Unit) {
     Column(modifier.clickable(onClick = click), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(.69f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(.69f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center) {
+            Text(title.title.take(2), style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (title.poster.isNotBlank()) AsyncImage(title.poster, title.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             title.rating.takeIf { it.isNotBlank() }?.let { Text("★ $it", Modifier.align(Alignment.TopStart).padding(8.dp)
                 .background(Color.Black.copy(.64f), RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 4.dp),
@@ -147,7 +178,12 @@ private fun PosterCard(title: DiscoverTitle, modifier: Modifier = Modifier, clic
 @Composable
 private fun TitleRow(title: DiscoverTitle, click: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (title.poster.isNotBlank()) AsyncImage(title.poster, title.title, Modifier.size(54.dp, 72.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+        Box(Modifier.size(54.dp, 72.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center) {
+            Text(title.title.take(1), style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            if (title.poster.isNotBlank()) AsyncImage(title.poster, title.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOf(title.year, title.kind.name, title.rating.takeIf { it.isNotBlank() }?.let { "★$it" }).filterNotNull().joinToString(" · "),

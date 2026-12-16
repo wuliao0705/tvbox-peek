@@ -51,6 +51,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     var showSites by rememberSaveable { mutableStateOf(false) }
     var filtersVisible by rememberSaveable { mutableStateOf(true) }
     val context = LocalContext.current
+    val sectionStore = remember(context) { dev.yingzhou.app.convenience.SectionEditStore(context) }
     val themeStore = remember(context.applicationContext) { HomeThemeStore.get(context) }
     val stored by themeStore.state.collectAsState()
     val layout = previewLayout ?: stored
@@ -92,11 +93,18 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     if (!preview) LaunchedEffect(nearingEnd, hasMore, more, mode) {
         if (nearingEnd && hasMore && !more && mode == HomeViewModel.Mode.CATEGORY) vm.loadMore()
     }
+    if (!preview) LaunchedEffect(sections) {
+        if (sections.isNotEmpty()) sectionStore.noteSeen(
+            dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME_RAILS, sections.map { it.title })
+    }
     if (!preview) LaunchedEffect(activeType) {
         // Both category rows and the same hero remain mounted; keep new results reachable.
         if (activeType.isNotBlank() && grid.firstVisibleItemIndex > 0) grid.scrollToItem(0)
     }
-    val heroShown = layout.heroStyle != "none" && (banners.isNotEmpty() || home is LoadState.Loading)
+    val homeBlocks = remember { sectionStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME) }
+    val railLayout = remember { sectionStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME_RAILS) }
+    fun blockShown(key: String) = preview || key !in homeBlocks.hidden
+    val heroShown = blockShown("hero") && layout.heroStyle != "none" && (banners.isNotEmpty() || home is LoadState.Loading)
     val filtersShown = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty() && filtersVisible
     // Scroll on section changes, never on every slider tick. Each preview owns its own grid.
     if (preview && previewFocus != null) LaunchedEffect(previewFocus, heroShown, filtersShown) {
@@ -134,7 +142,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     }
                 }
             }
-        item(key = "primary-categories", span = { GridItemSpan(maxLineSpan) }) {
+        if (blockShown("categories")) item(key = "primary-categories", span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(d.n("tagGapDp").dp), contentPadding = PaddingValues(vertical = d.n("tagShadowDp").dp/2)) {
                 item { HomeCategoryPill("精选", mode == HomeViewModel.Mode.HOME, { if (!preview) vm.backToHome() }) }
                 items(data?.classes.orEmpty().distinctBy { it.typeId }, key = { it.typeId }) { category ->
@@ -150,7 +158,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     HomeThemeFilters(filters, chosen, { k, v -> if (!preview) vm.setFilter(k, v) }, { if (!preview) vm.clearFilters() }, layout.filterStyle)
                 }
             }
-        item(key = "site-and-scroll-tools", span = { GridItemSpan(maxLineSpan) }) {
+        if (blockShown("toolbar")) item(key = "site-and-scroll-tools", span = { GridItemSpan(maxLineSpan) }) {
             HomeSourceToolbar(source, group, content.size,
                 filterVisible = filtersVisible, hasFilters = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty(),
                 onToggleFilter = { filtersVisible = !filtersVisible }, onSite = { showSites = true },
@@ -159,9 +167,15 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 showSource = false)
         }
         // 板块横滑（仅首页模式）：按站点分类真实拉取，预览时用列表派生分组。
-        val rails = if (mode == HomeViewModel.Mode.HOME) {
+        val rawRails = if (mode == HomeViewModel.Mode.HOME) {
             sections.ifEmpty { if (preview) HomeRules.deriveSections(content) else emptyList() }
         } else emptyList()
+        val rails = if (preview || !blockShown("rails")) {
+            if (preview) rawRails else emptyList()
+        } else {
+            val byTitle = rawRails.associateBy { it.title }
+            railLayout.applyDynamic(rawRails.map { it.title }).mapNotNull { byTitle[it] }
+        }
         items(rails, key = { "rail:" + it.typeId + ":" + it.title },
             span = { GridItemSpan(maxLineSpan) }) { section ->
             HomeSectionRail(section, onOpenDetail,
@@ -169,7 +183,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     { filtersVisible = true; vm.openCategory(section.typeId, section.title) }
                 } else null)
         }
-        if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty())
+        if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty() && blockShown("featured"))
             item(key = "featured-header", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("为你精选", fontSize = 20.sp, fontWeight = FontWeight.Bold,

@@ -144,10 +144,15 @@ fun YingzhouTheme(
     }
     val type = remember(wallpaper, surfaceDark) { yingzhouTypography(wallpaper, surfaceDark) }
     val density = LocalDensity.current
+    // 主题制作的字体缩放全 App 生效：以协议默认 0.95 为基准归一，
+    // 内置主题（0.95）不改变用户字号，制作页调大调小立刻可见。
+    val themeFontScale = ((selected?.fontScale ?: 0.95f) / 0.95f).coerceIn(.85f, 1.2f)
     // Preserve Android accessibility scaling; this is a bounded user multiplier, not a replacement.
-    val scaledDensity = remember(density, appearance.fontScale) {
-        Density(density.density, density.fontScale * appearance.fontScale)
+    val scaledDensity = remember(density, appearance.fontScale, themeFontScale) {
+        Density(density.density, density.fontScale * appearance.fontScale * themeFontScale)
     }
+    // 主题圆角全 App 生效（卡片/按钮/弹窗形状跟随），无主题时与旧版接近。
+    val radius = (selected?.home?.radiusDp ?: 14).coerceIn(8, 20)
     CompositionLocalProvider(LocalDensity provides scaledDensity,
         LocalThemeDark provides surfaceDark,
         // 液态玻璃关时底栏退回实色极简样式。
@@ -156,9 +161,11 @@ fun YingzhouTheme(
         LocalPanelAlpha provides panelAlpha(surfaceDark, appearance.wallpaperOpacity, appearance.wallpaperScrim),
         LocalWallpaperActive provides wallpaper) {
         MaterialTheme(colorScheme = colors, typography = type,
-            shapes = Shapes(extraSmall = RoundedCornerShape(6.dp),
-                small = RoundedCornerShape(6.dp), medium = RoundedCornerShape(9.dp),
-                large = RoundedCornerShape(12.dp), extraLarge = RoundedCornerShape(16.dp)), content = content)
+            shapes = Shapes(extraSmall = RoundedCornerShape((radius / 2).dp),
+                small = RoundedCornerShape((radius / 2).dp),
+                medium = RoundedCornerShape((radius * 2 / 3).dp),
+                large = RoundedCornerShape((radius * 6 / 7).dp),
+                extraLarge = RoundedCornerShape(radius.dp)), content = content)
     }
 }
 

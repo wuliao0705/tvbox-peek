@@ -29,6 +29,30 @@ class TextPaginationTest {
         assertEquals(12, visible[1].start) // source UTF-16 offset survives skipped blanks.
     }
 
+    @Test fun renderedCorrectionAccountsBlankCollapseAndParagraphSpacers() {
+        // Blank-line chapter: layout measured blank segments as full lines (36px) but
+        // the renderer paints only spacers (10px) there, so rendered < measured and the
+        // budget must grow (negative correction) or the lower half of the page is blank.
+        val blankHeavy = "第一段\n\n第二段\n\n第三段"
+        assertEquals(TextPagination.SegmentStats(5, 2), TextPagination.segmentStats(blankHeavy))
+        assertEquals(4 * 10 - 2 * 36, TextPagination.renderedCorrectionPx(blankHeavy, 36f, 10))
+        // Single-newline short paragraphs: spacers dominate, budget must shrink.
+        val spacerHeavy = "甲\n乙\n丙\n丁"
+        assertEquals(TextPagination.SegmentStats(4, 0), TextPagination.segmentStats(spacerHeavy))
+        assertEquals(3 * 10, TextPagination.renderedCorrectionPx(spacerHeavy, 36f, 10))
+        // No paragraph spacing: rendering is the measured layout verbatim.
+        assertEquals(0, TextPagination.renderedCorrectionPx(blankHeavy, 36f, 0))
+        assertEquals(TextPagination.SegmentStats(0, 0), TextPagination.segmentStats(""))
+    }
+
+    @Test fun pageBudgetReservesFolioOnlyWhileShownAndHeadingOnlyWhenPassed() {
+        assertEquals(2000 - 102, TextPagination.pageTextBudgetPx(2000, 102, true, 0, 0))
+        assertEquals(2000, TextPagination.pageTextBudgetPx(2000, 102, false, 0, 0))
+        assertEquals(2000 - 102 - 500, TextPagination.pageTextBudgetPx(2000, 102, true, 500, 0))
+        // Negative correction (blank-heavy page) enlarges the measured budget to fill.
+        assertEquals(2000 - 102 + 32, TextPagination.pageTextBudgetPx(2000, 102, true, 0, -32))
+    }
+
     @Test fun splittingNeverDropsSurrogatePairAndLegacyResumeUsesSourceOffsets() {
         val source = "甲\uD83D\uDE03乙"
         val page = TextPagination.page(source, 1, 2)

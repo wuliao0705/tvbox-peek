@@ -83,9 +83,8 @@ class SubscriptionRepository(private val context: Context, private val settings:
         persistAsync()
     }
     private fun preferred(c: SubscriptionConfig, last: String?): SubscriptionSite? =
-        c.sites.firstOrNull { it.id == last && it.runtimeSupported }
-            ?: c.sites.firstOrNull { it.runtimeSupported && it.kind !in setOf(AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT) }
-            ?: c.sites.firstOrNull { it.runtimeSupported }
+        c.sites.firstOrNull { it.id == last && it.runtimeSupported && !it.needsPanConfig }
+            ?: c.sites.filter { it.runtimeSupported }.minByOrNull { it.defaultRank }
     private fun publish(s: SubscriptionState) {
         s.configs.forEach { c ->
             // Values must not retain the weak keys; cloned child objects preserve the full snapshot.

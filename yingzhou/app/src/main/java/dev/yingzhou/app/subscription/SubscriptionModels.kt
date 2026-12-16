@@ -33,6 +33,25 @@ data class SubscriptionSite(
     }
     val extend: String get() = when (val value = ext) { null -> ""; is String -> value; else -> value.toString() }
     val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN)
+    /** 配置/网盘 Guard 类站：没配网盘登录基本用不了，默认选站与排序靠后并标注。 */
+    val needsPanConfig: Boolean get() = kind == AdapterKind.CATVOD &&
+        Regex("Guard|Config|MyDrive|PanConfig|Market|Local$", RegexOption.IGNORE_CASE).containsMatchIn(api.removePrefix("csp_"))
+    val searchableFlag: Boolean get() = raw.optInt("searchable", 1) != 0
+    /** 默认选站优先级：CMS 直连最稳，其次 py/csp 普通站，配置/网盘站最后。 */
+    val defaultRank: Int get() = when {
+        !runtimeSupported -> 99
+        kind in setOf(AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT) -> 90
+        needsPanConfig -> 80
+        kind in setOf(AdapterKind.CMS_JSON, AdapterKind.CMS_XML, AdapterKind.T4) -> 0
+        kind == AdapterKind.REMOTE_PYTHON -> 10
+        searchableFlag -> 20
+        else -> 30
+    }
+    val usabilityNote: String get() = when {
+        needsPanConfig -> "需先在网盘配置里登录/填凭据，未配置时基本用不了"
+        kind == AdapterKind.JAVASCRIPT -> unsupportedReason
+        else -> ""
+    }
     /** Specific unsupported reason for UI; empty when runnable. */
     val unsupportedReason: String get() = when {
         runtimeSupported -> ""

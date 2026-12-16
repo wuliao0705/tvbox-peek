@@ -59,4 +59,19 @@ class AdapterDiagnosticsTest {
         assertTrue(config.importSummary.contains("隔离原因"))
         assertTrue(config.invalidReasons.none { it.contains("ftp://") })
     }
+
+    @Test fun defaultRankPrefersCmsOverPanGuard() {
+        val config = SubscriptionParser.parse("https://example.com/cfg.json", """
+            {"spider":"https://example.com/s.jar;md5;abc","sites":[
+              {"key":"cfg","name":"配置中心","type":3,"api":"csp_Config"},
+              {"key":"pan","name":"我的云盘","type":3,"api":"csp_MyDriveGuard"},
+              {"key":"cms","name":"直连","type":1,"api":"https://example.com/api.php"},
+              {"key":"jar","name":"普通JAR","type":3,"api":"csp_NanGua","searchable":1}
+            ]}
+        """.trimIndent())
+        val best = config.sites.filter { it.runtimeSupported }.minByOrNull { it.defaultRank }
+        assertEquals("cms", best?.key)
+        assertTrue(config.sites.first { it.key == "pan" }.needsPanConfig)
+        assertTrue(config.sites.first { it.key == "pan" }.usabilityNote.contains("网盘"))
+    }
 }

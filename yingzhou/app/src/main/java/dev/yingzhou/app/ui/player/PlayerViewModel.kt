@@ -64,6 +64,11 @@ class PlayerViewModel : ViewModel() {
     private var searchGeneration = 0L
     private var searchQueue: List<SearchSource> = emptyList()
     private var searchQuick = false
+    // 同词同范围重复搜直接命中上次完整结果（重试按钮走 force 绕过）。
+    private val searchCache = object : LinkedHashMap<String, List<SourceSearchGroup>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SourceSearchGroup>>?) = size > 16
+    }
+    private var searchCacheKey = ""
 
     private fun bindPane(item: PlaybackItem) {
         recommendationAnchor = item
@@ -140,13 +145,23 @@ class PlayerViewModel : ViewModel() {
             groups = _search.value.groups.map { if (it.loading) it.copy(loading = false, error = "已取消，可重试") else it })
     }
 
-    fun searchSources(keyword: String, scope: PlayerSearchScope, selected: Set<String> = emptySet(), quick: Boolean = false) {
+    fun searchSources(keyword: String, scope: PlayerSearchScope, selected: Set<String> = emptySet(),
+                      quick: Boolean = false, force: Boolean = false) {
         cancelSearch()
         val current = recommendationAnchor?.let(RecommendationSnapshot::from) ?: return
         val text = keyword.trim().take(200)
         if (text.isBlank()) { _search.value = _search.value.copy(error = "请输入搜索关键词"); return }
         searchQueue = SourceSearchCatalog.select(_search.value.sources, current, scope, selected, quick)
         searchQuick = quick
+        searchCacheKey = listOf(text.lowercase(), scope.name, quick.toString(),
+            selected.sorted().joinToString(","), searchQueue.joinToString(",") { it.id }.hashCode().toString())
+            .joinToString("|")
+        if (!force) searchCache[searchCacheKey]?.let { cached ->
+            searchQueue = emptyList()
+            _search.value = PlayerSearchState(sources = _search.value.sources, groups = cached,
+                keyword = text, scope = scope, searched = cached.size, total = cached.size)
+            return
+        }
         _search.value = PlayerSearchState(sources = _search.value.sources, keyword = text, scope = scope,
             total = searchQueue.size, hasMoreSources = searchQueue.isNotEmpty(),
             error = if (searchQueue.isEmpty()) "此范围没有支持且允许搜索的源，请选择来源或刷新目录" else null)
@@ -195,8 +210,17 @@ class PlayerViewModel : ViewModel() {
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (request == searchGeneration) _search.value = _search.value.copy(error = "本批搜索失败，请重试") }
             finally {
-                if (request == searchGeneration) _search.value = _search.value.copy(loading = false,
-                    groups = _search.value.groups.map { if (it.loading) it.copy(loading = false, error = "搜索未完成，可重试") else it })
+                if (request == searchGeneration) {
+                    _search.value = _search.value.copy(loading = false,
+                        groups = _search.value.groups.map { if (it.loading) it.copy(loading = false, error = "搜索未完成，可重试") else it })
+                    // 自动连批：一次搜索流式搜完所有来源，不再让用户逐批点“搜索下一批”（旧版卡顿感主因）。
+                    // 结果逐组增量上屏，随时可取消；队列空了才写缓存。
+                    if (searchQueue.isNotEmpty() && !_search.value.cancelled) searchMore()
+                    else if (!_search.value.cancelled && searchCacheKey.isNotEmpty() &&
+                        _search.value.groups.isNotEmpty() && _search.value.groups.none { it.loading }) {
+                        searchCache[searchCacheKey] = _search.value.groups
+                    }
+                }
             }
         }
     }

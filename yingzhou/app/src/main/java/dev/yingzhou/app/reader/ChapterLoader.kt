@@ -30,7 +30,11 @@ class ChapterLoader(
     suspend fun load(item: PlaybackItem, forceRefresh: Boolean = false): ResolvedDocument {
         val key = key(item)
         if (!forceRefresh) {
-            val cached = memory.get(key) ?: disk.read(item)?.also { memory.put(key, it) }
+            var cached = memory.get(key) ?: disk.read(item)?.also { memory.put(key, it) }
+            if (cached != null && !ReaderChapterCache.isUsable(cached)) {
+                // Blank/invisible poison entry: never serve a white page.
+                memory.remove(key); cached = null
+            }
             if (cached != null) {
                 if (cached is ResolvedDocument.Text && cached.incomplete) {
                     // 不完整缓存先秒开，后台补全替换，不阻塞阅读。
@@ -62,7 +66,10 @@ class ChapterLoader(
             try {
                 // 重试时重新解析章节 token（签名 URL 可能已过期），不只重抓旧地址。
                 val resolved = if (refresh || attempt > 0) repo.refresh(item) else item
-                return repo.load(resolved)
+                val document = repo.load(resolved)
+                if (!ReaderChapterCache.isUsable(document)) throw ReaderException(
+                    "本章没有可读正文：上游已返回但提取结果为空；可能是付费/登录章节、正文已下架或正文规则不匹配，请刷新目录后重试或换源")
+                return document
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

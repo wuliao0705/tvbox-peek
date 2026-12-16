@@ -10,7 +10,8 @@ import java.util.Locale
 internal fun Vod.withListing(listing: Vod): Vod {
     if (vodId.isNotBlank() && listing.vodId != vodId) return this
     return copy(vodId = vodId.ifBlank { listing.vodId }, vodName = vodName.ifBlank { listing.vodName },
-        vodPic = vodPic.ifBlank { listing.vodPic }, typeName = typeName.ifBlank { listing.typeName },
+        vodPic = vodPic.ifBlank { listing.vodPic },
+        vodPicHeaders = if (vodPic.isBlank()) listing.vodPicHeaders else vodPicHeaders.ifBlank { listing.vodPicHeaders }, typeName = typeName.ifBlank { listing.typeName },
         vodRemarks = vodRemarks.ifBlank { listing.vodRemarks }, vodContent = vodContent.ifBlank { listing.vodContent },
         author = author.ifBlank { listing.author }, latest = latest.ifBlank { listing.latest },
         wordCount = wordCount.ifBlank { listing.wordCount })

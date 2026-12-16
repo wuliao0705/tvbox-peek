@@ -139,7 +139,13 @@ internal fun ReaderRichPages(
         }
     }
     Column(modifier.fillMaxSize()) {
-        key(session) { AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { viewContext ->
+        // The WebView's own laid-out size is the pagination viewport. If insets settle,
+        // the folio row toggles or the device rotates after the first configure, the
+        // columns must reflow at the new height instead of staying frozen at the
+        // initial (possibly half-height) one with the lower half blank.
+        key(session) { AndroidView(modifier = Modifier.weight(1f).fillMaxWidth()
+            .androidx.compose.ui.layout.onSizeChanged { session.viewportResized(it.width, it.height) },
+            factory = { viewContext ->
             WebView(viewContext).apply {
                 session.web = this
                 setBackgroundColor(AndroidColor.TRANSPARENT)
@@ -257,6 +263,17 @@ private class RichReaderSession(val item: PlaybackItem, val document: ReaderRich
         js("YZReader.configure($style,$anchor)")
     }
     fun move(delta: Int) { js("YZReader.move(${delta.coerceIn(-1, 1)})") }
+    private var lastViewportWidth = 0
+    private var lastViewportHeight = 0
+    fun viewportResized(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val first = lastViewportWidth == 0
+        if (width == lastViewportWidth && height == lastViewportHeight) return
+        lastViewportWidth = width; lastViewportHeight = height
+        // First layout is picked up by the initial configure; later changes reflow
+        // (debounced in JS, anchor preserved) at the settled viewport height.
+        if (ready && !first) js("YZReader.reflow()")
+    }
     fun seek(fraction: Float) {
         if (lastSeek == fraction) return
         lastSeek = fraction; pendingSeek = fraction; applyPendingSeek()
@@ -358,11 +375,12 @@ function report(preserve){if(!ready||reflowing)return;updateExtent();if(paged)pa
 function schedule(){if(restoring||reflowing)return;if(!frame)frame=requestAnimationFrame(function(){frame=0;if(!restoring&&!reflowing)report(false);});}
 function jump(offset){releaseRestore();restoring=true;anchor=Math.max(0,Math.min(length,Math.round(offset)));if(reflowing)return;updateExtent();var at=abspos(anchor);if(paged){page=anchor>=length?pages-1:Math.max(0,Math.min(pages-1,Math.floor(at/Math.max(1,viewport.clientWidth))));viewport.scrollLeft=page*viewport.clientWidth;viewport.scrollTop=0;}else{viewport.scrollLeft=0;viewport.scrollTop=anchor>=length?viewport.scrollHeight:Math.max(0,at-18);}report(true);}
 function reflow(){if(!ready)return;if(reflowing){reflowPending=true;return;}reflowPending=false;reflowing=true;var w=viewport.clientWidth,h=viewport.clientHeight,m=Math.max(6,(w<340?14:w<600?22:Math.max(32,(w-670)/2))+(window.__yzMargin||0));viewport.classList.toggle('paged',paged);book.style.width=(w-m*2)+'px';book.style.margin='18px '+m+'px';book.style.height=paged?Math.max(1,h-36)+'px':'auto';book.style.columnWidth=paged?(w-m*2)+'px':'auto';book.style.columnGap=paged?(m*2)+'px':'normal';book.style.columnFill='auto';requestAnimationFrame(function(){reflowing=false;if(reflowPending){reflow();return;}jump(anchor);if(pendingMove){var delta=pendingMove;pendingMove=0;move(delta);}});}
+var reflowTimer=0;function scheduleReflow(){if(reflowTimer)clearTimeout(reflowTimer);reflowTimer=setTimeout(function(){reflowTimer=0;reflow();},120);}
 function pause(){velocity=0;if(autoframe)cancelAnimationFrame(autoframe);autoframe=0;lastTime=0;}
 function move(delta){pause();if(reflowing){pendingMove=Math.max(-3,Math.min(3,pendingMove+delta));return;}releaseRestore();if(paged){var target=page+delta;if(target<0||target>=pages){call('edge',[delta]);return;}page=target;viewport.scrollLeft=page*viewport.clientWidth;report(false);}else{var before=viewport.scrollTop;viewport.scrollTop+=delta*Math.max(40,viewport.clientHeight-40);if(Math.abs(before-viewport.scrollTop)<1)call('edge',[delta]);else report(false);}}
 function auto(enabled,speed){pause();if(!enabled||paged)return;releaseRestore();velocity=Math.max(12,Math.min(72,speed));function tick(t){if(!velocity)return;if(reflowing){lastTime=t;autoframe=requestAnimationFrame(tick);return;}if(lastTime)viewport.scrollTop+=velocity*Math.min(80,t-lastTime)/1000;lastTime=t;if(viewport.scrollTop+viewport.clientHeight>=viewport.scrollHeight-2){pause();report(false);call('stop');return;}autoframe=requestAnimationFrame(tick);}autoframe=requestAnimationFrame(tick);}
-window.YZReader={configure:function(s,initial){pause();if(!ready){index();anchor=initial;ready=true;}paged=!!s.paged;document.documentElement.style.setProperty('--size',s.size+'px');document.documentElement.style.setProperty('--spacing',s.spacing);document.documentElement.style.setProperty('--family',s.serif?'serif':'sans-serif');document.documentElement.style.setProperty('--ink',s.ink);document.documentElement.style.setProperty('--accent',s.accent);document.documentElement.style.setProperty('--para',(s.para==null?.5:s.para)+'em');document.documentElement.style.setProperty('--letter',(s.letter||0)+'em');document.documentElement.style.setProperty('--weight',s.weight||400);document.documentElement.style.setProperty('--indent',(s.indent==null?2:s.indent)+'em');window.__yzMargin=s.margin||0;reflow();},move:move,seek:function(f){pause();jump(Math.round(Math.max(0,Math.min(1,f))*length));},pause:pause,auto:auto,image:function(id,data){var imgs=book.querySelectorAll('img[data-yz-image]');for(var i=0;i<imgs.length;i++)if(imgs[i].getAttribute('data-yz-image')===id){if(data){imgs[i].onload=reflow;imgs[i].src=data;}else{imgs[i].alt=imgs[i].alt||'图片加载失败';imgs[i].removeAttribute('data-yz-image');}}}};
-viewport.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',reflow);
+window.YZReader={reflow:scheduleReflow,configure:function(s,initial){pause();if(!ready){index();anchor=initial;ready=true;}paged=!!s.paged;document.documentElement.style.setProperty('--size',s.size+'px');document.documentElement.style.setProperty('--spacing',s.spacing);document.documentElement.style.setProperty('--family',s.serif?'serif':'sans-serif');document.documentElement.style.setProperty('--ink',s.ink);document.documentElement.style.setProperty('--accent',s.accent);document.documentElement.style.setProperty('--para',(s.para==null?.5:s.para)+'em');document.documentElement.style.setProperty('--letter',(s.letter||0)+'em');document.documentElement.style.setProperty('--weight',s.weight||400);document.documentElement.style.setProperty('--indent',(s.indent==null?2:s.indent)+'em');window.__yzMargin=s.margin||0;reflow();},move:move,seek:function(f){pause();jump(Math.round(Math.max(0,Math.min(1,f))*length));},pause:pause,auto:auto,image:function(id,data){var imgs=book.querySelectorAll('img[data-yz-image]');for(var i=0;i<imgs.length;i++)if(imgs[i].getAttribute('data-yz-image')===id){if(data){imgs[i].onload=reflow;imgs[i].src=data;}else{imgs[i].alt=imgs[i].alt||'图片加载失败';imgs[i].removeAttribute('data-yz-image');}}}};
+viewport.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',scheduleReflow);
 viewport.addEventListener('pointerdown',function(e){releaseRestore();down={x:e.clientX,y:e.clientY,id:e.pointerId,moved:false};if(velocity){pause();call('stop');}},{passive:true});
 viewport.addEventListener('pointermove',function(e){if(down&&(Math.abs(e.clientX-down.x)>8||Math.abs(e.clientY-down.y)>8))down.moved=true;},{passive:true});
 viewport.addEventListener('click',function(e){e.preventDefault();var moved=down&&down.moved;down=null;if(moved||String(window.getSelection()||'').length)return;var target=e.target.closest('[data-yz-action]');if(target&&book.contains(target)){call('action',[target.getAttribute('data-yz-action')]);return;}var col=Math.max(0,Math.min(2,Math.floor(e.clientX/Math.max(1,viewport.clientWidth)*3))),row=Math.max(0,Math.min(2,Math.floor(e.clientY/Math.max(1,viewport.clientHeight)*3)));call('tap',[row*3+col]);});

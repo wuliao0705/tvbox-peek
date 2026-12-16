@@ -143,6 +143,7 @@ class CmsRepository(private val settings: SettingsStore) {
                     vodLang = o.optString("vod_lang"),
                     vodDuration = o.optString("vod_duration"),
                     vodClass = o.optString("vod_class"),
+                    vodPicHeaders = o.optString("vod_pic_headers"),
                 )
             )
         }

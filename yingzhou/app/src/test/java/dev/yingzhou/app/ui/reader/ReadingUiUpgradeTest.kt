@@ -10,28 +10,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadingUiUpgradeTest {
-    @Test fun railGroupsFacetsIntoArchiveBuckets() {
+    @Test fun symbolOnlyHeadingsAndCategoriesAreFiltered() {
         val widgets = listOf(
-            DiscoverItem("control:0", "频道", width = 1f),
-            DiscoverItem("cat:0", "男生", "u1"),
-            DiscoverItem("cat:1", "女生", "u2"),
-            DiscoverItem("control:3", "浏览分类", width = 1f),
-            DiscoverItem("cat:2", "玄幻", "u3"),
-            DiscoverItem("control:5", "标签", width = 1f),
-            DiscoverItem("cat:3", "校花", "u4"),
-            DiscoverItem("cat:4", "系统", "u5"),
+            DiscoverItem("control:0", "首页", width = 1f),
+            DiscoverItem("cat:0", "最近更新", "u1"),
+            DiscoverItem("control:2", "——", width = 1f),
+            DiscoverItem("cat:1", "电影", "u2"),
+            DiscoverItem("control:4", "——", width = 1f),
+            DiscoverItem("cat:2", "——", "u3"),
+            DiscoverItem("cat:3", "连续剧", "u4"),
         )
         val filters = discoveryFilters(widgets, emptyList())
-        val sections = discoveryRailSections(filters)
-        assertEquals(listOf("频道", "浏览", "标签"), sections.map { it.title })
-        assertEquals(5, discoveryTagTotal(filters))
-    }
-
-    @Test fun railFallsBackToBrowseForUnknownFacets() {
-        val filters = discoveryFilters(
-            listOf(DiscoverItem("cat:0", "玄幻", "u1")), emptyList())
-        assertEquals(listOf("浏览"), discoveryRailSections(filters).map { it.title })
-        assertTrue(discoveryRailSections(DiscoveryFilters(emptyList(), emptyList())).isEmpty())
+        assertEquals(listOf("首页"), filters.facets.map { it.title })
+        assertEquals(listOf("最近更新", "电影", "连续剧"),
+            filters.facets.single().entries.map { it.label })
+        val fromClasses = discoveryFilters(emptyList(), listOf(
+            VodClass("1", "电影", section = "——"),
+            VodClass("2", "——", section = "——"),
+            VodClass("3", "", section = "榜单"),
+            VodClass("4", "连续剧", section = "···"),
+        ))
+        assertEquals(listOf("分类"), fromClasses.facets.map { it.title })
+        assertEquals(listOf("电影", "连续剧"),
+            fromClasses.facets.single().entries.map { it.label })
     }
 
     @Test fun discoverParseSalvagesWrapperAndStringRowsKeepingOrdinals() {

@@ -264,5 +264,5 @@ public final class RuleEvaluator {
         catch(Exception ignored){return Collections.emptyList();}
         return out;
     }
-    public static String text(Object v) {if(v==null||v==JSONObject.NULL)return "";if(v instanceof Element)return ((Element)v).outerHtml();return String.valueOf(v);}
+    public static String text(Object v) {if(v==null||v==JSONObject.NULL)return "";if(v instanceof Element)return ((Element)v).outerHtml();if(v instanceof Number){double d=((Number)v).doubleValue();if(Double.isFinite(d)&&d==Math.rint(d)&&Math.abs(d)<1e15)return String.valueOf((long)d);}return String.valueOf(v);}
 }

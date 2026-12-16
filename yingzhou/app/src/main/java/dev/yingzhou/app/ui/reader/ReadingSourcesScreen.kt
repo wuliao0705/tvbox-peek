@@ -161,11 +161,26 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     }
     fun openEditor(row: SearchSource) = task { editing = row to LegadoStore.read(row.id) }
     fun testSource(row: SearchSource) = task {
+        // No searchUrl: validate discovery instead of failing a search test.
+        if (!row.searchable) {
+            val home = TvBoxJson.home(withTimeout(65_000) { BookRules.explore(row.id) })
+            message = "「${row.name}」发现测试完成：${home.classes.size} 个分类、${home.list.size} 本书目" +
+                if (home.classes.isEmpty() && home.list.isEmpty())
+                    "，请检查发现地址与列表规则（或先登录）" else ""
+            return@task
+        }
         val data = withTimeout(65_000) { BookRules.call(row.id, "search", keyword = "斗破苍穹") }
         val books = TvBoxJson.list(data)
         message = if (books.isEmpty())
             "「${row.name}」搜索测试完成：未返回书籍，请检查规则或登录状态"
         else "「${row.name}」搜索测试成功：返回 ${books.size} 本，第一本「${books.first().vodName}」"
+    }
+    fun toggleExplore(row: SearchSource, turnOn: Boolean) = task {
+        val obj = org.json.JSONObject(LegadoStore.read(row.id))
+        obj.put("enabledExplore", turnOn)
+        LegadoStore.replace(row, obj.toString())
+        vm.refreshSources()
+        message = "「${row.name}」发现已${if (turnOn) "启用" else "关闭"}"
     }
 
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
@@ -318,11 +333,13 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                         }
                     },
                     menu = { dismiss ->
-                        SourceRowMenu(row, enabled, hasLogin(row), dismiss,
+                        SourceRowMenu(row, enabled, hasLogin(row),
+                            records[row.id]?.exploreEnabled ?: true, dismiss,
                             open = { onDiscover(row) },
                             edit = { if (row.snapshot.kind == "LEGADO") openEditor(row)
                                 else renaming = row },
                             test = { testSource(row) },
+                            toggleExplore = { turnOn -> toggleExplore(row, turnOn) },
                             login = { loginFor = row },
                             copy = { task {
                                 val created = LegadoStore.addCopy(row)
@@ -397,7 +414,9 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
 
 @Composable
 private fun SourceRowMenu(row: SearchSource, enabled: Boolean, hasLogin: Boolean,
+    exploreEnabled: Boolean,
     dismiss: () -> Unit, open: () -> Unit, edit: () -> Unit, test: () -> Unit,
+    toggleExplore: (Boolean) -> Unit,
     login: () -> Unit, copy: () -> Unit, export: () -> Unit, share: () -> Unit,
     delete: () -> Unit, interfaces: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -414,10 +433,14 @@ private fun SourceRowMenu(row: SearchSource, enabled: Boolean, hasLogin: Boolean
                 onClick = { dismiss(); edit() })
         }
         if (legado) {
-            DropdownMenuItem(text = { Text("校验 / 测试搜索") },
+            DropdownMenuItem(text = { Text(if (row.searchable) "校验 / 测试搜索" else "校验 / 测试发现") },
                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
                 onClick = { dismiss(); test() })
-            DropdownMenuItem(text = { Text(if (hasLogin) "登录 / 账号设置" else "登录（未声明入口）") },
+            DropdownMenuItem(text = { Text(if (exploreEnabled) "关闭发现" else "启用发现") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph(if (exploreEnabled) "eye-off" else "eye"), null) },
+                onClick = { dismiss(); toggleExplore(!exploreEnabled) })
+            // No loginUrl/loginUi/loginCheckJs: no login entry at all.
+            if (hasLogin) DropdownMenuItem(text = { Text("登录 / 账号设置") },
                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("user"), null) },
                 onClick = { dismiss(); login() })
             DropdownMenuItem(text = { Text("复制书源") },
@@ -563,6 +586,7 @@ private fun SourcePaperRow(
                     append(record?.group?.ifBlank { "未分组" } ?: row.groupName)
                     record?.host?.takeIf { it.isNotBlank() }?.let { append(" · "); append(it) }
                     if (record?.hasLogin == true) append(" · 需登录")
+                    if (record?.exploreEnabled == false) append(" · 发现已关")
                     if (!enabled) append(" · 已停用")
                 }, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

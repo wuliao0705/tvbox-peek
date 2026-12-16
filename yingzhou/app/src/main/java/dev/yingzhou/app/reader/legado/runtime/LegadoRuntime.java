@@ -75,6 +75,8 @@ public final class LegadoRuntime {
     // Compiled jsLib cache: large source libraries (400KB+) recompile on every call otherwise.
     private static final Map<String,Script> LIBRARY_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String,Object> MEMORY_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
+    // Detail-page covers for listings that carry none (process lifetime).
+    private static final Map<String,String[]> COVER_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
     private Script compiledLibrary(String lib) throws Exception {
         String key=lib.length()+":"+digest(lib,"SHA-256");
         Script cached=LIBRARY_CACHE.get(key);if(cached!=null)return cached;
@@ -107,7 +109,7 @@ public final class LegadoRuntime {
         } catch (Exception e) {
             if (stage!=null) throw new Failure(stage, e instanceof RhinoException ? scriptFailureCode((RhinoException)e) :
                     e instanceof JSONException ? "format" : e instanceof UiRequired ? "interaction" : "rule", e);
-            if (e instanceof RhinoException) throw new IllegalArgumentException("书源 JavaScript 执行失败");
+            if (e instanceof RhinoException) throw new IllegalArgumentException(Session.scriptError((RhinoException)e));
             throw e;
         } finally { Context.exit(); }
     }
@@ -501,7 +503,7 @@ public final class LegadoRuntime {
             String url=RuntimeHttp.join(currentUrl,spec);String urlJs=options.optString("js");if(!urlJs.trim().isEmpty()){javaUrlOverride=url;try{url=RuntimeHttp.join(currentUrl,RuleEvaluator.text(eval(urlJs,url)));}finally{javaUrlOverride=null;}}if(stopUrls.contains(url))throw new IllegalArgumentException("已到下一章节边界");String charset=options.optString("charset","UTF-8");if(method.isEmpty())method=options.optString("method","GET").toUpperCase(Locale.ROOT);if(!Arrays.asList("GET","POST","PUT","DELETE","HEAD").contains(method))throw new IllegalArgumentException("HTTP 方法不支持");if(body.isEmpty())body=options.optString("body","");
             Map<String,String> headers=new LinkedHashMap<>();String h=definition.optString("header").trim();if(h.startsWith("@js:")||h.startsWith("<js>"))h=RuleEvaluator.text(eval(h,current));headers.putAll(RuntimeHttp.headers(headerObject(h)));
             try{headers.putAll(state.headersFor(sourceId,url));}catch(Exception ignored){}
-            headers.putAll(scriptHeaders);headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie="";try{cookie=state.cookie(sourceId,url);}catch(Exception ignored){}if(!cookie.isEmpty())headers.put("Cookie",cookie);
+            headers.putAll(scriptHeaders);headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(RuntimeHttp.headers(extra));String cookie="";try{cookie=state.cookie(sourceId,url);}catch(Exception ignored){}if(!cookie.isEmpty()&&!hasHeader(headers,"Cookie"))headers.put("Cookie",cookie);
             if(headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("User-Agent")))headers.put("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
             if(!body.isEmpty()&&headers.keySet().stream().noneMatch(k->k.equalsIgnoreCase("Content-Type")))headers.put("Content-Type","application/x-www-form-urlencoded");
             check();long beforeTransport=System.nanoTime();int remain=clock.remainingMillis(beforeTransport);if(remain<=0)throw new Limit();RuntimeHttp.Response response;
@@ -595,16 +597,23 @@ public final class LegadoRuntime {
             saveMenu(items);
             JSONObject filters=new JSONObject();
             String section="";
+            int linked=0;
             for (JSONObject item:controls) {
                 String title=item.optString("title",item.optString("name"));
                 if (!linkedItem(item)) {
-                    if (!title.isEmpty() && item.optString("action").isEmpty() &&
-                            !Arrays.asList("select","toggle","text","password","button").contains(item.optString("type"))) section=title;
+                    // "——" separators are layout, not a section name: keep the
+                    // last meaningful section instead of grouping under symbols.
+                    if (!CoverUrls.symbolOnly(title) && item.optString("action").isEmpty() &&
+                            !Arrays.asList("select","toggle","text","password","button").contains(item.optString("type"))) section=title.trim();
                     continue;
                 }
-                String tid="cat:"+classes.length();
-                classes.put(new JSONObject().put("type_id",tid).put("type_name",title)
-                        .put("section",item.optString("section",section)).put("channel","").put("block","分类"));
+                // cat:N is the ordinal among ALL linked items (listing resolves
+                // it that way), so symbol-only categories still consume one.
+                String tid="cat:"+(linked++);
+                if (CoverUrls.symbolOnly(title)) continue;
+                String own=item.optString("section",section);
+                classes.put(new JSONObject().put("type_id",tid).put("type_name",title.trim())
+                        .put("section",CoverUrls.symbolOnly(own)?section:own).put("channel","").put("block","分类"));
                 JSONArray f=item.optJSONArray("filters");
                 if(f!=null) {
                     JSONArray choices=new JSONArray();
@@ -683,6 +692,7 @@ public final class LegadoRuntime {
                     if(!media.isEmpty())writeState(mediaKey(url),media);
                     books.put(book);}}}
             if(books.length()==0&&badLinks>0)throw new Failure("list","book_url");
+            enrichCovers(books);
             boolean hasNextRule=!rule.optString("nextPageUrl").trim().isEmpty();
             boolean more=books.length()>0&&page<10000&&(paged||hasNextRule);
             if(hasNextRule)more=more&&!rules.string(listingInput,rule.optString("nextPageUrl")).trim().isEmpty();
@@ -697,13 +707,140 @@ public final class LegadoRuntime {
         String declaredMedia(Object row,JSONObject rule){String value=rules.string(row,rule.optString("contentType"));if(value.isEmpty()&&row instanceof JSONObject)value=((JSONObject)row).optString("contentType");return Arrays.asList("novel","pics","audio","video","file").contains(value)?value:"";}
         String field(Object row,JSONObject rule,String name){try{String value=rules.string(row,rule.optString(name));return Jsoup.parse(value).text().trim();}catch(RuntimeException e){return "";}}
         String rawField(Object row,JSONObject rule,String name){try{return rules.string(row,rule.optString(name));}catch(RuntimeException e){return "";}}
+        static boolean hasHeader(Map<String,String> headers,String name){for(String k:headers.keySet())if(k.equalsIgnoreCase(name)&&!String.valueOf(headers.get(k)).trim().isEmpty())return true;return false;}
+        // Archive rich intro carries actions as "label@onclick:script" inside
+        // <button>; the plain-text intro must keep the label/emoji and hide the
+        // raw script (the action itself stays in actions/detailHtml).
+        static String introText(String html){
+            if(html==null||html.isEmpty())return "";
+            org.jsoup.nodes.Document doc=Jsoup.parse(html);
+            for(org.jsoup.nodes.TextNode node:doc.select("button,a,span").textNodes()){
+                String text=node.getWholeText();int at=text.indexOf("@onclick:");
+                if(at>=0)node.text(text.substring(0,at));
+            }
+            return doc.text().replaceAll("@onclick:\\S+","").trim();
+        }
+        // Source scripts throw user-facing diagnoses (未取得正文/正文为空/上游错误码);
+        // surface a sanitized short form instead of a generic failure so a blank
+        // chapter explains itself. URLs/tokens are stripped.
+        static String scriptError(RhinoException e){
+            String raw=e.getMessage()==null?"":e.getMessage();
+            String msg=raw.replaceAll("https?://\\S+","").replaceAll("[A-Za-z0-9_\\-]{40,}","")
+                .replaceAll("\\s+"," ").trim();
+            if(msg.length()>120)msg=msg.substring(0,120);
+            return msg.isEmpty()?"书源 JavaScript 执行失败":"书源提示："+msg;
+        }
         JSONArray htmlActions(String html)throws Exception {JSONArray actions=new JSONArray();for(Element marker:Jsoup.parse(html).select("button,a,span")){String label=marker.ownText();int at=label.indexOf("@onclick:");if(at>=0){String script=label.substring(at+9).trim(),title=label.substring(0,at).trim();if(!script.isEmpty())actions.put(new JSONObject().put("title",title).put("script",script));}}for(Element marker:Jsoup.parse(html).select("a[href],*[onclick],img[src]")){String ref=marker.hasAttr("src")?marker.attr("src"):marker.attr("href"),script=marker.attr("onclick");if(ref.startsWith("javascript:"))script=ref.substring(11);if(ref.contains(",{\""))try{JSONObject meta=new JSONObject(ref.substring(ref.indexOf(",{\"")+1));if(meta.has("click"))script=meta.optString("click");}catch(Exception ignored){}if(!script.isEmpty())actions.put(new JSONObject().put("title",marker.text().isEmpty()?marker.attr("alt"):marker.text()).put("script",script));}return actions;}
         JSONObject vod(Object row,JSONObject rule,String id)throws Exception {
-            String cover=rawField(row,rule,"coverUrl"),pic="";
-            String coverDecode=definition.optString("coverDecodeJs").trim();
-            if(!cover.isEmpty()&&!coverDecode.isEmpty()){try{Object v=eval(coverDecode,cover);String s=RuleEvaluator.text(v).trim();if(s.matches("(?is)^(https?://|data:image/).*"))cover=s;}catch(Exception ignored){}}if(!cover.isEmpty())try{pic=RuntimeHttp.join(currentUrl,cover);}catch(IllegalArgumentException ignored){}
             String title=field(row,rule,"name"),author=field(row,rule,"author"),genre=field(row,rule,"kind"),words=field(row,rule,"wordCount"),introHtml=rawField(row,rule,"intro");
-            return new JSONObject().put("vod_id",id).put("vod_name",title).put("vod_actor",author).put("vod_author",author).put("vod_pic",pic).put("type_name",genre).put("vod_content",Jsoup.parse(introHtml).text()).put("detailHtml",introHtml).put("actions",htmlActions(introHtml)).put("vod_remarks",genre+(words.isEmpty()?"":" · "+words)).put("wordCount",words).put("vod_latest",field(row,rule,"lastChapter")).put("contentType",rowKind(row,rule,id));
+            String cover=rawField(row,rule,"coverUrl");
+            String coverDecode=definition.optString("coverDecodeJs").trim();
+            if(!cover.trim().isEmpty()&&!coverDecode.isEmpty()){try{Object v=eval(coverDecode,cover);String s=RuleEvaluator.text(v).trim();if(s.matches("(?is)^(https?://|data:image/).*"))cover=s;}catch(Exception ignored){}}
+            CoverUrls.Parsed parsed=CoverUrls.parse(cover);
+            if(parsed.url.isEmpty()){
+                // Explore/search rules often omit coverUrl (or its selector
+                // misses) while the row/detail HTML still carries the cover
+                // <img>; Archive parity needs this fallback or covers stay grey.
+                String fallback=row instanceof JSONObject?CoverUrls.fallbackFromJson((JSONObject)row)
+                    :CoverUrls.fallbackFromHtml(RuleEvaluator.text(row),title);
+                if(!fallback.isEmpty())parsed=CoverUrls.parse(fallback);
+            }
+            String pic="",picHeaders="";
+            if(parsed.url.startsWith("data:image/")){
+                if(parsed.url.length()<=1_000_000)pic=parsed.url;
+            }else if(!parsed.url.isEmpty()){
+                try{pic=RuntimeHttp.join(currentUrl,parsed.url);}catch(IllegalArgumentException ignored){}
+                if(!pic.isEmpty())picHeaders=coverHeaders(pic,parsed.headers);
+            }
+            JSONObject out=new JSONObject().put("vod_id",id).put("vod_name",title).put("vod_actor",author).put("vod_author",author).put("vod_pic",pic).put("type_name",genre).put("vod_content",introText(introHtml)).put("detailHtml",introHtml).put("actions",htmlActions(introHtml)).put("vod_remarks",genre+(words.isEmpty()?"":" · "+words)).put("wordCount",words).put("vod_latest",field(row,rule,"lastChapter")).put("contentType",rowKind(row,rule,id));
+            if(!picHeaders.isEmpty())out.put("vod_pic_headers",picHeaders);
+            return out;
+        }
+        /**
+         * Per-cover request headers as JSON for the image layer. Archive sends
+         * the source header map plus Referer=bookSourceUrl with every cover;
+         * image CDNs commonly check that Referer (same-origin guessing fails
+         * when the CDN host differs from the source host). Only Referer/UA are
+         * inherited from the source header, and explicit @headers lose
+         * Cookie/Authorization when the cover host is not the source host.
+         */
+        String coverHeaders(String pic,Map<String,String> explicit){
+            Map<String,String> headers=new LinkedHashMap<>();
+            String pageOrigin=null,sourceOrigin=null,picOrigin=null;
+            try{pageOrigin=RuntimeHttp.origin(currentUrl);}catch(Exception ignored){}
+            try{sourceOrigin=RuntimeHttp.origin(base);}catch(Exception ignored){}
+            try{picOrigin=RuntimeHttp.origin(pic);}catch(Exception ignored){}
+            String referer=pageOrigin!=null?pageOrigin+"/":sourceOrigin!=null?sourceOrigin+"/":null;
+            String rawHeader=definition.optString("header").trim();
+            if(rawHeader.startsWith("{")){
+                for(Map.Entry<String,String> e:RuntimeHttp.headers(jsonObject(rawHeader)).entrySet()){
+                    if(e.getKey().equalsIgnoreCase("Referer")&&!e.getValue().trim().isEmpty())referer=e.getValue().trim();
+                    if(e.getKey().equalsIgnoreCase("User-Agent")&&!e.getValue().trim().isEmpty())headers.put("User-Agent",e.getValue().trim());
+                }
+            }
+            if(referer!=null)headers.put("Referer",referer);
+            boolean crossHost=picOrigin!=null&&!picOrigin.equals(pageOrigin)&&!picOrigin.equals(sourceOrigin);
+            for(Map.Entry<String,String> e:explicit.entrySet()){
+                if(crossHost&&(e.getKey().equalsIgnoreCase("Cookie")||e.getKey().equalsIgnoreCase("Authorization")))continue;
+                headers.put(e.getKey(),e.getValue());
+            }
+            // Same-origin covers need no help: the global image interceptor
+            // already derives Referer/UA. Keep the wire small unless explicit.
+            if(explicit.isEmpty()&&picOrigin!=null&&picOrigin.equals(pageOrigin))return "";
+            return headers.isEmpty()?"":new JSONObject(headers).toString();
+        }
+        /**
+         * Some explore/search lists carry no cover at all (no coverUrl rule and
+         * no <img> in the row, e.g. MacCMS text lists) while the detail page
+         * has one. Fill those from the detail page, bounded: process cache
+         * first, at most the remaining request budget, 12s soft deadline, and
+         * a failed detail never fails the listing.
+         */
+        void enrichCovers(JSONArray books)throws Exception {
+            JSONObject info=rules("BookInfo");
+            if(info.length()==0)return;
+            long deadline=System.nanoTime()+12_000_000_000L;
+            String savedUrl=currentUrl;Object savedCurrent=current;
+            try{
+                for(int i=0;i<books.length();i++){
+                    JSONObject book=books.optJSONObject(i);
+                    if(book==null||!book.optString("vod_pic").isEmpty())continue;
+                    String id=book.optString("vod_id");
+                    if(id.isEmpty()||id.startsWith("data:")||id.startsWith("javascript:"))continue;
+                    String cacheKey=sourceId+"\u0000"+id;
+                    String[] cached=COVER_CACHE.get(cacheKey);
+                    if(cached!=null){
+                        if(!cached[0].isEmpty()){book.put("vod_pic",cached[0]);
+                            if(!cached[1].isEmpty())book.put("vod_pic_headers",cached[1]);}
+                        continue;
+                    }
+                    if(requests>=30||System.nanoTime()>deadline)break;
+                    String pic="",headers="";
+                    try{
+                        RuntimeHttp.Response detail=request(id,"","",null);
+                        if(detail.code<400){
+                            currentUrl=detail.url;current=detail.body;
+                            CoverUrls.Parsed parsed=CoverUrls.parse(rawField(detail.body,info,"coverUrl"));
+                            if(parsed.url.isEmpty()){
+                                String fallback=CoverUrls.fallbackFromHtml(detail.body,book.optString("vod_name"));
+                                if(!fallback.isEmpty())parsed=CoverUrls.parse(fallback);
+                            }
+                            if(parsed.url.startsWith("data:image/")){
+                                if(parsed.url.length()<=1_000_000)pic=parsed.url;
+                            }else if(!parsed.url.isEmpty()){
+                                pic=RuntimeHttp.join(detail.url,parsed.url);
+                                headers=coverHeaders(pic,parsed.headers);
+                            }
+                        }
+                    }catch(InterruptedException e){throw e;}
+                    catch(Exception ignored){ }
+                    finally{currentUrl=savedUrl;current=savedCurrent;}
+                    if(COVER_CACHE.size()>2000)COVER_CACHE.clear();
+                    COVER_CACHE.put(cacheKey,new String[]{pic,headers});
+                    if(!pic.isEmpty()){book.put("vod_pic",pic);
+                        if(!headers.isEmpty())book.put("vod_pic_headers",headers);}
+                }
+            }finally{currentUrl=savedUrl;current=savedCurrent;}
         }
         JSONObject detail(String bid)throws Exception {
             bid=absoluteSpec(base,bid);book(bid,"","");JSONObject info=rules("BookInfo"),toc=rules("Toc");String init=info.optString("init"),startUrl=bid;Object early=null;
@@ -730,7 +867,7 @@ public final class LegadoRuntime {
         JSONObject mediaResult(String spec,String media,JSONObject rule)throws Exception {
             Matcher split=Pattern.compile(",\\s*\\{").matcher(spec);JSONObject options=new JSONObject();String url=spec;if(split.find()){url=spec.substring(0,split.start()).trim();options=new JSONObject(spec.substring(split.start()+1).trim());}url=RuntimeHttp.checkedUrl(url);
             String method=options.optString("method","GET");if(!method.equalsIgnoreCase("GET")||!options.optString("body").isEmpty())throw new IllegalArgumentException("播放器尚不支持媒体 POST 请求");
-            Map<String,String> headers=new LinkedHashMap<>();if(RuntimeHttp.origin(base).equals(RuntimeHttp.origin(url))){String raw=definition.optString("header");if(raw.startsWith("@js:"))raw=RuleEvaluator.text(eval(raw,current));headers.putAll(RuntimeHttp.headers(jsonObject(raw)));}headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(state.headersFor(sourceId,url));String scopedCookie=state.cookie(sourceId,url);if(!scopedCookie.isEmpty())headers.put("Cookie",scopedCookie);
+            Map<String,String> headers=new LinkedHashMap<>();if(RuntimeHttp.origin(base).equals(RuntimeHttp.origin(url))){String raw=definition.optString("header");if(raw.startsWith("@js:"))raw=RuleEvaluator.text(eval(raw,current));headers.putAll(RuntimeHttp.headers(jsonObject(raw)));}headers.putAll(RuntimeHttp.headers(options.optJSONObject("headers")!=null?options.optJSONObject("headers"):options.optJSONObject("header")));headers.putAll(state.headersFor(sourceId,url));String scopedCookie=state.cookie(sourceId,url);if(!scopedCookie.isEmpty()&&!hasHeader(headers,"Cookie"))headers.put("Cookie",scopedCookie);
             String format=options.optString("format",options.optString("mimeType",options.optString("type")));if(format.isEmpty())format=rule.optString("format");if(format.equalsIgnoreCase("m3u8")||format.equalsIgnoreCase("hls"))format="application/vnd.apple.mpegurl";if(format.equalsIgnoreCase("mpd")||format.equalsIgnoreCase("dash"))format="application/dash+xml";
             JSONObject out=new JSONObject().put("url",url).put("parse",0).put("contentType",media).put("header",new JSONObject(headers));if(!format.isEmpty())out.put("format",format);String sub=options.optString("subContent",options.optString("subtitle"));if(sub.isEmpty()&&!rule.optString("subContent").isEmpty())sub=rules.string(current,rule.optString("subContent"));if(!sub.isEmpty()){out.put("subContent",sub);if(sub.matches("(?is)^https?://.*"))out.put("subtitle",RuntimeHttp.checkedUrl(sub));}return out;
         }
@@ -747,7 +884,7 @@ public final class LegadoRuntime {
                 for(Object v:rules.values(doc,r.optString("nextContentUrl"),false)){String ref=RuleEvaluator.text(v);if(ref.startsWith("#"))continue;String next=RuntimeHttp.join(currentUrl,ref);if(seen.contains(next)||stopUrls.contains(next))continue;if(!boundary)throw new IllegalArgumentException("旧章节缺少分页边界，请刷新目录");todo.add(next);}
             }
             for(int i=0;i<events.length();i++){JSONObject ev=events.optJSONObject(i);if(ev!=null&&ev.optString("type").equals("openVideoPlayer"))return mediaResult(absoluteSpec(currentUrl,ev.optString("url")),"video",r);}
-            String uri;if(!images.isEmpty())uri="pics://"+new JSONArray(images);else if(!text.isEmpty()){String result=RuntimeText.join("\n",text),replace=r.optString("replaceRegex");if(!replace.isEmpty()){String[] p=replace.split("##",-1);int i=p[0].isEmpty()?1:0;if(i<p.length&&!p[i].isEmpty())result=result.replaceAll(p[i],i+1<p.length?p[i+1]:"");}if(result.trim().isEmpty())throw new IllegalArgumentException("本章没有可读正文");uri="novel://"+new JSONObject().put("title",title).put("content",result);}else throw new IllegalArgumentException("本章没有可公开读取的内容");return new JSONObject().put("url",uri).put("contentType",media).put("parse",0).put("html",RuntimeText.join("\n",htmlParts)).put("actions",actions);
+            String uri;if(!images.isEmpty())uri="pics://"+new JSONArray(images);else if(!text.isEmpty()){String result=RuntimeText.join("\n",text),replace=r.optString("replaceRegex");if(!replace.isEmpty()){String[] p=replace.split("##",-1);int i=p[0].isEmpty()?1:0;if(i<p.length&&!p[i].isEmpty())result=result.replaceAll(p[i],i+1<p.length?p[i+1]:"");}if(result.trim().isEmpty())throw new IllegalArgumentException("本章没有可读正文");uri="novel://"+new JSONObject().put("title",title).put("content",result);}else throw new IllegalArgumentException("本章没有可读正文：规则提取文本 0 字、富文本 "+RuntimeText.join("\n",htmlParts).length()+" 字；可能是付费/登录章节、正文已下架或正文规则不匹配，请刷新目录后重试或换源");return new JSONObject().put("url",uri).put("contentType",media).put("parse",0).put("html",RuntimeText.join("\n",htmlParts)).put("actions",actions);
         }
     }
     static boolean truth(String s){return !s.isEmpty()&&!s.equals("0")&&!s.equalsIgnoreCase("false");}

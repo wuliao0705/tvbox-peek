@@ -23,7 +23,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
     onPlaybackSettings: () -> Unit = {}, onAppearance: () -> Unit = {}, onLogs: () -> Unit = {},
     onHomeTheme: () -> Unit = {}, onLive: () -> Unit = {}, onCloudPan: () -> Unit = {},
     onTelegram: () -> Unit = {}, onPlugins: () -> Unit = {},
-    onThemeMaker: () -> Unit = {}, onBlocks: () -> Unit = {}) {
+    onThemeMaker: () -> Unit = {}, onBlocks: () -> Unit = {}, onConvenience: () -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
     val context = LocalContext.current
@@ -82,6 +82,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                         SettingsNavigationRow("主题制作", "可视化调色布局 · 实时预览 · 导出导入", onThemeMaker, icon = "film")
                         SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "list")
                         SettingsNavigationRow("更多区块", "音乐音源 · 公众号视频 · B站抖音订阅 · 追剧日历 · 自愈探活", onBlocks, icon = "play-circle")
+                        SettingsNavigationRow("便捷功能", "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件", onConvenience, icon = "list")
                     }
                     "logs" -> SettingsSection("") {
                         SettingsSwitchRow("日志记录",

@@ -69,8 +69,24 @@ public final class RuntimeHttp {
         return out;
     }
     public static String join(String base,String ref) {
-        try {java.util.regex.Matcher options=java.util.regex.Pattern.compile(",\\s*\\{").matcher(base);if(options.find())base=base.substring(0,options.start());return checkedUrl(new URI(base.trim()).resolve(ref.trim().replace(" ","%20")).toString()); }
+        try {java.util.regex.Matcher options=java.util.regex.Pattern.compile(",\\s*\\{").matcher(base);if(options.find())base=base.substring(0,options.start());return checkedUrl(new URI(encodeRef(base.trim())).resolve(encodeRef(ref.trim())).toString()); }
         catch(Exception e) { throw new IllegalArgumentException("书源链接无效"); }
+    }
+    /**
+     * Browsers/OkHttp percent-encode non-ASCII and URI-illegal characters in
+     * references (cover paths with Chinese names are common); java.net.URI
+     * rejects them outright, which silently emptied covers. Existing %XX
+     * escapes and URL structure characters stay untouched.
+     */
+    static String encodeRef(String ref) {
+        StringBuilder out=new StringBuilder(ref.length());
+        for(int i=0;i<ref.length();){int c=ref.codePointAt(i);i+=Character.charCount(c);
+            if(c<0x21||c>0x7e||"\"<>\\^`{|}".indexOf(c)>=0){
+                for(byte b:new String(Character.toChars(c)).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                    out.append('%').append(String.format(Locale.ROOT,"%02X",b&255));
+            } else out.appendCodePoint(c);
+        }
+        return out.toString();
     }
     /** Preserve the Legado URL,{options} wire identifier; only its HTTP URL is resolved. */
     public static String joinSpec(String base,String ref) {

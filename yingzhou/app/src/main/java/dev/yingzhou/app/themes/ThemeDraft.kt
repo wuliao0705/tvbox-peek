@@ -44,8 +44,59 @@ data class ThemeDraft(
                 .put("accentRole", "primary").put("filterStyle", filterStyle)
                 .put("cardStyle", cardStyle).put("toolbarStyle", "pill-scroll")
                 .put("gridColumns", gridColumns).put("radiusDp", radiusDp)
-                .put("tone", "inherit").put("fontScale", 1.0).put("borderWidthDp", 0.5))
+                .put("tone", "inherit").put("fontScale", fontScale.coerceIn(.9f, 1.1f).toDouble())
+                .put("borderWidthDp", 0.5))
             .toString(2)
+    }
+
+    /**
+     * 改一个角色色，关联角色自动跟随：只改主色时按钮字/容器色一起变，
+     * 只改正文时卡片字/次级字/描边一起变，不用逐个角色手调。
+     */
+    fun withColor(darkSet: Boolean, role: String, hex: String): ThemeDraft {
+        if (!isHexColor(hex)) return this
+        val base = (if (darkSet) dark else light) + (role to hex.uppercase())
+        val bg = base["background"] ?: "#FFFFFF"
+        val surface = base["surface"] ?: bg
+        val onBg = base["onBackground"] ?: bestInk(bg)
+        val primary = base["primary"] ?: "#0B6BCB"
+        val derived = when (role) {
+            "primary" -> mapOf(
+                "onPrimary" to bestInk(primary),
+                "primaryContainer" to mixHex(primary, bg, if (darkSet) .68 else .84),
+                "onPrimaryContainer" to if (contrastRatio(onBg, mixHex(primary, bg, if (darkSet) .68 else .84)) >= 4.5)
+                    onBg else mixHex(primary, onBg, .45),
+            )
+            "background" -> mapOf(
+                "onBackground" to if (contrastRatio(onBg, bg) >= 4.5) onBg else bestInk(bg),
+                "surfaceVariant" to mixHex(surface, bg, .45),
+                "outlineVariant" to mixHex(onBg, bg, .82),
+            )
+            "surface" -> mapOf(
+                "onSurface" to if (contrastRatio(onBg, surface) >= 4.5) onBg else bestInk(surface),
+                "surfaceVariant" to mixHex(surface, primary, .10),
+                "onSurfaceVariant" to mixHex(onBg, surface, .32),
+            )
+            "onBackground" -> mapOf(
+                "onSurface" to onBg,
+                "onSurfaceVariant" to mixHex(onBg, bg, .34),
+                "outline" to mixHex(onBg, bg, .52),
+                "outlineVariant" to mixHex(onBg, bg, .80),
+            )
+            "surfaceVariant" -> mapOf(
+                "onSurfaceVariant" to if (contrastRatio(onBg, base.getValue(role)) >= 4.5) onBg
+                    else bestInk(base.getValue(role)),
+            )
+            else -> emptyMap()
+        }
+        val merged = base + derived
+        return if (darkSet) copy(dark = merged) else copy(light = merged)
+    }
+
+    /** 以现有主题为底改：新名字新 ID，保存不会覆盖原主题。 */
+    fun copyAsNew(): ThemeDraft {
+        val newId = (id.removeSuffix("-copy") + "-copy").take(64).trimEnd('-', '.', '_')
+        return copy(id = newId, name = (name.removeSuffix(" 副本") + " 副本").take(48))
     }
 
     /** 全量校验：返回错误文案，null 表示可保存。 */
@@ -92,6 +143,21 @@ data class ThemeDraft(
         )
 
         fun isHexColor(text: String): Boolean = Regex("#[0-9a-fA-F]{6}").matches(text.trim())
+
+        /** a 向 b 混合 amount（0=a，1=b），返回 #RRGGBB。 */
+        fun mixHex(a: String, b: String, amount: Double): String {
+            if (!isHexColor(a) || !isHexColor(b)) return a
+            val t = amount.coerceIn(0.0, 1.0)
+            fun channel(hex: String, i: Int) = hex.substring(i, i + 2).toInt(16)
+            val rgb = listOf(1, 3, 5).map { i ->
+                (channel(a, i) + (channel(b, i) - channel(a, i)) * t).toInt().coerceIn(0, 255)
+            }
+            return "#%02X%02X%02X".format(rgb[0], rgb[1], rgb[2])
+        }
+
+        /** 在黑/白里选与底色对比度更高的字色。 */
+        fun bestInk(background: String): String =
+            if (contrastRatio("#FFFFFF", background) >= contrastRatio("#111111", background)) "#FFFFFF" else "#111111"
 
         fun contrastRatio(a: String, b: String): Double {
             fun luminance(hex: String): Double {

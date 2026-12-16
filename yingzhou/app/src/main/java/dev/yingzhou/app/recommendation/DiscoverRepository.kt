@@ -98,9 +98,47 @@ class DiscoverRepository internal constructor(
         }
     }
 
-    suspend fun search(query: String): List<DiscoverTitle> {
-        if (!config.enabled || query.isBlank() || config.token.isBlank()) return emptyList()
-        return parseTmdbList(tmdb("/3/search/multi", mapOf("query" to query.trim().take(200), "include_adult" to "false")))
+    data class SearchPage(val items: List<DiscoverTitle>, val hasMore: Boolean)
+
+    suspend fun search(query: String): List<DiscoverTitle> = searchPage(query, 0).items
+
+    /**
+     * 推荐搜索：豆瓣条目搜索免 token（电影+电视剧并行），配了 TMDB 再并行合并。
+     * 任一来源失败不拖垮另一来源；page 从 0 起，豆瓣 start=page*20、TMDB page=page+1。
+     */
+    suspend fun searchPage(query: String, page: Int): SearchPage {
+        val q = query.trim().take(200)
+        if (!config.enabled || q.isBlank() || page < 0) return SearchPage(emptyList(), false)
+        return coroutineScope {
+            val douban = async {
+                // 不带 type 一次返回电影+电视剧混合（target_type 区分）；type=tv 实测 500。
+                runCatching { doubanSearch(q, page) }
+                    .getOrElse { e -> if (e is CancellationException) throw e else emptyList<DiscoverTitle>() to false }
+            }
+            val tmdbResult = async {
+                if (config.token.isBlank()) emptyList<DiscoverTitle>() to false
+                else runCatching {
+                    val text = tmdb("/3/search/multi", mapOf(
+                        "query" to q, "include_adult" to "false", "page" to (page + 1).toString()))
+                    val root = obj(text)
+                    parseTmdbList(text) to ((root.number("page") < root.number("total_pages")))
+                }.getOrElse { e -> if (e is CancellationException) throw e else emptyList<DiscoverTitle>() to false }
+            }
+            val (doubanItems, doubanMore) = douban.await()
+            val (tmdbItems, tmdbMore) = tmdbResult.await()
+            val merged = (doubanItems + tmdbItems)
+                .distinctBy { it.key }
+                .distinctBy { it.title.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit) + "|" + it.year }
+            SearchPage(merged, doubanMore || tmdbMore)
+        }
+    }
+
+    private suspend fun doubanSearch(q: String, page: Int): Pair<List<DiscoverTitle>, Boolean> {
+        val url = "https://m.douban.com/rexxar/api/v2/search/subjects".toHttpUrl().newBuilder()
+            .addQueryParameter("q", q)
+            .addQueryParameter("start", (page * 20).toString()).addQueryParameter("count", "20")
+            .build().toString()
+        return parseDoubanSearch(get(url, referer = "https://movie.douban.com/"))
     }
 
     private fun fallbackDetail(title: DiscoverTitle, error: String): DiscoverDetail = DiscoverDetail(title,
@@ -318,6 +356,33 @@ class DiscoverRepository internal constructor(
                 DiscoverKind.TV, DiscoverKind.VARIETY -> b.mediaType == "tv"; else -> true }
             return titleMatch && mediaMatch && (a.year.isBlank() || b.year.isBlank() || a.year == b.year)
         }
+        /** Bangumi/豆瓣旧图常回 http://，统一升 https，避免明文重定向与混合内容拦截。 */
+        internal fun httpsImage(url: String): String =
+            if (url.startsWith("http://", ignoreCase = true)) "https://" + url.substring(7) else url
+
+        internal fun parseDoubanSearch(text: String): Pair<List<DiscoverTitle>, Boolean> {
+            val subjects = obj(text).objectOrNull("subjects") ?: return emptyList<DiscoverTitle>() to false
+            val items = subjects.rows("items").mapNotNull { row ->
+                val o = row.objectOrNull("target") ?: return@mapNotNull null
+                val id = o.text("id").ifBlank { row.text("target_id") }
+                if (id.isBlank() || o.text("title").isBlank()) return@mapNotNull null
+                val kind = if (row.text("target_type") == "tv") DiscoverKind.TV else DiscoverKind.MOVIE
+                val parts = o.text("card_subtitle").split(" / ")
+                DiscoverTitle("douban:$id", "douban", id, o.text("title"),
+                    year = o.text("year"),
+                    // 签名封面默认 h/120 太糊，放大到 h/360（签名不覆盖 imageView2 参数，实测 200）。
+                    poster = httpsImage(o.text("cover_url").replace("h/120", "h/360")),
+                    rating = rating(o.objectOrNull("rating")?.text("value")?.toDoubleOrNull()),
+                    kind = kind, genres = parts.getOrNull(1)?.split(' ')?.filter { it.isNotBlank() }.orEmpty(),
+                    sourceUrl = "https://movie.douban.com/subject/$id/",
+                    date = o.text("year"),
+                    actors = parts.getOrNull(2)?.split(' ')?.filter { it.isNotBlank() }.orEmpty())
+            }
+            val total = subjects.number("total")
+            val start = subjects.number("start")
+            return items to (items.isNotEmpty() && (total == 0 || start + items.size < total))
+        }
+
         internal fun parseDouban(text: String, kind: DiscoverKind): List<DiscoverTitle> = obj(text).rows("subject_collection_items").mapNotNull { o ->
             val id = o.text("id"); if (id.isBlank() || o.text("title").isBlank()) return@mapNotNull null
             val subtitle = o.text("card_subtitle")
@@ -325,7 +390,7 @@ class DiscoverRepository internal constructor(
             DiscoverTitle("douban:$id", "douban", id, o.text("title"),
                 originalTitle = o.text("original_title"),
                 year = o.text("year").ifBlank { parts.firstOrNull().orEmpty().take(4) },
-                poster = o.objectOrNull("pic")?.text("large").orEmpty().ifBlank { o.objectOrNull("cover")?.text("url").orEmpty() },
+                poster = httpsImage(o.objectOrNull("pic")?.text("large").orEmpty().ifBlank { o.objectOrNull("cover")?.text("url").orEmpty() }),
                 overview = o.text("comment").ifBlank { o.text("description") }, rating = rating(o.objectOrNull("rating")?.text("value")?.toDoubleOrNull()),
                 kind = kind, genres = parts.getOrNull(2)?.split(' ')?.filter { it.isNotBlank() }.orEmpty(),
                 sourceUrl = "https://movie.douban.com/subject/$id/", extra = o.text("episodes_info"),
@@ -341,7 +406,7 @@ class DiscoverRepository internal constructor(
                     val id = o.text("id"); if (id.isBlank()) return@mapNotNull null
                     DiscoverTitle("bangumi:$id", "bangumi", id, o.text("name_cn").ifBlank { o.text("name") },
                         originalTitle = o.text("name"), year = o.text("air_date").take(4),
-                        poster = o.objectOrNull("images")?.text("large").orEmpty(), overview = o.text("summary"),
+                        poster = httpsImage(o.objectOrNull("images")?.text("large").orEmpty()), overview = o.text("summary"),
                         rating = rating(o.objectOrNull("rating")?.text("score")?.toDoubleOrNull()), kind = DiscoverKind.ANIMATION,
                         sourceUrl = "https://bgm.tv/subject/$id", extra = "${day.objectOrNull("weekday")?.text("cn").orEmpty()} · ${o.text("air_date")}",
                         date = o.text("air_date"), calendarDay = day.objectOrNull("weekday")?.number("id") ?: 0)

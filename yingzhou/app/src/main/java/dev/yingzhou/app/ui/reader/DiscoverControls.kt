@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.reader.legado.DiscoverItem
@@ -23,7 +24,7 @@ internal fun discoverMenuRows(items: List<DiscoverItem>): List<List<DiscoverItem
     var occupied = 0
     fun emit() { if (row.isNotEmpty()) { rows += row.toList(); row = ArrayList(); occupied = 0 } }
     items.forEach { item ->
-        if (item.label.isBlank() && !item.interactive) return@forEach
+        if (!item.interactive && isSymbolOnlyName(item.label)) return@forEach
         val span = discoverMenuSpan(item)
         if (item.heading || item.wrapBefore || occupied + span > 12) emit()
         row += item; occupied += span
@@ -45,20 +46,11 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
     val current = value ?: item.initial
     when (item.type) {
         "select" -> {
-            Surface(onClick = { open = true }, enabled = enabled && item.choices.isNotEmpty(),
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.label, style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(current, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary)
-                    Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择${item.label}", Modifier.size(19.dp),
-                        tint = MaterialTheme.colorScheme.primary)
-                }
+            Row(Modifier.clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = enabled && item.choices.isNotEmpty()) { open = true }
+                .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${item.label}: $current", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(item.label) }, text = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp)) {

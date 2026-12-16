@@ -27,6 +27,35 @@ class ThemeDraftTest {
         assertEquals(1.0, ThemeDraft.contrastRatio("#123456", "#123456"), 0.01)
     }
 
+    @Test fun primaryChangeDerivesButtonAndContainer() {
+        val draft = ThemeDraft().withColor(darkSet = false, role = "primary", hex = "#E11D48")
+        assertEquals("#E11D48", draft.light["primary"])
+        assertTrue(ThemeDraft.contrastRatio(draft.light.getValue("onPrimary"), "#E11D48") >= 3.0)
+        assertNotEquals(ThemeDraft.DEFAULT_LIGHT["primaryContainer"], draft.light["primaryContainer"])
+        assertNull(draft.validate())
+    }
+
+    @Test fun textChangeDerivesSurfaceInk() {
+        val draft = ThemeDraft().withColor(darkSet = true, role = "onBackground", hex = "#FFE9A8")
+        assertEquals("#FFE9A8", draft.dark["onSurface"])
+        assertNotEquals(ThemeDraft.DEFAULT_DARK["onSurfaceVariant"], draft.dark["onSurfaceVariant"])
+        assertNull(draft.validate())
+    }
+
+    @Test fun copyAsNewRenamesWithoutBreakingId() {
+        val copy = ThemeDraft(id = "studio.mist", name = "雾江归帆").copyAsNew()
+        assertEquals("studio.mist-copy", copy.id)
+        assertEquals("雾江归帆 副本", copy.name)
+        assertNull(copy.validate())
+        assertEquals("studio.mist-copy", copy.copyAsNew().id)
+    }
+
+    @Test fun fontScaleReachesHomeSpec() {
+        val manifest = ThemeManifest.parse(ThemeDraft(fontScale = 1.1f).toJson().toByteArray())
+        assertEquals(1.1f, manifest.fontScale, 0.001f)
+        assertEquals(1.1f, manifest.home.fontScale, 0.001f)
+    }
+
     @Test fun lowContrastWarns() {
         val draft = ThemeDraft(light = ThemeDraft.DEFAULT_LIGHT +
             ("background" to "#FFFFFF") + ("onBackground" to "#EEEEEE"))

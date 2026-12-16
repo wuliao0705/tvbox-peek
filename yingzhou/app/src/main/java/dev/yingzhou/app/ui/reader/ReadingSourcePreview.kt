@@ -88,71 +88,83 @@ internal fun ReadingSourcePreview(
                     }
                     failure.isNotBlank() -> Text(failure, style = MaterialTheme.typography.bodyMedium,
                         color = c.error, modifier = Modifier.verticalScroll(rememberScrollState()))
-                    else -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Left rail preview: facet sections exactly as discovery shows them.
-                        Column(Modifier.width(92.dp).fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            discoveryRailSections(filters).forEach { section ->
-                                Text(section.title, Modifier.padding(top = 6.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = c.onSurfaceVariant)
-                                section.facetIndices.forEach { index ->
-                                    val facet = filters.facets[index]
-                                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                        .background(c.surfaceVariant.copy(alpha = .45f))
-                                        .padding(horizontal = 8.dp, vertical = 7.dp)) {
-                                        Text(facet.title, style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text("${facet.entries.size} 项",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = c.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                            if (filters.facets.isEmpty()) Text("无筛选器",
-                                style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(source.name, Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            Icon(dev.yingzhou.app.ui.appGlyph("expand"), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索", Modifier.size(20.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Text("A^Z", style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.width(14.dp))
+                            Icon(dev.yingzhou.app.ui.appGlyph("user"), "登录（我的）", Modifier.size(20.dp))
                         }
-                        Column(Modifier.weight(1f).fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("发现", Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleMedium)
-                                Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索", Modifier.size(20.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Text("A^Z", style = MaterialTheme.typography.labelLarge, color = c.primary)
-                                Spacer(Modifier.width(10.dp))
-                                Icon(dev.yingzhou.app.ui.appGlyph("user"), "登录（我的）", Modifier.size(20.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                            filters.inline.forEach { item ->
+                                Text("${item.label}: ${item.initial}", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                             }
-                            val firstFacet = filters.facets.firstOrNull()
-                            if (firstFacet != null) Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                firstFacet.entries.take(24).forEach { item ->
-                                    Surface(shape = RoundedCornerShape(50),
-                                        color = c.primaryContainer.copy(alpha = .55f)) {
-                                        Text(item.label, Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                    }
+                            if (filters.facets.size > 1) Text("浏览: ${filters.facets.first().title}",
+                                style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                            Text("布局: 紧凑", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                        }
+                        val firstFacet = filters.facets.firstOrNull()
+                        if (firstFacet != null) Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            firstFacet.entries.take(24).forEachIndexed { chipIndex, item ->
+                                Surface(shape = RoundedCornerShape(50),
+                                    color = if (chipIndex == 0) c.surface else androidx.compose.ui.graphics.Color.Transparent) {
+                                    Text(item.label, Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                        color = if (chipIndex == 0) c.primary else c.onSurface,
+                                        style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 }
                             }
-                            Text("分类 ${home?.classes?.size ?: 0} · 标签总览 ${discoveryTagTotal(filters)} · " +
-                                "控件 ${filters.inline.size}",
-                                style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                            val samples = home?.list.orEmpty().take(6)
-                            if (samples.isEmpty()) Text("该源首页未直接给出书目，切换后按分类加载。",
-                                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                            samples.forEach { book ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    ReadingCover(book.vodPic, book.vodName, Modifier.width(44.dp).height(58.dp))
-                                    Column(Modifier.padding(start = 10.dp)) {
-                                        Text(book.vodName, style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (book.author.isNotBlank()) Text(book.author,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = c.onSurfaceVariant, maxLines = 1)
+                        }
+                        val samples = home?.list.orEmpty().take(6)
+                        if (samples.isEmpty()) Text("该源首页未直接给出书目，切换后按分类加载。",
+                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        samples.forEach { book ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                                .background(pageAppearanceColor(true, c.surface.copy(alpha = .72f)))
+                                .padding(14.dp)) {
+                                ReadingCover(book.vodPic, book.vodName, Modifier.width(92.dp).height(123.dp)
+                                    .align(Alignment.CenterVertically), book.vodPicHeaders)
+                                Column(Modifier.weight(1f).padding(start = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(book.vodName, style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (book.author.isNotBlank()) Text("作者：${book.author}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = c.onSurfaceVariant, maxLines = 1)
+                                    val tags = (listOf(book.wordCount) +
+                                        book.vodRemarks.split('·', '/', ' ', '，', ','))
+                                        .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(4)
+                                    if (tags.isNotEmpty()) Row(
+                                        Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        tags.forEach { tag ->
+                                            Surface(shape = RoundedCornerShape(50),
+                                                color = c.primaryContainer.copy(alpha = .55f)) {
+                                                Text(tag, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = c.primary, maxLines = 1)
+                                            }
+                                        }
                                     }
+                                    if (book.latest.isNotBlank()) Text("最新：${book.latest}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = c.onSurfaceVariant, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    if (book.vodContent.isNotBlank()) Text(
+                                        android.text.Html.fromHtml(book.vodContent.take(1000),
+                                            android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = c.onSurfaceVariant, maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }

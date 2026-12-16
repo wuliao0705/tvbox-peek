@@ -104,7 +104,7 @@ open class GlobalSearchViewModel : ViewModel() {
     fun search() = search(query.value, form.value.scope, form.value.selected, form.value.quick)
     fun retrySearch() {
         val request = submitted ?: return
-        engine.searchSources(request.keyword, request.scope, request.selected, request.quick)
+        engine.searchSources(request.keyword, request.scope, request.selected, request.quick, force = true)
     }
     fun cancelSearch() = engine.cancelSearch()
     fun leaveResults() { cancelSearch(); _showResults.value = false }
