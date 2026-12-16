@@ -151,9 +151,9 @@ private fun clock(ms: Long): String = "${ms.coerceAtLeast(0) / 60000}:${(ms.coer
 
 @Composable
 private fun DramaButton(icon: ImageVector, label: String, selected: Boolean, action: () -> Unit) {
-    Column(Modifier.widthIn(min = 50.dp).heightIn(min = 52.dp).clickable(onClick = action).padding(vertical = 3.dp),
+    Column(Modifier.widthIn(min = 52.dp).heightIn(min = 52.dp).clickable(onClick = action).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(25.dp), tint = if (selected) Spark else Color.White)
+        Icon(icon, null, Modifier.size(26.dp), tint = if (selected) Spark else Color.White)
         Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White)
     }
 }

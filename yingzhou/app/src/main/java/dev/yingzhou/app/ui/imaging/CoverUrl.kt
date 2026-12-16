@@ -15,7 +15,8 @@ import org.json.JSONObject
 internal object CoverUrl {
     data class Parsed(val url: String, val headers: Map<String, String>)
 
-    fun parse(raw: String, headersJson: String = ""): Parsed {
+    fun parse(raw: String, headersJson: String = "",
+        targetWidthPx: Int = CoverHiRes.DEFAULT_TARGET, upgrade: Boolean = true): Parsed {
         var value = raw.trim()
             .replace("&amp;", "&").replace("&#38;", "&")
             .replace("&quot;", "\"").replace("\\/", "/")
@@ -57,8 +58,9 @@ internal object CoverUrl {
             if (value.startsWith("//")) value = "https:$value"
             if (value.equals("null", true) || value.equals("undefined", true) ||
                 value.startsWith("javascript:", true)) value = ""
-            // 已知图床小图换高清档（失败由 CoverHiResInterceptor 回退原图）。
-            value = CoverHiRes.upgrade(value)
+            // 已知图床按目标宽度选档（失败由 CoverHiResInterceptor 回退原图）。
+            // request() 构建时还不知道布局尺寸，传 upgrade=false 留给拦截器选档。
+            if (upgrade) value = CoverHiRes.upgrade(value, targetWidthPx)
         }
         return Parsed(value, headers)
     }
@@ -121,7 +123,9 @@ internal object CoverUrl {
     fun request(context: Context, raw: String, headersJson: String = "", attempt: Int = 0,
         originalSize: Boolean = false,
         onError: (() -> Unit)? = null): ImageRequest {
-        val parsed = parse(raw, headersJson)
+        // 查看器要原图：直接预升最大档；普通请求留给拦截器按布局尺寸选档。
+        val parsed = if (originalSize) parse(raw, headersJson, targetWidthPx = 4096)
+            else parse(raw, headersJson, upgrade = false)
         val builder = ImageRequest.Builder(context)
             .data(parsed.url)
             .crossfade(true)

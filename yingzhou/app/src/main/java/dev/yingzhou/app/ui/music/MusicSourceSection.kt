@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.music
 
+import dev.yingzhou.app.data.readTextBounded
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,7 +40,7 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
         if (uri != null) scope.launch {
             val script = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                    context.contentResolver.openInputStream(uri)?.readTextBounded(4 * 1024 * 1024)
                 }.getOrNull()
             }
             if (script.isNullOrBlank()) onMessage("音源文件读取失败")
@@ -150,9 +152,10 @@ private fun MusicPluginRow(
                     dev.yingzhou.app.ui.SvgIcon("down", "下移", Modifier.size(20.dp)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = plugin.enabled, onClick = {
-                    store.setEnabled(plugin.id, !plugin.enabled); onChanged()
-                }, label = { Text(if (plugin.enabled) "启用" else "禁用") })
+                dev.yingzhou.app.ui.YzChip(if (plugin.enabled) "启用" else "禁用",
+                    selected = plugin.enabled, onClick = {
+                        store.setEnabled(plugin.id, !plugin.enabled); onChanged()
+                    })
                 if (plugin.meta.userVariableKeys.isNotEmpty()) {
                     OutlinedButton(onClick = { showVariables = !showVariables }) {
                         Text("填写变量")

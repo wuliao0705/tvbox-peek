@@ -166,7 +166,7 @@ private fun RowScope.Shortcut(icon: ImageVector, label: String, onClick: () -> U
     Column(Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button, onClick = onClick)
         .heightIn(min = 48.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
         Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
     }
 }

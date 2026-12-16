@@ -30,8 +30,12 @@ import dev.yingzhou.app.music.MusicTopGroup
 import dev.yingzhou.app.music.UserPlaylist
 import dev.yingzhou.app.ui.LocalBottomBarClearance
 import dev.yingzhou.app.ui.SvgIcon
+
+private val QUALITIES = listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")
 import kotlinx.coroutines.launch
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.YzChip
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // 作者：无聊
 // 音乐专区：独立布局页。发现（榜单+推荐歌单）/ 搜索 / 歌单（收藏+自建+最近）/ 音源。
@@ -50,7 +54,7 @@ fun MusicZoneScreen(repository: MusicRepository, player: MusicPlayer) {
     var openUserPlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
     var showFavorites by remember { mutableStateOf(false) }
     var showFullPlayer by remember { mutableStateOf(false) }
-    val playerState by player.state.collectAsState()
+    val playerState by player.state.collectAsStateWithLifecycle()
     val clearance = LocalBottomBarClearance.current
 
     Box(Modifier.fillMaxSize()) {
@@ -141,11 +145,11 @@ private fun QualitySection(repository: MusicRepository, onMessage: (String) -> U
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("优先音质", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")) { q ->
-                FilterChip(selected = quality == q, onClick = {
+            items(QUALITIES, key = { it }) { q ->
+                dev.yingzhou.app.ui.YzChip(q, selected = quality == q, onClick = {
                     quality = q; repository.library.preferredQuality = q
                     onMessage("优先音质已设为 $q")
-                }, label = { Text(q) })
+                })
             }
         }
     }
@@ -175,20 +179,19 @@ private fun DiscoverTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loading) item {
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CircularProgressIndicator(Modifier.size(22.dp))
-                Text("正在加载榜单与推荐歌单…")
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text("正在加载榜单与推荐歌单…", style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (!loading && groups.isEmpty() && sheets.isEmpty()) item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(error.ifBlank { repository.noSourceHint() },
-                    style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onGoSources) { Text("去导入音源") }
-                    OutlinedButton(onClick = { reload++ }) { Text("重试") }
-                }
-            }
+            InlineEmptyState(
+                if (error.isBlank()) "还没有音源" else "榜单加载失败",
+                error.ifBlank { repository.noSourceHint() },
+                icon = dev.yingzhou.app.ui.appGlyph("music-note"),
+                actionLabel = "去导入音源", onAction = onGoSources,
+            )
+            TextButton(onClick = { reload++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
         }
         groups.forEach { group ->
             item(key = "group:${group.title}") {
@@ -281,7 +284,7 @@ private fun SearchTab(
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Spacer(Modifier.height(4.dp))
         OutlinedTextField(query, { query = it },
             label = { Text("搜歌曲 / 歌手") }, singleLine = true, shape = RoundedCornerShape(12.dp),
@@ -294,28 +297,27 @@ private fun SearchTab(
         val history = repository.library.searchHistory()
         if (history.isNotEmpty() && results.isEmpty() && !searching) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(history) { word ->
-                    AssistChip(onClick = { query = word; doSearch(word) },
-                        label = { Text(word) })
+                items(history, key = { it }) { word ->
+                    YzChip(word, selected = false, onClick = { query = word; doSearch(word) })
                 }
             }
         }
         if (searching) Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircularProgressIndicator(Modifier.size(22.dp))
-            Text("正在跨音源搜索…")
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text("正在跨音源搜索…", style = MaterialTheme.typography.bodyMedium)
         }
         errors.forEach { error ->
             Text(error, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         }
         if (searched && !searching && results.isEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (errors.isEmpty()) "没有搜到，换个关键词试试"
-                     else repository.noSourceHint(),
-                    style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = onGoSources) { Text("去音源管理") }
-            }
+            InlineEmptyState(
+                if (errors.isEmpty()) "没有搜到" else "音源暂不可用",
+                if (errors.isEmpty()) "换个关键词试试。" else repository.noSourceHint(),
+                icon = dev.yingzhou.app.ui.appGlyph("search"),
+                actionLabel = "去音源管理", onAction = onGoSources,
+            )
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -342,7 +344,7 @@ private fun LibraryTab(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Card(Modifier.fillMaxWidth().clickable { onOpenFavorites() }, shape = RoundedCornerShape(12.dp),
+            Card(Modifier.fillMaxWidth().clickable { onOpenFavorites() }, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -372,7 +374,7 @@ private fun LibraryTab(
             )
         }
         items(playlists, key = { it.id }) { playlist ->
-            Card(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }, shape = RoundedCornerShape(12.dp),
+            Card(Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -457,11 +459,18 @@ private fun SheetDetail(
         }
         if (loading) Row(Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircularProgressIndicator(Modifier.size(22.dp)); Text("正在加载歌曲…")
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text("正在加载歌曲…", style = MaterialTheme.typography.bodyMedium)
         }
-        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(horizontal = 16.dp))
+        if (error.isNotBlank()) Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
+            Text(error, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyMedium)
+        }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -606,7 +615,7 @@ fun SongRow(
 /** 全局迷你播放条：专区内与根页面共用。 */
 @Composable
 fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val state by player.state.collectAsState()
+    val state by player.state.collectAsStateWithLifecycle()
     val song = state.current ?: return
     Card(modifier.fillMaxWidth().clickable { onOpen() },
         shape = RoundedCornerShape(12.dp),
@@ -659,7 +668,7 @@ private fun MusicFullPlayer(
     repository: MusicRepository, player: MusicPlayer,
     onClose: () -> Unit, onMessage: (String) -> Unit,
 ) {
-    val state by player.state.collectAsState()
+    val state by player.state.collectAsStateWithLifecycle()
     val song = state.current
     var favorite by remember(song?.key) {
         mutableStateOf(song?.let { repository.library.isFavorite(it) } ?: false)
@@ -710,7 +719,7 @@ private fun MusicFullPlayer(
                 LazyColumn(state = listState, modifier = Modifier.height(132.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(state.lyricLines) { index, line ->
+                    itemsIndexed(state.lyricLines, key = { index, line -> index.toString() + "|" + line.timeMs }) { index, line ->
                         val active = index == state.lyricIndex
                         if (line.text.isBlank()) {
                             SvgIcon("music-note", "间奏", Modifier.size(18.dp)

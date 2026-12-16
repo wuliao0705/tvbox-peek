@@ -314,14 +314,11 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 items(sources, key = { it.third.id }) { (label, _, site) ->
                     val selected = site.id == current?.third?.id
                     val isDefault = site.id == prefs.defaultSourceId
-                    FilterChip(selected = selected,
-                        onClick = { sourceId = site.id; tab = LiveTab.ALL },
-                        label = { Text(
-                            (if (label == site.name) site.name else "$label · ${site.name}") +
-                                if (isDefault) " · 默认" else "", maxLines = 1) },
-                        leadingIcon = if (selected) ({
-                            Icon(appGlyph("check"), null, Modifier.size(16.dp))
-                        }) else null)
+                    dev.yingzhou.app.ui.YzChip(
+                        (if (label == site.name) site.name else "$label · ${site.name}") +
+                            if (isDefault) " · 默认" else "",
+                        selected = selected,
+                        onClick = { sourceId = site.id; tab = LiveTab.ALL })
                 }
             }
             // 视图页签：文字下划线式，与下方源/分组的筛选 chip 区分层级。
@@ -348,12 +345,11 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     LiveSearchScope.entries.forEach { item ->
-                        FilterChip(selected = searchScope == item, onClick = {
-                            searchScope = item; prefs.searchScope = item
-                        }, label = { Text(item.label) })
+                        dev.yingzhou.app.ui.YzChip(item.label, selected = searchScope == item,
+                            onClick = { searchScope = item; prefs.searchScope = item })
                     }
                     if (searching) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Text("搜索中…", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (query.isNotBlank()) {
@@ -370,17 +366,15 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = group == null, onClick = {
-                        group = null; current?.third?.let { load(it, null, 1, false) }
-                    }, label = { Text("推荐") })
-                    FilterChip(selected = group == GROUP_ALL, onClick = {
-                        group = GROUP_ALL; current?.third?.let { load(it, GROUP_ALL, 1, false) }
-                    }, label = { Text(LiveRules.groupLabel("全部", total)) })
+                    dev.yingzhou.app.ui.YzChip("推荐", selected = group == null,
+                        onClick = { group = null; current?.third?.let { load(it, null, 1, false) } })
+                    dev.yingzhou.app.ui.YzChip(LiveRules.groupLabel("全部", total),
+                        selected = group == GROUP_ALL,
+                        onClick = { group = GROUP_ALL; current?.third?.let { load(it, GROUP_ALL, 1, false) } })
                     shownGroups.forEach { name ->
-                        FilterChip(selected = group == name, onClick = {
-                            group = name; current?.third?.let { load(it, name, 1, false) }
-                        }, label = { Text(LiveRules.groupLabel(name, groupCounts[name]),
-                            maxLines = 1) })
+                        dev.yingzhou.app.ui.YzChip(LiveRules.groupLabel(name, groupCounts[name]),
+                            selected = group == name,
+                            onClick = { group = name; current?.third?.let { load(it, name, 1, false) } })
                     }
                 }
             }
@@ -391,19 +385,18 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     LiveSort.entries.forEach { item ->
-                        FilterChip(selected = sort == item, onClick = {
-                            sort = item; prefs.sort = item
-                        }, label = { Text(item.label) })
+                        dev.yingzhou.app.ui.YzChip(item.label, selected = sort == item,
+                            onClick = { sort = item; prefs.sort = item })
                     }
-                    FilterChip(selected = mergeLines, onClick = {
-                        mergeLines = !mergeLines; prefs.mergeLines = mergeLines
-                    }, label = { Text("合并线路") })
-                    FilterChip(selected = onlyProgramme, enabled = epg != null || onlyProgramme,
+                    dev.yingzhou.app.ui.YzChip("合并线路", selected = mergeLines,
+                        onClick = { mergeLines = !mergeLines; prefs.mergeLines = mergeLines })
+                    dev.yingzhou.app.ui.YzChip(
+                        if (epg == null) "只看有节目单（无节目单）" else "只看有节目单",
+                        selected = onlyProgramme, enabled = epg != null || onlyProgramme,
                         onClick = {
                             onlyProgramme = !onlyProgramme
                             prefs.onlyProgramme = onlyProgramme
-                        }, label = { Text(
-                            if (epg == null) "只看有节目单（无节目单）" else "只看有节目单") })
+                        })
                 }
             }
             // 收藏/最近的清空入口（只清直播源的记录，不动影视收藏历史）。
@@ -411,7 +404,7 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 (tab == LiveTab.RECENT && recent.isNotEmpty())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { confirmClear = tab },
+                    TextButton(onClick = { confirmClear = tab }, modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error)) {
                         Text(if (tab == LiveTab.FAVORITES) "清空直播收藏" else "清空直播历史")
@@ -547,7 +540,9 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
         AlertDialog(onDismissRequest = { programmeOf = null },
             title = { Text("${vod.vodName} · 节目单") },
             text = {
-                if (list.isEmpty()) Text("该源节目单里没有这个频道（tvg-id/频道名未对齐）。")
+                if (list.isEmpty()) dev.yingzhou.app.ui.InlineEmptyState("节目单里没有这个频道",
+                        "该源节目单未与频道对齐（tvg-id/频道名不一致），换个源或直接播放频道。",
+                        icon = dev.yingzhou.app.ui.appGlyph("live"))
                 else Column(Modifier.heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -731,15 +726,14 @@ private fun ChannelCard(
 ) {
     val vod = owned.row.vod
     val c = MaterialTheme.colorScheme
-    Surface(onClick = onPlay, shape = RoundedCornerShape(12.dp),
+    Surface(onClick = onPlay, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
         color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChannelLogo(vod, 36.dp)
                 Spacer(Modifier.weight(1f))
                 if (owned.row.lines > 1) {
-                    AssistChip(onClick = onLines,
-                        label = { Text("${owned.row.lines} 线路") })
+                    dev.yingzhou.app.ui.YzChip("${owned.row.lines} 线路", selected = false, onClick = onLines)
                 }
                 dev.yingzhou.app.ui.YzIconButton(
                     if (favorite) "favorite-filled" else "favorite",
@@ -754,8 +748,8 @@ private fun ChannelCard(
                 fontWeight = FontWeight.SemiBold,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(appGlyph("live"), null, Modifier.size(16.dp), tint = c.primary)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(appGlyph("live"), null, Modifier.size(18.dp), tint = c.primary)
                 Text(
                     listOf(vod.typeName.ifBlank { "直播频道" },
                         if (showOwner) owned.owner?.name.orEmpty() else "")
@@ -786,7 +780,7 @@ private fun ChannelRowItem(
 ) {
     val vod = owned.row.vod
     val c = MaterialTheme.colorScheme
-    Surface(onClick = onPlay, shape = RoundedCornerShape(12.dp),
+    Surface(onClick = onPlay, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
         color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -806,8 +800,7 @@ private fun ChannelRowItem(
                 NowNextText(epg, vod, nowMillis)
             }
             if (owned.row.lines > 1) {
-                AssistChip(onClick = onLines,
-                    label = { Text("${owned.row.lines} 线路") })
+                dev.yingzhou.app.ui.YzChip("${owned.row.lines} 线路", selected = false, onClick = onLines)
             }
             dev.yingzhou.app.ui.YzIconButton("calendar", "节目单", onProgramme)
             dev.yingzhou.app.ui.YzIconButton(

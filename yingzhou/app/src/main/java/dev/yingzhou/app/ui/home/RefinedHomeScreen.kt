@@ -172,7 +172,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             railLayout.applyDynamic(rawRails.map { it.title }).mapNotNull { byTitle[it] }
         }
         items(rails, key = { "rail:" + it.typeId + ":" + it.title },
-            span = { GridItemSpan(maxLineSpan) }) { section ->
+            span = { GridItemSpan(maxLineSpan) }, contentType = { "rail" }) { section ->
             HomeSectionRail(section, onOpenDetail,
                 onOpenAll = if (section.typeId.isNotBlank() && !preview) {
                     { filtersVisible = true; vm.openCategory(section.typeId, section.title) }
@@ -194,7 +194,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             is LoadState.Success<*> -> {
                 if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyBlock("暂时没有片目", "切换分类、调整筛选或刷新当前站点。") }
                 itemsIndexed(content, key = { index, vod -> "vod:$index:${vod.vodId.take(96)}" },
-                    span = { index, _ -> GridItemSpan(if (layout.cardStyle == "magazine" && index % 6 == 0) maxLineSpan else 1) }) { index, vod ->
+                    span = { index, _ -> GridItemSpan(if (layout.cardStyle == "magazine" && index % 6 == 0) maxLineSpan else 1) },
+                    contentType = { _, _ -> "poster" }) { index, vod ->
                     if (d.active || layout.cardStyle in setOf("square", "overlay", "magazine")) {
                         StudioCard(vod, layout, layout.cardStyle == "magazine" && index % 6 == 0, Modifier) { onOpenDetail(vod) }
                     } else VodCard(vod, { onOpenDetail(vod) })

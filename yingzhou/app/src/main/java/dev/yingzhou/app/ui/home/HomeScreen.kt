@@ -37,18 +37,17 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -112,8 +111,9 @@ fun LegacyHomeScreen(
             Column {
                 TopAppBar(
                     title = {
-                        Column(Modifier.clickable { sourcePicker = true }) {
-                            Text("首页", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Column(Modifier.heightIn(min = 48.dp).clickable { sourcePicker = true },
+                            verticalArrangement = Arrangement.Center) {
+                            Text("首页", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                             if (sourceLabel.isNotBlank()) {
                                 Text(
                                     sourceLabel,
@@ -163,9 +163,9 @@ fun LegacyHomeScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = { vm.search() }) { Text("搜索") }
+                    FilledTonalButton(onClick = { vm.search() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("搜索") }
                     if (mode != HomeViewModel.Mode.HOME) {
-                        TextButton(onClick = vm::backToHome) { Text("返回首页") }
+                        TextButton(onClick = vm::backToHome, modifier = Modifier.heightIn(min = 48.dp)) { Text("返回首页") }
                     }
                 }
             }
@@ -236,13 +236,9 @@ private fun HomeBody(
                 if (data.classes.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(data.classes) { c ->
-                                AssistChip(
-                                    onClick = { onOpenCategory(c) },
-                                    label = { Text(c.typeName, style = MaterialTheme.typography.labelMedium) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = null,
-                                )
+                            items(data.classes, key = { it.typeId + "|" + it.typeName }) { c ->
+                                dev.yingzhou.app.ui.YzChip(c.typeName, selected = false,
+                                    onClick = { onOpenCategory(c) })
                             }
                         }
                     }
@@ -256,7 +252,7 @@ private fun HomeBody(
                         }
                     }
                 }
-                items(data.list, key = { it.vodId + it.vodName }) { vod ->
+                items(data.list, key = { it.vodId + it.vodName }, contentType = { "poster" }) { vod ->
                     VodCard(vod, onClick = { onOpenDetail(vod) })
                 }
             }
@@ -313,7 +309,7 @@ private fun CategoryBody(
                         })
                     }
                 }
-                items(state.data.list, key = { it.vodId + it.vodName }) { vod ->
+                items(state.data.list, key = { it.vodId + it.vodName }, contentType = { "poster" }) { vod ->
                     VodCard(vod, onClick = { onOpenDetail(vod) })
                 }
                 if (loadingMore) {
@@ -376,7 +372,7 @@ private fun SearchBody(
                 modifier = Modifier.fillMaxSize(),
                 state = gridState,
             ) {
-                items(state.data.list, key = { it.vodId + it.vodName }) { vod ->
+                items(state.data.list, key = { it.vodId + it.vodName }, contentType = { "poster" }) { vod ->
                     VodCard(vod, onClick = { onOpenDetail(vod) })
                 }
                 if (loadingMore) {
@@ -433,13 +429,14 @@ private fun FilterBar(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (f.values.none { it.value.isEmpty() }) item {
-                                FilterChip(selected = selectedFilters[f.key].isNullOrEmpty(),
-                                    onClick = { onFilterPick(f.key, "") }, label = { Text("全部") })
+                                dev.yingzhou.app.ui.YzChip("全部",
+                                    selected = selectedFilters[f.key].isNullOrEmpty(),
+                                    onClick = { onFilterPick(f.key, "") })
                             }
-                            items(f.values) { option ->
-                                FilterChip(selected = (selectedFilters[f.key] ?: "") == option.value,
-                                    onClick = { onFilterPick(f.key, option.value) },
-                                    label = { Text(option.name) })
+                            items(f.values, key = { it.value }) { option ->
+                                dev.yingzhou.app.ui.YzChip(option.name,
+                                    selected = (selectedFilters[f.key] ?: "") == option.value,
+                                    onClick = { onFilterPick(f.key, option.value) })
                             }
                         }
                     }
@@ -447,7 +444,7 @@ private fun FilterBar(
             }
         } else {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filters) { f ->
+                items(filters, key = { it.key }) { f ->
                     FilterDropdown(f, selectedFilters[f.key]) { onFilterPick(f.key, it) }
                 }
             }
@@ -468,11 +465,8 @@ private fun FilterDropdown(
         } else {
             filter.values.firstOrNull { it.value == selectedValue }?.name ?: selectedValue
         }
-        FilterChip(
-            selected = !selectedValue.isNullOrBlank(),
-            onClick = { expanded = true },
-            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        )
+        dev.yingzhou.app.ui.YzChip(label, selected = !selectedValue.isNullOrBlank(),
+            onClick = { expanded = true })
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (filter.values.none { it.value.isBlank() }) {
                 DropdownMenuItem(

@@ -245,17 +245,17 @@ private fun OrbPanel(
 ) {
     Card(
         Modifier.width(PANEL_WIDTH_DP.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SvgIcon(
                     if (content.kind == AudioOrbKind.MUSIC) "music-note" else "speaker",
-                    null, Modifier.size(16.dp),
+                    null, Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
@@ -265,8 +265,8 @@ private fun OrbPanel(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    SvgIcon("close", "收起面板", Modifier.size(16.dp))
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    SvgIcon("close", "收起面板", Modifier.size(18.dp))
                 }
             }
             Text(
@@ -289,15 +289,15 @@ private fun OrbPanel(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(onClick = onToggle) {
+                FilledTonalButton(onClick = onToggle, modifier = Modifier.heightIn(min = 48.dp)) {
                     SvgIcon(
                         if (content.playing) "pause" else "play", null,
-                        Modifier.size(16.dp),
+                        Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(AudioOrbRules.toggleLabel(content.playing))
                 }
-                OutlinedButton(onClick = onReturnZone) { Text("回专区") }
+                OutlinedButton(onClick = onReturnZone, modifier = Modifier.heightIn(min = 48.dp)) { Text("回专区") }
                 if (onNext != null) {
                     IconButton(onClick = onNext) {
                         SvgIcon("next", "下一首", Modifier.size(22.dp))
@@ -308,10 +308,10 @@ private fun OrbPanel(
                 onClick = onClose,
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.align(Alignment.End),
+                modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
             ) {
-                SvgIcon("stop", null, Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
+                SvgIcon("stop", null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
                 Text("关闭播放")
             }
         }

@@ -135,6 +135,6 @@ internal class DramaSession(val site: DramaSite, private val scope: CoroutineSco
         ++version; job?.cancel(); job = null; accepted = null; loading = false
         bound?.takeUnless { it.isStopped }?.endManualSelection()
         bound = null
-        CoroutineScope(Dispatchers.IO).launch { directory.close() }
+        CoroutineScope(Dispatchers.IO).launch { runCatching { directory.close() } }
     }
 }

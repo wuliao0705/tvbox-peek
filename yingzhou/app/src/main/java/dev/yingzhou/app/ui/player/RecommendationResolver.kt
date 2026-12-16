@@ -23,7 +23,7 @@ class RecommendationResolver(val snapshot: RecommendationSnapshot) {
     private val mutex = Mutex()
     private var closed = false
     companion object {
-        private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS)
+        private val client = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).build()
     }

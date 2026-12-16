@@ -97,7 +97,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                     }
                 }
                 LazyColumn(Modifier.weight(1f).selectableGroup(), contentPadding = PaddingValues(bottom = 12.dp)) {
-                    items(listOf("自动嗅探" to "") + services) { (name, url) ->
+                    items(remember(services) { listOf("自动嗅探" to "") + services }, key = { it.second + "|" + it.first }) { (name, url) ->
                         val chosen = state.parseService == url
                         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
                             .background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else Color.Transparent, RoundedCornerShape(8.dp))
@@ -432,8 +432,9 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
 /** Keep mode, source, service and execution controls in readable functional groups. */
 @Composable
 private fun PushSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface), RoundedCornerShape(8.dp))
-        .padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
+            RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+        .padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .28f))
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         content()

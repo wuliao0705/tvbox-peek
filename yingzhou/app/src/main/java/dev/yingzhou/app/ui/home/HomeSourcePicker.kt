@@ -50,8 +50,10 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
         }
         loaded = true
     }
-    val visible = choices.filter { (group == "全部" || it.group == group) &&
-        (query.isBlank() || it.title.contains(query, true) || it.group.contains(query, true)) }
+    val visible = remember(choices, group, query) {
+        choices.filter { (group == "全部" || it.group == group) &&
+            (query.isBlank() || it.title.contains(query, true) || it.group.contains(query, true)) }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -65,8 +67,8 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
                 singleLine = true, placeholder = { Text("搜索源名称或订阅") },
                 leadingIcon = { SvgIcon("search", null) }, shape = RoundedCornerShape(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("全部") + choices.map { it.group }.distinct()) { name ->
-                    FilterChip(selected = group == name, onClick = { group = name }, label = { Text(name) })
+                items(remember(choices) { listOf("全部") + choices.map { it.group }.distinct() }, key = { it }) { name ->
+                    dev.yingzhou.app.ui.YzChip(name, selected = group == name, onClick = { group = name })
                 }
             }
             Text("${visible.size} 个源", style = MaterialTheme.typography.labelSmall,

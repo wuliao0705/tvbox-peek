@@ -3,69 +3,111 @@ package dev.yingzhou.app.ui.imaging
 import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.ImageResult
+import coil.size.Dimension
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * 封面清晰度：源站常给小图（豆瓣 s_ratio_poster、TMDB w342、Bangumi /s/、
- * imageView2 h/120），全宽 Hero/详情头图拉伸后必糊。已知图床的尺寸段可安全
- * 换大档；未知站不动 URL（签名参数不猜）。换档失败时拦截器回退原图，
- * 不会因为追求高清把能显示的封面弄没。
+ * 封面清晰度与流量平衡：源站常给小图（豆瓣 s_ratio_poster、TMDB w342、
+ * Bangumi /s/、imageView2 h/120），全宽 Hero/详情头图拉伸后必糊；但此前
+ * 无条件换最大档，110dp 的列表海报（约 330px）也下 w780/l 档，
+ * 字节与解码量都是数倍，滚动时图床并发与 GC 一起遭殃。
+ *
+ * 现在按请求的目标宽度选档：够清的最小档。未知站不动 URL（签名参数不猜）。
+ * 换档失败时拦截器回退未换档原图，不会因为追求高清把能显示的封面弄没。
  */
 internal object CoverHiRes {
     private const val CAP = 720
+    /** 未知目标尺寸时的默认档位宽度（详情/Hero 级），与旧行为一致。 */
+    const val DEFAULT_TARGET = 720
 
-    fun upgrade(raw: String): String {
+    fun upgrade(raw: String, targetWidthPx: Int = DEFAULT_TARGET): String {
         val url = raw.trim()
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return raw
+        val target = targetWidthPx.coerceIn(1, 4096)
         val host = Regex("(?i)^https?://([^/?#]+)").find(url)?.groupValues?.get(1)
             ?.substringAfter('@')?.substringBefore(':')?.lowercase().orEmpty()
         var out = url
         when {
             host.endsWith("doubanio.com") -> {
-                out = out.replace(Regex("(?i)(/view/photo/)[sm]_ratio_poster/"), "$1l_ratio_poster/")
+                // s≈270px / m≈540px / l 原图档：列表取 s、卡片取 m、头图取 l。
+                val tier = when {
+                    target <= 360 -> "s"
+                    target <= 560 -> "m"
+                    else -> "l"
+                }
+                out = out.replace(Regex("(?i)(/view/photo/)[sml]_ratio_poster/"), "$1${tier}_ratio_poster/")
                 out = out.replace(
-                    Regex("(?i)(/view/(?:photo|subject|celebrity|movie_poster_cover)/)[sm](/public/)"),
-                    "$1l$2")
+                    Regex("(?i)(/view/(?:photo|subject|celebrity|movie_poster_cover)/)[sml](/public/)"),
+                    "$1$tier$2")
             }
             host == "image.tmdb.org" -> {
-                // 一次映射：小档 -> w780（海报够清），原 w780 多为横版剧照 -> w1280。
                 out = out.replace(Regex("(?i)(/t/p/)(w92|w154|w185|w300|w342|w500|h632|w780)/")) { m ->
-                    m.groupValues[1] + if (m.groupValues[2].equals("w780", true)) "w1280/" else "w780/"
+                    val current = m.groupValues[2].lowercase()
+                    val tier = when {
+                        // w780 多为横版剧照：大目标升 w1280，小目标降 w500，
+                        // 不按海报档位表硬套。
+                        current == "w780" && target > 500 -> "w1280"
+                        target <= 185 -> "w185"
+                        target <= 342 -> "w342"
+                        target <= 500 -> "w500"
+                        target <= 780 -> "w780"
+                        else -> "w1280"
+                    }
+                    m.groupValues[1] + tier + "/"
                 }
             }
             host == "lain.bgm.tv" || host.endsWith(".bgm.tv") -> {
-                out = out.replace(Regex("(?i)(/pic/(?:cover|photo)/)[smcg]/"), "$1l/")
+                val tier = when {
+                    target <= 180 -> "s"
+                    target <= 420 -> "c"
+                    else -> "l"
+                }
+                out = out.replace(Regex("(?i)(/pic/(?:cover|photo)/)[smcg]/"), "$1$tier/")
             }
         }
         // 七牛 imageView2 / 阿里云 OSS 缩略参数：签名不覆盖处理参数（豆瓣实测），
-        // 把宽高放大到至多 720，比例由图床按原参数关系保持。
+        // 把宽高调到目标宽度（封顶 720），不再无条件放大三倍到 720。
+        val cap = minOf(CAP, target)
         if (out.contains("imageView2", true)) {
             out = out.replace(Regex("(?i)(/)([wh])/(\\d+)")) { m ->
                 val n = m.groupValues[3].toIntOrNull() ?: return@replace m.value
-                if (n >= CAP) m.value else "${m.groupValues[1]}${m.groupValues[2]}/${minOf(CAP, n * 3)}"
+                if (n >= cap) m.value else "${m.groupValues[1]}${m.groupValues[2]}/$cap"
             }
         }
         if (out.contains("x-oss-process", true)) {
             out = out.replace(Regex("(?i)([,_])([wh])_(\\d+)")) { m ->
                 val n = m.groupValues[3].toIntOrNull() ?: return@replace m.value
-                if (n >= CAP) m.value else "${m.groupValues[1]}${m.groupValues[2]}_${minOf(CAP, n * 3)}"
+                if (n >= cap) m.value else "${m.groupValues[1]}${m.groupValues[2]}_$cap"
             }
         }
         // 常见缩略后缀：a_thumb.jpg -> a.jpg（原图不存在时拦截器回退）。
-        out = out.replace(Regex("(?i)[_-]thumb(\\.(?:jpe?g|png|webp))(?=[?#]|$)"), "$1")
+        // 小目标直接用缩略图本身，不为 60dp 头像下原图。
+        if (target > 360) {
+            out = out.replace(Regex("(?i)[_-]thumb(\\.(?:jpe?g|png|webp))(?=[?#]|$)"), "$1")
+        }
         return out
     }
 }
 
 /**
  * 全局封面请求规范化：裸 AsyncImage(String) 也走 CoverUrl 解析
- * （协议相对、&amp;、@headers 后缀、srcset 取最大候选）+ 高清换档，
- * 不再依赖每个调用点自觉用 CoverUrl.request。失败回退原始 data 一次。
+ * （协议相对、&amp;、@headers 后缀、srcset 取最大候选）+ 按目标尺寸选档，
+ * 不再依赖每个调用点自觉用 CoverUrl.request。失败回退未换档的解析地址。
  */
 internal class CoverHiResInterceptor : Interceptor {
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val request = chain.request
         val data = request.data as? String ?: return chain.proceed(request)
-        val parsed = CoverUrl.parse(data)
+        // 目标宽度来自布局约束（AsyncImage 注入的 SizeResolver）。
+        // 解析不出来（无界约束/原图查看器）就按默认大档，行为与旧版一致；
+        // 超时兜底避免尺寸迟迟未定把请求挂住。
+        val target = withTimeoutOrNull(150) {
+            runCatching { request.sizeResolver.size() }.getOrNull()
+        }?.let { size ->
+            (size.width as? Dimension.Pixels)?.px
+                ?: (size.height as? Dimension.Pixels)?.px
+        } ?: CoverHiRes.DEFAULT_TARGET
+        val parsed = CoverUrl.parse(data, targetWidthPx = target)
         if (parsed.url.isBlank() || parsed.url == data && parsed.headers.isEmpty()) {
             return chain.proceed(request)
         }
@@ -74,7 +116,15 @@ internal class CoverHiResInterceptor : Interceptor {
             if (request.headers[name] == null) builder.setHeader(name, value)
         }
         val result = chain.proceed(builder.build())
-        // 高清档/解析后地址失败时回退原始 data，原来能显示的图不丢。
-        return if (result is ErrorResult && parsed.url != data) chain.proceed(request) else result
+        if (result !is ErrorResult) return result
+        // 换档地址失败时回退未换档的解析地址（仍带 @headers 等规范化结果），
+        // 原来能显示的图不丢；与换档地址相同则不再重复请求。
+        val plain = CoverUrl.parse(data, upgrade = false)
+        if (plain.url.isBlank() || plain.url == parsed.url) return result
+        val fallback = request.newBuilder().data(plain.url)
+        for ((name, value) in plain.headers) {
+            if (request.headers[name] == null) fallback.setHeader(name, value)
+        }
+        return chain.proceed(fallback.build())
     }
 }

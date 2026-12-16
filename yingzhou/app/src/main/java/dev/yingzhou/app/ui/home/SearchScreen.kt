@@ -63,7 +63,7 @@ fun SearchScreen(
                         .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = vm::refreshSources) { Text("重试") }
+                        TextButton(onClick = vm::refreshSources, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
                     }
                 }
             }
@@ -81,7 +81,7 @@ fun SearchScreen(
                     Row(Modifier.fillMaxWidth().background(searchPanelColor(wallpaperThrough = true))
                         .clickable(enabled = ready) { submit(word) }
                         .padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("history"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(dev.yingzhou.app.ui.appGlyph("history"), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(word, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         MediaAction(dev.yingzhou.app.ui.appGlyph("close"), "删除搜索记录 $word") { vm.history.remove(word) }

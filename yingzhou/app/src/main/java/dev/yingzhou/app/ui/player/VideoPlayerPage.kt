@@ -28,23 +28,26 @@ import dev.yingzhou.app.player.*
 import dev.yingzhou.app.player.advanced.*
 import dev.yingzhou.app.player.kernel.KernelVideoSurface
 import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** The single visible video page. Advanced controls live in the function panel, not duplicate rows. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
-    val state by vm.state.collectAsState()
-    val session by PlaybackService.state.collectAsState()
-    val recommendations by vm.recommendations.collectAsState()
-    val search by vm.search.collectAsState()
-    val favorite by vm.isFavorite.collectAsState()
-    val opening by vm.recommendationOpening.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val session by PlaybackService.state.collectAsStateWithLifecycle()
+    val recommendations by vm.recommendations.collectAsStateWithLifecycle()
+    val search by vm.search.collectAsStateWithLifecycle()
+    val favorite by vm.isFavorite.collectAsStateWithLifecycle()
+    val opening by vm.recommendationOpening.collectAsStateWithLifecycle()
     val item = session.item ?: initial
     val player = playback.kernel.exoPlayer()
     val prefs = remember { PlaybackUiPreferences(context) }
     val displayStore = remember { PlaybackDisplayPreferences(context) }
     var display by remember { mutableStateOf(displayStore.read()) }
+    // 弹幕聚合偏好（更多区块）：速度/透明度/字号倍率叠加到播放页弹幕配置。
+    val danmakuAggregate = remember { DanmakuPrefsStore(context).read() }
     val advancedStore = remember { PlaybackAdvancedPreferences(context) }
     val behaviorStore = remember { PlaybackBehaviorPreferences(context) }
     var advanced by remember { mutableStateOf(advancedStore.read()) }
@@ -111,7 +114,17 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     BackHandler { if (showFunctions) showFunctions = false else if (showEpisodes) showEpisodes = false else if (fullscreen) fullscreen = false else onBack() }
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, playback) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) playback.saveProgress() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                playback.saveProgress()
+                // 后台播放开关真生效：关时切后台暂停；开时继续播。画中画不暂停。
+                val inPip = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                    activity?.isInPictureInPictureMode == true
+                if (!inPip && !dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.backgroundPlay) {
+                    runCatching { player.pause() }
+                }
+            }
+        }
         lifecycle.lifecycle.addObserver(observer)
         onDispose { lifecycle.lifecycle.removeObserver(observer); playback.endManualSelection() }
     }
@@ -152,7 +165,9 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = e.javaClass.simpleName) }
         if (loaded.isEmpty()) {
-            val base = DanmakuConfigStore(context).activeBase()
+            // 「更多区块·弹幕聚合」开关真生效：关时不做服务匹配，来源弹幕不受影响。
+            val aggregate = DanmakuPrefsStore(context).read()
+            val base = if (aggregate.enabled) DanmakuConfigStore(context).activeBase() else ""
             if (base.isNotBlank()) try {
                 loaded = DanmakuRepository.loadFromService(base, item.title, item.episodeName)
                 if (loaded.isNotEmpty()) origin = "弹幕服务匹配"
@@ -160,15 +175,18 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             catch (e: Exception) { AppLog.record("弹幕", "弹幕服务匹配失败", "ERROR", detail = e.javaClass.simpleName) }
             danmakuStatus = when {
                 loaded.isNotEmpty() -> "$origin · ${loaded.size} 条"
+                !aggregate.enabled -> "暂无弹幕 · 弹幕聚合已关闭，可在「更多区块」开启"
                 base.isBlank() -> "暂无弹幕 · 可在「便捷功能」配置弹幕 API 自动匹配"
                 else -> "弹幕服务未匹配到本集弹幕"
             }
         } else danmakuStatus = "$origin · ${loaded.size} 条"
-        comments = loaded
+        // 聚合偏好的密度抽稀/关键词过滤/时间偏移对服务匹配结果生效。
+        comments = if (origin == "弹幕服务匹配") DanmakuPrefsStore(context).read().apply(loaded)
+            else loaded
         AppLog.record("弹幕", "弹幕加载完成", detail = danmakuStatus)
     }
     LaunchedEffect(display.showSubtitles, player) { playback.kernel.setSubtitlesEnabled(display.showSubtitles) }
-    val torrentStatus by dev.yingzhou.app.push.TorrentStatusBus.status.collectAsState()
+    val torrentStatus by dev.yingzhou.app.push.TorrentStatusBus.status.collectAsStateWithLifecycle()
     LaunchedEffect(session.playing, activity) {
         val size = player.videoSize
         activity?.let { PictureInPictureSupport.syncAutoEnter(it, size.width, size.height, session.playing) }
@@ -215,7 +233,10 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onPictureInPicture = {
             showFunctions = false
             val size = player.videoSize
-            activity?.let { PictureInPictureSupport.enter(it, size.width, size.height) }
+            val entered = activity?.let {
+                PictureInPictureSupport.enter(it, size.width, size.height)
+            } ?: false
+            if (!entered) failure = "画中画未能打开：系统未允许或当前状态不支持，可继续在应用内观看"
         })
     if (showTimer) AdvancedTimerDialog(session.sleepDeadline, playback::setSleepTimer, playback::cancelSleepTimer) { showTimer = false }
     if (showOrder) PlaybackOrderDialog(session.order, { playback.setPlaybackOrder(it) }) { showOrder = false }
@@ -272,7 +293,12 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             if (!renderedFrame || audioOnly || advanced.audioMode) PlayerMediaPlaceholder(item.vod,
                 dimmed = controlsVisible, modifier = Modifier.fillMaxSize())
             AndroidView(factory = { ctx -> DanmakuView(ctx).apply { bind(player) } },
-                update = { it.bind(player); it.submit(comments); it.configure(display, controlsVisible) },
+                update = { it.bind(player); it.submit(comments)
+                    it.configure(display.copy(
+                        danmakuSpeed = (display.danmakuSpeed * danmakuAggregate.speed).coerceIn(.5f, 2.5f),
+                        danmakuOpacity = (display.danmakuOpacity * danmakuAggregate.opacity).coerceIn(.1f, 1f),
+                        danmakuTextSp = (display.danmakuTextSp * danmakuAggregate.fontScale).coerceIn(10f, 36f),
+                    ), controlsVisible) },
                 onRelease = { it.unbind() }, modifier = Modifier.fillMaxSize())
             val episodeUrls = episodes.map { it.url }
             val previousIndex = PlaybackChainRules.stepPlayable(episodeUrls, item.episodeIndex, -1)

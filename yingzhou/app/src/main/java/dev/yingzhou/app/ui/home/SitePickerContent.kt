@@ -172,7 +172,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             }
             if (!sorting) IconButton(onClick = { grid = !grid; layoutPrefs.edit().putBoolean("grid", grid).apply() }, enabled = !sorting && !busy && drag.id == null,
                 modifier = Modifier.size(48.dp)) {
-                Icon(if (grid) dev.yingzhou.app.ui.appGlyph("list") else dev.yingzhou.app.ui.appGlyph("grid"), if (grid) "切换为列表" else "切换为网格", Modifier.size(21.dp))
+                Icon(if (grid) dev.yingzhou.app.ui.appGlyph("list") else dev.yingzhou.app.ui.appGlyph("grid"), if (grid) "切换为列表" else "切换为网格", Modifier.size(22.dp))
             }
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -192,7 +192,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             if (isLocal) TextButton(onClick = { sorting = !sorting; category = ""; drag.cancel(); error = "" },
                 enabled = enabled && drag.id == null && (sorting || (sites.isNotEmpty() && query.isEmpty())),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                if (!sorting) { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)) }
+                if (!sorting) { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
                 Text(if (sorting) "完成" else "排序管理")
             } else TextButton(onClick = onManage, enabled = !busy) { Text("管理接口") }
         }

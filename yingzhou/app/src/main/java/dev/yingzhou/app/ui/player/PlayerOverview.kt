@@ -66,7 +66,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton(onClick = onAllEpisodes) { Text("全部选集") }
+                TextButton(onClick = onAllEpisodes, modifier = Modifier.heightIn(min = 48.dp)) { Text("全部选集") }
             }
             LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(episodes, key = { index, _ -> index }) { index, value ->
@@ -78,7 +78,10 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                         modifier = if (compact) Modifier.width(64.dp) else Modifier.width(168.dp))
                 }
             }
-            if (episodes.isEmpty()) Text("该线路暂无选集", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (episodes.isEmpty()) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                dev.yingzhou.app.ui.InlineEmptyState("该线路暂无选集", "换一条线路，或在全部选集里看看其他来源。",
+                    icon = dev.yingzhou.app.ui.appGlyph("list"))
+            }
         }
         item(key = "address") {
             // 当前线路与播放地址常驻显示、可复制，不藏进功能面板（用户定）。

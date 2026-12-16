@@ -18,16 +18,17 @@ import dev.yingzhou.app.ui.ErrorBlock
 import dev.yingzhou.app.ui.LoadingBlock
 import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.reader.SourceReaderScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** A title opens once: resolve -> video or reader, with no intermediate detail/play button page. */
 @Composable
 fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -> Unit,
     vm: PlayerViewModel = viewModel()) {
     val context = LocalContext.current
-    val state by vm.state.collectAsState()
-    val favorite by vm.isFavorite.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val favorite by vm.isFavorite.collectAsStateWithLifecycle()
     val connection = remember(context) { PlaybackConnection(context) }
-    val playback by connection.service.collectAsState()
+    val playback by connection.service.collectAsStateWithLifecycle()
     var opened by remember(vodId, groupIndex, episodeIndex) { mutableStateOf(false) }
     var presented by remember(vodId) { mutableStateOf<PlaybackItem?>(null) }
     var documentOpen by remember(vodId, groupIndex, episodeIndex) { mutableStateOf(groupIndex >= 0 && episodeIndex >= 0) }

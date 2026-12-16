@@ -58,7 +58,7 @@ internal fun DiscoveryTitle(name: String?, hasMenu: Boolean, pick: () -> Unit, f
             onLongClick = if (hasMenu) full else null), verticalAlignment = Alignment.CenterVertically) {
         Text(name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(appGlyph("expand"), null, Modifier.size(19.dp))
+        Icon(appGlyph("expand"), null, Modifier.size(18.dp))
     }
 }
 
@@ -151,11 +151,11 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
                 it.offset + it.size <= tags.layoutInfo.viewportEndOffset }) tags.scrollToItem(target)
     }
     LazyRow(Modifier.fillMaxWidth(), state = tags,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(facet.entries, key = { it.id }) { item ->
             val selected = item.id == active
-            Box(Modifier.heightIn(min = 40.dp).selectable(selected, enabled, Role.Tab) { change(item, null) },
+            Box(Modifier.heightIn(min = 48.dp).selectable(selected, enabled, Role.Tab) { change(item, null) },
                 contentAlignment = Alignment.Center) {
                 Text(item.label, Modifier.widthIn(max = 166.dp).clip(RoundedCornerShape(50))
                     .background(if (selected) c.primaryContainer else Color.Transparent)

@@ -59,7 +59,7 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = false; action(option) },
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(option, Modifier.weight(1f).padding(vertical = 8.dp), color = if (option == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                            if (option == current) Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), "已选择", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+                            if (option == current) Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), "已选择", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -107,7 +107,9 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
             }
             if (items.size > 20) dev.yingzhou.app.ui.medialist.MediaQuery(keyword,
                 { keyword = it.take(80) }, "查找分类或选项", Modifier.padding(vertical = 8.dp))
-            if (rows.isEmpty()) Text("没有符合的分类", Modifier.padding(vertical = 24.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            if (rows.isEmpty()) dev.yingzhou.app.ui.InlineEmptyState("没有符合的分类", "换个关键词，或清空查找看看全部选项。",
+                icon = dev.yingzhou.app.ui.appGlyph("search"),
+                modifier = Modifier.padding(vertical = 8.dp))
             LazyColumn(Modifier.weight(1f).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 20.dp)) {
                 items(rows, key = { it.first().id }) { row ->
@@ -117,7 +119,7 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
                             Box(Modifier.weight(discoverMenuSpan(item).toFloat())) {
                                 when {
                                     item.heading -> Text(filterCaption(item.label),
-                                        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 2.dp),
+                                        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
                                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = c.onSurface)
                                     !item.interactive -> Text(item.label, Modifier.padding(4.dp),
                                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)

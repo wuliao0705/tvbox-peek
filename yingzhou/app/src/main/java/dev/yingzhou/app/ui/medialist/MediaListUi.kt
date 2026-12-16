@@ -56,7 +56,7 @@ internal fun MediaTopBar(
         },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (count != null) Text(count.toString(), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -78,7 +78,7 @@ internal fun MediaDivider(modifier: Modifier = Modifier) {
 @Composable
 internal fun MediaTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         labels.forEachIndexed { index, label ->
             val active = index == selected
             Box(Modifier.heightIn(min = 48.dp)
@@ -121,7 +121,7 @@ internal fun MediaQuery(
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     if (value.isEmpty()) Text(hint, style = style, color = colors.onSurfaceVariant,
@@ -129,7 +129,8 @@ internal fun MediaQuery(
                     input()
                 }
                 if (value.isNotEmpty()) MediaAction(dev.yingzhou.app.ui.appGlyph("close"), "清空输入") { onChange("") }
-                if (onSubmit != null) TextButton(onClick = onSubmit, enabled = canSubmit) { Text("搜索") }
+                if (onSubmit != null) TextButton(onClick = onSubmit, enabled = canSubmit,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("搜索") }
             }
         },
     )
