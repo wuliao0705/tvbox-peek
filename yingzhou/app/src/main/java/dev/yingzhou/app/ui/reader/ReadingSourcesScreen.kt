@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,9 +39,16 @@ import dev.yingzhou.app.reader.legado.BookRules
 import dev.yingzhou.app.reader.legado.ImportRecord
 import dev.yingzhou.app.reader.legado.LegadoStore
 import dev.yingzhou.app.reader.legado.SourceEditModel
+import dev.yingzhou.app.reader.legado.SourceSortKey
+import dev.yingzhou.app.reader.legado.SourceSortMode
 import dev.yingzhou.app.reader.legado.SourceStatusFilter
+import dev.yingzhou.app.reader.legado.defaultAscending
 import dev.yingzhou.app.reader.legado.dragTargetIndex
+import dev.yingzhou.app.reader.legado.editGroups
 import dev.yingzhou.app.reader.legado.moved
+import dev.yingzhou.app.reader.legado.parseGroups
+import dev.yingzhou.app.reader.legado.pinToEdge
+import dev.yingzhou.app.reader.legado.sortedByMode
 import dev.yingzhou.app.reader.legado.sourceGroupCounts
 import dev.yingzhou.app.reader.legado.sourceMatches
 import dev.yingzhou.app.subscription.TvBoxJson
@@ -72,6 +80,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     var groupFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var statusFilter by rememberSaveable { mutableStateOf(SourceStatusFilter.ALL) }
     var message by remember { mutableStateOf("") }
+    var validateNotes by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var sorting by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -84,6 +93,13 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     var deleting by remember { mutableStateOf<List<SearchSource>>(emptyList()) }
     var exportIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var exportNote by rememberSaveable { mutableStateOf("") }
+    var sortModeName by rememberSaveable { mutableStateOf(SourceSortMode.MANUAL.name) }
+    var sortAscending by rememberSaveable { mutableStateOf(true) }
+    var sortDialog by remember { mutableStateOf(false) }
+    var groupDialog by remember { mutableStateOf(false) }
+    var debugFor by remember { mutableStateOf<SearchSource?>(null) }
+    val sortMode = SourceSortMode.entries.firstOrNull { it.name == sortModeName }
+        ?: SourceSortMode.MANUAL
 
     fun task(block: suspend () -> Unit) {
         if (busy) return
@@ -111,9 +127,19 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     }
     fun groupOf(row: SearchSource) = records[row.id]?.group ?: row.groupName
     fun hasLogin(row: SearchSource) = records[row.id]?.hasLogin == true
-    val shown = remember(ordered, query, groupFilter, statusFilter, settings.disabled, records) {
-        ordered.filter { row -> sourceMatches(row.name, groupOf(row), row.snapshot.kind,
+    val shown = remember(ordered, query, groupFilter, statusFilter, settings.disabled,
+        records, sortMode, sortAscending, sorting) {
+        val filtered = ordered.filter { row -> sourceMatches(row.name, groupOf(row), row.snapshot.kind,
             row.id !in settings.disabled, hasLogin(row), query, groupFilter, statusFilter) }
+        // Drag reorder always works on the manual order; other modes are a
+        // view ordering until the user solidifies them from the sort dialog.
+        if (sorting) filtered else {
+            val rank = ordered.withIndex().associate { it.value.id to it.index }
+            sortedByMode(filtered, sortMode, sortAscending) { row ->
+                SourceSortKey(row.name, records[row.id]?.respondTimeMs,
+                    records[row.id]?.weight ?: 0, rank[row.id] ?: Int.MAX_VALUE)
+            }
+        }
     }
     // Prune selections whose source was deleted/refreshed away.
     LaunchedEffect(all) {
@@ -176,13 +202,17 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         // No searchUrl: validate discovery instead of failing a search test.
         if (!row.searchable) {
             val home = TvBoxJson.home(withTimeout(65_000) { BookRules.explore(row.id) })
+            val ok = home.classes.isNotEmpty() || home.list.isNotEmpty()
+            validateNotes = validateNotes + (row.id to dev.yingzhou.app.reader.validateSubtitle(ok,
+                "发现 ${home.classes.size} 分类 · ${home.list.size} 本" + if (ok) "" else "，检查发现地址与列表规则或先登录"))
             message = "「${row.name}」发现测试完成：${home.classes.size} 个分类、${home.list.size} 本书目" +
-                if (home.classes.isEmpty() && home.list.isEmpty())
-                    "，请检查发现地址与列表规则（或先登录）" else ""
+                if (!ok) "，请检查发现地址与列表规则（或先登录）" else ""
             return@task
         }
         val data = withTimeout(65_000) { BookRules.call(row.id, "search", keyword = "斗破苍穹") }
         val books = TvBoxJson.list(data)
+        validateNotes = validateNotes + (row.id to dev.yingzhou.app.reader.validateSubtitle(books.isNotEmpty(),
+            if (books.isEmpty()) "搜索未返回书籍，检查规则或登录状态" else "搜索返回 ${books.size} 本"))
         message = if (books.isEmpty())
             "「${row.name}」搜索测试完成：未返回书籍，请检查规则或登录状态"
         else "「${row.name}」搜索测试成功：返回 ${books.size} 本，第一本「${books.first().vodName}」"
@@ -230,6 +260,11 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                                 onClick = { more = false; sorting = !sorting
                                     if (sorting) { query = ""; groupFilter = null
                                         statusFilter = SourceStatusFilter.ALL } })
+                            DropdownMenuItem(text = { Text("排序方式：${sortMode.label}" +
+                                if (sortMode == SourceSortMode.MANUAL && sortAscending) ""
+                                else if (sortAscending) "（升序）" else "（降序）") },
+                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null) },
+                                onClick = { more = false; sortDialog = true })
                             DropdownMenuItem(text = { Text("导出全部 JSON 书源") },
                                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
                                 onClick = { more = false
@@ -310,7 +345,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
             itemsIndexed(shown, key = { _, row -> row.id }) { index, row ->
                 val enabled = row.id !in settings.disabled
                 SourcePaperRow(
-                    row = row, record = records[row.id], enabled = enabled, active = !busy,
+                    row = row, record = records[row.id], enabled = enabled, active = !busy, validateNote = validateNotes[row.id].orEmpty(),
                     sorting = sorting, selecting = selecting, checked = row.id in selected,
                     onOpen = {
                         if (selecting) selected = if (row.id in selected) selected - row.id
@@ -351,6 +386,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                             edit = { if (row.snapshot.kind == "LEGADO") openEditor(row)
                                 else renaming = row },
                             test = { testSource(row) },
+                            debug = { debugFor = row },
                             toggleExplore = { turnOn -> toggleExplore(row, turnOn) },
                             login = { loginFor = row },
                             copy = { task {
@@ -367,6 +403,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         if (selecting) Surface(color = colors.surface.copy(.95f),
             border = BorderStroke(1.dp, colors.outlineVariant.copy(.6f)),
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
+            Column {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically) {
@@ -377,11 +414,37 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     task { preferences.setEnabled(rows.map { it.id }, true) } }) { Text("启用") }
                 TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
                     task { preferences.setEnabled(rows.map { it.id }, false) } }) { Text("停用") }
+                TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" }, onClick = {
+                    task { rows.filter { it.snapshot.kind == "LEGADO" }.forEach { row ->
+                        val obj = org.json.JSONObject(LegadoStore.read(row.id)); obj.put("enabledExplore", true)
+                        LegadoStore.replace(row, obj.toString()) }
+                        vm.refreshSources(); message = "已启用所选书源的发现" } }) { Text("开发现") }
+                TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" }, onClick = {
+                    task { rows.filter { it.snapshot.kind == "LEGADO" }.forEach { row ->
+                        val obj = org.json.JSONObject(LegadoStore.read(row.id)); obj.put("enabledExplore", false)
+                        LegadoStore.replace(row, obj.toString()) }
+                        vm.refreshSources(); message = "已关闭所选书源的发现" } }) { Text("关发现") }
                 TextButton(enabled = !busy && rows.isNotEmpty(),
                     onClick = { export(rows) }) { Text("导出") }
                 TextButton(enabled = !busy && rows.isNotEmpty(),
                     onClick = { deleting = rows }) {
                     Text("删除", color = colors.error) }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically) {
+                val rows = all.filter { it.id in selected }
+                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                    sortModeName = SourceSortMode.MANUAL.name; sortAscending = true
+                    task { preferences.reorder(pinToEdge(all.map { it.id }, selected, top = true))
+                        message = "已置顶 ${rows.size} 个书源" } }) { Text("置顶") }
+                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                    sortModeName = SourceSortMode.MANUAL.name; sortAscending = true
+                    task { preferences.reorder(pinToEdge(all.map { it.id }, selected, top = false))
+                        message = "已置底 ${rows.size} 个书源" } }) { Text("置底") }
+                TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" },
+                    onClick = { groupDialog = true }) { Text("加/移分组") }
+            }
             }
         }
     } }
@@ -399,6 +462,79 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         } }
     }
     loginFor?.let { source -> ReadingLoginDialog(source.id, source.name) { loginFor = null } }
+    debugFor?.let { source ->
+        ReadingSourceDebugDialog(source.id, source.name) { debugFor = null }
+    }
+    if (sortDialog) AlertDialog(onDismissRequest = { sortDialog = false },
+        title = { Text("排序方式") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SourceSortMode.entries.forEach { mode ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(sortMode == mode, onClick = {
+                        sortModeName = mode.name; sortAscending = defaultAscending(mode) })
+                    Text(mode.label, Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge)
+                    if (sortMode == mode) TextButton(onClick = {
+                        sortAscending = !sortAscending }) {
+                        Text(if (sortAscending) "升序 ↑" else "降序 ↓") }
+                }
+            }
+            Text("名称/响应时间/权重为视图排序，不改手动顺序；响应时间未测的源始终排最后。" +
+                "点「固化」把当前排序写成手动顺序。",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        } },
+        confirmButton = { TextButton(enabled = !busy, onClick = {
+            sortDialog = false
+            task {
+                val rank = ordered.withIndex().associate { it.value.id to it.index }
+                val solid = sortedByMode(all, sortMode, sortAscending) { row ->
+                    SourceSortKey(row.name, records[row.id]?.respondTimeMs,
+                        records[row.id]?.weight ?: 0, rank[row.id] ?: Int.MAX_VALUE) }
+                preferences.reorder(solid.map { it.id })
+                sortModeName = SourceSortMode.MANUAL.name; sortAscending = true
+                message = "已按${sortMode.label}固化为手动顺序"
+            }
+        }) { Text("固化为手动顺序") } },
+        dismissButton = { TextButton(onClick = { sortDialog = false }) { Text("完成") } })
+    if (groupDialog) {
+        var groupText by remember { mutableStateOf("") }
+        val rows = all.filter { it.id in selected && it.snapshot.kind == "LEGADO" }
+        fun applyGroups(add: Boolean) {
+            val names = parseGroups(groupText)
+            if (names.isEmpty() || rows.isEmpty()) return
+            groupDialog = false
+            task {
+                rows.forEach { row ->
+                    val obj = org.json.JSONObject(LegadoStore.read(row.id))
+                    val current = obj.optString("bookSourceGroup")
+                    obj.put("bookSourceGroup", if (add) editGroups(current, names, emptyList())
+                        else editGroups(current, emptyList(), names))
+                    LegadoStore.replace(row, obj.toString())
+                }
+                vm.refreshSources()
+                message = "已为 ${rows.size} 个书源${if (add) "加入" else "移出"}分组「${names.joinToString("、")}」"
+            }
+        }
+        AlertDialog(onDismissRequest = { groupDialog = false },
+            title = { Text("批量分组（${rows.size} 个 JSON 书源）") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(groupText, { groupText = it.take(256) },
+                    Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("分组名") },
+                    placeholder = { Text("多个分组用逗号分隔") })
+                if (groups.isNotEmpty()) Text("现有分组：" +
+                    groups.joinToString("、") { it.first },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+            } },
+            confirmButton = { Row {
+                TextButton(enabled = !busy && parseGroups(groupText).isNotEmpty(),
+                    onClick = { applyGroups(add = false) }) { Text("移出分组") }
+                TextButton(enabled = !busy && parseGroups(groupText).isNotEmpty(),
+                    onClick = { applyGroups(add = true) }) { Text("加入分组") }
+            } },
+            dismissButton = { TextButton(onClick = { groupDialog = false }) { Text("取消") } })
+    }
     if (deleting.isNotEmpty()) {
         val rows = deleting
         AlertDialog(onDismissRequest = { deleting = emptyList() },
@@ -430,6 +566,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
 private fun SourceRowMenu(row: SearchSource, enabled: Boolean, hasLogin: Boolean,
     exploreEnabled: Boolean,
     dismiss: () -> Unit, open: () -> Unit, edit: () -> Unit, test: () -> Unit,
+    debug: () -> Unit,
     toggleExplore: (Boolean) -> Unit,
     login: () -> Unit, copy: () -> Unit, export: () -> Unit, share: () -> Unit,
     delete: () -> Unit, interfaces: () -> Unit) {
@@ -450,6 +587,9 @@ private fun SourceRowMenu(row: SearchSource, enabled: Boolean, hasLogin: Boolean
             DropdownMenuItem(text = { Text(if (row.searchable) "校验 / 测试搜索" else "校验 / 测试发现") },
                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
                 onClick = { dismiss(); test() })
+            DropdownMenuItem(text = { Text("调试链路（搜索→正文）") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("code"), null) },
+                onClick = { dismiss(); debug() })
             DropdownMenuItem(text = { Text(if (exploreEnabled) "关闭发现" else "启用发现") },
                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph(if (exploreEnabled) "eye-off" else "eye"), null) },
                 onClick = { dismiss(); toggleExplore(!exploreEnabled) })
@@ -553,7 +693,7 @@ private fun EmptyReadingSources(select: (ReadingImportKind) -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SourcePaperRow(
-    row: SearchSource, record: ImportRecord?, enabled: Boolean, active: Boolean,
+    row: SearchSource, record: ImportRecord?, enabled: Boolean, active: Boolean, validateNote: String = "",
     sorting: Boolean, selecting: Boolean, checked: Boolean,
     onOpen: () -> Unit, onLongPress: () -> Unit, onEdit: () -> Unit,
     onToggle: (Boolean) -> Unit,
@@ -592,14 +732,28 @@ private fun SourcePaperRow(
                     .combinedClickable(enabled = active, onClick = onOpen, onLongClick = onLongPress)
                     .heightIn(min = 48.dp).padding(vertical = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val dot = dev.yingzhou.app.reader.exploreDot(
+                        record?.exploreDeclared == true, record?.exploreEnabled ?: true, enabled)
+                    if (dot != dev.yingzhou.app.reader.ExploreDot.NONE) Box(
+                        Modifier.size(8.dp).background(
+                            if (dot == dev.yingzhou.app.reader.ExploreDot.ON) colors.primary else colors.error,
+                            CircleShape))
+                    Text(row.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
+                }
+                if (validateNote.isNotBlank()) Text(validateNote, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                    color = if (validateNote.startsWith("校验通过")) colors.primary else colors.error)
                 Text(buildString {
                     append(type); append(" · ")
                     append(record?.group?.ifBlank { "未分组" } ?: row.groupName)
                     record?.host?.takeIf { it.isNotBlank() }?.let { append(" · "); append(it) }
                     if (record?.hasLogin == true) append(" · 需登录")
+                    record?.weight?.takeIf { it != 0 }?.let { append(" · 权重$it") }
+                    record?.respondTimeMs?.let { append(" · ${it}ms") }
                     if (record?.exploreEnabled == false) append(" · 发现已关")
                     if (!enabled) append(" · 已停用")
                 }, maxLines = 2, overflow = TextOverflow.Ellipsis,

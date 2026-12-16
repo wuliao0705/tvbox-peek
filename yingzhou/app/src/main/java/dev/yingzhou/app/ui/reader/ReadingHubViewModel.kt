@@ -162,6 +162,35 @@ internal fun ReadingHubState.cancelledRequest(menu: Boolean): ReadingHubState {
     return if (loading || loadingMore) stopped.requestError(menu, "已取消加载") else stopped
 }
 
+/** 发现分层错误：书源目录层 / 分类菜单层 / 书单层各自一行、各自重试，互不覆盖。 */
+internal enum class DiscoveryErrorLayer { CATALOG, MENU, LIST }
+
+internal data class DiscoveryErrorRow(val layer: DiscoveryErrorLayer, val message: String)
+
+/** 当前应展示的错误行（层序固定：目录、菜单、书单）；无错误层不出行。 */
+internal fun discoveryErrorRows(state: ReadingHubState): List<DiscoveryErrorRow> = buildList {
+    if (state.catalogError.isNotBlank()) add(DiscoveryErrorRow(DiscoveryErrorLayer.CATALOG, state.catalogError))
+    // 搜索结果页不展示菜单层错误行（菜单错误保留，返回发现时再显示），与 requestError 可见口径一致。
+    if (state.keyword.isEmpty() && state.menuError.isNotBlank())
+        add(DiscoveryErrorRow(DiscoveryErrorLayer.MENU, state.menuError))
+    if (state.listError.isNotBlank()) add(DiscoveryErrorRow(DiscoveryErrorLayer.LIST, state.listError))
+}
+
+/** 书单请求起始状态：首屏/换分类/搜索失败也保留已加载书单，成功才整表替换。 */
+internal fun discoveryPageStart(state: ReadingHubState, append: Boolean): ReadingHubState =
+    if (append) state.copy(loadingMore = true)
+    else state.copy(loading = true, loadingMore = false, hasMore = false, page = 0, stallPages = 0)
+
+/** 书单成功落表：追加合并去重；首屏整表替换（不与保留的旧书单混排）。 */
+internal fun discoveryPageBooks(current: List<Vod>, page: List<Vod>, append: Boolean): List<Vod> {
+    val fresh = page.filter { it.vodId.isNotBlank() }
+    return (if (append) current + fresh else fresh).distinctBy { it.vodId }
+}
+
+/** 请求代次守卫：只有最新一代请求可以写状态，旧响应不得覆盖新分类/新搜索。 */
+internal fun discoveryRequestCurrent(requestGeneration: Long, currentGeneration: Long): Boolean =
+    requestGeneration == currentGeneration
+
 internal enum class ReadingHubRetry { SOURCES, MENU, LIST, QUERY, SELECTED, EMPTY }
 
 internal fun readingHubRetry(state: ReadingHubState): ReadingHubRetry = when {
@@ -260,17 +289,18 @@ class ReadingHubViewModel : ViewModel() {
         }
     }
 
-    private fun request(start: ReadingHubState, label: String, menu: Boolean = false, load: suspend () -> Unit) {
+    private fun request(start: ReadingHubState, label: String, menu: Boolean = false,
+        load: suspend (Long) -> Unit) {
         val token = ++generation
         job?.cancel()
         menuRequest = menu
         _state.value = start.requestError(menu)
         job = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            try { load() }
+            try { load(token) }
             catch (e: Exception) {
                 // A resolver's inner timeout cancels its child, not this still-active request.
                 ensureActive()
-                if (token != generation) return@launch
+                if (!discoveryRequestCurrent(token, generation)) return@launch
                 val stage = (e as? YingzhouException)?.detail?.takeIf {
                     it.matches(Regex("(menu|list|library|network|login)/[a-z0-9_]{1,30}"))
                 }
@@ -296,17 +326,19 @@ class ReadingHubViewModel : ViewModel() {
         val old = state.value
         request(ReadingHubState(sources = old.sources, selected = source, loaded = true, loading = true,
             refreshing = old.refreshing, catalogError = old.catalogError,
-            hasLogin = old.selected?.id == source.id && old.hasLogin), "书库加载", menu = true) {
+            hasLogin = old.selected?.id == source.id && old.hasLogin), "书库加载", menu = true) { token ->
             val origin = source.snapshot
             val exact = if (origin.kind == "PYTHON" && origin.pythonPath.isBlank()) {
                 val path = withTimeout(30_000) { AppGraph.content.subscriptions.pythonPath(requireNotNull(origin.site)) }
                 origin.copy(pythonPath = path)
             } else origin
             currentCoroutineContext().ensureActive()
-            val resolver = RecommendationResolver(exact)
-            browser = resolver
-            _state.value = state.value.copy(selected = state.value.selected?.copy(snapshot = exact), ready = true)
-            loadMenu(source, resolver, old)
+            if (discoveryRequestCurrent(token, generation)) {
+                val resolver = RecommendationResolver(exact)
+                browser = resolver
+                _state.value = state.value.copy(selected = state.value.selected?.copy(snapshot = exact), ready = true)
+                loadMenu(source, resolver, old, token)
+            }
         }
     }
 
@@ -316,12 +348,13 @@ class ReadingHubViewModel : ViewModel() {
         beforeSearch = readingDiscoverySnapshotForSearch(old, beforeSearch)
         val source = old.selected ?: return refreshSources(force = true)
         val resolver = browser ?: return select(source)
-        request(old.copy(loading = true, loadingMore = false), "书库加载", menu = true) {
-            loadMenu(source, resolver, old)
+        request(old.copy(loading = true, loadingMore = false), "书库加载", menu = true) { token ->
+            loadMenu(source, resolver, old, token)
         }
     }
 
-    private suspend fun loadMenu(source: SearchSource, resolver: RecommendationResolver, old: ReadingHubState) {
+    private suspend fun loadMenu(source: SearchSource, resolver: RecommendationResolver,
+        old: ReadingHubState, token: Long) {
         val sameSource = old.selected?.id == source.id
         var exploreDeclared = true
         var exploreEnabled = true
@@ -336,11 +369,13 @@ class ReadingHubViewModel : ViewModel() {
                 .any { !row.isNull(it) && row.optString(it).isNotBlank() }
         }.getOrElse { sameSource && old.hasLogin } else false
         currentCoroutineContext().ensureActive()
+        if (!discoveryRequestCurrent(token, generation)) return
         // A transient metadata/menu error must not hide a known login entry for this source.
         _state.value = state.value.copy(hasLogin = hasLogin, exploreDeclared = exploreDeclared,
             exploreEnabled = exploreEnabled, ruleExploreDeclared = ruleExploreDeclared)
         val home = withTimeout(65_000) { resolver.catalogHome() }
         currentCoroutineContext().ensureActive()
+        if (!discoveryRequestCurrent(token, generation)) return
         applyMenu(home, old.takeIf { it.selected?.id == source.id })
     }
 
@@ -357,7 +392,10 @@ class ReadingHubViewModel : ViewModel() {
                 item.choices.takeIf { item.type == "select" }.orEmpty(), item.initial)
         }
         homeFilters = home.filters
-        val rendered = state.value.copy(classes = classes, books = books, discover = widgets,
+        // 菜单已更新但分类书单还在加载：保留同源已加载书单，书单失败时不白屏，
+        // 成功时由 loadPage 整表替换（discoveryPageBooks 首屏不混排）。
+        val shownBooks = if (target != null && old != null) old.books else books
+        val rendered = state.value.copy(classes = classes, books = shownBooks, discover = widgets,
             controlValues = controls, category = "", keyword = "", page = 0, filters = emptyList(),
             selections = emptyMap(), hasMore = false, loadingMore = false, loading = target != null)
             .requestError(menu = false)
@@ -379,11 +417,13 @@ class ReadingHubViewModel : ViewModel() {
             return
         }
         val values = if (value == null) old.controlValues else old.controlValues + (item.title to value)
-        request(old.copy(loading = true, loadingMore = false), "发现设置", menu = true) {
+        request(old.copy(loading = true, loadingMore = false), "发现设置", menu = true) { token ->
             val data = withTimeout(65_000) { BookRules.explore(source.id, item.action, values) }
             currentCoroutineContext().ensureActive()
-            ReadingActions.accept(source.id, data, propagateRefresh = false)
-            applyMenu(TvBoxJson.home(data), old, values)
+            if (discoveryRequestCurrent(token, generation)) {
+                ReadingActions.accept(source.id, data, propagateRefresh = false)
+                applyMenu(TvBoxJson.home(data), old, values)
+            }
         }
     }
 
@@ -450,26 +490,39 @@ class ReadingHubViewModel : ViewModel() {
         val resolver = browser ?: return
         val search = old.keyword.isNotEmpty()
         val number = if (append) old.page + 1 else 1
-        val start = if (append) old.copy(loadingMore = true) else old.copy(loading = true,
-            loadingMore = false, hasMore = false, page = 0, stallPages = 0, books = emptyList())
-        request(start, if (append) "加载下一页" else if (search) "搜索" else "分类加载") {
+        val start = discoveryPageStart(old, append)
+        request(start, if (append) "加载下一页" else if (search) "搜索" else "分类加载") { token ->
             val page = withTimeout(65_000) {
                 if (search) resolver.search(old.keyword, number)
                 else resolver.catalogCategory(old.category, number, old.selections)
             }
             currentCoroutineContext().ensureActive()
-            val books = (start.books + page.list.filter { it.vodId.isNotBlank() }).distinctBy { it.vodId }
-            val dimensions = if (search) old.filters else page.filters?.discoveryDimensions() ?: old.filters
-            val selections = dimensions.validSelections(old.selections)
-            val growth = books.size - start.books.size
-            val stallBefore = if (append) old.stallPages else 0
-            val hasMore = readingHasMore(page.hasNext(), number, growth, stallBefore,
-                selections == old.selections)
-            // Cursor is the requested page, never the source-echoed one.
-            _state.value = state.value.copy(books = books, filters = dimensions, selections = selections,
-                loading = false, loadingMore = false, page = number, hasMore = hasMore,
-                stallPages = nextStallPages(growth, stallBefore))
+            if (discoveryRequestCurrent(token, generation)) {
+                val books = discoveryPageBooks(start.books, page.list, append)
+                val dimensions = if (search) old.filters else page.filters?.discoveryDimensions() ?: old.filters
+                val selections = dimensions.validSelections(old.selections)
+                val growth = if (append) books.size - start.books.size else books.size
+                val stallBefore = if (append) old.stallPages else 0
+                val hasMore = readingHasMore(page.hasNext(), number, growth, stallBefore,
+                    selections == old.selections)
+                // Cursor is the requested page, never the source-echoed one.
+                _state.value = state.value.copy(books = books, filters = dimensions, selections = selections,
+                    loading = false, loadingMore = false, page = number, hasMore = hasMore,
+                    stallPages = nextStallPages(growth, stallBefore))
+            }
         }
+    }
+
+    /** 分层独立重试：目录层 / 菜单层 / 书单层各重试各的，不牵连其他层已加载内容。 */
+    fun retryCatalog() = refreshSources(force = true, preferredSourceId = state.value.selected?.id)
+
+    fun retryMenu() = refreshMenu()
+
+    fun retryList() {
+        val old = state.value
+        if (old.keyword.isNotEmpty() || old.category.isNotBlank())
+            loadPage(old, append = old.retryAppend())
+        else refreshMenu()
     }
 
     fun retry() {

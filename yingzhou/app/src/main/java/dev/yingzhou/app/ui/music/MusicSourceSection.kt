@@ -43,7 +43,8 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
                     context.contentResolver.openInputStream(uri)?.readTextBounded(4 * 1024 * 1024)
                 }.getOrNull()
             }
-            if (script.isNullOrBlank()) onMessage("音源文件读取失败")
+            if (script.isNullOrBlank()) onMessage(
+                "音源文件读取失败：文件为空、超过 4MB 或不是文本脚本，请选 .js 音源文件")
             else store.import(script, uri.lastPathSegment ?: "imported.js")
                 .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list() }
                 .onFailure { onMessage(it.message ?: "导入失败") }
@@ -140,6 +141,10 @@ private fun MusicPluginRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
+                        if (plugin.meta.searchTypes.isEmpty()) Text(
+                            "支持平台：运行时识别（首次取链时按脚本声明）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         plugin.meta.searchTypes.forEach { platform ->
                             Text(MusicPluginParser.lxSdkPlatformNote(platform),
                                 style = MaterialTheme.typography.bodySmall,
@@ -196,10 +201,16 @@ private fun MusicPluginRow(
 /** 链接导入归一：抠出首个 http(s) 链接，github.com/.../blob/... 换 raw 直链。 */
 internal fun normalizeScriptUrl(input: String): String? {
     val url = Regex("""https?://[^\s"'<>]+""").find(input)?.value
-        ?.trimEnd(')', ']', '}', ',', '。') ?: return null
-    val blob = Regex("""^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$""").find(url)
-    return if (blob != null) {
-        val (owner, repo, rest) = blob.destructured
-        "https://raw.githubusercontent.com/$owner/$repo/$rest"
-    } else url
+        ?.trimEnd(')', ']', '}', ',', '。', '，', ';', '；', '、') ?: return null
+    val github = Regex("""^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$""").find(url)
+    if (github != null) {
+        val (owner, repo, rest) = github.destructured
+        return "https://raw.githubusercontent.com/$owner/$repo/$rest"
+    }
+    val gitee = Regex("""^https://gitee\.com/([^/]+)/([^/]+)/blob/(.+)$""").find(url)
+    if (gitee != null) {
+        val (owner, repo, rest) = gitee.destructured
+        return "https://gitee.com/$owner/$repo/raw/$rest"
+    }
+    return url
 }

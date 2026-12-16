@@ -629,7 +629,8 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center) {
-                    if (song.cover.isNotBlank()) AsyncImage(song.cover, song.title,
+                    val cover = song.cover.ifBlank { state.coverUrl }
+                    if (cover.isNotBlank()) AsyncImage(cover, song.title,
                         Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else SvgIcon("headphones", null, Modifier.size(22.dp))
                 }
@@ -690,7 +691,8 @@ private fun MusicFullPlayer(
             Box(Modifier.size(220.dp).clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center) {
-                if (song.cover.isNotBlank()) AsyncImage(song.cover, song.title,
+                val cover = song.cover.ifBlank { state.coverUrl }
+                if (cover.isNotBlank()) AsyncImage(cover, song.title,
                     Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else SvgIcon("headphones", null, Modifier.size(72.dp))
             }

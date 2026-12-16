@@ -53,6 +53,7 @@ internal fun ReadingSourceEditorScreen(
     var report by remember { mutableStateOf("") }
     var keyword by remember { mutableStateOf("斗破苍穹") }
     var confirmClose by remember { mutableStateOf(false) }
+    var debugging by remember { mutableStateOf<SearchSource?>(null) }
 
     fun dirty(): Boolean = if (jsonMode)
         runCatching { SourceEditModel.pretty(jsonText) != SourceEditModel.pretty(original) }
@@ -193,6 +194,15 @@ internal fun ReadingSourceEditorScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.onSurfaceVariant)
                                 }
+                                if (section == "登录") {
+                                    val declared = listOf("loginUrl", "loginUi", "loginCheckJs")
+                                        .any { values[it].orEmpty().isNotBlank() }
+                                    Text(if (declared)
+                                        "已声明登录能力：管理页、发现页与阅读页会显示登录入口。"
+                                        else "未填登录字段：各处不显示登录入口；填任一字段后显示。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant)
+                                }
                                 Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                                     color = colors.surfaceVariant.copy(.30f)) {
                                     Column(Modifier.padding(14.dp),
@@ -321,6 +331,10 @@ internal fun ReadingSourceEditorScreen(
                                 } catch (e: Exception) { "JSON 格式错误：${e.message?.take(160)}" }
                             }) { Text("校验") }
                         }
+                        OutlinedButton(enabled = !busy && keyword.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(), onClick = {
+                            task { save()?.let { debugging = it } }
+                        }) { Text("调试链路（校验→搜索→详情→目录→正文）") }
                         Text("测试会先保存当前修改，再用保存后的规则联网验证。",
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
@@ -332,6 +346,9 @@ internal fun ReadingSourceEditorScreen(
         title = { Text("书源校验 / 测试") }, text = {
             Text(report, Modifier.verticalScroll(rememberScrollState()))
         }, confirmButton = { TextButton(onClick = { report = "" }) { Text("确定") } })
+    debugging?.let { saved ->
+        ReadingSourceDebugDialog(saved.id, saved.name, keyword.trim()) { debugging = null }
+    }
     if (confirmClose) AlertDialog(onDismissRequest = { confirmClose = false },
         title = { Text("放弃未保存的修改？") },
         text = { Text("当前编辑尚未保存，返回将丢失这些修改。") },

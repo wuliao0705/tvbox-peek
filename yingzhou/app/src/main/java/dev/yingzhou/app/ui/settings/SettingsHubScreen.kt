@@ -102,6 +102,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     SettingsSection("播放") {
                         SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings, icon = "equalizer")
                     }
+                    TmdbSettingsSection()
                     SettingsSection("个性化与工具") {
                         SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃与字号", onHomeTheme, icon = "palette")
                         SettingsDivider()

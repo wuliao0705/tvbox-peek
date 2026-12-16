@@ -33,7 +33,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 
-private enum class ReaderPanel { MENU, DIRECTORY, SEARCH, TYPE, THEME, TOUCH, JUMP, INTERACTION }
+private enum class ReaderPanel { MENU, DIRECTORY, SEARCH, TYPE, THEME, TOUCH, JUMP, INTERACTION,
+    BOOKMARKS, REPLACE, TEXT_SEARCH, COMFORT, CACHE }
 
 private data class ChapterEntry(val source: String, val book: String, val group: Int, val index: Int,
     val token: String, val atEnd: Boolean) {
@@ -71,6 +72,35 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     var textPaged by remember(item.sourceId, item.vodId) { mutableStateOf(settings.mode.paged) }
     var zones by remember { mutableStateOf(ui.zones) }
     var speed by remember { mutableIntStateOf(ui.speed) }
+    // 包C 阅读工具：书签（按书）/ 替换净化（全局）/ 亮度·自动翻页（全局）。
+    val toolsStore = remember(context) { ReaderToolsStore(context) }
+    var bookmarks by remember(item.sourceId, item.vodId) { mutableStateOf(toolsStore.bookmarks(item)) }
+    var replaceRules by remember { mutableStateOf(toolsStore.replaceRules) }
+    var comfort by remember { mutableStateOf(toolsStore.comfort) }
+    var cacheStats by remember(context) { mutableStateOf(chapterCache.stats()) }
+    var pendingSeek by remember(item.sourceId, item.vodId) { mutableStateOf<Float?>(null) }
+    val updateZones: (List<InkAction>) -> Unit = { ui.zones = it; zones = it }
+    val updateComfort: (ReaderComfortSettings) -> Unit = {
+        comfort = it.normalized(); toolsStore.comfort = comfort
+    }
+    // 亮度只作用于阅读页窗口，离开/改回跟随系统即恢复 -1（系统值）。
+    DisposableEffect(comfort) {
+        val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<android.app.Activity>().firstOrNull()
+        val window = activity?.window
+        if (window != null) {
+            val attrs = window.attributes
+            attrs.screenBrightness = ReaderComfortRules.windowBrightness(comfort)
+            window.attributes = attrs
+        }
+        onDispose {
+            if (window != null) {
+                val attrs = window.attributes
+                attrs.screenBrightness = -1f
+                window.attributes = attrs
+            }
+        }
+    }
     LaunchedEffect(item.sourceId, settings.theme) {
         if (item.sourceKind == "LEGADO") try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -123,17 +153,23 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     var seek by remember(item.identity, retry) { mutableStateOf<Float?>(null) }
     var imageJump by remember(item.identity, retry) { mutableIntStateOf(0) }
     val current = document
-    val listenText = (current as? ResolvedDocument.Text)?.content.orEmpty()
+    // 替换净化只改显示/朗读文本，不动缓存与书源原文；富文本（段评/图片）不走净化。
+    val display = remember(current, replaceRules) {
+        (current as? ResolvedDocument.Text)?.let {
+            if (replaceRules.any { rule -> rule.enabled }) it.copy(content = ReplaceRules.apply(it.content, replaceRules)) else it
+        } ?: current
+    }
+    val listenText = (display as? ResolvedDocument.Text)?.content.orEmpty()
     var listenOffset by remember(item.identity, retry, current) {
         mutableIntStateOf(if (listenText.isNotEmpty())
             (ui.textOffset(effectiveItem) ?: 0).coerceIn(0, listenText.length) else 0)
     }
     val listenChapterKey = remember(effectiveItem.identity) { ReadingChapterIdentity.storageHash(effectiveItem) }
-    if (current is ResolvedDocument.Text) {
+    if (display is ResolvedDocument.Text) {
         // 带书名/章节/定位挂会话：退出阅读页后小圆框续播与回专区靠它。
         ReaderSpeechOwner(chapterKey = listenChapterKey, text = listenText,
             bookTitle = item.title,
-            chapterTitle = current.title.ifBlank { item.episodeName },
+            chapterTitle = display.title.ifBlank { item.episodeName },
             sourceId = effectiveItem.sourceId, vodId = effectiveItem.vodId,
             groupIndex = effectiveItem.groupIndex,
             episodeIndex = effectiveItem.episodeIndex)
@@ -211,6 +247,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
             screenScope.launch {
                 val done = chapterLoader.download(item, 10) { chapterItem(it) }
                 downloading = false
+                cacheStats = chapterCache.stats()
                 cacheMessage = "已缓存 $done 章（本机共 ${chapterCache.count()} 章）"
             }
         }
@@ -229,6 +266,25 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
             InkAction.NIGHT -> toggleTheme()
             InkAction.TYPE -> type()
             InkAction.PREV, InkAction.NEXT -> Unit // Page movement belongs to ReaderTextPages.
+        }
+    }
+    // 自动翻页（左右翻页模式）：每页停留设定秒数，末页进下一章；开菜单/切滚动即停。
+    LaunchedEffect(comfort.autoFlipEnabled, comfort.autoFlipSeconds, textPaged, page, pages, panel, item.identity) {
+        if (comfort.autoFlipEnabled && textPaged && panel == null && display is ResolvedDocument.Text) {
+            delay(comfort.autoFlipSeconds * 1000L)
+            when (val step = ReaderComfortRules.autoFlipStep(comfort, textPaged, page, pages)) {
+                is ReaderComfortRules.AutoFlipStep.Seek -> seek = step.fraction
+                ReaderComfortRules.AutoFlipStep.NextChapter -> next()
+                ReaderComfortRules.AutoFlipStep.None -> Unit
+            }
+        }
+    }
+    // 书签跨章跳转：新章正文到达后按比例落点。
+    LaunchedEffect(document, pendingSeek) {
+        val target = pendingSeek
+        if (target != null && document is ResolvedDocument.Text) {
+            seek = target
+            pendingSeek = null
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { auto = false }
@@ -290,7 +346,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        when (current) {
+                        when (display) {
                             null -> Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (loading) {
                                     CircularProgressIndicator()
@@ -335,8 +391,8 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                     onPreviousChapter = previous, onNextChapter = next,
                                     onProgress = { p, total, fraction -> page = p; pages = total; progress = fraction },
                                     seekFraction = seek, onSeekHandled = { seek = null }, onStop = { auto = false },
-                                    ui = ui, repo = repo, entryAtEnd = entry?.atEnd == true, incomplete = current.incomplete)
-                                else ReaderTextPages(item = effectiveItem, document = current, settings = settings,
+                                    ui = ui, repo = repo, entryAtEnd = entry?.atEnd == true, incomplete = display.incomplete)
+                                else ReaderTextPages(item = effectiveItem, document = display, settings = settings,
                                     store = store, ui = ui, paged = textPaged, entryAtEnd = entry?.atEnd == true,
                                     zones = zones, onAction = action, auto = auto, speed = speed, onStop = { auto = false },
                                     onPreviousChapter = previous, onNextChapter = next,
@@ -345,7 +401,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                     onOffset = { listenOffset = it.coerceIn(0, listenText.length) })
                             }
                             is ResolvedDocument.Images -> key(item.identity) {
-                                ReaderImagePages(item = effectiveItem, document = current, settings = settings,
+                                ReaderImagePages(item = effectiveItem, document = display, settings = settings,
                                     store = store, repo = repo, entryAtEnd = entry?.atEnd == true,
                                     controlsVisible = panel != null, onToggleControls = menu,
                                     onPreviousChapter = previous, onNextChapter = next,
@@ -375,7 +431,12 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                             favorite = isFavorite, star = onFavorite,
                             touch = { auto = false; panel = ReaderPanel.TOUCH },
                             account = if (item.sourceKind == "LEGADO") ({ showLogin = true }) else null,
-                            interaction = { auto = false; panel = ReaderPanel.INTERACTION })
+                            interaction = { auto = false; panel = ReaderPanel.INTERACTION },
+                            bookmarks = { auto = false; panel = ReaderPanel.BOOKMARKS },
+                            searchText = { auto = false; panel = ReaderPanel.TEXT_SEARCH },
+                            replace = { auto = false; panel = ReaderPanel.REPLACE },
+                            comfort = { auto = false; panel = ReaderPanel.COMFORT },
+                            cacheManage = { auto = false; cacheStats = chapterCache.stats(); panel = ReaderPanel.CACHE })
                         if (current != null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                                 InkBottomBar(images = images, index = item.episodeIndex, count = count,
@@ -400,7 +461,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                         dismiss()
                                     }, star = onFavorite,
                                     jump = { panel = ReaderPanel.JUMP },
-                                    listen = if (current is ResolvedDocument.Text) ({
+                                    listen = if (display is ResolvedDocument.Text) ({
                                         ReaderListenTool(text = listenText, offset = listenOffset,
                                             chapterKey = listenChapterKey, onOffset = { offset ->
                                                 auto = false
@@ -420,12 +481,79 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                     dismiss = dismiss, select = { group, index -> select(group, index, false) })
             }
         }
-        if (panel == ReaderPanel.TYPE || panel == ReaderPanel.THEME || panel == ReaderPanel.TOUCH) {
+        if (panel == ReaderPanel.TYPE || panel == ReaderPanel.THEME || panel == ReaderPanel.TOUCH ||
+            panel == ReaderPanel.BOOKMARKS || panel == ReaderPanel.REPLACE ||
+            panel == ReaderPanel.TEXT_SEARCH || panel == ReaderPanel.COMFORT || panel == ReaderPanel.CACHE) {
             ModalBottomSheet(onDismissRequest = dismiss, containerColor = palette.surface,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                 when (panel) {
                     ReaderPanel.TOUCH -> InkTouchSettings(zones = zones, speed = speed,
-                        update = { ui.zones = it; zones = it }, setSpeed = { ui.speed = it; speed = it })
+                        update = updateZones, setSpeed = { ui.speed = it; speed = it })
+                    ReaderPanel.BOOKMARKS -> ReaderBookmarkPanel(
+                        bookmarks = bookmarks, currentChapterTitle = chapter,
+                        canAdd = display is ResolvedDocument.Text,
+                        onAdd = { note ->
+                            val bookmark = BookmarkRules.create(
+                                id = "bm-${System.currentTimeMillis()}",
+                                groupIndex = item.groupIndex, episodeIndex = item.episodeIndex,
+                                chapterTitle = chapter, text = listenText, offset = listenOffset,
+                                note = note, createdAt = System.currentTimeMillis())
+                            bookmarks = BookmarkRules.add(bookmarks, bookmark)
+                            toolsStore.saveBookmarks(item, bookmarks)
+                        },
+                        onJump = { bookmark ->
+                            dismiss()
+                            if (bookmark.groupIndex == item.groupIndex &&
+                                bookmark.episodeIndex == item.episodeIndex) seek = bookmark.fraction
+                            else {
+                                pendingSeek = bookmark.fraction
+                                select(bookmark.groupIndex, bookmark.episodeIndex, false)
+                            }
+                        },
+                        onRemove = { bookmark ->
+                            bookmarks = BookmarkRules.remove(bookmarks, bookmark.id)
+                            toolsStore.saveBookmarks(item, bookmarks)
+                        },
+                        onClose = dismiss)
+                    ReaderPanel.REPLACE -> ReaderReplacePanel(
+                        rules = replaceRules, chapterText = (current as? ResolvedDocument.Text)?.content.orEmpty(),
+                        onChange = { replaceRules = it; toolsStore.replaceRules = it },
+                        onClose = dismiss)
+                    ReaderPanel.TEXT_SEARCH -> ReaderTextSearchPanel(
+                        chapterText = listenText, chapterTitle = chapter,
+                        groupTitles = item.groups.map { group -> group.episodes.map { it.name } },
+                        onJumpOffset = { offset ->
+                            seek = ReaderSearchRules.fraction(offset, listenText.length); dismiss()
+                        },
+                        onJumpChapter = { group, index -> select(group, index, false) },
+                        onClose = dismiss)
+                    ReaderPanel.COMFORT -> ReaderComfortPanel(
+                        comfort = comfort, zones = zones,
+                        onComfort = updateComfort, onZones = updateZones,
+                        onOpenTouch = { panel = ReaderPanel.TOUCH },
+                        onClose = dismiss)
+                    ReaderPanel.CACHE -> ReaderCachePanel(
+                        stats = cacheStats, downloading = downloading,
+                        onDownload = download,
+                        onCleanup = { keep ->
+                            screenScope.launch {
+                                val removed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    chapterCache.cleanup(keep)
+                                }
+                                cacheStats = chapterCache.stats()
+                                cacheMessage = "已清理 $removed 章旧缓存（保留最近 $keep 章）"
+                            }
+                        },
+                        onClearAll = {
+                            screenScope.launch {
+                                val removed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    chapterCache.clear()
+                                }
+                                cacheStats = chapterCache.stats()
+                                cacheMessage = "已清空 $removed 个缓存文件"
+                            }
+                        },
+                        onClose = dismiss)
                     ReaderPanel.TYPE -> ReaderTypesettingPanel(settings = settings, images = images,
                         textPaged = textPaged, onTextMode = setMode, onChange = updateSettings, onClose = dismiss)
                     else -> ReaderThemePanel(settings = settings, onChange = updateSettings)

@@ -253,14 +253,19 @@ public final class LegadoRuntime {
                 // already declared by the library or by an earlier field rule
                 // (aggregate detail rules re-declare e.g. `const tab` per
                 // field) throws "redeclaration of const tab" on the second
-                // eval. Retry inside a block: let/const stay block-scoped,
-                // the completion value is still the last expression, and
-                // var/function/bare assignments keep their old behaviour.
-                // Scripts with a top-level return fall through to the IIFE.
+                // eval.
                 if (!isRedeclaration(e)) throw e;
-                try { result=cx.evaluateString(scope,"{\n"+code+"\n}","source-rule",1,null); }
-                catch (EvaluatorException blocked) {
-                    if (blocked.getMessage()==null||!blocked.getMessage().contains("invalid return")) throw blocked;
+                // 不用块重试：Rhino 对块语句不保证回传 completion value，
+                // {const tab='x';'书名'} 拿到 undefined 会让书名为空整行被丢
+                // （ReaderFix0167Test 实证）。改 IIFE+eval 单跑：eval 的
+                // let/const 只在 eval 作用域内，不与 jsLib/先前规则同名声明
+                // 冲突，completion value 必回；顶层 return 的脚本 eval 会抛
+                // invalid return，再落 IIFE 直跑（函数内 const 同样遮蔽全局）。
+                try { result=cx.evaluateString(scope,
+                    "(function(){return eval("+JSONObject.quote(code)+");})()",
+                    "source-rule",1,null); }
+                catch (RhinoException evaled) {
+                    if (evaled.getMessage()==null||!evaled.getMessage().contains("invalid return")) throw evaled;
                     result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
                 }
             }

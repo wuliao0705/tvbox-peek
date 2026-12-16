@@ -199,6 +199,50 @@ class ReadingHubStateRecoveryTest {
         assertEquals(false, readingHasMore(true, Int.MAX_VALUE, growth = 10, stallPages = 0, selectionsUnchanged = true))
     }
 
+    @Test fun errorRowsAreLayeredAndIndependent() {
+        val all = ReadingHubState(catalogError = "目录失败", menuError = "菜单失败",
+            listError = "书单失败")
+        assertEquals(
+            listOf(DiscoveryErrorLayer.CATALOG, DiscoveryErrorLayer.MENU, DiscoveryErrorLayer.LIST),
+            discoveryErrorRows(all).map { it.layer })
+        // 搜索页不展示菜单层行，但菜单错误保留待返回发现。
+        val searching = all.copy(keyword = "斗破")
+        assertEquals(listOf(DiscoveryErrorLayer.CATALOG, DiscoveryErrorLayer.LIST),
+            discoveryErrorRows(searching).map { it.layer })
+        assertEquals("菜单失败", searching.menuError)
+        assertEquals(emptyList<DiscoveryErrorRow>(), discoveryErrorRows(ReadingHubState()))
+        // 只清一层不影响其他层行。
+        assertEquals(listOf(DiscoveryErrorLayer.CATALOG, DiscoveryErrorLayer.LIST),
+            discoveryErrorRows(all.requestError(menu = true)).map { it.layer })
+    }
+
+    @Test fun firstPageStartKeepsLoadedBooksUntilSuccessReplaces() {
+        val loaded = ReadingHubState(category = "cat:2", page = 3, hasMore = true,
+            books = listOf(Vod(vodId = "old-1"), Vod(vodId = "old-2")))
+        val start = discoveryPageStart(loaded, append = false)
+        assertEquals(loaded.books, start.books)
+        assertEquals(0, start.page)
+        assertEquals(false, start.hasMore)
+        assertEquals(true, start.loading)
+        // 成功整表替换，不与保留的旧书单混排；追加才合并去重。
+        assertEquals(listOf("new-1"),
+            discoveryPageBooks(start.books, listOf(Vod(vodId = "new-1"), Vod(vodId = "")), false)
+                .map { it.vodId })
+        assertEquals(listOf("old-1", "old-2", "new-1"),
+            discoveryPageBooks(loaded.books,
+                listOf(Vod(vodId = "old-2"), Vod(vodId = "new-1")), true).map { it.vodId })
+        val appendStart = discoveryPageStart(loaded, append = true)
+        assertEquals(3, appendStart.page)
+        assertEquals(true, appendStart.loadingMore)
+        assertEquals(loaded.books, appendStart.books)
+    }
+
+    @Test fun staleGenerationCannotWriteState() {
+        assertEquals(true, discoveryRequestCurrent(5L, 5L))
+        assertEquals(false, discoveryRequestCurrent(4L, 5L))
+        assertEquals(false, discoveryRequestCurrent(6L, 5L))
+    }
+
     private fun syntheticSource() = SearchSource(
         snapshot = RecommendationSnapshot("source", "", "", "LEGADO", null),
         name = "Fixture", groupId = "group", groupName = "Group",

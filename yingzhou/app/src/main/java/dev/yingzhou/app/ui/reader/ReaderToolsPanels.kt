@@ -1,0 +1,348 @@
+package dev.yingzhou.app.ui.reader
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.reader.*
+import kotlin.math.roundToInt
+
+/**
+ * 阅读工具面板（包C）：书签 / 替换净化 / 正文搜索 / 亮度·自动翻页·点击区 / 缓存管理。
+ * 纯规则在 reader/ReaderToolsRules.kt，这里只做展示与回调。
+ */
+
+@Composable
+private fun PanelTitle(title: String, hint: String, onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onClose) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭") }
+    }
+    Spacer(Modifier.height(10.dp))
+}
+
+@Composable
+private fun SwitchRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+// ---------------------------------------------------------------- 书签
+
+@Composable
+internal fun ReaderBookmarkPanel(
+    bookmarks: List<ReaderBookmark>,
+    currentChapterTitle: String,
+    canAdd: Boolean,
+    onAdd: (String) -> Unit,
+    onJump: (ReaderBookmark) -> Unit,
+    onRemove: (ReaderBookmark) -> Unit,
+    onClose: () -> Unit,
+) {
+    var note by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
+        PanelTitle("书签", "记下当前章与位置，点条目跳回。", onClose)
+        OutlinedTextField(note, { note = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("备注（可空）") }, placeholder = { Text(currentChapterTitle) })
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { onAdd(note); note = "" }, enabled = canAdd, modifier = Modifier.fillMaxWidth()) {
+            Icon(dev.yingzhou.app.ui.appGlyph("bookmark"), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp)); Text("添加当前位书签")
+        }
+        if (!canAdd) Text("正文加载后才能添加书签。", Modifier.padding(top = 6.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        if (bookmarks.isEmpty()) {
+            Text("还没有书签。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(24.dp))
+        } else LazyColumn(Modifier.weight(1f)) {
+            items(bookmarks, key = { it.id }) { bookmark ->
+                Row(Modifier.fillMaxWidth().clickable { onJump(bookmark) }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("bookmark"), null, Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(bookmark.note.ifBlank { bookmark.chapterTitle.ifBlank { "第 ${bookmark.episodeIndex + 1} 章" } },
+                            style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${bookmark.chapterTitle} · ${(bookmark.fraction * 100).roundToInt()}%" +
+                            if (bookmark.excerpt.isNotBlank()) " · ${bookmark.excerpt}" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { onRemove(bookmark) }) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("delete"), "删除书签", Modifier.size(20.dp))
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 替换净化
+
+@Composable
+internal fun ReaderReplacePanel(
+    rules: List<ReplaceRule>,
+    chapterText: String,
+    onChange: (List<ReplaceRule>) -> Unit,
+    onClose: () -> Unit,
+) {
+    var find by remember { mutableStateOf("") }
+    var replacement by remember { mutableStateOf("") }
+    var isRegex by remember { mutableStateOf(false) }
+    val draft = ReplaceRule(id = "draft", find = find, replacement = replacement, isRegex = isRegex)
+    val draftValid = find.isNotEmpty() && ReplaceRules.isValid(draft)
+    Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
+        .padding(horizontal = 22.dp).navigationBarsPadding()) {
+        PanelTitle("替换净化", "把正文里的广告词、错别字换掉；只影响显示，不改书源原文。", onClose)
+        OutlinedTextField(find, { find = it.take(ReplaceRules.MAX_FIND_CHARS) }, Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text(if (isRegex) "查找（正则）" else "查找") },
+            isError = find.isNotEmpty() && !ReplaceRules.isValid(draft),
+            supportingText = {
+                if (find.isNotEmpty() && !ReplaceRules.isValid(draft)) Text("正则无效，无法添加")
+                else if (find.isNotEmpty() && chapterText.isNotEmpty())
+                    Text("本章命中 ${ReplaceRules.countHits(chapterText, draft)} 处")
+            })
+        OutlinedTextField(replacement, { replacement = it.take(ReplaceRules.MAX_REPLACEMENT_CHARS) },
+            Modifier.fillMaxWidth(), singleLine = true, label = { Text("替换为（留空即删除）") })
+        SwitchRow("按正则查找", "替换内容按字面量写入，不展开 $ 引用", isRegex) { isRegex = it }
+        Button(onClick = {
+            val rule = ReplaceRule(id = "r-${System.currentTimeMillis()}", find = find,
+                replacement = replacement, isRegex = isRegex)
+            onChange(ReplaceRules.upsert(rules, rule)); find = ""; replacement = ""
+        }, enabled = draftValid, modifier = Modifier.fillMaxWidth()) { Text("添加规则") }
+        Spacer(Modifier.height(14.dp))
+        if (rules.isEmpty()) Text("还没有规则。常见用法：删掉站名水印、把繁体词换成简体。",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        rules.forEach { rule ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${rule.find} → ${rule.replacement.ifBlank { "（删除）" }}",
+                        style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(buildString {
+                        if (rule.isRegex) append("正则 · ")
+                        if (!ReplaceRules.isValid(rule)) append("无效，已跳过 · ")
+                        if (chapterText.isNotEmpty()) append("本章命中 ${ReplaceRules.countHits(chapterText, rule)} 处")
+                    }, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = rule.enabled, onCheckedChange = { enabled ->
+                    onChange(rules.map { if (it.id == rule.id) it.copy(enabled = enabled) else it })
+                })
+                IconButton(onClick = { onChange(rules.filterNot { it.id == rule.id }) }) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("delete"), "删除规则", Modifier.size(20.dp))
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ---------------------------------------------------------------- 正文搜索
+
+@Composable
+internal fun ReaderTextSearchPanel(
+    chapterText: String,
+    chapterTitle: String,
+    groupTitles: List<List<String>>,
+    onJumpOffset: (Int) -> Unit,
+    onJumpChapter: (Int, Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    var keyword by remember { mutableStateOf("") }
+    var scope by remember { mutableIntStateOf(0) } // 0 本章，1 目录
+    val textHits = remember(keyword, chapterText) { ReaderSearchRules.inChapter(chapterText, keyword) }
+    val titleHits = remember(keyword, groupTitles) { ReaderSearchRules.inTitles(groupTitles, keyword) }
+    Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
+        PanelTitle("搜索正文", "本章搜正文；目录搜全书章节名（未加载章节不搜正文）。", onClose)
+        OutlinedTextField(keyword, { keyword = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("关键词") },
+            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) })
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = scope == 0, onClick = { scope = 0 },
+                label = { Text("本章${if (keyword.isNotBlank()) " · ${textHits.size}" else ""}") })
+            FilterChip(selected = scope == 1, onClick = { scope = 1 },
+                label = { Text("目录${if (keyword.isNotBlank()) " · ${titleHits.size}" else ""}") })
+        }
+        Spacer(Modifier.height(8.dp))
+        when {
+            keyword.isBlank() -> Text("输入关键词开始搜索。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            scope == 0 && chapterText.isEmpty() ->
+                Text("本章正文尚未加载。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            scope == 0 && textHits.isEmpty() ->
+                Text("本章「$chapterTitle」没有找到。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            scope == 1 && titleHits.isEmpty() ->
+                Text("目录里没有匹配的章节名。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            scope == 0 -> LazyColumn(Modifier.weight(1f)) {
+                items(textHits, key = { it.offset }) { hit ->
+                    Column(Modifier.fillMaxWidth().clickable { onJumpOffset(hit.offset) }
+                        .padding(vertical = 10.dp)) {
+                        Text(hit.snippet, style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("位置 ${(ReaderSearchRules.fraction(hit.offset, chapterText.length) * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                }
+            }
+            else -> LazyColumn(Modifier.weight(1f)) {
+                items(titleHits, key = { "${it.groupIndex}-${it.episodeIndex}" }) { hit ->
+                    Row(Modifier.fillMaxWidth()
+                        .clickable { onJumpChapter(hit.groupIndex, hit.episodeIndex) }
+                        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(hit.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("第 ${hit.episodeIndex + 1} 章", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+// ---------------------------------------------------------------- 亮度 / 自动翻页 / 点击区
+
+@Composable
+internal fun ReaderComfortPanel(
+    comfort: ReaderComfortSettings,
+    zones: List<InkAction>,
+    onComfort: (ReaderComfortSettings) -> Unit,
+    onZones: (List<InkAction>) -> Unit,
+    onOpenTouch: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
+        .padding(horizontal = 22.dp).navigationBarsPadding()) {
+        PanelTitle("亮度与翻页", "亮度只作用于阅读页，退出后恢复系统。", onClose)
+        SwitchRow("跟随系统亮度", "关掉后用下面的滑杆单独调阅读亮度",
+            comfort.followSystemBrightness) { onComfort(comfort.copy(followSystemBrightness = it)) }
+        var brightness by remember(comfort.brightness) { mutableFloatStateOf(comfort.brightness) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(dev.yingzhou.app.ui.appGlyph("sun"), null, Modifier.size(20.dp))
+            Slider(brightness, { brightness = it }, Modifier.weight(1f).padding(horizontal = 8.dp),
+                enabled = !comfort.followSystemBrightness,
+                valueRange = ReaderComfortSettings.MIN_BRIGHTNESS..1f,
+                onValueChangeFinished = { onComfort(comfort.copy(brightness = brightness)) })
+            Text("${(brightness * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        HorizontalDivider(Modifier.padding(vertical = 10.dp),
+            color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+        SwitchRow("自动翻页", "左右翻页模式下按间隔自动下一页，末页进下一章；上下滚动请用自动滚屏",
+            comfort.autoFlipEnabled) { onComfort(comfort.copy(autoFlipEnabled = it)) }
+        var seconds by remember(comfort.autoFlipSeconds) { mutableFloatStateOf(comfort.autoFlipSeconds.toFloat()) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("间隔", Modifier.width(64.dp), style = MaterialTheme.typography.bodyLarge)
+            Slider(seconds, { seconds = it }, Modifier.weight(1f).padding(horizontal = 6.dp),
+                enabled = comfort.autoFlipEnabled, valueRange = 5f..120f, steps = 22,
+                onValueChangeFinished = { onComfort(comfort.copy(autoFlipSeconds = seconds.roundToInt())) })
+            Text("${seconds.roundToInt()} 秒", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        HorizontalDivider(Modifier.padding(vertical = 10.dp),
+            color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+        Text("点击区域", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(4.dp))
+        Text("当前：${ReaderComfortRules.presetOf(zones)?.label ?: "自定义"}。" +
+            "点屏幕左/中/右区域执行对应动作，每套都保留菜单。",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReaderComfortRules.ZonePreset.entries.forEach { preset ->
+                FilterChip(selected = zones == preset.zones, onClick = { onZones(preset.zones) },
+                    label = { Text(preset.label) })
+            }
+        }
+        TextButton(onClick = onOpenTouch) { Text("逐格自定义点击区域与滚屏速度") }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ---------------------------------------------------------------- 缓存管理
+
+@Composable
+internal fun ReaderCachePanel(
+    stats: CacheStats,
+    downloading: Boolean,
+    onDownload: () -> Unit,
+    onCleanup: (Int) -> Unit,
+    onClearAll: () -> Unit,
+    onClose: () -> Unit,
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
+        .padding(horizontal = 22.dp).navigationBarsPadding()) {
+        PanelTitle("缓存管理", "离线缓存的章节正文/图片列表，清理后重新打开会再加载。", onClose)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf("${stats.chapters} 章" to "已缓存", stats.humanSize to "占用空间",
+                ReaderCacheRules.humanBytes(stats.largestBytes) to "最大一章").forEach { (value, label) ->
+                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(label, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onDownload, enabled = !downloading, modifier = Modifier.fillMaxWidth()) {
+            if (downloading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            else Icon(dev.yingzhou.app.ui.appGlyph("down"), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp)); Text("缓存本章起十章")
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("清理旧缓存（保留最近）", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(50, 100, 200).forEach { keep ->
+                FilterChip(selected = false, enabled = stats.chapters > keep,
+                    onClick = { onCleanup(keep) }, label = { Text("$keep 章") })
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        if (!confirmClear) {
+            OutlinedButton(onClick = { confirmClear = true }, enabled = stats.chapters > 0,
+                modifier = Modifier.fillMaxWidth()) { Text("清空全部缓存") }
+        } else {
+            Text("确定清空全部 ${stats.chapters} 章缓存？书架与阅读进度不受影响。",
+                style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { confirmClear = false; onClearAll() }, Modifier.weight(1f)) { Text("确定清空") }
+                OutlinedButton(onClick = { confirmClear = false }, Modifier.weight(1f)) { Text("取消") }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}

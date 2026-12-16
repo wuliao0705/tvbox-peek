@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.music.LxPresetProbe
 import dev.yingzhou.app.music.LxSourcePresets
 import dev.yingzhou.app.music.MusicStore
 import dev.yingzhou.app.plugin.PluginRuntime
@@ -30,7 +31,22 @@ fun LxPresetPicker(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busySlug by remember { mutableStateOf("") }
+    var probingSlug by remember { mutableStateOf("") }
+    val probeResults = remember { mutableStateMapOf<String, String>() }
     var expanded by remember { mutableStateOf(false) }
+
+    fun probePreset(preset: LxSourcePresets.Preset) {
+        if (probingSlug.isNotBlank()) return
+        probingSlug = preset.slug
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { LxPresetProbe.probe(preset) }
+                    .getOrElse { LxPresetProbe.Result(false, "探活失败：${it.message ?: "请求失败"}") }
+            }
+            probeResults[preset.slug] = result.message
+            probingSlug = ""
+        }
+    }
 
     fun importPreset(preset: LxSourcePresets.Preset, preferMirror: Boolean) {
         if (busySlug.isNotBlank()) return
@@ -82,7 +98,15 @@ fun LxPresetPicker(
                     Text(preset.note, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    probeResults[preset.slug]?.let { result ->
+                        Text(result, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                 }
+                OutlinedButton(
+                    onClick = { probePreset(preset) },
+                    enabled = probingSlug.isBlank(),
+                ) { Text(if (probingSlug == preset.slug) "探活中" else "探活") }
                 OutlinedButton(
                     onClick = { importPreset(preset, preferMirror = true) },
                     enabled = busySlug.isBlank(),

@@ -74,12 +74,14 @@ class ReadingResumeRulesTest {
         assertTrue(ReadingResumeRules.missingKeys(plan, prefixes) { false }.isEmpty())
     }
 
-    @Test fun onlyTextAutoAddsAndImagesOnlyUpdateExistingBooks() {
-        assertTrue(ReadingResumeRules.shouldRecordShelfProgress(ContentKind.TEXT, false))
+    @Test fun trialReadingNeverAutoAddsOnlyShelfBooksRecordProgress() {
+        // 试读不入架：未在架的文字/图片书读过也不自动转正，明确加入才写回进度。
+        assertFalse(ReadingResumeRules.shouldRecordShelfProgress(ContentKind.TEXT, false))
         assertTrue(ReadingResumeRules.shouldRecordShelfProgress(ContentKind.TEXT, true))
         assertTrue(ReadingResumeRules.shouldRecordShelfProgress(ContentKind.IMAGES, true))
         assertFalse(ReadingResumeRules.shouldRecordShelfProgress(ContentKind.IMAGES, false))
         assertFalse(ReadingResumeRules.shouldRecordShelfProgress(ContentKind.VIDEO, true))
+        assertFalse(ReadingResumeRules.shouldRecordShelfProgress(ContentKind.VIDEO, false))
     }
 
     @Test fun loadingAndPriorDirectoryRequestsCannotSelectOldChapters() {

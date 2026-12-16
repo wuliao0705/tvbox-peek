@@ -21,7 +21,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.rotate
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -129,7 +128,10 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
                     androidx.compose.foundation.lazy.LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(shelf.items, key = { it.key }) { title -> PosterCard(title, Modifier.width(112.dp)) { vm.open(title) } }
+                        items(shelf.items, key = { it.key }) { title ->
+                            if (state.tmdbStyle == TmdbStyle.STYLE2) WideTitleCard(title) { vm.open(title) }
+                            else PosterCard(title, Modifier.width(112.dp)) { vm.open(title) }
+                        }
                     }
                 }
             }
@@ -139,25 +141,16 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
         }
     }
     if (showSettings) {
-        var config by remember { mutableStateOf(vm.config()) }
         ModalBottomSheet(onDismissRequest = { showSettings = false }) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("影视资料与 TMDB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("公开榜单无需密钥。TMDB 可选，配置 Read Access Token 后显示演员、导演、剧情与季集资料。", style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(config.token, { config = config.copy(token = it.take(600)) }, Modifier.fillMaxWidth(),
-                    label = { Text("TMDB Read Access Token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                OutlinedTextField(config.region, { config = config.copy(region = it.take(2).uppercase()) }, Modifier.fillMaxWidth(),
-                    label = { Text("地区代码") }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("启用影视推荐", Modifier.weight(1f))
-                    Switch(config.enabled, { config = config.copy(enabled = it) })
+                    Text("影视资料与 TMDB", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { showSettings = false }) { Text("完成") }
                 }
+                dev.yingzhou.app.ui.settings.TmdbSettingsSection(onSaved = { vm.applyConfig(it) })
                 Text("片源使用现有播放器打开，并保留原接口与线路。", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = { config = config.copy(token = "") }) { Text("清除密钥") }
-                    Button(onClick = { vm.saveConfig(config); showSettings = false }) { Text("保存设置") }
-                }
             }
         }
     }
@@ -201,6 +194,30 @@ private fun PosterCard(title: DiscoverTitle, modifier: Modifier = Modifier, clic
         }
         Text(title.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (title.year.isNotBlank()) Text(title.year, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 样式二：横版大图卡（backdrop 优先，无大图回落海报），标题/评分压图底。 */
+@Composable
+private fun WideTitleCard(title: DiscoverTitle, click: () -> Unit) {
+    Box(Modifier.width(228.dp).aspectRatio(16f / 9f)
+        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+        .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = click)) {
+        val image = title.backdrop.ifBlank { title.poster }
+        if (image.isNotBlank()) AsyncImage(image, title.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(Color.Transparent, Color.Black.copy(.72f)))))
+        Column(Modifier.align(Alignment.BottomStart).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title.title, style = MaterialTheme.typography.bodyMedium, color = Color.White,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (title.rating.isNotBlank()) dev.yingzhou.app.ui.YzRating(title.rating, tint = Color.White)
+                if (title.year.isNotBlank()) Text(title.year,
+                    style = MaterialTheme.typography.labelSmall, color = Color.White.copy(.82f))
+            }
+        }
     }
 }
 

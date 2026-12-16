@@ -94,6 +94,22 @@ class DiscoverRepositoryTest {
         }
     }
 
+    @Test fun `tmdb integration switch off hides tmdb feeds even with token`() {
+        val off = repository(DiscoverConfig(token = "t", tmdbEnabled = false))
+        assertFalse(off.feedKeys().any { it.startsWith("tmdb-") })
+        val on = repository(DiscoverConfig(token = "t", tmdbEnabled = true))
+        assertTrue(on.feedKeys().any { it.startsWith("tmdb-") })
+    }
+
+    @Test fun `proxy one confines bearer to alternate official host`() {
+        val repo = repository(DiscoverConfig(token = "t", proxy = TmdbProxy.PROXY1))
+        val authorized = repo.buildRequest("https://api.tmdb.org/3/trending/all/week", bearer = "test-token")
+        assertEquals("Bearer test-token", authorized.header("Authorization"))
+        assertThrows(IllegalArgumentException::class.java) {
+            repo.buildRequest("https://api.themoviedb.org/3/trending/all/week", bearer = "test-token")
+        }
+    }
+
     @Test fun `cache config isolation has no token or raw proxy address`() {
         val firstRoot = Files.createTempDirectory("discover-test-root").toFile()
         val secondRoot = Files.createTempDirectory("discover-test-root").toFile()

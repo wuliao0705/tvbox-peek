@@ -31,6 +31,7 @@ internal data class RecommendState(
     val catalog: List<SearchSource> = emptyList(), val catalogLoading: Boolean = false,
     val currentGroupId: String = "", val currentSourceId: String = "",
     val playbackSearched: Int = 0, val playbackTotal: Int = 0,
+    val tmdbStyle: TmdbStyle = TmdbStyle.STYLE2,
 )
 
 internal class RecommendViewModel(
@@ -47,6 +48,7 @@ internal class RecommendViewModel(
     private var playbackJob: Job? = null
     private var catalogJob: Job? = null
     val prefs = DiscoverPreferences(AppGraph.settings.applicationContext)
+    private var currentConfig: DiscoverConfig = prefs.read()
 
     init {
         val saved = prefs.readSourceScope()
@@ -54,7 +56,8 @@ internal class RecommendViewModel(
             sourceScope = RecommendSourceScope.entries.firstOrNull { it.name == saved.scope }
                 ?: RecommendSourceScope.CURRENT_INTERFACE,
             selectedGroupIds = saved.groupIds, selectedSourceIds = saved.sourceIds,
-            singleSourceId = saved.singleSourceId, quickOnly = saved.quickOnly)
+            singleSourceId = saved.singleSourceId, quickOnly = saved.quickOnly,
+            tmdbStyle = currentConfig.style)
     }
 
     private fun persistScope() {
@@ -104,6 +107,7 @@ internal class RecommendViewModel(
     }
 
     fun load(force: Boolean = false) {
+        refreshConfigIfChanged()
         val id = ++generation; job?.cancel()
         _state.value = _state.value.copy(loading = !force && _state.value.shelves.isEmpty(), refreshing = force, error = "")
         job = viewModelScope.launch {
@@ -131,6 +135,7 @@ internal class RecommendViewModel(
         }
     }
     fun open(title: DiscoverTitle) {
+        refreshConfigIfChanged()
         loadCatalog() // 与详情资料并行预取接口目录，找源时零等待
         detailJob?.cancel(); seasonJob?.cancel(); playbackJob?.cancel()
         playbackResolver?.close(); playbackResolver = null
@@ -147,6 +152,8 @@ internal class RecommendViewModel(
                     detail = DiscoverDetail(title, error = "影视资料加载失败"))
             }
         }
+        // 站源匹配开启时打开详情即自动找源；关闭则等用户手动点「找源播放」。
+        if (currentConfig.sourceMatch) findPlayback(title)
     }
     fun loadSeason(number: Int) {
         val detail = _state.value.detail ?: return
@@ -298,14 +305,31 @@ internal class RecommendViewModel(
     fun play(result: SourceSearchResult) { _state.value = _state.value.copy(playbackResult = result) }
     fun takePlayback() = _state.value.playbackResult.also { _state.value = _state.value.copy(playbackResult = null) }
     fun config() = prefs.read()
-    fun saveConfig(value: DiscoverConfig) {
+
+    /** 设置页保存后立即换仓生效（配置已由设置组件落盘，这里只刷新内存仓与样式）。 */
+    fun applyConfig(value: DiscoverConfig) {
         job?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel()
-        prefs.write(value)
-        repository = DiscoverRepository(AppGraph.settings.applicationContext, prefs.read())
+        currentConfig = value
+        repository = DiscoverRepository(AppGraph.settings.applicationContext, value)
         searchCache.clear(); searchGeneration++
         _state.value = _state.value.copy(search = emptyList(), searching = false,
-            searchHasMore = false, searchLoadingMore = false)
+            searchHasMore = false, searchLoadingMore = false, tmdbStyle = value.style)
         load(force = true)
+    }
+
+    fun saveConfig(value: DiscoverConfig) {
+        prefs.write(value)
+        applyConfig(prefs.read())
+    }
+
+    /** 在设置页改过 TMDB 配置后回到推荐页：发现配置变化就换仓，不用重启 App。 */
+    private fun refreshConfigIfChanged() {
+        val latest = prefs.read()
+        if (latest == currentConfig) return
+        currentConfig = latest
+        repository = DiscoverRepository(AppGraph.settings.applicationContext, latest)
+        searchCache.clear(); searchGeneration++
+        _state.value = _state.value.copy(tmdbStyle = latest.style)
     }
     override fun onCleared() { generation++; job?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel(); playbackJob?.cancel(); playbackResolver?.close(); super.onCleared() }
 }
