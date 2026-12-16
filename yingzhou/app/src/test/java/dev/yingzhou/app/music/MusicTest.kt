@@ -87,6 +87,51 @@ class MusicTest {
         assertTrue(meta.usable)
     }
 
+    @Test fun parseObfuscatedLxServerConfigShape() {
+        // 独家音源 v7/v8 形态：全混淆无 lx 字面量，只有文件头洛雪字样
+        // 与服务端下发配置标记；此前被判 UNKNOWN 导入失败。
+        val script = """
+            /*!
+             * @name 独家音源
+             * @description 后续更新，请关注微信公众号: 洛雪科技
+             * @version 8
+             * @author w
+             */
+            globalThis['SERVER_SCRIPT_CONFIG'] = {"apiUrl":"https://example.com"};
+            ;(function(){ /* obfuscated body */ })();
+        """.trimIndent()
+        val meta = MusicPluginParser.parse(script)
+        assertEquals(MusicPluginKind.LX_SCRIPT, meta.kind)
+        assertEquals("独家音源", meta.name)
+        assertEquals("8", meta.version)
+        assertTrue(meta.usable)
+    }
+
+    @Test fun archiveImportExtractsJsEntries() {
+        // 用户实收 zip 形态：多条 .js（文件名 #U 转义）+ 一个 rar 条目。
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { zip ->
+            fun add(name: String, body: String) {
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(body.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+            }
+            add("#U5c0f#U7199#U6d1b#U96ea#U97f3#U6e90.js", "/** @name 小熙 */")
+            add("plain.js", "/** @name 测试 */")
+            add("洛雪音源19个.rar", "Rar!fake")
+            add("__MACOSX/._plain.js", "junk")
+        }
+        val bytes = out.toByteArray()
+        assertTrue(MusicArchiveImport.isZip(bytes))
+        val entries = MusicArchiveImport.extractJsScripts(bytes)
+        assertEquals(2, entries.size)
+        assertEquals("小熙洛雪音源.js", entries[0].fileName)
+        assertEquals("plain.js", entries[1].fileName)
+        assertTrue(MusicArchiveImport.isRar(
+            byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)))
+        assertEquals(emptyList<MusicArchiveImport.ScriptEntry>(),
+            MusicArchiveImport.extractJsScripts("not zip".toByteArray()))
+    }
+
     @Test fun parseNeverThrowsOnGarbage() {
         assertEquals(MusicPluginKind.UNKNOWN,
             MusicPluginParser.parse("@name x sources:{kg:{").kind)

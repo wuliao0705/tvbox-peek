@@ -71,7 +71,7 @@ class ReaderToolsRulesTest {
         assertEquals(3, hits.size)
         assertEquals(text.indexOf("推开"), hits[0].offset)
         assertTrue(hits.all { it.snippet.contains("推开") })
-        assertEquals(emptyList<TextHit>(), ReaderSearchRules.inChapter(text, "  "))
+        assertEquals(emptyList<ReaderTextHit>(), ReaderSearchRules.inChapter(text, "  "))
         assertEquals(1, ReaderSearchRules.inChapter("aaa", "aa").size) // 非重叠：命中 0 后从 2 继续，无第二处
     }
 
@@ -79,7 +79,7 @@ class ReaderToolsRulesTest {
         val groups = listOf(listOf("第一章 起", "第二章 承"), listOf("番外 转"))
         val hits = ReaderSearchRules.inTitles(groups, "章")
         assertEquals(2, hits.size)
-        assertEquals(TitleHit(1, 0, "番外 转"), ReaderSearchRules.inTitles(groups, "番外").single())
+        assertEquals(ReaderTitleHit(1, 0, "番外 转"), ReaderSearchRules.inTitles(groups, "番外").single())
         assertEquals(0.5f, ReaderSearchRules.fraction(5, 10))
         assertEquals(0f, ReaderSearchRules.fraction(5, 0))
     }

@@ -1,7 +1,5 @@
 package dev.yingzhou.app.ui.music
 
-import dev.yingzhou.app.data.readTextBounded
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,16 +36,59 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val script = withContext(Dispatchers.IO) {
+            // .js 单文件直接导入；zip 压缩包解出全部 .js 逐条导入
+            // （用户常收到一包多条音源）；rar 无法在 App 内解，提示先解压。
+            val bytes = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.readTextBounded(4 * 1024 * 1024)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val block = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(block); if (n < 0) break
+                            if (out.size() + n > 16 * 1024 * 1024) return@use null
+                            out.write(block, 0, n)
+                        }
+                        out.toByteArray()
+                    }
                 }.getOrNull()
             }
-            if (script.isNullOrBlank()) onMessage(
-                "音源文件读取失败：文件为空、超过 4MB 或不是文本脚本，请选 .js 音源文件")
-            else store.import(script, uri.lastPathSegment ?: "imported.js")
-                .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list() }
-                .onFailure { onMessage(it.message ?: "导入失败") }
+            when {
+                bytes == null || bytes.isEmpty() -> onMessage(
+                    "音源文件读取失败：文件为空或超过 16MB，请选 .js 音源文件或 zip 压缩包")
+                dev.yingzhou.app.music.MusicArchiveImport.isRar(bytes) -> onMessage(
+                    "这是 rar 压缩包，App 内解不了：请先解压出 .js 脚本，或把 .js 打成 zip 再导入")
+                dev.yingzhou.app.music.MusicArchiveImport.isZip(bytes) -> {
+                    val entries = dev.yingzhou.app.music.MusicArchiveImport
+                        .extractJsScripts(bytes)
+                    if (entries.isEmpty()) onMessage(
+                        "zip 里没有 .js 音源脚本，请确认压缩包里装的是音源 .js 文件")
+                    else {
+                        val ok = ArrayList<String>()
+                        val fail = ArrayList<String>()
+                        entries.forEach { entry ->
+                            store.import(entry.script, entry.fileName)
+                                .onSuccess { ok += it.meta.name }
+                                .onFailure { fail += "${entry.fileName}：${it.message ?: "导入失败"}" }
+                        }
+                        plugins = store.list()
+                        onMessage(buildString {
+                            if (ok.isNotEmpty()) append("已导入 ${ok.size} 条音源：${ok.joinToString("、")}")
+                            if (fail.isNotEmpty()) {
+                                if (isNotEmpty()) append("；")
+                                append("${fail.size} 条失败：${fail.take(3).joinToString("；")}")
+                            }
+                        })
+                    }
+                }
+                else -> {
+                    val script = bytes.toString(Charsets.UTF_8)
+                    if (script.isBlank()) onMessage(
+                        "音源文件读取失败：文件为空或不是文本脚本，请选 .js 音源文件")
+                    else store.import(script, uri.lastPathSegment ?: "imported.js")
+                        .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list() }
+                        .onFailure { onMessage(it.message ?: "导入失败") }
+                }
+            }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

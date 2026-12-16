@@ -375,6 +375,10 @@
     if (typeof input === 'string') {
       if (enc === 'base64') bytes = b64ToBytes(input);
       else if (enc === 'hex') bytes = hexToBytes(input);
+      else if (enc === 'latin1' || enc === 'binary') {
+        bytes = new Uint8Array(input.length);
+        for (var i = 0; i < input.length; i++) bytes[i] = input.charCodeAt(i) & 0xff;
+      }
       else bytes = new TextEncoder().encode(input);
     } else if (input instanceof Uint8Array) bytes = input;
     else if (Array.isArray(input)) bytes = new Uint8Array(input);
@@ -397,6 +401,15 @@
       return bufferFrom(out);
     },
     isBuffer: function (x) { return x instanceof Uint8Array; },
+    byteLength: function (input, enc) {
+      if (typeof input === 'string') {
+        if (enc === 'base64') return b64ToBytes(input).length;
+        if (enc === 'hex') return hexToBytes(input).length;
+        return new TextEncoder().encode(input).length;
+      }
+      return (input && input.length) || 0;
+    },
+    allocUnsafe: function (n) { return bufferFrom(new Uint8Array(n)); },
   };
   window.Buffer = BufferShim;
   window.process = { env: {}, platform: 'android', version: 'v18.0.0' };
@@ -514,8 +527,11 @@
       globalThis.lx = lx;
       new Function('console', 'Buffer', 'setTimeout', 'setInterval', 'clearTimeout',
         script)(consoleShim, BufferShim, setTimeout, setInterval, clearTimeout);
-      if (!record.lxHandler) throw new Error('洛雪脚本未注册 request 处理器');
-      return JSON.stringify({ ok: true, sources: record.lxSources || {} });
+      // 独家音源类脚本先拉远程配置再异步注册 handler + send inited
+      // （2026-12-16 实测约 1-3 秒），同步判失败会误杀；这里不抛，
+      // __yz_call 调用时等 handler 就绪（最长 15 秒）再执行。
+      return JSON.stringify({ ok: true, sources: record.lxSources || {},
+        pendingHandler: !record.lxHandler });
     }
     // MusicFree CommonJS
     var moduleObj = { exports: {} };
@@ -552,8 +568,16 @@
       var args = JSON.parse(argsJson || '[]');
       var promise;
       if (record.kind === 'LX_SCRIPT') {
-        // args[0] = {source, action, info}
-        promise = Promise.resolve(record.lxHandler(args[0]));
+        // args[0] = {source, action, info}；异步注册 handler 的脚本
+        // （独家音源类）等它拉完远程配置再调，最长等 15 秒。
+        promise = (function waitHandler(deadline) {
+          if (record.lxHandler) return Promise.resolve(record.lxHandler(args[0]));
+          if (Date.now() > deadline) {
+            return Promise.reject(new Error('洛雪脚本未注册 request 处理器（远程配置拉取超时）'));
+          }
+          return new Promise(function (resolve) { setTimeout(resolve, 200); })
+            .then(function () { return waitHandler(deadline); });
+        })(Date.now() + 15000);
       } else {
         var fn = record.exports[fnName];
         if (typeof fn !== 'function') throw new Error('音源不支持 ' + fnName);

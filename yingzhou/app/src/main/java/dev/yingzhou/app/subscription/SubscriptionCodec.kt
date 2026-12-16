@@ -7,13 +7,15 @@ import java.nio.charset.Charset
 /**
  * 配置正文解码层。下载层只保留字节，这里探测常见封装：
  * 明文（UTF-8/UTF-16 BOM/声明 charset/GB18030 兜底）、base64、hex、
- * TVBox 2423/2424/2425/2426 前缀、图片伪装（PNG/JPEG/GIF 头后尾随正文）。
+ * TVBox 2423 AES-CBC 加密配置、2424/2425/2426 的 ** base64 封装、
+ * 图片伪装（PNG/JPEG/GIF 头后尾随正文）。
  * 解码结果必须是可识别的配置（JSON/M3U/TXT/XML/py）才接受，绝不乱解；
  * 像加密块但解不开时给明确诊断「疑似加密配置」。
  *
- * 242x 规则（FongMi/TV Decoder 同款）：整串是 hex，解出后形如
- * "$#…**<base64>"（2423/2424/2425/2426 即 "$#"/"$$"/"$%"/"$&" 的 hex），
- * 取 "**" 之后再 base64 解码即正文。四种前缀算法一致。
+ * 2423 规则（FongMi/TV Decoder 同款，pan.meil.wang 两条接口实测）：
+ * 整串是 hex，解出后形如 "$#<key>#$<AES-128-CBC 密文><13 位时间戳>"，
+ * key 与时间戳各右补 '0' 到 16 字节作密钥与 IV（key 先转小写），
+ * PKCS5Padding 解密即正文。2424/2425/2426 保留旧的 "**<base64>" 封装兼容。
  */
 object SubscriptionCodec {
     private const val MAX_DEPTH = 3
@@ -56,6 +58,13 @@ object SubscriptionCodec {
         if (depth > MAX_DEPTH) return null
         val compact = text.filterNot { it.isWhitespace() }
         if (compact.length < 16) return null
+        if (compact.startsWith("2423") && isHex(compact)) {
+            decode2423Cbc(compact)?.let { plain ->
+                val clean = plain.removePrefix("\uFEFF")
+                if (looksLikeConfig(clean)) return clean
+                decodeText(clean, depth + 1)?.let { return it }
+            }
+        }
         val candidate: String = when {
             compact.length >= 4 && compact.substring(0, 4) in setOf("2423", "2424", "2425", "2426") &&
                 isHex(compact) -> {
@@ -73,6 +82,31 @@ object SubscriptionCodec {
         if (looksLikeConfig(clean)) return clean
         return decodeText(clean, depth + 1)
     }
+
+
+    /** 2423 AES-CBC：hex 解出 "$#key#$密文+13位时间戳"，key/时间戳右补 '0' 至 16 字节。 */
+    private fun decode2423Cbc(compact: String): String? = try {
+        val raw = hexDecode(compact) ?: return null
+        val open = indexOf(raw, "$#".toByteArray(Charsets.US_ASCII))
+        val close = if (open < 0) -1 else indexOf(raw, "#$".toByteArray(Charsets.US_ASCII), open + 2)
+        if (open != 0 || close <= open + 2 || raw.size - close - 2 - 13 < 16) null else {
+            val key = String(raw, open + 2, close - open - 2, Charsets.US_ASCII).lowercase()
+            val ivSeed = String(raw, raw.size - 13, 13, Charsets.US_ASCII)
+            val cipherBytes = raw.copyOfRange(close + 2, raw.size - 13)
+            if (cipherBytes.size % 16 != 0) null else {
+                val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+                cipher.init(
+                    javax.crypto.Cipher.DECRYPT_MODE,
+                    javax.crypto.spec.SecretKeySpec(padEnd16(key), "AES"),
+                    javax.crypto.spec.IvParameterSpec(padEnd16(ivSeed)),
+                )
+                strictText(cipher.doFinal(cipherBytes), "UTF-8")
+            }
+        }
+    } catch (_: Exception) { null }
+
+    private fun padEnd16(value: String): ByteArray =
+        (value + "0000000000000000").substring(0, 16).toByteArray(Charsets.US_ASCII)
 
     fun looksLikeConfig(text: String): Boolean {
         val t = text.trimStart().removePrefix("\uFEFF").trimStart()

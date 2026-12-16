@@ -38,6 +38,25 @@ class SubscriptionCodecTest {
         assertEquals(json, SubscriptionCodec.decode(encoded.toByteArray()))
     }
 
+
+    @Test fun tvBox2423AesCbcDecodes() {
+        // 真实形态（pan.meil.wang 接口实测）：hex("$#123456#$" + AES-CBC密文 + 13位时间戳)
+        // key 与时间戳右补 '0' 到 16 字节作密钥/IV，key 转小写。
+        val key = "123456"
+        val ivSeed = "1796308376160"
+        fun pad16(v: String) = (v + "0000000000000000").substring(0, 16).toByteArray()
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(pad16(key), "AES"),
+            javax.crypto.spec.IvParameterSpec(pad16(ivSeed)),
+        )
+        val raw = ("\$#" + key + "#\$").toByteArray() + cipher.doFinal(json.toByteArray()) + ivSeed.toByteArray()
+        val encoded = hex(raw)
+        assertTrue(encoded.startsWith("2423"))
+        assertEquals(json, SubscriptionCodec.decode(encoded.toByteArray()))
+    }
+
     @Test fun tvBox2426Decodes() {
         val inner = "\$&salt**" + Base64.getEncoder().encodeToString(json.toByteArray())
         val encoded = hex(inner.toByteArray())

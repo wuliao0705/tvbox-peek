@@ -47,8 +47,13 @@ object MusicPluginParser {
                     ?: MusicPluginMeta(MusicPluginKind.UNKNOWN)
             // 洛雪：混淆源常把 on 解构改名（const{on:_ej}=globalThis.lx），
             // 不能只认 lx.on 字面量；@name 头 + 任一 lx 运行时标记即认。
+            // 独家音源类全混淆脚本连 lx 字面量都编码掉了，只剩文件头
+            // @name/@description 里的洛雪字样与服务端下发配置标记
+            // （2026-12-16 实收独家 v7/v8 实测：异步 inited 五平台）。
             "@name" in head && ("globalThis.lx" in head || "lx.on" in head ||
-                "EVENT_NAMES" in head || "@update_url" in head) -> parseLx(head)
+                "EVENT_NAMES" in head || "@update_url" in head ||
+                "SERVER_SCRIPT_CONFIG" in head || "lxmusic" in head ||
+                "洛雪" in head.take(2000)) -> parseLx(head)
             else -> MusicPluginMeta(MusicPluginKind.UNKNOWN)
         }
     }.getOrDefault(MusicPluginMeta(MusicPluginKind.UNKNOWN))

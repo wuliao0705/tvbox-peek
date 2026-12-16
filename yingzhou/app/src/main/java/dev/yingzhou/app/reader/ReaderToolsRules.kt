@@ -174,39 +174,39 @@ object ReplaceRules {
 
 // ---------------------------------------------------------------- 正文搜索
 
-data class TextHit(val offset: Int, val snippet: String)
-data class TitleHit(val groupIndex: Int, val episodeIndex: Int, val title: String)
+data class ReaderTextHit(val offset: Int, val snippet: String)
+data class ReaderTitleHit(val groupIndex: Int, val episodeIndex: Int, val title: String)
 
 object ReaderSearchRules {
     const val MAX_HITS = 200
     const val SNIPPET_CHARS = 48
 
     /** 本章搜索：大小写不敏感、非重叠命中，带上下文片段。空关键词返回空。 */
-    fun inChapter(text: String, keyword: String, maxHits: Int = MAX_HITS): List<TextHit> {
+    fun inChapter(text: String, keyword: String, maxHits: Int = MAX_HITS): List<ReaderTextHit> {
         val key = keyword.trim()
         if (key.isEmpty() || text.isEmpty()) return emptyList()
-        val hits = ArrayList<TextHit>()
+        val hits = ArrayList<ReaderTextHit>()
         var from = 0
         while (hits.size < maxHits.coerceAtLeast(1)) {
             val at = text.indexOf(key, from, ignoreCase = true)
             if (at < 0) break
             val start = (at - 14).coerceAtLeast(0)
             val end = (at + key.length + SNIPPET_CHARS).coerceAtMost(text.length)
-            hits += TextHit(at, text.substring(start, end).replace(Regex("\\s+"), " ").trim())
+            hits += ReaderTextHit(at, text.substring(start, end).replace(Regex("\\s+"), " ").trim())
             from = at + key.length.coerceAtLeast(1)
         }
         return hits
     }
 
     /** 全书目录标题搜索：跨分组匹配章节名（未加载正文不搜，避免假装全书正文搜索）。 */
-    fun inTitles(groups: List<List<String>>, keyword: String, maxHits: Int = MAX_HITS): List<TitleHit> {
+    fun inTitles(groups: List<List<String>>, keyword: String, maxHits: Int = MAX_HITS): List<ReaderTitleHit> {
         val key = keyword.trim()
         if (key.isEmpty()) return emptyList()
-        val hits = ArrayList<TitleHit>()
+        val hits = ArrayList<ReaderTitleHit>()
         groups.forEachIndexed { group, titles ->
             titles.forEachIndexed { index, title ->
                 if (hits.size < maxHits && title.contains(key, ignoreCase = true)) {
-                    hits += TitleHit(group, index, title)
+                    hits += ReaderTitleHit(group, index, title)
                 }
             }
         }
