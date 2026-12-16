@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.Vod
@@ -84,7 +83,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (shelf) "追剧" else "剧场", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Row(Modifier.weight(1f).clickable(onClick = onSites).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(site.record.name.substringAfterLast('·').ifBlank { "短剧源" }, Modifier.weight(1f, false), color = Pearl,
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -151,23 +150,29 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("“${data.keyword}” 的搜索结果", Modifier.weight(1f), color = Pearl, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                    TextButton({ category("") }) { Text("返回精选") }
+                    TextButton({ category("") }, Modifier.heightIn(min = 48.dp)) { Text("返回精选") }
                 }
             }
-            itemsIndexed(cards, key = { _, card -> "show:${card.vodId}" }) { index, card ->
+            itemsIndexed(cards, key = { _, card -> "show:${card.vodId}" }, contentType = { _, _ -> "poster" }) { index, card ->
                 DramaPoster(card, posterRatio, rank = if (rankingCategory) index + 1 else null) { open(card) }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 when {
-                    loading -> Text(if (cards.isEmpty()) "正在加载剧目…" else "正在加载更多…",
-                        Modifier.fillMaxWidth().padding(16.dp), textAlign = TextAlign.Center, color = Pearl)
+                    loading -> Row(Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Spark, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (cards.isEmpty()) "正在加载剧目…" else "正在加载更多…", color = Pearl,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
                     shelf && saved?.isFailure == true -> DramaNotice("读取追剧记录失败", "请稍后再试。", "重新读取", { attempt++ })
                     shelf && cards.isEmpty() -> DramaNotice(if (favorites) "还没有收藏" else "还没有观看记录",
                         if (favorites) "播放时点「追剧」，就能在这里找到它。" else "看过的短剧会按最近观看时间排列。", "去剧场", explore)
                     !shelf && data.error.isNotBlank() && cards.isNotEmpty() ->
-                        TextButton(catalog::retry, Modifier.fillMaxWidth()) { Text("加载更多失败，点此重试") }
+                        TextButton(catalog::retry, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("加载更多失败，点此重试") }
                     !shelf && data.error.isNotBlank() -> DramaNotice("剧目加载失败", data.error, "重新加载", catalog::retry, onSites)
-                    !shelf && data.more -> TextButton(catalog::more, Modifier.fillMaxWidth()) { Text("更多短剧") }
+                    !shelf && data.more -> TextButton(catalog::more, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("更多短剧") }
                     cards.isEmpty() && data.keyword.isNotEmpty() -> DramaNotice("没找到这部剧", "换个关键词，或只输入剧名的一部分。", "修改关键词", { onSearch(true) })
                     cards.isEmpty() && data.picks.isNotEmpty() -> DramaNotice("没有符合条件的剧目", "试试减少筛选条件。", "重置筛选", { category(data.category) })
                     cards.isEmpty() && data.category.isNotEmpty() -> DramaNotice("这个分类暂无剧目", "换个分类，或看看精选短剧。", "返回精选", { category("") })
@@ -181,26 +186,30 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
 // This is an item in a lazy grid. The grid alone owns vertical scrolling.
 @Composable
 private fun DramaNotice(title: String, note: String, label: String, action: () -> Unit, sites: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(36.dp), tint = Spark)
-        Text(title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(note, Modifier.padding(vertical = 10.dp), color = Pearl, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        Text(title, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(note, Modifier.padding(top = 4.dp, bottom = 16.dp), color = Pearl, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
         Button(action, Modifier.heightIn(min = 48.dp)) { Text(label) }
-        if (sites != null) TextButton(sites) { Text("切换短剧源") }
+        if (sites != null) TextButton(sites, Modifier.heightIn(min = 48.dp)) { Text("切换短剧源") }
     }
 }
 
 @Composable
 private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
-    Box(Modifier.padding(vertical = 6.dp).clip(RoundedCornerShape(999.dp))
-        .background(if (active) Spark else Slate).clickable(onClick = choose)
+    Box(Modifier.padding(vertical = 2.dp).heightIn(min = 48.dp)
+        .clip(RoundedCornerShape(999.dp)).clickable(onClick = choose),
+        contentAlignment = Alignment.Center) {
+      Box(Modifier.clip(RoundedCornerShape(999.dp))
+        .background(if (active) Spark else Slate)
         .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 40.dp)
         .padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(name, color = if (active) Color(0xff33110c) else Pearl,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
     }
 }
 
@@ -221,13 +230,13 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
             if (rank != null) Text(rank.toString(), Modifier.align(Alignment.TopStart).padding(6.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (rank <= 3) Spark else Color.Black.copy(.62f))
-                .padding(horizontal = 7.dp, vertical = 2.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
                 color = if (rank <= 3) Color(0xff33110c) else Color.White,
-                fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks, Modifier.fillMaxWidth().align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.9f))))
-                .padding(start = 7.dp, end = 5.dp, top = 22.dp, bottom = 6.dp), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 16.sp, color = Color.White)
+                .padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = 8.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = Color.White)
         }
         Text(card.vodName, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, color = Color.White,
             maxLines = 2, overflow = TextOverflow.Ellipsis)

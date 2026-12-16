@@ -188,7 +188,7 @@ class ReadingWebDav(private val config: ReadingDavConfig, private val transport:
         private val NAME = Regex("reading-[0-9]{1,19}-[0-9a-fA-F-]{36}\\.json")
         internal fun sameOrigin(a: HttpUrl, b: HttpUrl) = a.scheme == b.scheme && a.host == b.host && a.port == b.port
         private fun defaultTransport(): ReadingDavTransport {
-            val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
+            val client = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
                 .writeTimeout(25, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).followRedirects(false)
                 .followSslRedirects(false).retryOnConnectionFailure(false).cookieJar(CookieJar.NO_COOKIES).build()
             return ReadingDavTransport { client.newCall(it).execute() }

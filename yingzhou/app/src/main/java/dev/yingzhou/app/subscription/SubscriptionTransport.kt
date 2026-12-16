@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 /** Default trust on both transports; only a TLS connection reset may use the platform engine.
  * Every hop and both transports share one deadline and one redirect counter. */
 class SubscriptionTransport(
-    private val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
+    private val client: OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .callTimeout(40, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build(),
     private val platform: PlatformHttpTransport.Downloader = PlatformHttpTransport.defaultDownloader(),
     private val budgetNanos: Long = TimeUnit.SECONDS.toNanos(40),

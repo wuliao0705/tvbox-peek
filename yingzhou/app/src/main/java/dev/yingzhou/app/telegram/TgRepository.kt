@@ -1,5 +1,7 @@
 package dev.yingzhou.app.telegram
 
+import dev.yingzhou.app.data.stringBounded
+
 import dev.yingzhou.app.data.YingzhouException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * 不带任何账号凭据；失败如实分类报错，不编造内容。
  */
 class TgRepository(
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -89,7 +91,7 @@ class TgRepository(
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             .build()
         return client.newCall(request).execute().use { resp ->
-            resp.code to (resp.body?.string().orEmpty())
+            resp.code to resp.body.stringBounded(4 * 1024 * 1024)
         }
     }
 

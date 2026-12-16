@@ -23,11 +23,14 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
     LaunchedEffect(library, attempt) {
         failed = false
         try {
-            if (attempt == 0) library.awaitLoaded() else library.retryRecovery()
+            // 超时也进恢复页：主题恢复若卡死在 IO 上，不能让启动页无限转圈。
+            kotlinx.coroutines.withTimeout(20_000) {
+                if (attempt == 0) library.awaitLoaded() else library.retryRecovery()
+            }
             ready = true
         } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
+            if (e is kotlinx.coroutines.TimeoutCancellationException) failed = true else throw e
+        } catch (_: Throwable) {
             failed = true
         }
     }

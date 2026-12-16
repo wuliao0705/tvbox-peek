@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +35,7 @@ fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(text, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -56,18 +57,18 @@ fun ErrorBlock(
                 Icon(
                     dev.yingzhou.app.ui.appGlyph("alert"),
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(YzIcon.header),
                     tint = MaterialTheme.colorScheme.error,
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 message,
                 style = MaterialTheme.typography.titleSmall,
                 textAlign = TextAlign.Center,
             )
             if (detail.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     detail,
                     style = MaterialTheme.typography.bodySmall,
@@ -79,7 +80,7 @@ fun ErrorBlock(
             }
             if (onRetry != null) {
                 Spacer(Modifier.height(16.dp))
-                FilledTonalButton(onClick = onRetry) { Text("重试") }
+                FilledTonalButton(onClick = onRetry, modifier = Modifier.heightIn(min = YzIcon.touch)) { Text("重试") }
             }
         }
     }
@@ -99,13 +100,13 @@ fun EmptyBlock(
             Box(Modifier.size(56.dp).clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
                 contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp),
+                Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.header),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             if (hint.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     hint,
                     style = MaterialTheme.typography.bodySmall,
@@ -116,7 +117,7 @@ fun EmptyBlock(
             // 空态自带下一步入口：用户不必自己猜去哪添加/导入。
             if (actionLabel.isNotBlank() && onAction != null) {
                 Spacer(Modifier.height(16.dp))
-                FilledTonalButton(onClick = onAction) { Text(actionLabel) }
+                FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = YzIcon.touch)) { Text(actionLabel) }
             }
         }
     }
@@ -139,14 +140,14 @@ fun InlineEmptyState(
         modifier.fillMaxWidth()
             .clip(RoundedCornerShape(YzRadius.card))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = YzSpace.page, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(40.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .65f)),
             contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp),
+            Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.inline),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -158,7 +159,7 @@ fun InlineEmptyState(
             )
         }
         if (actionLabel.isNotBlank() && onAction != null) {
-            FilledTonalButton(onClick = onAction) { Text(actionLabel) }
+            FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = YzIcon.touch)) { Text(actionLabel) }
         }
     }
 }
@@ -179,8 +180,8 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
             Icon(
                 dev.yingzhou.app.ui.appGlyph("film"),
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
+                modifier = Modifier.size(YzIcon.standard),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant),
             )
             if (label.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
@@ -199,7 +200,7 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
 @Composable
 fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
     if (value.isBlank()) return
-    Row(modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,

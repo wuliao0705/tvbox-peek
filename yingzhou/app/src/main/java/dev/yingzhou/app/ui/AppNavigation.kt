@@ -182,7 +182,7 @@ fun RefinedNavHost() {
                 if (route == null && tab == RootTab.SETTINGS) {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
-                        onAppearance = { push(UiRoute.Appearance) }, onLogs = { push(UiRoute.Logs) },
+                        onLogs = { push(UiRoute.Logs) },
                         onHomeTheme = { push(UiRoute.HomeTheme) }, onLive = { push(UiRoute.Live) },
                         onCloudPan = { push(UiRoute.CloudPan) },
                         onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },

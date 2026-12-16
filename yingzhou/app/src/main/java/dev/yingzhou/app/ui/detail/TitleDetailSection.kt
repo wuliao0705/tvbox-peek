@@ -87,6 +87,9 @@ internal fun TitleDetailHeader(
     overlay: @Composable () -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
+    var showPoster by remember(vod.vodId) { mutableStateOf(false) }
+    if (showPoster) dev.yingzhou.app.ui.player.PosterViewerDialog(
+        vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
             Box(Modifier.fillMaxWidth().height(188.dp)) {
@@ -135,7 +138,8 @@ internal fun TitleDetailHeader(
                 Modifier.width(92.dp).aspectRatio(2f / 3f)
                     .shadow(4.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { showPoster = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -332,7 +336,7 @@ internal fun DetailStillsSection(stills: List<StillImage>) {
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        itemsIndexed(stills) { index, still ->
+        itemsIndexed(stills, key = { index, still -> index.toString() + "|" + still.thumb }) { index, still ->
             AsyncImage(
                 still.thumb, still.caption.ifBlank { "剧照" },
                 Modifier.width(160.dp).aspectRatio(16f / 9f)
@@ -509,6 +513,15 @@ private fun TrailerPlayerDialog(trailer: TrailerInfo, onDismiss: () -> Unit) {
                                             if (request?.isForMainFrame == true)
                                                 webError = "预告片加载失败，请检查网络后重试"
                                         }
+                                        override fun onRenderProcessGone(
+                                            view: android.webkit.WebView?,
+                                            detail: android.webkit.RenderProcessGoneDetail?,
+                                        ): Boolean {
+                                            // 不处理系统会杀整个进程；显示重试，重试会重建 WebView。
+                                            webError = "预告片渲染进程已退出，请重试"
+                                            view?.let { runCatching { it.destroy() } }
+                                            return true
+                                        }
                                     }
                                     loadUrl("https://www.youtube.com/embed/$youtubeId?autoplay=1&playsinline=1")
                                 }
@@ -550,7 +563,10 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
         val headers = dev.yingzhou.app.recommendation.DoubanMedia.headersFor(trailer.url)
         val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(
             context,
-            androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient())
+            androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(
+                dev.yingzhou.app.net.SharedHttp.builder()
+                    .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build())
                 .setUserAgent(headers["User-Agent"] ?: "Yingzhou/0.15 (Android)")
                 .setDefaultRequestProperties(headers),
         )

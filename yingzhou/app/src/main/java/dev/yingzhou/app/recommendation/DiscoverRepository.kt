@@ -316,7 +316,7 @@ class DiscoverRepository internal constructor(
         if (e is java.net.SocketTimeoutException) "公开目录连接超时" else "公开目录暂不可用"
 
     companion object {
-        internal fun publicClient(): OkHttpClient = OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES)
+        internal fun publicClient(): OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder().cookieJar(CookieJar.NO_COOKIES)
             .connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
         private fun obj(text: String): JsonObject = JsonParser.parseString(text).asJsonObject

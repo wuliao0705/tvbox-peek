@@ -81,9 +81,8 @@ internal fun AppearanceScreen(nav: StudioNav) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppearanceState.ACCENT_OPTIONS.forEach { (key, label) ->
-                        FilterChip(selected = state.accent == key,
-                            onClick = { save { it.copy(accent = key) } },
-                            label = { Text(label) })
+                        dev.yingzhou.app.ui.YzChip(label, selected = state.accent == key,
+                            onClick = { save { it.copy(accent = key) } })
                     }
                 }
                 StudioNote("强调色覆盖按钮、选中态与底栏高亮，主题其余配色保留。")
@@ -154,16 +153,17 @@ internal fun AppearanceScreen(nav: StudioNav) {
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = !importing) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("image"), null, Modifier.size(19.dp))
-                        Spacer(Modifier.width(7.dp))
+                    FilledTonalButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = !importing,
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("image"), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(if (importing) "正在处理…" else if (photoState.wallpaperPath == null) "从相册选择" else "更换图片")
                     }
                     if (photoState.wallpaperPath != null) TextButton(enabled = !importing,
-                        onClick = { removing = true }) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("delete"), null, Modifier.size(19.dp),
+                        onClick = { removing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("delete"), null, Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("移除图片", color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -209,10 +209,10 @@ private fun DisplayRow(title: String, summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Icon(icon, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge,

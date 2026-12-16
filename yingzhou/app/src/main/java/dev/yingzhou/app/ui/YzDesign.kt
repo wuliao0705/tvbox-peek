@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,7 +90,7 @@ fun YzSectionHeader(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clip(RoundedCornerShape(YzRadius.chip))
                     .clickable(onClick = onAction)
-                    .heightIn(min = 40.dp).padding(horizontal = 8.dp, vertical = 10.dp),
+                    .minimumInteractiveComponentSize().padding(horizontal = 12.dp, vertical = 10.dp),
             )
         }
     }
@@ -96,14 +98,19 @@ fun YzSectionHeader(
 
 /** 克制标签：静默底色小字，选中才上强调色，不用描边大胶囊堆叠。 */
 @Composable
-fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null, enabled: Boolean = true) {
     val c = MaterialTheme.colorScheme
+    val ink = if (selected) c.onPrimaryContainer else c.onSurfaceVariant
     Box(
         modifier
+            .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
             .clip(RoundedCornerShape(YzRadius.chip))
-            .background(if (selected) c.primaryContainer else c.surfaceVariant.copy(alpha = .55f))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = if (onClick != null) 40.dp else 32.dp)
+            .background(
+                if (selected) c.primaryContainer else c.surfaceVariant.copy(alpha = .55f))
+            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
+            .heightIn(min = 32.dp)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -111,8 +118,9 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onCl
             label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant,
+            color = if (enabled) ink else ink.copy(alpha = .38f),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -184,7 +192,7 @@ fun YzTextTabs(
     Row(
         modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState())
             .padding(horizontal = YzSpace.page),
-        horizontalArrangement = Arrangement.spacedBy(22.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         labels.forEachIndexed { index, label ->
             val active = index == selected
@@ -259,7 +267,7 @@ fun YzIconButton(
 fun YzGroupLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier = modifier.padding(start = YzSpace.page, end = YzSpace.page, top = 4.dp, bottom = 2.dp),
+        modifier = modifier.padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 4.dp),
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

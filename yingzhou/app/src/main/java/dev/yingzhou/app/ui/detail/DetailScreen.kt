@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -169,7 +170,7 @@ fun DetailScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                itemsIndexed(groups) { index, group ->
+                                itemsIndexed(groups, key = { index, group -> index.toString() + "|" + group.name }) { index, group ->
                                     val active = index == selected
                                     Box(
                                         Modifier.heightIn(min = 48.dp)
@@ -351,26 +352,32 @@ private fun EpisodeWindow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            itemsIndexed(List(pages) { it }) { index, _ ->
+            items(pages, key = { it }) { index ->
                 val start = index * pageSize + 1
                 val end = minOf(episodes.size, (index + 1) * pageSize)
                 val active = index == safePage
                 Box(
-                    Modifier.heightIn(min = 40.dp)
+                    Modifier.heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
-                        .selectable(active, role = Role.RadioButton) { page = index }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .selectable(active, role = Role.RadioButton) { page = index },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("$start–$end", style = MaterialTheme.typography.labelMedium,
-                        color = if (active) MaterialTheme.colorScheme.surface
-                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(
+                        Modifier.heightIn(min = 36.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("$start–$end", style = MaterialTheme.typography.labelMedium,
+                            color = if (active) MaterialTheme.colorScheme.surface
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Box(Modifier.padding(horizontal = 16.dp)) {
             val from = safePage * pageSize
             val slice = episodes.subList(from, minOf(episodes.size, from + pageSize))

@@ -2,6 +2,7 @@ package dev.yingzhou.app.subscription
 
 import dev.yingzhou.app.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
@@ -82,7 +83,7 @@ class LiveSourceRepository(private val subscriptions: SubscriptionRepository) {
     ): List<Pair<SubscriptionSite, List<Vod>>> =
         kotlinx.coroutines.coroutineScope {
             sites.map { site ->
-                kotlinx.coroutines.async {
+                async {
                     site to runCatching { search(site, key, 1).list }
                         .getOrDefault(emptyList())
                 }

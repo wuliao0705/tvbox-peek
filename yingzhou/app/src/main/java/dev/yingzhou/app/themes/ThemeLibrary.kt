@@ -28,14 +28,25 @@ class ThemeLibrary private constructor(context: Context) {
     private val mutable = MutableStateFlow(ThemeLibraryState())
     val state: StateFlow<ThemeLibraryState> = mutable.asStateFlow()
     private val pending = File(folder, "pending.json")
+    private companion object {
+        const val MAX_SNAPSHOT_CHARS = 2 * 1024 * 1024
+        const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024
+    }
     private val undo = File(folder, "undo.json")
     @Volatile private var initialized = CompletableDeferred<Unit>()
     init { scope.launch {
         try { mutex.withLock { recover() }; initialized.complete(Unit) }
-        catch (e: Exception) { initialized.completeExceptionally(e) }
+        catch (e: CancellationException) { initialized.completeExceptionally(e); throw e }
+        // Error（如损坏主题文件触发 OOM）也必须让启动门拿到失败并显示恢复页，
+        // 否则 deferred 永不完成、启动页无限转圈，或异常直接崩掉进程。
+        catch (e: Throwable) { initialized.completeExceptionally(e) }
     } }
     private fun snapshot(file: File): JSONObject? = if (file.isFile || File(file.path + ".bak").isFile)
-        AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) } else null
+        AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use {
+            val text = it.readText()
+            check(text.length <= MAX_SNAPSHOT_CHARS) { "主题事务日志过大" }
+            JSONObject(text)
+        } else null
     private fun clear(file: File) { AtomicFile(file).delete(); check(!file.exists() && !File(file.path + ".bak").exists()) { "主题事务日志删除失败" } }
     private fun ready() { check(snapshot(pending) == null) { "上次主题恢复未完成，请重启后重试" } }
     private fun atomic(file: File, text: String) {
@@ -49,11 +60,13 @@ class ThemeLibrary private constructor(context: Context) {
         .filter { it.isDirectory && it.name.startsWith("theme-") }.mapNotNull { dir ->
             runCatching {
                 check(dir.canonicalFile == File(folder.canonicalFile, dir.name))
-                LibraryTheme(dir.name, ThemeManifest.parse(File(dir, "theme.json").readBytes()), dir)
+                val manifestFile = File(dir, "theme.json")
+                check(manifestFile.length() in 1..MAX_MANIFEST_BYTES) { "主题清单大小异常" }
+                LibraryTheme(dir.name, ThemeManifest.parse(manifestFile.readBytes()), dir)
             }.getOrNull()
         }.sortedBy { it.manifest.name }
 
-    private fun active() = prefs.getString("active", "").orEmpty()
+    private fun active() = runCatching { prefs.getString("active", "") }.getOrNull().orEmpty()
     private fun publish(items: List<LibraryTheme>) {
         mutable.value = ThemeLibraryState(items, active().takeIf { key -> items.any { it.key == key } }.orEmpty(), true)
     }

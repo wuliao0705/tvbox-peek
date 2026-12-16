@@ -52,7 +52,7 @@ data class ThemeDraft(
                 .put("cardStyle", cardStyle).put("toolbarStyle", "pill-scroll")
                 .put("gridColumns", gridColumns).put("radiusDp", radiusDp)
                 .put("tone", tone).put("fontScale", scale(fontScale.coerceIn(.9f, 1.1f)))
-                .put("borderWidthDp", scale(borderWidthDp.coerceIn(0f, 1f)))
+                .put("borderWidthDp", scale(borderWidthDp.coerceIn(0f, 1f))))
             .toString(2)
     }
 

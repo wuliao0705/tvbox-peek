@@ -90,7 +90,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                         spring(dampingRatio = .8f, stiffness = 520f), label = "navGlyph")
                     val glyph: @Composable () -> Unit = {
                         Icon(appGlyph(glyphName), null,
-                            Modifier.size(21.dp).scale(glyphScale), tint = color)
+                            Modifier.size(22.dp).scale(glyphScale), tint = color)
                     }
                     // 紧凑竖排：图标上、标签下，每键同宽聚簇，不再横排平铺拉长。
                     val slot: @Composable () -> Unit = {
