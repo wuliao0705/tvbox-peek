@@ -31,6 +31,10 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
     var classes by mutableStateOf<List<VodClass>>(emptyList()); private set
     var list by mutableStateOf(DramaList()); private set
     var feed by mutableStateOf(DramaList()); private set
+    var related by mutableStateOf<List<Vod>>(emptyList()); private set
+    private val relatedCache = mutableMapOf<String, List<Vod>>()
+    private var relatedJob: Job? = null
+    private var relatedFor = ""
     private var recommendations: DramaFeedQueue? = null
     var epoch by mutableIntStateOf(0); private set
     var feedIndex by mutableIntStateOf(0)
@@ -47,14 +51,18 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
             val (kind, sha) = DramaRules.inspect(File(it.path)) ?: return@mapNotNull null
             DramaSite(it, kind, sha)
         } }
-        sites = next; scanning = false
+        // 标记源优先排前；自动选择也先标记源、后通用源。
+        sites = next.sortedBy { DramaRules.priority(it.adapter) }; scanning = false
         val saved = prefs.getString("source", "")
-        val match = next.firstOrNull { it.key == saved }
-            ?: next.firstOrNull { DramaRules.isBuiltin(it.adapter) }
-            ?: next.firstOrNull { DramaRules.isBundledRevision(it.hash) }
-        if (match != site) select(match)
+        val match = sites.firstOrNull { it.key == saved }
+            ?: sites.firstOrNull { DramaRules.isBuiltin(it.adapter) }
+            ?: sites.firstOrNull { DramaRules.isBundledRevision(it.hash) }
+            ?: sites.firstOrNull { DramaRules.isMarked(it.adapter) }
+            ?: sites.firstOrNull()
+        // 通用源自动选中不落盘：内置精选随后落盘时，标记源仍能优先接管。
+        if (match != site) select(match, save = match?.adapter != DramaRules.GENERIC || match.key == saved)
         if (importedId.isNotBlank()) {
-            if (next.none { it.record.id == importedId }) note = "文件已保存到自定义源，短剧专区适配红果与映舟内置精选。"
+            if (next.none { it.record.id == importedId }) note = "文件已保存到自定义源；短剧专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
             importedId = ""
         }
     }
@@ -67,22 +75,24 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
                 val record = local.importFromUri(uri, LocalSourceDraft(name.ifBlank { "短剧" }, LocalSourceKind.PYTHON))
                 importedId = record.id
                 val recognized = withContext(Dispatchers.IO) { DramaRules.inspect(File(record.path)) != null }
-                note = if (recognized) "已导入，选择下方来源即可观看" else "已保存到自定义源，专区适配红果与映舟内置精选。"
+                note = if (recognized) "已导入，选择下方来源即可观看" else "已保存到自定义源；专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { note = "导入失败，请选择完整的红果短剧 .py 文件。" }
+            catch (_: Exception) { note = "导入失败，请选择完整的短剧 .py 文件。" }
             finally { importing = false }
         }
     }
     fun close() {
         generation++; pageJob?.cancel(); pageJob = null
+        relatedJob?.cancel(); relatedJob = null; related = emptyList(); relatedFor = ""
         browser?.let { old -> cleanup.launch { old.close() } }; browser = null
         recommendations?.close(cleanup); recommendations = null
     }
-    fun select(value: DramaSite?) {
+    fun select(value: DramaSite?, save: Boolean = true) {
         if (value != null && value !in sites) return
         close(); site = value; home = null; classes = emptyList(); list = DramaList(); feed = DramaList(); feedIndex = 0; note = ""
+        relatedCache.clear()
         if (value == null) return
-        prefs.edit().putString("source", value.key).apply()
+        if (save) prefs.edit().putString("source", value.key).apply()
         browser = RecommendationResolver(value.origin)
         recommendations = DramaFeedQueue(scope, ResolverDramaFeedSource(RecommendationResolver(value.origin)), { feed = it })
         load(DramaList())
@@ -99,7 +109,32 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         recommendations = DramaFeedQueue(scope, ResolverDramaFeedSource(RecommendationResolver(current.origin)), { feed = it })
         recommendations?.retry()
     }
-    fun category(id: String) = load(DramaList(category = id, filters = home?.filters?.get(id).orEmpty()))
+    /** Sibling seasons for the playing show, so switching season needs no manual search. */
+    fun loadRelated(card: Vod?) {
+        val current = site ?: return
+        if (card == null || card.vodId == relatedFor) return
+        relatedFor = card.vodId
+        relatedJob?.cancel()
+        val base = DramaRules.baseTitle(card.vodName)
+        relatedCache[card.vodId]?.let { related = it; return }
+        related = emptyList()
+        if (base.length < 2) return
+        relatedJob = scope.launch {
+            val resolver = RecommendationResolver(current.origin)
+            try {
+                val found = withTimeout(20000L) { resolver.search(base, 1) }
+                val seasons = DramaRules.relatedSeasons(card, found.list)
+                relatedCache[card.vodId] = seasons
+                if (relatedFor == card.vodId) related = seasons
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (relatedFor == card.vodId) related = emptyList() }
+            finally { withContext(NonCancellable) { runCatching { resolver.close() } } }
+        }
+    }
+    fun category(id: String) {
+        val filters = home?.filters?.get(id).orEmpty()
+        load(DramaList(category = id, filters = filters, picks = DramaRules.initialPicks(filters)))
+    }
     fun filter(key: String, value: String) {
         val picks = if (value.isEmpty()) list.picks - key else list.picks + (key to value)
         load(DramaList(category = list.category, filters = list.filters, picks = picks))
@@ -123,13 +158,15 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         pageJob?.cancel()
         list = base.copy(busy = true, error = "")
         pageJob = scope.launch {
+            // 精选落到具体分类、或分类筛选回填后，错误态也保留这份有效状态。
+            var effective = base
             try {
                 val page = base.page + 1
                 if (home == null) {
                     val data = resolver.catalogHome()
                     ensureActive(); if (generation != token) return@launch
                     home = data
-                    classes = data.classes.filter { it.typeId.isNotBlank() }.distinctBy { it.typeId }
+                    classes = data.classes.filter { it.typeId.isNotBlank() && it.typeName.isNotBlank() }.distinctBy { it.typeId }
                 }
                 val first = classes.firstOrNull()?.typeId.orEmpty()
                 val id = base.category.ifBlank { first }
@@ -139,24 +176,36 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
                     list = base.copy(cards = initial, more = first.isNotEmpty(), busy = false)
                     return@launch
                 }
+                // 精选无 home 列表、或从精选翻页时，实际请求的是首个分类：
+                // 把 category 落实到该分类，筛选回填 home.filters 并带上源声明的 init。
+                val homeFilters = home?.filters?.get(id).orEmpty()
+                val filters = base.filters.ifEmpty { homeFilters }
+                val picks = base.picks.ifEmpty {
+                    if (base.keyword.isBlank() && base.category != id) DramaRules.initialPicks(filters)
+                    else emptyMap()
+                }
+                effective = base.copy(
+                    category = if (base.keyword.isBlank()) id else base.category,
+                    filters = if (base.keyword.isBlank()) filters else base.filters,
+                    picks = picks)
                 val result = when {
                     base.keyword.isNotBlank() -> withTimeout(35000L) { resolver.search(base.keyword, page) }
-                    id.isNotBlank() -> resolver.catalogCategory(id, page, base.picks)
+                    id.isNotBlank() -> resolver.catalogCategory(id, page, picks)
                     else -> PageData()
                 }
                 ensureActive(); if (generation != token) return@launch
                 // A failed page must not advance the cursor or consume the retry button.
                 if (result.list.isEmpty() && result.diagnostic.isNotBlank()) {
-                    list = base.copy(busy = false, error = "短剧源暂时无法返回内容")
+                    list = effective.copy(busy = false, error = "短剧源暂时无法返回内容")
                     return@launch
                 }
                 val (cards, more) = DramaRules.page(initial, result.list, result.hasNext(), result.page, page)
-                val dimensions = if (featured) emptyList() else result.filters ?: base.filters
-                list = base.copy(cards = cards, filters = dimensions, page = page, more = more ||
+                val dimensions = DramaRules.filtersFor(result.filters, effective.filters, homeFilters)
+                list = effective.copy(cards = cards, filters = dimensions, page = page, more = more ||
                     (featured && page == 1 && result.hasNext() && result.list.isNotEmpty()), busy = false, error = "")
             } catch (e: Exception) {
                 ensureActive(); if (generation != token) return@launch
-                list = base.copy(busy = false, error = when {
+                list = effective.copy(busy = false, error = when {
                     e is TimeoutCancellationException -> "短剧源响应超时，点此重试"
                     append -> "后续剧目加载失败，点此重试"
                     else -> "短剧列表加载失败，请重试或更换来源"

@@ -90,8 +90,20 @@ public final class LegadoLoginCheckResponse7df5Test {
         String script="throw Error(source.get('probe')+result.url()+result.header('X-Fixture')+result.body())";
         expect("login","check_failed",()->search(runtime(source(script),200)));
     }
-    @Test public void arbitraryResponseReplacementsAndScriptErrorsAreRejected() throws Exception {
-        for(String script:new String[]{"null","({code:200, body:'RULE_MARK'})","'RULE_MARK'","if ("})
+    @Test public void responseReplacementsAreUsedAndInvalidVerdictsAreRejected() throws Exception {
+        // A returned string is the processed body replacing the response body.
+        JSONObject fromString=search(runtime(source("'<a href=\\'two\\'>STRING_BODY</a>'"),200))
+                .getJSONArray("list").getJSONObject(0);
+        assertEquals("STRING_BODY",fromString.getString("vod_name"));
+        assertEquals(BASE+"final/two",fromString.getString("vod_id"));
+        // A returned object replaces code/body/url fields; absent url keeps
+        // the original final URL as the parser base.
+        JSONObject fromObject=search(runtime(source("({code:200,body:\"<a href='three'>OBJECT_BODY</a>\"})"),200))
+                .getJSONArray("list").getJSONObject(0);
+        assertEquals("OBJECT_BODY",fromObject.getString("vod_name"));
+        assertEquals(BASE+"final/three",fromObject.getString("vod_id"));
+        // null and script errors are still check failures, without leaking markers.
+        for(String script:new String[]{"null","if ("})
             expect("login","check_failed",()->search(runtime(source(script),200)));
     }
     @Test public void plainCheckIsDetectedWithoutOtherJavascript() throws Exception {
@@ -109,13 +121,31 @@ public final class LegadoLoginCheckResponse7df5Test {
         assertEquals("2",memory.get("local","n"));
         assertEquals(4,calls);
     }
-    @Test public void httpErrorsWinEvenWhenCheckWouldApprove() throws Exception {
-        for(int code:new int[]{302,401,403,503}) {
-            String script="source.put('ran','yes'); true";
-            expect("network","status_"+code,()->search(runtime(source(script),code)));
+    @Test public void checkRunsOnHttpErrorsAndCanReplaceTheResponse() throws Exception {
+        // loginCheckJs also runs on non-2xx (guest-token refresh, clearing
+        // stale login headers). Returning true keeps the original response:
+        // 302 (<400) still parses, >=400 is still enforced by the caller.
+        String approve="source.put('ran','yes'); true";
+        assertEquals("SAMPLE",search(runtime(source(approve),302))
+                .getJSONArray("list").getJSONObject(0).getString("vod_name"));
+        assertEquals("yes",memory.get("local","ran"));
+        for(int code:new int[]{401,403,503}) {
+            memory.put("local","ran","");
+            expect("network","status_"+code,()->search(runtime(source(approve),code)));
+            assertEquals("yes",memory.get("local","ran"));
         }
-        assertEquals("",memory.get("local","ran"));
-        assertEquals(4,calls);
+        // false on a non-2xx is still the manual-login gate.
+        expect("login","login_required",()->search(runtime(source("false"),503)));
+        // A replacement body string rescues a non-2xx page (status becomes 200),
+        // as does a replacement object carrying an explicit 2xx code...
+        assertEquals("RESCUED",search(runtime(source("'<a href=\\'x\\'>RESCUED</a>'"),503))
+                .getJSONArray("list").getJSONObject(0).getString("vod_name"));
+        assertEquals("RESCUED",search(runtime(source("({code:200,body:\"<a href='y'>RESCUED</a>\"})"),403))
+                .getJSONArray("list").getJSONObject(0).getString("vod_name"));
+        // ...but an object without a code keeps the original error status.
+        expect("network","status_503",
+                ()->search(runtime(source("({body:\"<a href='z'>RESCUED</a>\"})"),503)));
+        assertEquals(8,calls);
     }
     @Test public void chapterResponseIsCheckedBeforeParsing() throws Exception {
         JSONObject config=source("true").put("ruleToc",new JSONObject().put("chapterList","a"));

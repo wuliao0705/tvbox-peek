@@ -58,24 +58,88 @@ object TvBoxJson {
                 updateTime = o.firstString("updateTime", "vod_update_time", "update_time", "lastUpdateTime"))
         } }
     }
-    fun filters(data: JSONObject): Map<String,List<VodFilter>> {
-        val obj = data.optJSONObject("filters") ?: return emptyMap()
-        return obj.keys().asSequence().associateWith { id -> dimensions(obj.optJSONArray(id)) }
+    /** class style: {"type":"land","ratio":1.78} / "rect" / 顶层 styleType+ratio 别名。 */
+    fun styleOf(o: JSONObject): Pair<String, Float> {
+        val style = o.optJSONObject("style")
+        val type = style?.firstString("type", "name")?.takeIf { it.isNotBlank() }
+            ?: o.optString("style").trim().takeUnless { it.isBlank() || it == "null" }
+            ?: o.firstString("styleType", "style_type")
+        val rawRatio = style?.opt("ratio") ?: o.opt("ratio")
+        val ratio = when (rawRatio) {
+            is Number -> rawRatio.toFloat()
+            is String -> rawRatio.trim().let { text ->
+                if (":" in text) {
+                    val parts = text.split(":")
+                    val denominator = parts.getOrNull(1)?.toFloatOrNull() ?: 0f
+                    if (denominator != 0f) (parts[0].toFloatOrNull() ?: 0f) / denominator else 0f
+                } else text.toFloatOrNull() ?: 0f
+            }
+            else -> 0f
+        }
+        return type.orEmpty().lowercase() to ratio
+    }
+    fun filters(data: JSONObject, classIds: List<String> = emptyList()): Map<String,List<VodFilter>> =
+        when (val raw = data.opt("filters")) {
+            is JSONObject -> raw.keys().asSequence().associateWith { id ->
+                dimensions(raw.optJSONArray(id) ?: raw.optJSONObject(id)?.let { JSONArray().put(it) }) }
+            // list 形维度无分类归属，复制到各分类（与 bridge 归一口径一致）。
+            is JSONArray -> dimensions(raw).let { dims ->
+                if (dims.isEmpty()) emptyMap() else classIds.associateWith { dims } }
+            else -> emptyMap()
+        }
+    private fun option(raw: Any?): FilterOption? = when (raw) {
+        is JSONObject -> {
+            val name = raw.firstString("n", "name", "label", "title", "text")
+            val value = listOf("v", "value", "id", "val", "code")
+                .firstOrNull { raw.has(it) && !raw.isNull(it) }?.let { raw.optString(it).trim() }
+            val resolvedValue = value ?: name
+            FilterOption(name.ifBlank { resolvedValue.ifBlank { "全部" } }, resolvedValue)
+        }
+        is String -> raw.trim().let { FilterOption(it.ifBlank { "全部" }, it) }
+        is Number -> FilterOption(raw.toString(), raw.toString())
+        else -> null
     }
     private fun dimensions(arr: JSONArray?): List<VodFilter> = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
         arr.optJSONObject(i)?.let { d ->
-            val values = d.optJSONArray("value")
-            VodFilter(d.optString("key"), d.optString("name"), if (values == null) emptyList() else (0 until values.length()).mapNotNull { j ->
-                values.optJSONObject(j)?.let { FilterOption(it.optString("n"),it.optString("v")) }
-            })
+            val key = d.firstString("key", "id", "field", "code")
+                .ifBlank { d.firstString("name", "title", "label") }
+            if (key.isBlank()) return@let null
+            val rawValues = listOf("value", "values", "options", "items", "list")
+                .firstNotNullOfOrNull { field -> d.opt(field)?.takeUnless { d.isNull(field) } }
+            val values = when (rawValues) {
+                is JSONArray -> (0 until rawValues.length()).mapNotNull { j -> option(rawValues.opt(j)) }
+                is String -> rawValues.split(if ("|" in rawValues) "|" else ",")
+                    .map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { option(it) }
+                is JSONObject -> listOfNotNull(option(rawValues))
+                else -> emptyList()
+            }.distinctBy { it.value }
+            VodFilter(key, d.firstString("name", "title", "label").ifBlank { key }, values,
+                init = listOf("init", "default", "selected", "initial")
+                    .firstOrNull { d.has(it) && !d.isNull(it) }?.let { d.optString(it).trim() }.orEmpty())
         }
     }
     fun home(data: JSONObject, normalize: (String) -> String = { it }): HomeData {
-        val arr = data.optJSONArray("class")
-        return HomeData(if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let { VodClass(it.optString("type_id"),it.optString("type_name"),
-                it.firstString("section", "group", "type_group"), it.firstString("channel"), it.firstString("block")) }
-        }, list(data,normalize),filters(data), data.optJSONArray("exploreItems")?.toString().orEmpty())
+        val arr = data.optJSONArray("class") ?: data.optJSONArray("classes")
+        val classes = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
+            when (val entry = arr.opt(i)) {
+                is JSONObject -> {
+                    val id = entry.firstString("type_id", "typeId", "id", "tid", "value", "code")
+                    val name = entry.firstString("type_name", "typeName", "name", "title", "label")
+                    if (id.isBlank() && name.isBlank()) null else {
+                        val (styleType, ratio) = styleOf(entry)
+                        VodClass(id.ifBlank { name }, name.ifBlank { id },
+                            entry.firstString("section", "group", "type_group"),
+                            entry.firstString("channel"), entry.firstString("block"),
+                            styleType = styleType, ratio = ratio)
+                    }
+                }
+                is String -> entry.trim().takeIf { it.isNotEmpty() }?.let { VodClass(it, it) }
+                else -> null
+            }
+        }.distinctBy { it.typeId }
+        return HomeData(classes, list(data,normalize),
+            filters(data, classes.map { it.typeId }),
+            data.optJSONArray("exploreItems")?.toString().orEmpty())
     }
     fun page(data: JSONObject, page: Int, typeId: String = "", normalize: (String) -> String = { it }): PageData = PageData(
         list(data,normalize), data.optInt("page",page), data.optInt("pagecount"),data.optInt("total"),data.optInt("limit"),

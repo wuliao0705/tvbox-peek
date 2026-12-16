@@ -114,6 +114,7 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         if (feedPager.currentPage != target) feedPager.scrollToPage(target)
     }
     val selected = single ?: feed.getOrNull(feedPager.settledPage)
+    LaunchedEffect(selected?.vodId) { catalog.loadRelated(selected) }
     LaunchedEffect(active, selected?.vodId, foreground) {
         if (foreground && selected != null) session.show(active, selected)
     }
@@ -155,7 +156,8 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         DramaOverlay(single != null, selected, item, session, state, active, clean, comments, speed,
             onBack, onSites, onSearch, onClean, { prefs = prefs.copy(showDanmaku = !comments); displayPreferences.write(prefs) }, { speed = it },
             { showPicker = true }, { selected?.let(onSeries) }, { showDanmakuSettings = true }, catalog::refreshFeed,
-            siteName = site.record.name)
+            siteName = site.record.name,
+            related = catalog.related, onOpenRelated = { onSeries(it) })
         if (!clean && single == null && catalog.feed.error.isNotEmpty()) {
             TextButton(catalog::moreFeed, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)) {
                 Text("重试加载更多", color = Color.White)

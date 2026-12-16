@@ -20,6 +20,21 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
         var method = request.method
         var body = request.body
         val headers = request.headers.toMutableMap()
+        // OkHttp has no Brotli decoder here: never declare br, keep the rest.
+        headers.keys.firstOrNull { it.equals("Accept-Encoding", true) }?.let { key ->
+            val stripped = RuntimeText.stripBrotli(headers[key])
+            if (stripped.isNullOrEmpty()) headers.remove(key) else headers[key] = stripped.orEmpty()
+        }
+        // Cookies live in a per-origin jar for the whole redirect chain: a hop
+        // only ever sends cookies belonging to its own origin, intermediate
+        // Set-Cookie values land in the jar (login redirects depend on it),
+        // and returning to an earlier origin restores that origin's cookies.
+        val cookieJar = mutableMapOf<String, String>()
+        headers.keys.firstOrNull { it.equals("Cookie", true) }?.let { key ->
+            headers.remove(key)?.takeIf { it.isNotEmpty() }?.let { cookieJar[RuntimeHttp.origin(url)] = it }
+        }
+        val intermediateSetCookies = mutableListOf<String>()
+        val requestCharset = runCatching { charset(request.charset) }.getOrDefault(Charsets.UTF_8)
         val deadline = System.nanoTime() + request.timeoutMillis * 1_000_000L
         repeat(6) { redirect ->
             require(url !in request.stopUrls) { "已到下一章节边界" }
@@ -29,9 +44,11 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
             // Skip a single malformed header instead of failing the whole source request;
             // OkHttp rejects non-ASCII/control values that curl and Archive tolerate.
             headers.forEach { (name, value) -> runCatching { builder.header(name, value) } }
-            // No Accept-Encoding override: let OkHttp negotiate gzip like Archive.
-            // Identity encoding makes several CDNs return challenge/empty bodies on phones.
-            val bytes = body.toByteArray(charset(request.charset))
+            cookieJar[RuntimeHttp.origin(url)]?.takeIf { it.isNotEmpty() }?.let { builder.header("Cookie", it) }
+            // No Accept-Encoding override beyond stripping br: let OkHttp negotiate
+            // gzip like Archive. Identity encoding makes several CDNs return
+            // challenge/empty bodies on phones.
+            val bytes = body.toByteArray(requestCharset)
             require(bytes.size <= RuntimeHttp.MAX_BODY) { "请求正文过大" }
             val contentType = headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value
             val payload = if (method in setOf("GET", "HEAD")) null else bytes.toRequestBody(contentType?.toMediaTypeOrNull())
@@ -43,24 +60,23 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
                     if (response.code in 300..399 && next != null) {
                         require(redirect < 5) { "重定向过多" }
                         val target = RuntimeHttp.join(url, next)
+                        // Intermediate Set-Cookie lands in the jar under the origin
+                        // that set it, whatever the next hop's origin is.
+                        val setCookies = response.headers("Set-Cookie")
+                        if (setCookies.isNotEmpty()) {
+                            val origin = RuntimeHttp.origin(url)
+                            cookieJar[origin] = RuntimeText.mergeCookies(cookieJar[origin], setCookies)
+                            intermediateSetCookies.addAll(setCookies)
+                        }
                         if (RuntimeHttp.origin(url) != RuntimeHttp.origin(target)) {
-                            headers.clear()
-                        } else {
-                            // Merge Set-Cookie into the explicit Cookie header instead of
-                            // dropping either side; login redirects depend on both.
-                            val jar = response.headers("Set-Cookie").mapNotNull {
-                                it.substringBefore(';').trim().takeIf { c -> c.contains('=') }
-                            }
-                            if (jar.isNotEmpty()) {
-                                val existing = headers.entries.firstOrNull { it.key.equals("Cookie", true) }?.value
-                                    ?.split(';')?.map { it.trim() }?.filter { it.contains('=') }.orEmpty()
-                                val merged = (existing + jar).associateBy { it.substringBefore('=').trim() }
-                                headers.keys.removeAll { it.equals("Cookie", true) }
-                                headers["Cookie"] = merged.values.joinToString("; ")
-                            }
+                            // Cross-origin hops keep UA/Referer and every other
+                            // header; only credentials are stripped (Cookie is
+                            // already scoped by the jar above).
+                            headers.keys.removeAll { it.equals("Authorization", true) }
                         }
                         if (response.code == 303 || (response.code in setOf(301, 302) && method == "POST")) {
                             method = "GET"; body = ""
+                            headers.keys.removeAll { it.equals("Content-Type", true) }
                         }
                         url = target
                     } else {
@@ -76,11 +92,25 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
                                 output.write(buffer, 0, size)
                             }
                         }
-                        val encoding = response.body?.contentType()?.charset(charset(request.charset)) ?: charset(request.charset)
                         // OkHttp only auto-decodes gzip it negotiated itself; a source-set
                         // Accept-Encoding leaves compressed bytes that must be decoded here.
                         val raw = RuntimeHttp.decodeBody(output.toByteArray(), response.header("Content-Encoding"))
-                        return RuntimeHttp.Response(url, response.code, raw, RuntimeHttp.decodeText(raw, encoding.name()), response.headers.toMultimap())
+                        // BOM > explicit options.charset > Content-Type charset >
+                        // <meta charset> sniff > UTF-8 (see RuntimeText).
+                        val headerCharset = response.body?.contentType()?.parameter("charset")
+                        val encoding = RuntimeText.resolveCharset(request.charset, headerCharset, raw)
+                        val responseHeaders = response.headers.toMultimap()
+                            .mapValues { it.value.toMutableList() }.toMutableMap()
+                        // Surface intermediate Set-Cookie values on the final
+                        // response so the caller's cookie jar persists them too,
+                        // not just the landing response's own cookies.
+                        if (intermediateSetCookies.isNotEmpty()) {
+                            val list = responseHeaders.entries
+                                .firstOrNull { it.key.equals("Set-Cookie", true) }?.value
+                                ?: mutableListOf<String>().also { responseHeaders["Set-Cookie"] = it }
+                            for (cookie in intermediateSetCookies) if (cookie !in list) list.add(cookie)
+                        }
+                        return RuntimeHttp.Response(url, response.code, raw, RuntimeHttp.decodeText(raw, encoding), responseHeaders)
                     }
                 }
         }

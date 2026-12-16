@@ -101,7 +101,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 36.dp))
                     FilledTonalButton(onClick = {
-                        if (testingAll) return@Button
+                        if (testingAll) return@FilledTonalButton
                         testingAll = true
                         scope.launch {
                             var ok = 0; var total = 0

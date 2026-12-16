@@ -50,7 +50,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) catalog.import(uri)
     }
-    // 内置精选短剧首次落盘，开箱即看；失败不挡红果等自备源。
+    // 内置短剧（精选/黄果）首次落盘，开箱即看；失败不挡红果等自备源。
     var seeded by remember { mutableStateOf(false) }
     LaunchedEffect(local.loaded) {
         if (local.loaded && !seeded) {
@@ -58,6 +58,11 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
             runCatching {
                 AppGraph.content.local.ensureBundledPython("映舟内置短剧 · 精选", "builtin_drama_v1") {
                     context.assets.open("drama/builtin_drama.py")
+                }
+                runCatching {
+                    AppGraph.content.local.ensureBundledPython("黄果短剧", "huangguo_drama_v1") {
+                        context.assets.open("drama/huangguo_drama.py")
+                    }
                 }
             }
         }
@@ -92,7 +97,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                     Box(Modifier.fillMaxSize().padding(bottom = contentInset)) {
                         when {
                             site == null -> DramaBlank(catalog.scanning, if (catalog.scanning) "正在准备短剧" else "短剧马上就来",
-                                local.error.ifBlank { "内置精选正在就位；也可以导入红果等自备短剧 .py 源。" },
+                                local.error.ifBlank { "内置精选正在就位；也可以导入自备短剧 .py 源（通用兼容）。" },
                                 "选择短剧源", { sources = true })
                             playing -> key(site.key) { DramaStage(catalog, site, entry, clean,
                                 onClean = { clean = it }, onSeries = { detail = it }, onBack = if (entry == null) onExit else exitDetail,
@@ -114,7 +119,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                     item {
                         Text("短剧来源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                        Text("内置精选开箱即看；只导入你信任的脚本。专区使用独立来源，首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
+                        Text("内置精选开箱即看；通用 py 短剧源也可导入，只导入你信任的脚本。专区使用独立来源，首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
                             color = Pearl, style = MaterialTheme.typography.bodyMedium)
                     }
                     items(catalog.sites, key = { it.key }) { candidate ->
@@ -133,7 +138,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 Text(candidate.record.name, style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = if (candidate == site) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(if (DramaRules.isBuiltin(candidate.adapter)) "内置 · 公开免费" else "自备源",
+                                Text(when (candidate.adapter) { DramaRules.BUILTIN -> "内置 · 公开免费"; DramaRules.YELLOW -> "内置 · 黄果"; DramaRules.RED -> "自备源 · 红果"; else -> "自备源 · 通用兼容" },
                                     style = MaterialTheme.typography.bodySmall, color = Pearl)
                             }
                             if (candidate == site) Icon(dev.yingzhou.app.ui.appGlyph("check"), "使用中",

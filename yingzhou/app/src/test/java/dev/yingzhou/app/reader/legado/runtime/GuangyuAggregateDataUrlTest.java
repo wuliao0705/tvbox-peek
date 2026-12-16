@@ -10,6 +10,9 @@ import static org.junit.Assert.*;
  * but bookUrl/tocUrl/chapterUrl are data:;base64 envelopes with ,{"type":...}
  * options. joinSpec used to reject the data: scheme, so every row counted as
  * a bad link. Aggregate rows also carry per-item tab （小说/漫画/...).
+ * Legado semantics: any non-empty options.type hex-encodes the body, so
+ * custom aggregate types (gydetail/gycatalog/gycontent) arrive hex-encoded
+ * and init / chapterList / content must JSON.parse(java.hexDecodeToString(result)).
  */
 public class GuangyuAggregateDataUrlTest {
     private static final String BASE = "https://v1.example.org";

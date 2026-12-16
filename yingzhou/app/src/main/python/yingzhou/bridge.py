@@ -63,17 +63,410 @@ def _as_list(value):
     return []
 
 
+def _text(value):
+    """None 不造假字符串；整数形 float 还原成整数文本。"""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def _first_text(data, keys):
+    for key in keys:
+        if key in data and _text(data[key]):
+            return _text(data[key])
+    return ""
+
+
+def _maybe_json(value):
+    if isinstance(value, str):
+        text = value.strip()
+        if text[:1] in "[{":
+            try:
+                return json.loads(text)
+            except ValueError:
+                return value
+    return value
+
+
+# ----- filters：list 形 / 字符串选项 / name-value 别名 / init 保留 -----
+
+def _norm_option(option):
+    if isinstance(option, dict):
+        name = _first_text(option, ("n", "name", "label", "title", "text"))
+        value = None
+        for key in ("v", "value", "id", "val", "code"):
+            if key in option and option[key] is not None:
+                value = _text(option[key])
+                break
+        if value is None:
+            value = name
+        if not name:
+            name = value or "全部"
+        return {"n": name, "v": value}
+    if isinstance(option, (str, int, float)) and not isinstance(option, bool):
+        text = _text(option)
+        return {"n": text or "全部", "v": text}
+    return None
+
+
+def _norm_options(raw):
+    raw = _maybe_json(raw)
+    if isinstance(raw, str):
+        parts = raw.split("|") if "|" in raw else raw.split(",")
+        raw = [part.strip() for part in parts if part.strip()]
+    if isinstance(raw, dict):
+        if any(k in raw for k in ("n", "v", "name", "value")):
+            raw = [raw]
+        else:  # {"大陆": "cn", ...} 显示名 -> 提交值
+            raw = [{"n": _text(k), "v": _text(v)} for k, v in raw.items()]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out, seen = [], set()
+    for option in raw:
+        normalized = _norm_option(option)
+        if normalized and normalized["v"] not in seen:
+            seen.add(normalized["v"])
+            out.append(normalized)
+    return out
+
+
+def _norm_dimension(dim, fallback_key=""):
+    if not isinstance(dim, dict):
+        return None
+    key = _first_text(dim, ("key", "id", "field", "code")) or _text(fallback_key)
+    name = _first_text(dim, ("name", "title", "label")) or key
+    if not key:
+        key = name
+    if not key:
+        return None
+    raw = None
+    for field in ("value", "values", "options", "items", "list"):
+        if field in dim:
+            raw = dim[field]
+            break
+    out = {"key": key, "name": name, "value": _norm_options(raw)}
+    for field in ("init", "default", "selected", "initial"):
+        if field in dim and dim[field] is not None:
+            out["init"] = _text(dim[field])
+            break
+    return out
+
+
+def _is_dimension(value):
+    return isinstance(value, dict) and any(
+        k in value for k in ("key", "value", "values", "options")) and not any(
+        k in value for k in ("filters", "dimensions"))
+
+
+def _norm_dimensions(raw):
+    raw = _maybe_json(raw)
+    if isinstance(raw, (list, tuple)):
+        return [d for d in (_norm_dimension(item) for item in raw) if d]
+    if isinstance(raw, dict):
+        if _is_dimension(raw):
+            dim = _norm_dimension(raw)
+            return [dim] if dim else []
+        # {"area": [选项...], "year": {"name":..,"value":[..]}} 维度映射
+        out = []
+        for key, value in raw.items():
+            if isinstance(value, dict) and _is_dimension(value):
+                dim = _norm_dimension(value, fallback_key=key)
+            else:
+                dim = _norm_dimension({"key": key, "value": value})
+            if dim:
+                out.append(dim)
+        return out
+    return []
+
+
+def _norm_filters(raw, class_ids=()):
+    """home filters 归一成 {type_id: [维度]}；无分类归属的 list 形维度复制到各分类。"""
+    raw = _maybe_json(raw)
+    if raw is None or raw == "":
+        return {}
+    grouped, global_dims = {}, []
+    if isinstance(raw, dict):
+        if _is_dimension(raw):
+            global_dims = _norm_dimensions(raw)
+        else:
+            for tid, value in raw.items():
+                dims = _norm_dimensions(value)
+                if dims:
+                    grouped[_text(tid)] = dims
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            tid = _first_text(item, ("type_id", "typeId", "tid", "category", "class_id"))
+            nested = None
+            for field in ("filters", "dimensions"):
+                if field in item:
+                    nested = item[field]
+                    break
+            if nested is not None and tid:
+                grouped.setdefault(tid, []).extend(_norm_dimensions(nested))
+            elif nested is not None:
+                global_dims.extend(_norm_dimensions(nested))
+            elif tid and _is_dimension(item):
+                dim = _norm_dimension(item)
+                if dim:
+                    grouped.setdefault(tid, []).append(dim)
+            elif _is_dimension(item):
+                dim = _norm_dimension(item)
+                if dim:
+                    global_dims.append(dim)
+    if global_dims:
+        for tid in class_ids or ("",):
+            grouped.setdefault(_text(tid), []).extend(global_dims)
+    return grouped
+
+
+def _norm_category_filters(raw, tid=""):
+    """category filters 归一成维度 list；dict 形先按当前 tid 取，取不到按维度映射解。"""
+    raw = _maybe_json(raw)
+    if isinstance(raw, dict) and tid and _text(tid) in raw:
+        return _norm_dimensions(raw[_text(tid)])
+    if isinstance(raw, dict) and not _is_dimension(raw):
+        values = list(raw.values())
+        # {tid: [维度]} 且当前 tid 不在其中：单分类时取唯一一份，多分类不乱套。
+        if values and all(isinstance(v, (list, tuple)) and v and _is_dimension(v[0]) for v in values):
+            return _norm_dimensions(values[0]) if len(values) == 1 else []
+    return _norm_dimensions(raw)
+
+
+# ----- class：id/name 别名、None 不造假、字符串分类、style 保留 -----
+
+def _norm_ratio(value):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    text = _text(value)
+    if ":" in text:
+        left, _, right = text.partition(":")
+        try:
+            denominator = float(right)
+            return float(left) / denominator if denominator else 0.0
+        except ValueError:
+            return 0.0
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def _norm_style(raw, item=None):
+    style = {}
+    if isinstance(raw, dict):
+        style = dict(raw)
+    elif isinstance(raw, str) and raw.strip():
+        style = {"type": raw.strip()}
+    if item:
+        if not style.get("type"):
+            style_type = _first_text(item, ("styleType", "style_type"))
+            if style_type:
+                style["type"] = style_type
+        if "ratio" not in style and item.get("ratio") is not None:
+            style["ratio"] = item["ratio"]
+    if not style:
+        return None
+    if "type" in style or "name" in style:
+        style["type"] = _first_text(style, ("type", "name"))
+    if "ratio" in style:
+        style["ratio"] = _norm_ratio(style["ratio"])
+    return style
+
+
+def _norm_class(item):
+    if isinstance(item, (str, int, float)) and not isinstance(item, bool):
+        text = _text(item)
+        if not text:
+            return None
+        if "=" in text:
+            tid, _, name = text.partition("=")
+            tid, name = tid.strip(), name.strip()
+            if tid and name:
+                return {"type_id": tid, "type_name": name}
+        return {"type_id": text, "type_name": text}
+    if not isinstance(item, dict):
+        return None
+    tid = _first_text(item, ("type_id", "typeId", "id", "tid", "value", "code"))
+    name = _first_text(item, ("type_name", "typeName", "name", "title", "label"))
+    if not tid and not name:
+        return None
+    out = dict(item)
+    out["type_id"] = tid or name
+    out["type_name"] = name or tid
+    style = _norm_style(item.get("style"), item)
+    if style:
+        out["style"] = style
+    return out
+
+
+def _norm_classes(raw):
+    raw = _maybe_json(raw)
+    items = []
+    if isinstance(raw, dict):
+        if _norm_class(raw) and any(k in raw for k in ("type_id", "typeId", "type_name", "typeName")):
+            items = [raw]
+        else:  # {"1": "电影", "2": {"name": "剧集", "style": {...}}}
+            for tid, value in raw.items():
+                if isinstance(value, dict):
+                    items.append(dict(value, type_id=_text(tid)))
+                elif value is not None:
+                    items.append({"type_id": _text(tid), "type_name": _text(value)})
+    elif isinstance(raw, str):
+        separator = "|" if "|" in raw else ","
+        items = [part.strip() for part in raw.split(separator) if part.strip()]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    out, seen = [], set()
+    for item in items:
+        normalized = _norm_class(item)
+        if normalized and normalized["type_id"] not in seen:
+            seen.add(normalized["type_id"])
+            out.append(normalized)
+    return out
+
+
+# ----- vod_play_url：list/dict 结构拼标准串 -----
+
+def _http_pick(value):
+    value = _maybe_json(value)
+    if isinstance(value, (list, tuple)):
+        fallback = ""
+        for item in value:
+            picked = _http_pick(item)
+            if picked.startswith(("http://", "https://")):
+                return picked
+            fallback = fallback or picked
+        return fallback
+    if isinstance(value, dict):
+        return _http_pick(_first_text(value, ("url", "link", "href", "value", "v")))
+    return _text(value)
+
+
+def _episode_text(item, index):
+    if isinstance(item, dict):
+        name = _first_text(item, ("name", "title", "n", "label", "episode"))
+        url = ""
+        for field in ("url", "link", "href", "play_url", "value", "v"):
+            if field in item and item[field] is not None:
+                url = _http_pick(item[field])
+                if url:
+                    break
+    elif isinstance(item, (list, tuple)):
+        if len(item) >= 2:
+            name, url = _text(item[0]), _http_pick(item[1])
+        elif item:
+            name, url = "", _http_pick(item[0])
+        else:
+            return ""
+    else:
+        text = _text(item)
+        if "$" in text:
+            name, _, url = text.partition("$")
+            name, url = name.strip(), url.strip()
+        else:
+            name, url = "", text
+    if not url:
+        return ""
+    name = name.replace("$", " ").replace("#", " ").strip() or "第%d集" % (index + 1)
+    return "%s$%s" % (name, url)
+
+
+def _group_episodes(value):
+    value = _maybe_json(value)
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for field in ("episodes", "urls", "list", "value", "items"):
+            if field in value:
+                return _group_episodes(value[field])
+        return _episode_text(value, 0)
+    if isinstance(value, (list, tuple)):
+        return "#".join(text for text in
+                        (_episode_text(item, i) for i, item in enumerate(value)) if text)
+    return ""
+
+
+def _is_play_group(item):
+    return isinstance(item, (list, tuple)) or (
+        isinstance(item, dict) and any(
+            k in item for k in ("episodes", "urls", "list", "items")))
+
+
+def _norm_play(item):
+    """返回 (vod_play_from, vod_play_url) 标准串；dict 形线路名回填 play_from。"""
+    raw_url = None
+    for field in ("vod_play_url", "play_url", "playUrl"):
+        if field in item and item[field] not in (None, ""):
+            raw_url = item[field]
+            break
+    raw_from = None
+    for field in ("vod_play_from", "play_from", "playFrom"):
+        if field in item and item[field] not in (None, ""):
+            raw_from = item[field]
+            break
+    from_text = ""
+    if isinstance(raw_from, (list, tuple)):
+        names = []
+        for entry in raw_from:
+            if isinstance(entry, dict):
+                names.append(_first_text(entry, ("name", "from", "flag", "title")))
+            else:
+                names.append(_text(entry))
+        from_text = "$$$".join(name for name in names if name)
+    elif raw_from is not None:
+        from_text = _text(raw_from)
+    raw_url = _maybe_json(raw_url)
+    if isinstance(raw_url, dict):
+        if _is_play_group(raw_url) or any(
+                k in raw_url for k in ("url", "link", "name", "title")):
+            return from_text, _group_episodes(raw_url)
+        groups, names = [], []
+        for name, value in raw_url.items():
+            text = _group_episodes(value)
+            if text:
+                names.append(_text(name))
+                groups.append(text)
+        return from_text or "$$$".join(names), "$$$".join(groups)
+    if isinstance(raw_url, (list, tuple)):
+        if raw_url and all(_is_play_group(entry) for entry in raw_url):
+            groups, names = [], []
+            for entry in raw_url:
+                text = _group_episodes(entry)
+                if not text:
+                    continue
+                groups.append(text)
+                if isinstance(entry, dict):
+                    names.append(_first_text(entry, ("name", "from", "flag", "title")))
+            if not from_text and names and all(names):
+                from_text = "$$$".join(names)
+            return from_text, "$$$".join(groups)
+        return from_text, _group_episodes(raw_url)
+    return from_text, _text(raw_url)
+
+
 def _norm_item(item):
     """把 vod 字段统一成字符串，避免 Kotlin 侧到处判空。"""
     out = {}
+    play_from, play_url = _norm_play(item)
     for k, v in item.items():
+        if k in ("vod_play_url", "vod_play_from"):
+            continue
         if v is None:
             out[k] = ""
         elif isinstance(v, (str, int, float, bool)):
-            out[k] = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) \
-                if isinstance(v, (dict, list)) else str(v)
+            out[k] = v if isinstance(v, str) else str(v)
         else:
             out[k] = v if k in ("manifest", "list_filters", "content_types", "pics", "images", "chapters", "episodes", "headers", "header") else json.dumps(v, ensure_ascii=False)
+    if play_url or "vod_play_url" in item:
+        out["vod_play_url"] = play_url
+    if play_from or "vod_play_from" in item:
+        out["vod_play_from"] = play_from
     return out
 
 
@@ -86,28 +479,17 @@ def _norm_video_result(raw, what):
 
 def _norm_home(raw):
     data = _as_dict(raw, "homeContent")
-    classes = data.get("class") or data.get("classes") or []
-    norm_classes = []
-    for c in _as_list(classes):
-        normalized = dict(c)
-        normalized.update({
-            "type_id": str(c.get("type_id", c.get("typeId", ""))),
-            "type_name": str(c.get("type_name", c.get("typeName", ""))),
-        })
-        norm_classes.append(normalized)
-    filters = data.get("filters") or {}
-    if not isinstance(filters, dict):
-        filters = {}
+    classes = _norm_classes(data.get("class") or data.get("classes") or [])
     out = dict(data)
     out.update({
-        "class": [c for c in norm_classes if c["type_id"]],
-        "filters": filters,
+        "class": classes,
+        "filters": _norm_filters(data.get("filters"), [c["type_id"] for c in classes]),
         "list": [_norm_item(i) for i in _as_list(data.get("list"))],
     })
     return out
 
 
-def _norm_category(raw, pg):
+def _norm_category(raw, pg, tid=""):
     data = _norm_video_result(raw, "categoryContent")
     out = dict(data)
     out["list"] = data["list"]
@@ -118,6 +500,12 @@ def _norm_category(raw, pg):
     if not pagecount and out["total"] and out["limit"]:
         pagecount = (out["total"] + out["limit"] - 1) // out["limit"]
     out["pagecount"] = pagecount
+    if "filters" in data or "list_filters" in data:
+        out["filters"] = _norm_category_filters(
+            data.get("filters", data.get("list_filters")), tid)
+    for cursor in ("next", "next_page"):
+        if data.get(cursor) is not None:
+            out[cursor] = _text(data[cursor])
     return out
 
 
@@ -135,20 +523,52 @@ def _norm_detail(raw):
     return data
 
 
+def _norm_header(raw):
+    """header 的 dict / list（"K: V"、[K,V]、{name,value}）/ 多行字符串统一成 dict。"""
+    raw = _maybe_json(raw)
+    out = {}
+    if isinstance(raw, dict):
+        entries = list(raw.items())
+    elif isinstance(raw, (list, tuple)):
+        entries = []
+        for item in raw:
+            if isinstance(item, dict):
+                name = _first_text(item, ("name", "key", "k"))
+                if name:
+                    entries.append((name, item.get("value", item.get("val", item.get("v", "")))))
+                else:
+                    entries.extend(item.items())
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                entries.append((item[0], item[1]))
+            elif isinstance(item, str):
+                entries.append(item)
+    elif isinstance(raw, str):
+        entries = [line for line in raw.splitlines() if line.strip()]
+    else:
+        entries = []
+    for entry in entries:
+        if isinstance(entry, str):
+            name, sep, value = entry.partition(":")
+            if not sep:
+                continue
+        else:
+            name, value = entry
+        name, value = _text(name), _text(value)
+        if name and value:
+            out[name] = value
+    return out
+
+
 def _norm_player(raw):
     data = _as_dict(raw, "playerContent")
     out = dict(data)
-    header = data.get("header", data.get("headers", {}))
-    if isinstance(header, str):
-        try: header = json.loads(header) if header.strip() else {}
-        except ValueError: raise BridgeError("spider_error", "player header JSON无效")
     out.update({
         "parse": _int(data.get("parse"), 0),
-        "url": str(data.get("url", "") or ""),
-        "playUrl": str(data.get("playUrl", "") or ""),
-        "header": header if isinstance(header, dict) else {},
-        "format": str(data.get("format", "") or ""),
-        "flag": str(data.get("flag", "") or ""),
+        "url": _http_pick(data.get("url", "")),
+        "playUrl": _http_pick(data.get("playUrl", "")),
+        "header": _norm_header(data.get("header", data.get("headers", {}))),
+        "format": _text(data.get("format", "")),
+        "flag": _text(data.get("flag", "")),
     })
     if "jx" in data:
         out["jx"] = data["jx"]
@@ -254,14 +674,23 @@ def m_home_video_content(args):
 
 
 def _page(args):
+    """数字 pg 归一成正整数字符串；非数字游标（next token 等）原样透传给源。"""
     value = args.get("pg", args.get("page", "1"))
     if not isinstance(value, (str, int)) or isinstance(value, bool):
         raise BridgeError("bad_request", "参数 pg 必须是字符串或整数")
-    try:
-        page = int(value)
-        if page < 1: raise ValueError()
-    except ValueError: raise BridgeError("bad_request", "参数 pg 必须是正整数")
-    return str(page)
+    if isinstance(value, int):
+        if value < 1: raise BridgeError("bad_request", "参数 pg 必须是正整数")
+        return str(value)
+    text = value.strip()
+    if not text:
+        return "1"
+    if text.lstrip("+-").isdigit():
+        page = int(text)
+        if page < 1: raise BridgeError("bad_request", "参数 pg 必须是正整数")
+        return str(page)
+    if len(text) > 2048 or any(c.isspace() or ord(c) < 32 for c in text):
+        raise BridgeError("bad_request", "参数 pg 游标无效")
+    return text
 
 
 def m_category_content(args):
@@ -278,7 +707,7 @@ def m_category_content(args):
     if not isinstance(ext, dict):
         raise BridgeError("bad_request", "参数 filters 必须是 JSON 对象")
     raw = _call(handle, "categoryContent", [(tid, pg, flt, ext), (tid, pg, flt), (tid, pg)])
-    return _norm_category(raw, pg)
+    return _norm_category(raw, pg, tid)
 
 
 def m_detail_content(args):

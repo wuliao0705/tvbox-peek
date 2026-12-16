@@ -62,7 +62,11 @@ class PythonSourceRepository(private val bridge: PythonBridge) {
         val data = call("homeContent", path, extend, extra = mapOf("filter" to true))
         val classes = data.optJSONArray("class")?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
-                arr.optJSONObject(i)?.let { VodClass(it.optString("type_id"), it.optString("type_name")) }
+                arr.optJSONObject(i)?.let {
+                    val (styleType, ratio) = dev.yingzhou.app.subscription.TvBoxJson.styleOf(it)
+                    VodClass(it.optString("type_id"), it.optString("type_name"),
+                        styleType = styleType, ratio = ratio)
+                }
             }
         } ?: emptyList()
         val initial = parseList(data, path)
@@ -193,7 +197,7 @@ class PythonSourceRepository(private val bridge: PythonBridge) {
                 VodFilter(key = dimension.optString("key"), name = dimension.optString("name"),
                     values = if (options == null) emptyList() else (0 until options.length()).mapNotNull { i ->
                         options.optJSONObject(i)?.let { FilterOption(it.optString("n"), it.optString("v")) }
-                    })
+                    }, init = dimension.optString("init"))
             }.filter { it.key.isNotEmpty() }
         }
     }

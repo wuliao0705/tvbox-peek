@@ -36,7 +36,9 @@ data class Vod(
 }
 
 data class VodClass(val typeId: String, val typeName: String,
-    val section: String = "", val channel: String = "", val block: String = "")
+    val section: String = "", val channel: String = "", val block: String = "",
+    /** 分类海报样式（TVBox class style）：land 横版 / rect 竖版矩形，空为默认竖版。末尾字段保位置参数兼容。 */
+    val styleType: String = "", val ratio: Float = 0f)
 
 /** 筛选下拉的单个可选项（TVBox filter value 项：n=显示名, v=提交值）。 */
 data class FilterOption(val name: String = "", val value: String = "")
@@ -46,6 +48,8 @@ data class VodFilter(
     val key: String = "",
     val name: String = "",
     val values: List<FilterOption> = emptyList(),
+    /** 源声明的默认选中值（TVBox filter init）；空为不预选。末尾字段保位置参数兼容。 */
+    val init: String = "",
 )
 
 data class HomeData(

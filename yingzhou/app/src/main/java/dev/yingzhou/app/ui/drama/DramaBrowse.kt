@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +73,8 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
         }
     }
     val cards = if (shelf) saved?.getOrNull().orEmpty() else data.cards
+    val rankingCategory = !shelf && data.keyword.isBlank() &&
+        catalog.classes.firstOrNull { it.typeId == data.category }?.let { DramaRules.isRankingClass(it.typeName) } == true
     fun category(id: String) {
         focus.clearFocus()
         browsing.query = ""; browsing.filters = false; onSearch(false)
@@ -132,7 +136,12 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                 position.offset = grid.firstVisibleItemScrollOffset
             }
         }
-        LazyVerticalGrid(GridCells.Adaptive(100.dp), state = grid, modifier = Modifier.fillMaxWidth().weight(1f),
+        // 保持分类样式：land 横版宽格、rect 按源 ratio；追剧/搜索用默认竖版。
+        val styleClass = if (!shelf && data.keyword.isBlank())
+            catalog.classes.firstOrNull { it.typeId == data.category } else null
+        val (posterRatio, cellDp) = DramaRules.posterLayout(
+            styleClass?.styleType.orEmpty(), styleClass?.ratio ?: 0f)
+        LazyVerticalGrid(GridCells.Adaptive(cellDp.dp), state = grid, modifier = Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp)) {
             if (panel) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -145,7 +154,9 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                     TextButton({ category("") }) { Text("返回精选") }
                 }
             }
-            items(cards, key = { "show:${it.vodId}" }) { card -> DramaPoster(card) { open(card) } }
+            itemsIndexed(cards, key = { _, card -> "show:${card.vodId}" }) { index, card ->
+                DramaPoster(card, posterRatio, rank = if (rankingCategory) index + 1 else null) { open(card) }
+            }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 when {
                     loading -> Text(if (cards.isEmpty()) "正在加载剧目…" else "正在加载更多…",
@@ -194,11 +205,25 @@ private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
 }
 
 @Composable
-private fun DramaPoster(card: Vod, open: () -> Unit) {
+private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = open)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(.71f).clip(RoundedCornerShape(14.dp)).background(Slate)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).background(Slate)) {
             Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
-            AsyncImage(card.vodPic, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (card.vodPic.isNotBlank()) {
+                val context = LocalContext.current
+                var attempt by remember(card.vodPic) { mutableIntStateOf(0) }
+                AsyncImage(model = remember(context, card.vodPic, card.vodPicHeaders, attempt) {
+                        dev.yingzhou.app.ui.imaging.CoverUrl.request(context, card.vodPic,
+                            card.vodPicHeaders, attempt = attempt,
+                            onError = { if (attempt == 0) attempt = 1 })
+                    }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            if (rank != null) Text(rank.toString(), Modifier.align(Alignment.TopStart).padding(6.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (rank <= 3) Spark else Color.Black.copy(.62f))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+                color = if (rank <= 3) Color(0xff33110c) else Color.White,
+                fontSize = 13.sp, fontWeight = FontWeight.Bold)
             if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks, Modifier.fillMaxWidth().align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.9f))))
                 .padding(start = 7.dp, end = 5.dp, top = 22.dp, bottom = 6.dp), maxLines = 1,

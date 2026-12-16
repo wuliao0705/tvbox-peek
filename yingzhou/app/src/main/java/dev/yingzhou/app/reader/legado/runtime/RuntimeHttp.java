@@ -68,16 +68,118 @@ public final class RuntimeHttp {
         if(out.isEmpty()) throw new IllegalArgumentException("不允许访问本地或私有网络");
         return out;
     }
-    /** Inline Legado data envelope (data:;base64,... / data:application/json;base64,...):
-     *  aggregate sources carry book/toc/chapter identity in it, it is not a network URL. */
+    /** Inline Legado data envelope: data:;base64,... / data:application/json;base64,...
+     *  and aggregate identity envelopes data:<token>;base64,... (gydetail/susan/...).
+     *  The envelope carries book/toc/chapter identity; it is not a network URL and
+     *  must be preserved verbatim, including beside a ,{options} suffix. */
+    private static final java.util.regex.Pattern INLINE_DATA=java.util.regex.Pattern.compile(
+        "(?is)data:(?:[A-Za-z0-9!#$&^_.+\\-/]+(?:;[A-Za-z0-9\\-]+=[^;,]+)*;base64"
+        +"|(?:application/json|text/plain)?(?:;charset=[^;,]+)?(?:;base64)?),.*");
     public static boolean isInlineData(String ref) {
         if(ref==null) return false;
         String v=ref.trim();
-        return v.length()<=4*MAX_BODY && v.matches("(?is)data:(?:application/json|text/plain)?(?:;charset=[^;,]+)?(?:;base64)?,.*");
+        return v.length()<=4*MAX_BODY && v.indexOf('\n')<0 && v.indexOf('\r')<0
+            && INLINE_DATA.matcher(v).matches();
+    }
+    /**
+     * Loose URL-options parsing: strict JSON first, then a JS object literal
+     * ({'method':'POST'}, {type:"x"}, trailing commas, bare-word values).
+     * Returns null instead of throwing so callers can degrade to the pure URL.
+     */
+    public static JSONObject parseOptions(String text) {
+        if(text==null) return null;
+        String v=text.trim();
+        if(!v.startsWith("{")||!v.endsWith("}")) return null;
+        try { return new JSONObject(v); } catch(Exception ignored) { }
+        try { return new JSONObject(looseJson(v)); } catch(Exception e) { return null; }
+    }
+    /** Rewrite a JS object literal into JSON text; strings keep JS escape semantics. */
+    static String looseJson(String v) {
+        StringBuilder out=new StringBuilder(v.length()+16);
+        char prev=0;
+        for(int i=0;i<v.length();i++) {
+            char c=v.charAt(i);
+            if(c=='"') { // copy double-quoted string verbatim
+                out.append(c); i++;
+                while(i<v.length()) { char d=v.charAt(i); out.append(d); i++;
+                    if(d=='\\'&&i<v.length()) { out.append(v.charAt(i)); i++; }
+                    else if(d=='"') break; }
+                i--; prev='"'; continue;
+            }
+            if(c=='\'') { // single-quoted JS string -> JSON string
+                out.append('"'); i++;
+                while(i<v.length()) { char d=v.charAt(i); i++;
+                    if(d=='\'') break;
+                    if(d=='\\'&&i<v.length()) { char e=v.charAt(i); i++;
+                        switch(e) { case '\'': out.append('\''); break;
+                            case '"': out.append("\\\""); break;
+                            case '\\': out.append("\\\\"); break;
+                            case 'n': out.append("\\n"); break;
+                            case 'r': out.append("\\r"); break;
+                            case 't': out.append("\\t"); break;
+                            case 'b': out.append("\\b"); break;
+                            case 'f': out.append("\\f"); break;
+                            case 'u': out.append("\\u"); break;
+                            default: out.append(e); break; }
+                    } else if(d=='"') out.append("\\\"");
+                    else if(d<0x20) out.append(String.format(Locale.ROOT,"\\u%04x",(int)d));
+                    else out.append(d); }
+                out.append('"'); prev='"'; continue;
+            }
+            if(Character.isWhitespace(c)) { out.append(c); continue; }
+            if(c==',') { // drop trailing commas before } or ]
+                int j=i+1; while(j<v.length()&&Character.isWhitespace(v.charAt(j))) j++;
+                if(j<v.length()&&(v.charAt(j)=='}'||v.charAt(j)==']')) continue;
+                out.append(c); prev=c; continue;
+            }
+            if(Character.isLetter(c)||c=='_'||c=='$') {
+                int j=i; while(j<v.length()&&(Character.isLetterOrDigit(v.charAt(j))
+                        ||"_$.-/+".indexOf(v.charAt(j))>=0)) j++;
+                String token=v.substring(i,j);
+                int k=j; while(k<v.length()&&Character.isWhitespace(v.charAt(k))) k++;
+                boolean key=k<v.length()&&v.charAt(k)==':'&&(prev=='{'||prev==',');
+                boolean bareValue=(prev==':'||prev=='['||(prev==','&&!(k<v.length()&&v.charAt(k)==':')))
+                    &&!token.equals("true")&&!token.equals("false")&&!token.equals("null");
+                if(key||bareValue) out.append('"').append(token).append('"');
+                else out.append(token);
+                prev=token.charAt(token.length()-1); i=j-1; continue;
+            }
+            out.append(c); prev=c;
+        }
+        return out.toString();
+    }
+    /**
+     * Split a Legado wire spec into {head, optionsJsonOrNull}. The options tail
+     * must loose-parse to the end of the string; the earliest such ,{ wins, so a
+     * ,{ inside an options body string or a data: JSON payload is not mistaken
+     * for the options boundary. Options are returned normalized to strict JSON.
+     */
+    public static String[] splitSpec(String spec) {
+        if(spec==null) return new String[]{"",null};
+        String v=spec.trim();
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile(",\\s*\\{").matcher(v);
+        while(m.find()) {
+            String head=v.substring(0,m.start()).trim();
+            // data:<meta>,{...} — the payload comma has not been reached yet.
+            if(head.isEmpty()||head.matches("(?is)data:[^,]*")) continue;
+            JSONObject options=parseOptions(v.substring(m.start()+1).trim());
+            if(options!=null) return new String[]{head,options.toString()};
+        }
+        return new String[]{v,null};
     }
     public static String join(String base,String ref) {
-        if(isInlineData(ref)) return ref.trim();
-        try {java.util.regex.Matcher options=java.util.regex.Pattern.compile(",\\s*\\{").matcher(base);if(options.find())base=base.substring(0,options.start());return checkedUrl(new URI(encodeRef(base.trim())).resolve(encodeRef(ref.trim())).toString()); }
+        String r=ref==null?"":ref.trim();
+        if(isInlineData(r)) return r;
+        String[] refParts=splitSpec(r);
+        if(refParts[1]!=null) r=refParts[0];
+        if(isInlineData(r)) return r;
+        try {
+            String b=base==null?"":base.trim();
+            String[] baseParts=splitSpec(b);
+            if(baseParts[1]!=null) b=baseParts[0];
+            if(isInlineData(b)) return checkedUrl(encodeRef(r));
+            return checkedUrl(new URI(encodeRef(b)).resolve(encodeRef(r)).toString());
+        }
         catch(Exception e) { throw new IllegalArgumentException("书源链接无效"); }
     }
     /**
@@ -96,11 +198,22 @@ public final class RuntimeHttp {
         }
         return out.toString();
     }
-    /** Preserve the Legado URL,{options} wire identifier; only its HTTP URL is resolved. */
+    /** Preserve the Legado URL,{options} wire identifier; only its HTTP URL is resolved.
+     *  Loose JS-literal options are normalized; an unparseable options tail degrades
+     *  to the pure URL instead of failing the whole source. Data envelopes stay verbatim. */
     public static String joinSpec(String base,String ref) {
-        // data:;base64,<payload>,{"type":"gydetail"} — payload comma comes first,
-        // options split must anchor on ,{ and the data part stays verbatim.
-        java.util.regex.Matcher split=java.util.regex.Pattern.compile(",\\s*\\{").matcher(ref);if(!split.find())return join(base,ref);int comma=split.start();String options=ref.substring(comma+1).trim();try{new JSONObject(options);}catch(Exception e){throw new IllegalArgumentException("请求选项无效");}String head=ref.substring(0,comma);return (isInlineData(head)?head.trim():join(base,head))+","+options;
+        String r=ref==null?"":ref.trim();
+        String[] parts=splitSpec(r);
+        if(parts[1]==null) {
+            java.util.regex.Matcher tail=java.util.regex.Pattern.compile(",\\s*\\{").matcher(r);
+            if(tail.find()&&!r.toLowerCase(Locale.ROOT).startsWith("data:")) {
+                String head=r.substring(0,tail.start()).trim();
+                if(!head.isEmpty()) return join(base,head);
+            }
+            return join(base,r);
+        }
+        String head=parts[0];
+        return (isInlineData(head)?head:join(base,head))+","+parts[1];
     }
     public static Map<String,String> headers(JSONObject object) {
         Map<String,String> h=new LinkedHashMap<>();
@@ -147,7 +260,7 @@ public final class RuntimeHttp {
                 try {
                     for(Map.Entry<String,String> h:headers.entrySet()) c.setRequestProperty(h.getKey(),h.getValue());
                     
-                    if(!body.isEmpty()&&!method.equals("GET")) { c.setDoOutput(true); byte[] bytes=body.getBytes(Charset.forName(r.charset)); if(bytes.length>MAX_BODY) throw new IllegalArgumentException("请求正文过大"); try(OutputStream o=c.getOutputStream()){o.write(bytes);} }
+                    if(!body.isEmpty()&&!method.equals("GET")) { c.setDoOutput(true); byte[] bytes=body.getBytes(Charset.forName(r.charset==null||r.charset.isEmpty()?"UTF-8":r.charset)); if(bytes.length>MAX_BODY) throw new IllegalArgumentException("请求正文过大"); try(OutputStream o=c.getOutputStream()){o.write(bytes);} }
                     int code=c.getResponseCode(); Map<String,List<String>> hs=c.getHeaderFields();
                     if(code>=300&&code<=399&&c.getHeaderField("Location")!=null) {
                         if(redirect==5) throw new IllegalArgumentException("重定向过多");

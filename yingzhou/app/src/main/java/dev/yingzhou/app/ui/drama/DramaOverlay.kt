@@ -2,6 +2,8 @@ package dev.yingzhou.app.ui.drama
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +28,7 @@ internal fun BoxScope.DramaOverlay(
     onSpeed: (Float) -> Unit, picker: () -> Unit, series: () -> Unit,
     onDanmakuSettings: () -> Unit, refresh: () -> Unit = {},
     siteName: String = "", controlsVisible: Boolean = true,
+    related: List<Vod> = emptyList(), onOpenRelated: (Vod) -> Unit = {},
 ) {
     val line = session.series?.groups?.getOrNull(session.line)
     val detail = session.series?.vod?.takeIf { it.vodId == card?.vodId } ?: card
@@ -77,6 +80,21 @@ internal fun BoxScope.DramaOverlay(
                     if (!compact && !detail?.vodContent.isNullOrBlank()) Text(detail!!.vodContent.trim(),
                         maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Color.White)
                     if (state.nextError != null && item != null) TextButton(service::retryNext) { Text("下集加载失败，重试") }
+                    if (related.isNotEmpty()) {
+                        Text("其他季", color = Pearl, style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.padding(bottom = 6.dp)) {
+                            items(related, key = { it.vodId }) { season ->
+                                Surface(onClick = { onOpenRelated(season) }, color = Color.White.copy(.16f),
+                                    contentColor = Color.White, shape = RoundedCornerShape(999.dp)) {
+                                    Text(DramaRules.seasonLabel(season),
+                                        Modifier.heightIn(min = 36.dp).padding(horizontal = 13.dp, vertical = 8.dp),
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         if (line != null) Surface(onClick = picker, color = Color.White.copy(.16f),
                             contentColor = Color.White, shape = RoundedCornerShape(6.dp), modifier = Modifier.weight(1f, false)) {
