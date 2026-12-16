@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "configVersion": 24,
-  "issuedAt": 1797432967,
-  "expiresAt": 1805208967,
+  "configVersion": 25,
+  "issuedAt": 1797433680,
+  "expiresAt": 1805209680,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 0,
   "latest": {
-    "versionCode": 47,
-    "versionName": "0.16.13",
+    "versionCode": 48,
+    "versionName": "0.16.14",
     "apkUrl": "https://github.com/wuliao0705/tvbox-peek/releases/latest/download/yingzhou.apk",
     "sha256": "",
-    "notes": "修构建63两单测（截断音源误认、const重声明书名丢失）；含0.16.12阅读Archive搬迁与后续整套优化",
+    "notes": "新增HTML专区：内置哔哩哔哩/YouTube/盘链/Pomo四页，fm原生桥跨域请求/原生播放选集/原生搜索，可导入HTML文件与链接",
     "force": false
   },
-  "checksum": "fb3e1794bfce8430271e404accd33d1baa17984c5322f1e1022ed192501c826d"
+  "checksum": "1726cd40f4d992a5e407a23085597cb2791799c6e663ce9080a6d6cfe770ea1d"
 }

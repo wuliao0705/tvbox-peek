@@ -37,8 +37,8 @@ import dev.yingzhou.app.reader.ReadingSourceClassifier
 
 private enum class RootTab(val key: String) {
     HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), READING("reading"),
-    MUSIC("music"), SETTINGS("settings");
-    val hasRootBar get() = this == HOME || this == RECOMMEND || this == MUSIC || this == SETTINGS
+    MUSIC("music"), HTML("html"), SETTINGS("settings");
+    val hasRootBar get() = this == HOME || this == RECOMMEND || this == MUSIC || this == HTML || this == SETTINGS
 }
 private sealed interface UiRoute {
     /** 影片详情（豆瓣式介绍+选集）：点影片先进这里，点选集才进 Player。 */
@@ -176,6 +176,13 @@ fun RefinedNavHost() {
                 }
                 if (route == null && tab == RootTab.MUSIC) holder.SaveableStateProvider("music") {
                     dev.yingzhou.app.ui.music.MusicZoneScreen(musicRepository, musicPlayer)
+                }
+                if (route == null && tab == RootTab.HTML) holder.SaveableStateProvider("html") {
+                    dev.yingzhou.app.ui.htmlzone.HtmlZoneScreen(onSearch = { title ->
+                        searchVm.beginSession()
+                        searchVm.updateForm(searchVm.form.value.copy(keyword = title))
+                        push(UiRoute.Search)
+                    })
                 }
                 if (route == null && tab == RootTab.SETTINGS) {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },

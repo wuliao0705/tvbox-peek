@@ -31,6 +31,7 @@ object PlaybackSource {
                 dev.yingzhou.app.reader.legado.BookRules.chapter(sourceId, vodId, token))
         }
         if (kind == "PUSH") return dev.yingzhou.app.push.PushPlayback.resolveToken(sourceId, token)
+        if (kind == "HTML") return dev.yingzhou.app.ui.htmlzone.HtmlPlayback.resolveToken(token)
         if (kind == "TG") return dev.yingzhou.app.telegram.TgPlayback.resolveToken(sourceId, token)
         if (pythonPath.isBlank()) {
             val repo = AppGraph.content

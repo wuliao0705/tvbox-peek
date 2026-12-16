@@ -1,6 +1,6 @@
 package dev.yingzhou.app.reader
 
-internal enum class InkAction(val label: String) {
+enum class InkAction(val label: String) {
     PREV("上页"), MENU("菜单"), NEXT("下页"), DIRECTORY("目录"),
     PREV_CHAPTER("上章"), NEXT_CHAPTER("下章"), NIGHT("明暗"), TYPE("排版")
 }

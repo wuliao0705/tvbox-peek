@@ -39,7 +39,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     val rootItems = listOf(
         "home" to ("首页" to "home"), "recommend" to ("推荐" to "library"),
         "drama" to ("短剧" to "film"), "reading" to ("阅读" to "book"),
-        "music" to ("音乐" to "headphones"),
+        "music" to ("音乐" to "headphones"), "html" to ("HTML" to "globe"),
         "settings" to ("设置" to "settings"))
     val items = if (drama) listOf("推荐" to "compass", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
         // 阅读搜索不在底栏：点搜索进独立搜索界面（无底栏），底栏只留书架/发现/书源/返回主页。
