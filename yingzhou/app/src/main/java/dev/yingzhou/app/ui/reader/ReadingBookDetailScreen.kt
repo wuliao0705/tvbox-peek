@@ -261,7 +261,7 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                     TextButton(onClick = { launchDiscussion(row) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null, Modifier.size(21.dp))
+                        Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null, Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(row.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         dev.yingzhou.app.ui.SvgIcon("chevron", null)

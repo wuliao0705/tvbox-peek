@@ -489,7 +489,7 @@ private fun SourceSearchField(query: String, onChange: (String) -> Unit) {
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)) { field ->
             Row(Modifier.heightIn(min = 56.dp).padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(19.dp),
+                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(18.dp),
                     tint = colors.onSurfaceVariant)
                 Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     if (query.isEmpty()) Text("搜索书源、分组或类型",
@@ -528,22 +528,22 @@ private fun SourceImportIcon(kind: ReadingImportKind) {
 @Composable
 private fun EmptyReadingSources(select: (ReadingImportKind) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(28.dp), color = colors.surface.copy(.72f),
+    Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.sheet), color = colors.surface.copy(.72f),
         contentColor = colors.onSurface,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(.85f))) {
-        Column(Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("还没有书源", style = MaterialTheme.typography.titleMedium)
             Text("从手机选择 .json、.txt 或小说 .py 文件，也可以用网址或粘贴 JSON 导入。",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             ReadingImportKind.entries.forEach { kind ->
                 val primary = kind == ReadingImportKind.File
-                Button(onClick = { select(kind) }, Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                Button(onClick = { select(kind) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = if (primary) ButtonDefaults.buttonColors()
                         else ButtonDefaults.buttonColors(
-                            containerColor = colors.primary.copy(.095f),
-                            contentColor = colors.primary)) {
-                    SourceImportIcon(kind); Spacer(Modifier.width(10.dp)); Text(kind.label)
+                            containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer)) {
+                    SourceImportIcon(kind); Spacer(Modifier.width(8.dp)); Text(kind.label)
                 }
             }
         }
@@ -572,7 +572,7 @@ private fun SourcePaperRow(
             .zIndex(if (dragging) 1f else 0f)
             .graphicsLayer { translationY = dragOffset }
             .onGloballyPositioned { rowPx = it.size.height.toFloat() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
         color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
         contentColor = colors.onSurface,
         border = if (checked) BorderStroke(1.5.dp, colors.primary) else null,

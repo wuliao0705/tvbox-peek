@@ -77,7 +77,7 @@ internal fun ReaderInteractionSheet(
                 else -> support.any
             }
             if (!supported) {
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+                Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null,
@@ -92,7 +92,7 @@ internal fun ReaderInteractionSheet(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (tabRows.isEmpty()) {
-                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+                        Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.fillMaxWidth()) {
                             Text("该书源提供互动数据：正文段落旁的段评图标可打开本段神评；章末互动卡片也可直接点开。",
                                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)

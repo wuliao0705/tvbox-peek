@@ -78,6 +78,7 @@ internal fun ReaderRichPages(
         RichReaderSession(item, document, preferences, if (entryAtEnd) document.textLength else preferences.richOffset(item) ?: 0)
     }
     SideEffect { session.item = item }
+    var rendererEpoch by remember(session) { mutableIntStateOf(0) }
     var page by remember(session) { mutableIntStateOf(1) }
     var pages by remember(session) { mutableIntStateOf(1) }
     var fraction by remember(session) { mutableFloatStateOf(0f) }
@@ -148,7 +149,7 @@ internal fun ReaderRichPages(
         // the folio row toggles or the device rotates after the first configure, the
         // columns must reflow at the new height instead of staying frozen at the
         // initial (possibly half-height) one with the lower half blank.
-        key(session) { AndroidView(modifier = Modifier.weight(1f).fillMaxWidth()
+        key(session, rendererEpoch) { AndroidView(modifier = Modifier.weight(1f).fillMaxWidth()
             .onSizeChanged { session.viewportResized(it.width, it.height) },
             factory = { viewContext ->
             WebView(viewContext).apply {
@@ -180,6 +181,19 @@ internal fun ReaderRichPages(
                     override fun shouldOverrideUrlLoading(view: WebView, url: String?) = true
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
                         WebResourceResponse("text/plain", "UTF-8", "".byteInputStream())
+                    override fun onRenderProcessGone(
+                        view: WebView, detail: android.webkit.RenderProcessGoneDetail,
+                    ): Boolean {
+                        // 不处理系统会杀整个进程；保留锚点重建 WebView 重新渲染本章。
+                        session.resetForRenderer()
+                        if (session.web === view) session.web = null
+                        runCatching {
+                            view.removeJavascriptInterface(RICH_BRIDGE)
+                            view.destroy()
+                        }
+                        rendererEpoch++
+                        return true
+                    }
                     override fun onPageFinished(view: WebView, url: String?) {
                         if (!session.alive.get() || session.web !== view || url != RICH_ORIGIN) return
                         session.ready = true
@@ -261,6 +275,14 @@ private class RichReaderSession(var item: PlaybackItem, val document: ReaderRich
     var events: (Int, Int, Float) -> Unit = { _, _, _ -> }
     var callbacks: () -> RichCallbacks = { error("Disposed reader") }
     fun flush() { preferences.saveRichOffset(item, anchor) }
+    /** 渲染进程退出后重建 WebView 前重置一次性状态，锚点/已下载图片保留。 */
+    fun resetForRenderer() {
+        ready = false
+        renderStyle = ""
+        autoConfig = ""
+        lastSeek = null
+        delivered.clear()
+    }
     fun js(code: String) { if (alive.get() && ready) web?.evaluateJavascript(code, null) }
     fun configure(style: String) {
         if (!ready || renderStyle == style) return

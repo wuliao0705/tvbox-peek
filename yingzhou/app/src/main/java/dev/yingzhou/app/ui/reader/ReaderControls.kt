@@ -253,7 +253,7 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
             val target = (if (night) nightThemes else dayThemes)[index]
             Surface(onClick = { onChange(settings.copy(theme = target)) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                shape = RoundedCornerShape(16.dp), color = if (selected) colors.primaryContainer
+                shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = if (selected) colors.primaryContainer
                     else colors.surfaceContainerLow,
                 border = androidx.compose.foundation.BorderStroke(if (selected) 1.5.dp else 1.dp,
                     if (selected) colors.primary else colors.outlineVariant)) {

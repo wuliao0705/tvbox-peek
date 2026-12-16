@@ -100,6 +100,7 @@ private fun SourceHtmlPage(page: ReadingPage) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var web by remember { mutableStateOf<WebView?>(null) }
+    var rendererEpoch by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     val alive = remember { AtomicBoolean(true) }
@@ -128,6 +129,7 @@ private fun SourceHtmlPage(page: ReadingPage) {
                     }
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (error.isNotBlank()) Text(error, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
+                    androidx.compose.runtime.key(rendererEpoch) {
                     AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = {
                         WebView(context).apply {
                             web = this
@@ -170,10 +172,21 @@ private fun SourceHtmlPage(page: ReadingPage) {
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
                                     if (request.isForMainFrame) { loading = false; error = "本地阅读页面载入失败，可刷新或返回重试" }
                                 }
+                                override fun onRenderProcessGone(
+                                    view: WebView, detail: android.webkit.RenderProcessGoneDetail,
+                                ): Boolean {
+                                    // 不处理系统会杀整个进程；重建 WebView 重新载入本地页。
+                                    loading = true; error = ""
+                                    if (web === view) web = null
+                                    runCatching { view.destroy() }
+                                    rendererEpoch++
+                                    return true
+                                }
                             }
                             loadDataWithBaseURL(LOCAL_ORIGIN, sourcePageHtml(page.html), "text/html", "UTF-8", null)
                         }
                     })
+                    }
                 }
             }
         }

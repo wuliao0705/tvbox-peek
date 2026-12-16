@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /** 顶栏：返回 / 书名 / 换线 / 刷新 / 下载缓存 / 更多（收藏、触控、账号）。无 AI 入口。 */
@@ -31,7 +30,8 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
         Column {
             Row(Modifier.padding(end = 2.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回") }
-                Text(title, Modifier.weight(1f).clickable(onClick = directory).padding(vertical = 6.dp),
+                Text(title, Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = directory)
+                    .padding(vertical = 12.dp),
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
                     IconButton(onClick = { if (groups.size > 1) switchMenu = true }, enabled = groups.size > 1) {
@@ -75,7 +75,7 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
                 if (sourceName.isNotBlank()) Surface(shape = RoundedCornerShape(50),
                     color = colors.primaryContainer.copy(alpha = .65f),
                     modifier = Modifier.clickable(enabled = account != null) { account?.invoke() }) {
-                    Text(sourceName, Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    Text(sourceName, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -129,7 +129,8 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
             }
             var drag by remember { mutableStateOf<Float?>(null) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (images) "本话" else "本章", fontSize = 12.sp)
+                Text(if (images) "本话" else "本章", style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant)
                 Slider(drag ?: progress, { drag = it }, Modifier.padding(horizontal = 8.dp).weight(1f),
                     enabled = pages > 1, onValueChangeFinished = { drag?.let(seek); drag = null })
                 val preview = drag?.let { "${(it * 100).roundToInt()}%" } ?: "$page / $pages"
@@ -144,10 +145,10 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("上下滚动" to !paged, "左右翻页" to paged).forEach { (label, selected) ->
                         Surface(shape = RoundedCornerShape(50),
-                            color = if (selected) colors.primary else colors.surfaceVariant,
+                            color = if (selected) colors.primaryContainer else colors.surfaceVariant,
                             modifier = Modifier.weight(1f).clickable(enabled = !selected) { switchMode() }) {
-                            Text(label, Modifier.padding(vertical = 8.dp),
-                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                            Text(label, Modifier.padding(vertical = 12.dp),
+                                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelLarge,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }

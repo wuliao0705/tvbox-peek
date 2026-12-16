@@ -196,10 +196,13 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
         }
         val currentPages = measured
         if (currentPages == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else if (currentPages.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("本章正文没有可显示的内容，请重试或更换章节")
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
+            }
+        } else if (currentPages.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                Text("本章正文没有可显示的内容", style = MaterialTheme.typography.titleSmall,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         } else key(currentPages, paged) {
             val measured = currentPages

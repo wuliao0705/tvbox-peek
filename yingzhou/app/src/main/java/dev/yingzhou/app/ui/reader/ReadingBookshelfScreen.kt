@@ -56,12 +56,15 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         try { block() } catch (e: Exception) { message = e.message ?: "书架操作失败，请重试" }
         finally { busy = false }
     } }
-    val books = state.books.filter { (group == "全部" || it.group == group) &&
-        (query.isBlank() || it.vod.vodName.contains(query, true) || it.sourceName.contains(query, true)) }
-        .sortedWith(compareByDescending<ShelfBook> { it.pinned }.thenComparator { a, b -> when (sort) {
-            1 -> b.createdAt.compareTo(a.createdAt); 2 -> a.vod.vodName.compareTo(b.vod.vodName)
-            else -> b.lastReadAt.compareTo(a.lastReadAt).takeIf { it != 0 } ?: b.updatedAt.compareTo(a.updatedAt)
-        } })
+    // 输入不变就不重算：此前每次重组（选中态、菜单开合）都全量过滤+排序。
+    val books = remember(state.books, group, query, sort) {
+        state.books.filter { (group == "全部" || it.group == group) &&
+            (query.isBlank() || it.vod.vodName.contains(query, true) || it.sourceName.contains(query, true)) }
+            .sortedWith(compareByDescending<ShelfBook> { it.pinned }.thenComparator { a, b -> when (sort) {
+                1 -> b.createdAt.compareTo(a.createdAt); 2 -> a.vod.vodName.compareTo(b.vod.vodName)
+                else -> b.lastReadAt.compareTo(a.lastReadAt).takeIf { it != 0 } ?: b.updatedAt.compareTo(a.updatedAt)
+            } })
+    }
     val contentState = shelfContentState(state.loaded, books.isNotEmpty(), state.books.isNotEmpty(),
         query.isNotBlank(), group != "全部", state.error.contains("原文件已保留"))
     LaunchedEffect(state.books) { selected = selected.intersect(state.books.map { it.key }.toSet()) }
@@ -106,7 +109,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
             })
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("全部") + state.groups) { label -> FilterChip(group == label, { group = label }, label = { Text(label) }) }
+            items(remember(state.groups) { listOf("全部") + state.groups }, key = { it }) { label ->
+                dev.yingzhou.app.ui.YzChip(label, selected = group == label, onClick = { group = label })
+            }
         }
         if (busy || !state.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.error.isNotBlank() && contentState != ShelfContentState.INITIAL_ERROR) {
@@ -140,7 +145,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 LazyVerticalGrid(GridCells.Adaptive(minSize = shelfGridMinCellDp(fontScale).dp),
                     Modifier.weight(1f), state = gridState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(books, key = { it.key }) { book ->
+                    items(books, key = { it.key }, contentType = { "book" }) { book ->
                         Column {
                             Box(Modifier.fillMaxWidth().combinedClickable(
                                 onClick = { if (managing) selected = if (book.key in selected) selected - book.key else selected + book.key else onRead(book) },
@@ -167,7 +172,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 }
             } else LazyColumn(Modifier.weight(1f), state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-                items(books, key = { it.key }) { book ->
+                items(books, key = { it.key }, contentType = { "book" }) { book ->
                     Row(Modifier.fillMaxWidth().combinedClickable(
                         onClick = {
                             if (managing) selected = if (book.key in selected) selected - book.key else selected + book.key

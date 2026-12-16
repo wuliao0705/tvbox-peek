@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import dev.yingzhou.app.ui.medialist.*
 import androidx.compose.material3.*
@@ -30,6 +31,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.data.*
+import dev.yingzhou.app.ui.InlineEmptyState
 
 @Composable
 fun CustomSourcesScreen(onBack: () -> Unit, onSelected: () -> Unit) {
@@ -147,13 +149,26 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
             }
             if (!state.loaded || busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (error.isNotBlank() || state.error.isNotBlank()) item {
-                Text(error.ifBlank { state.error }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
+                    Text(error.ifBlank { state.error },
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
             }
             if (state.loaded && entries.isEmpty()) item {
-                Text(if (state.entries.isEmpty()) "点右上角添加站源，可导入本地脚本或 HTTP 站源。" else "没有匹配的站源",
-                    Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    InlineEmptyState(
+                        if (state.entries.isEmpty()) "还没有站源" else "没有匹配的站源",
+                        if (state.entries.isEmpty()) "点右上角添加，可导入本地脚本或 HTTP 站源。"
+                        else "换个关键词，或清空搜索看看全部站源。",
+                        icon = dev.yingzhou.app.ui.appGlyph("source"),
+                        actionLabel = if (state.entries.isEmpty()) "添加站源" else "",
+                        onAction = if (state.entries.isEmpty()) ({ adding = true }) else null,
+                    )
+                }
             }
             items(entries, key = { it.id }) { record ->
                 val dragging = drag.id == record.id

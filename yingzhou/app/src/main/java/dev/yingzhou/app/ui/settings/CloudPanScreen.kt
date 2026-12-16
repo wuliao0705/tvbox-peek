@@ -82,7 +82,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
             // 概览卡
             Surface(color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true,
                     surface = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp)) {
+                shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -212,16 +212,16 @@ private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
             }
         }
         Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onLogin, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+            Button(onClick = onLogin, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text(if (loggedIn) "重新登录" else "一键登录")
             }
             if (loggedIn) {
                 OutlinedButton(onClick = onTest, enabled = !testing,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Text(if (testing) "测试中…" else "测试")
                 }
                 OutlinedButton(onClick = onLogout,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Text("退出登录")
                 }
             }

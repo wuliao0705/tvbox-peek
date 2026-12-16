@@ -77,7 +77,7 @@ internal object ReadingImportNetwork {
     }
 
     private val http by lazy {
-        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).cookieJar(CookieJar.NO_COOKIES)
+        dev.yingzhou.app.net.SharedHttp.builder().proxy(Proxy.NO_PROXY).cookieJar(CookieJar.NO_COOKIES)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS)
             .dns(object : Dns {

@@ -115,7 +115,9 @@ private fun ColorField(label: String, text: String, custom: Boolean, onColor: (S
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Box(Modifier.size(22.dp).background(if (text.startsWith("#")) Color(android.graphics.Color.parseColor(text)) else c.surfaceVariant, CircleShape)
+            Box(Modifier.size(22.dp).background(
+                if (text.matches(Regex("#[0-9A-Fa-f]{6}")))
+                    Color(android.graphics.Color.parseColor(text)) else c.surfaceVariant, CircleShape)
                 .border(1.dp, c.outlineVariant, CircleShape))
             Text(if (text == "auto") "跟随主题" else text, style = MaterialTheme.typography.labelLarge)
             Icon(appGlyph(if (open) "collapse" else "expand"), null, Modifier.size(18.dp))

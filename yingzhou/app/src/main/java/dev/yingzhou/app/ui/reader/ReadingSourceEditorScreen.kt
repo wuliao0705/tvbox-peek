@@ -193,7 +193,7 @@ internal fun ReadingSourceEditorScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.onSurfaceVariant)
                                 }
-                                Surface(shape = RoundedCornerShape(16.dp),
+                                Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                                     color = colors.surfaceVariant.copy(.30f)) {
                                     Column(Modifier.padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(16.dp)) {

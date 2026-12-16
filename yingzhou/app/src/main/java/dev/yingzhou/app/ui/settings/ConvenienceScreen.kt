@@ -332,7 +332,18 @@ private fun FileHubSection(onMessage: (String) -> Unit) {
         if (uri != null) scope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val limit = dev.yingzhou.app.gapfix.BackupGuard.MAX_TEXT_CHARS
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            require(out.size() <= limit) { "备份文件过大" }
+                        }
+                        String(out.toByteArray(), Charsets.UTF_8)
+                    }
                 }.getOrNull()
             }
             val bundle = text?.let { dev.yingzhou.app.data.DataBackup.parse(it) }

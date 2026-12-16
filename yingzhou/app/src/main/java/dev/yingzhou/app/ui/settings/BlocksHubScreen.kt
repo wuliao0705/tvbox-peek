@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.data.readTextBounded
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -89,7 +91,7 @@ private fun MusicSection(onMessage: (String) -> Unit) {
         if (uri != null) scope.launch {
             val script = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                    context.contentResolver.openInputStream(uri)?.readTextBounded(4 * 1024 * 1024)
                 }.getOrNull()
             }
             if (script.isNullOrBlank()) onMessage("音源文件读取失败")
@@ -186,7 +188,9 @@ private fun WechatSection(scope: kotlinx.coroutines.CoroutineScope, onMessage: (
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         article.videos.firstOrNull { it.url.isNotBlank() }?.let { video ->
                             OutlinedButton(onClick = {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.url)))
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.url)))
+                                }.onFailure { onMessage("无法打开视频链接，请复制到浏览器打开") }
                             }) { Text("打开视频") }
                         }
                         OutlinedButton(onClick = {
@@ -245,7 +249,9 @@ private fun SocialSection(onMessage: (String) -> Unit) {
                         val url = if (sub.platform == SocialPlatform.BILIBILI)
                             "https://space.bilibili.com/${sub.ownerId}"
                         else "https://www.douyin.com/user/${sub.ownerId}"
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }.onFailure { onMessage("无法打开主页链接，请复制到浏览器打开") }
                     }) { Text("打开") }
                     OutlinedButton(onClick = { store.remove(sub.key); subs = store.list() }) {
                         Text("退订")

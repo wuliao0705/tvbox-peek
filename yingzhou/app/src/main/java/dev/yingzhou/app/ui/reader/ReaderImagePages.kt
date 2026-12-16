@@ -33,7 +33,7 @@ internal fun ReaderImagePages(item: PlaybackItem, document: ResolvedDocument.Ima
     onPreviousChapter: () -> Unit = {}, onNextChapter: () -> Unit = {},
     onProgress: (Int, Int) -> Unit = { _, _ -> }, jumpPage: Int = 0, onJumpHandled: () -> Unit = {}) {
     val pages = document.pages
-    if (pages.isEmpty()) { Text("本话没有图片", Modifier.padding(24.dp)); return }
+    if (pages.isEmpty()) { dev.yingzhou.app.ui.EmptyBlock("本话没有图片", "换一话看看，或检查书源的图片地址。"); return }
     val initial = remember(item.identity) { if (entryAtEnd) ReaderProgressStore.Position(pages.lastIndex) else store.position(item) }
     var active by remember(item.identity) { mutableStateOf(initial.copy(index = initial.index.coerceIn(pages.indices))) }
     val currentPosition = rememberUpdatedState(active)

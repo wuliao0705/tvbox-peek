@@ -68,7 +68,7 @@ fun SelectionSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -
                         Surface(onClick = { onSelect(index); open = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                             color = if (index == selected) colors.surfaceVariant.copy(alpha = .55f) else Color.Transparent,
                             contentColor = colors.onSurface,
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(group.name.ifBlank { "线路 / 卷册 ${index + 1}" }, style = MaterialTheme.typography.bodyLarge,

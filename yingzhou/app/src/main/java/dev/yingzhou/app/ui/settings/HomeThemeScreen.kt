@@ -77,7 +77,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                 TextButton(onClick = { editor = editor.copy(comparing = !editor.comparing) },
                     enabled = editor.original != edit || editor.comparing) { Text(if (editor.comparing) "看调整后" else "看原样") }
                 TextButton({ apply(editor.undo()) }, enabled = editor.history.isNotEmpty() || editor.draft != null) {
-                    Icon(appGlyph("undo"), null, Modifier.size(17.dp)); Text(" 撤销")
+                    Icon(appGlyph("undo"), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("撤销")
                 }
                 TextButton({ resetting = true }, enabled = edit != HomeLayoutSpec()) { Text("恢复默认") }
             }
@@ -186,7 +186,7 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
 private fun LayoutOption(title: String, icon: ImageVector, chosen: Boolean, detail: String? = null,
     pick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)
     val ink = if (chosen) colors.onPrimaryContainer else colors.onSurface
     Row(Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.surfaceVariant.copy(alpha = .55f) else Color.Transparent)
         .selectable(selected = chosen, role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp)

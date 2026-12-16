@@ -281,7 +281,7 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                 if (d.cast.isNotEmpty()) item {
                     Text("演员", Modifier.padding(start = 16.dp, top = 24.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(d.cast) { person -> PersonCard(person.name, person.role, person.photo) }
+                        items(d.cast, key = { it.name + "|" + it.role }) { person -> PersonCard(person.name, person.role, person.photo) }
                     }
                 }
                 if (d.crew.isNotEmpty()) item { Text("导演 · " + d.crew.joinToString("、") { it.name }, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -289,24 +289,27 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                     Text("剧季与集数", Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     d.seasons.forEach { season ->
                         val expanded = selectedSeason?.number == season.number
-                        Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)
+                        Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                             .clickable { onSeason(season.number) }, color = Color.Transparent,
                             shape = RoundedCornerShape(12.dp),
                             border = androidx.compose.foundation.BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(season.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                         Text("${season.episodes} 集 · ${season.airDate}", style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    if (seasonLoading && expanded) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    if (seasonLoading && expanded) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                     else Icon(dev.yingzhou.app.ui.appGlyph("expand"), if (expanded) "收起分集" else "展开分集",
                                         Modifier.size(20.dp).rotate(if (expanded) 180f else 0f))
                                 }
                                 if (expanded) {
                                     Spacer(Modifier.height(8.dp))
-                    if (selectedSeason?.episodeDetails.isNullOrEmpty() && !seasonLoading) Text("暂无可用分集资料", style = MaterialTheme.typography.bodySmall)
+                    if (selectedSeason?.episodeDetails.isNullOrEmpty() && !seasonLoading)
+                        Text("暂无可用分集资料", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp))
                                     selectedSeason?.episodeDetails.orEmpty().forEach { episode ->
                                         ListItem(headlineContent = { Text("${episode.number}. ${episode.name}") },
                                             supportingContent = { Text(listOf(episode.airDate, episode.rating.takeIf { it.isNotBlank() }?.let { "评分 $it" } ?: "").filter { it.isNotBlank() }.joinToString(" · ")) },
@@ -319,7 +322,7 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                 }
                 item {
                     Text("剧情与资料", Modifier.padding(start = 16.dp, top = 24.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(d.title.overview.ifBlank { "暂无简介" }, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(d.title.overview.ifBlank { "暂无简介" }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(listOf(d.status, d.runtime, d.countries, d.nextAir).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -11,13 +11,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.home.VodCard
 import dev.yingzhou.app.ui.player.SourceSearchResult
+import dev.yingzhou.app.ui.EmptyBlock
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.LoadingBlock
 
 /** A native Python novel catalog today; a future book-source adapter can feed the same screen. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -32,16 +33,19 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(state.sources, key = { it.id }) { source ->
-                Surface(onClick = { picking = false; vm.select(source) }, shape = RoundedCornerShape(12.dp),
+                Surface(onClick = { picking = false; vm.select(source) },
+                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                     color = if (state.selected?.id == source.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(source.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(source.groupName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
-        TextButton(onClick = { picking = false; onManage() }, Modifier.padding(horizontal = 8.dp)) { Text("管理小说源") }
+        TextButton(onClick = { picking = false; onManage() },
+            Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) { Text("管理小说源") }
         Spacer(Modifier.navigationBarsPadding().height(12.dp))
     }
     Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -58,22 +62,26 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
             if (state.classes.isNotEmpty()) LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.classes, key = { it.typeId }) { category ->
-                    FilterChip(state.category == category.typeId, { vm.category(category.typeId) },
-                        label = { Text(category.typeName, style = MaterialTheme.typography.labelMedium) })
+                    dev.yingzhou.app.ui.YzChip(category.typeName,
+                        selected = state.category == category.typeId,
+                        onClick = { vm.category(category.typeId) })
                 }
             }
-            if (!state.loaded || state.loading) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(26.dp))
-            } else if (state.sources.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                SvgIcon("book", null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp)); Text("导入小说源，开启阅读", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("纯小说 Python 源自动归入这里；聚合站仍在首页浏览。", Modifier.padding(top = 8.dp, bottom = 20.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                Button(onClick = onManage) { Text("导入或管理源") }
+            if (!state.loaded || state.loading) {
+                LoadingBlock("正在读取书库…", Modifier.weight(1f))
+            } else if (state.sources.isEmpty()) {
+                EmptyBlock("导入小说源，开启阅读", "纯小说 Python 源自动归入这里；聚合站仍在首页浏览。",
+                    icon = dev.yingzhou.app.ui.appGlyph("book"), modifier = Modifier.weight(1f),
+                    actionLabel = "导入或管理源", onAction = onManage)
             } else {
-                if (state.error.isNotBlank()) Text(state.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall)
+                if (state.error.isNotBlank()) Surface(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
+                    Text(state.error, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
                 LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
                         bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -86,7 +94,8 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
                             modifier = Modifier.padding(vertical = 16.dp))
                     }
                     if (state.hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                        TextButton(onClick = vm::more, enabled = !state.loadingMore, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = vm::more, enabled = !state.loadingMore,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(if (state.loadingMore) "正在加载…" else "加载更多")
                         }
                     }

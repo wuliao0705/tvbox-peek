@@ -131,7 +131,7 @@ internal fun ReadingBookActions(target: SourceSearchResult, excludeScripts: Set<
     SettingsSection("书友互动") {
         rows.forEach { row ->
             TextButton(onClick = { launch(row) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
-                Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null, Modifier.size(21.dp))
+                Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null, Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(row.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             }

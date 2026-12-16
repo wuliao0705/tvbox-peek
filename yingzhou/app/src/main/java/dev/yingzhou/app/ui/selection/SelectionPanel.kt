@@ -253,10 +253,10 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
             this.selected = selected
             contentDescription = name + if (selected) "，当前选择" else if (!enabled) "，暂无地址" else ""
-        }, shape = RoundedCornerShape(12.dp),
-        color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
+        }, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
+        color = if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .45f),
         contentColor = when {
-            selected -> colors.onPrimary
+            selected -> colors.onPrimaryContainer
             !enabled -> colors.outline
             else -> colors.onSurface
         }) {
@@ -267,7 +267,7 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
                 maxLines = if (list) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (selected) colors.onPrimary.copy(alpha = .75f) else colors.onSurfaceVariant)
+                color = if (selected) colors.onPrimaryContainer.copy(alpha = .8f) else colors.onSurfaceVariant)
         }
     }
 }
@@ -275,7 +275,7 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
 @Composable
 internal fun SelectionIcon(icon: ImageVector, label: String, click: () -> Unit, enabled: Boolean = true) {
     IconButton(onClick = click, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(icon, label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(icon, label, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

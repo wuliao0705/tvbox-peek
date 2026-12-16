@@ -38,6 +38,7 @@ fun CloudPanWebLoginDialog(
     onSave: (Map<String, String>) -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var rendererEpoch by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("正在打开${spec.provider.label}官方登录页…") }
     var saved by remember { mutableStateOf(false) }
 
@@ -96,6 +97,7 @@ fun CloudPanWebLoginDialog(
                     Button(onClick = { tryCapture(auto = false) }) { Text("完成登录") }
                 }
                 HorizontalDivider()
+                androidx.compose.runtime.key(rendererEpoch) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
@@ -130,6 +132,17 @@ fun CloudPanWebLoginDialog(
                                     status = "已拦截跳转外部 App：请在本页用扫码、短信或账号密码登录。"
                                     return true
                                 }
+                                override fun onRenderProcessGone(
+                                    view: WebView,
+                                    detail: android.webkit.RenderProcessGoneDetail,
+                                ): Boolean {
+                                    // 不处理系统会杀整个进程；重建 WebView 重新打开登录页。
+                                    status = "登录页渲染进程已退出，正在重新打开…"
+                                    if (webView == view) webView = null
+                                    runCatching { view.destroy() }
+                                    rendererEpoch++
+                                    return true
+                                }
                                 override fun onPageFinished(view: WebView, url: String?) {
                                     if (!saved) {
                                         status = "在官方页面完成登录后会自动保存；" +
@@ -150,6 +163,7 @@ fun CloudPanWebLoginDialog(
                         view.destroy()
                         if (webView == view) webView = null
                     })
+                }
             }
         }
     }

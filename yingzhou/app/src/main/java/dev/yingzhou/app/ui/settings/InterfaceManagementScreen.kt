@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.subscription.SubscriptionConfig
+import dev.yingzhou.app.ui.InlineEmptyState
 
 /** Tap an interface to use it; site selection stays separate. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,10 +109,17 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     Text(filtered.size.toString(), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (state.loaded && filtered.isEmpty()) Text(
-                    if (state.configs.isEmpty()) "从右上角添加地址或导入文件。" else "没有匹配的接口",
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.loaded && filtered.isEmpty()) Box(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    InlineEmptyState(
+                        if (state.configs.isEmpty()) "还没有接口" else "没有匹配的接口",
+                        if (state.configs.isEmpty()) "从右上角添加地址或导入文件。"
+                        else "换个关键词，或清空搜索看看全部接口。",
+                        icon = dev.yingzhou.app.ui.appGlyph("globe"),
+                        actionLabel = if (state.configs.isEmpty()) "添加接口" else "",
+                        onAction = if (state.configs.isEmpty()) ({ adding = true }) else null,
+                    )
+                }
             }
             items(filtered, key = { it.id }) { config ->
                 val current = config.id == state.selectedConfigId
@@ -156,7 +164,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                 Text("检测到 ${selection.lines.size} 条线路，选择后才下载。导入后仍需选择接口内站点。", style = MaterialTheme.typography.bodySmall)
                 if (selection.invalidCount > 0) Text("已隔离 ${selection.invalidCount} 条无效线路", style = MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(selection.lines.size) { index ->
+                    items(selection.lines.size, key = { index -> selection.lines[index].url }) { index ->
                         val line = selection.lines[index]
                         ListItem(headlineContent = { Text(line.name) },
                             supportingContent = { Text(interfaceHost(line.url)) },
@@ -230,8 +238,13 @@ internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismi
             val sites = config?.sites.orEmpty().filter { it.name.contains(query, true) || it.key.contains(query, true) }
             LazyColumn(Modifier.heightIn(max = 400.dp)) {
                 if (sites.isEmpty()) item {
-                    Text(if (query.isEmpty()) "暂无站点" else "没有匹配的站点", Modifier.padding(vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    InlineEmptyState(
+                        if (query.isEmpty()) "暂无站点" else "没有匹配的站点",
+                        if (query.isEmpty()) "该接口还没有返回站点，稍后重新导入看看。"
+                        else "换个关键词试试。",
+                        icon = dev.yingzhou.app.ui.appGlyph("globe"),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
                 }
                 items(sites, key = { it.id }) { site ->
                     Row(Modifier.fillMaxWidth().clickable(enabled = site.runtimeSupported) { vm.selectSubscriptionSite(site.id); onDismiss() }
