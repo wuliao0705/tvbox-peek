@@ -42,7 +42,7 @@ class CmsXmlTest {
         assertEquals("https://example.com/p.jpg", vod.vodPic)
         assertEquals("HD", vod.vodRemarks)
         assertEquals("2026", vod.vodYear)
-        assertEquals("线路一$$$线路二", vod.vodPlayFrom)
+        assertEquals("线路一\$\$\$线路二", vod.vodPlayFrom)
         assertTrue(vod.vodPlayUrl.contains("https://example.com/1.m3u8"))
         assertTrue(vod.vodPlayUrl.contains("$$$"))
     }
