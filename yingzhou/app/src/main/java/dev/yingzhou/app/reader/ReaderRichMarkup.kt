@@ -23,7 +23,10 @@ internal data class ReaderRichDocument(
 internal object ReaderRichMarkup {
     private const val MAX_HTML = 2_000_000
     private const val MAX_SCRIPT = 100_000
-    private const val MAX_ACTIONS = 512
+    // One action per paragraph bubble plus the chapter-end card last: a
+    // 512 cap left long chapters with a visible but unclickable 本章说 card.
+    // Total script bytes stay bounded by MAX_HTML / the actions payload.
+    private const val MAX_ACTIONS = 2048
     private val tags = setOf("p", "div", "span", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
         "b", "strong", "i", "em", "u", "s", "small", "sup", "sub", "blockquote", "pre", "code",
         "ul", "ol", "li", "dl", "dt", "dd", "a", "button", "img", "figure", "figcaption",
@@ -46,12 +49,13 @@ internal object ReaderRichMarkup {
         document.outputSettings().prettyPrint(false)
         document.select("script,iframe,frame,frameset,object,embed,applet,link,meta,base,style,noscript,template,form,input,textarea,select,video,audio,source,track").remove()
         val scripts = linkedMapOf<String, String>()
+        val scriptIds = HashMap<String, String>()
         val images = linkedMapOf<String, String>()
         fun register(script: String): String? {
             if (script.isBlank() || script.length > MAX_SCRIPT) return null
-            scripts.entries.firstOrNull { it.value == script }?.let { return it.key }
+            scriptIds[script]?.let { return it }
             if (scripts.size >= MAX_ACTIONS) return null
-            val id = "a${scripts.size}"; scripts[id] = script; return id
+            val id = "a${scripts.size}"; scripts[id] = script; scriptIds[script] = id; return id
         }
         val declared = try { JSONArray(actions) } catch (_: Exception) { JSONArray() }
         val declaredScripts = (0 until minOf(declared.length(), MAX_ACTIONS)).mapNotNull {
@@ -194,11 +198,21 @@ internal object ReaderRichMarkup {
 
     /** JSON suffix belongs to the source image protocol; never send it to the image decoder. */
     internal fun splitOptions(src: String): Pair<String, JSONObject?> {
-        var at = src.lastIndexOf(",{\"")
-        if (at < 0) at = src.lastIndexOf(",{")
-        if (at < 0) return src to null
-        val options = try { JSONObject(src.substring(at + 1)) } catch (_: Exception) { return src to null }
-        return src.substring(0, at) to options
+        // Options may nest objects (headers:{...}) after click/style, so the
+        // last ",{" is inside the suffix, not its start. Take the first
+        // candidate whose whole suffix parses as one options object.
+        var from = 0
+        while (true) {
+            val at = src.indexOf(",{", from)
+            if (at < 0) return src to null
+            val suffix = src.substring(at + 1).trim()
+            if (suffix.endsWith("}")) {
+                val options = try { JSONObject(suffix) } catch (_: Exception) { null }
+                if (options != null && listOf("click", "style", "width", "headers", "header", "type")
+                        .any { options.has(it) }) return src.substring(0, at) to options
+            }
+            from = at + 2
+        }
     }
 
     private fun cleanStyle(style: String): String = style.split(';').mapNotNull {

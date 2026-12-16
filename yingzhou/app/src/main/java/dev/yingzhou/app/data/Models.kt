@@ -28,6 +28,8 @@ data class Vod(
     val vodPicHeaders: String = "",
     /** 直播频道 tvg-id（EPG 对齐用）；非直播为空。 */
     val tvgId: String = "",
+    /** 源声明的更新时间（ruleSearch/ruleExplore/ruleBookInfo.updateTime）；无此规则为空。放末尾保位置参数兼容。 */
+    val updateTime: String = "",
 ) {
     val subtitle: String
         get() = listOf(vodRemarks, vodYear, vodArea).filter { it.isNotBlank() }.joinToString(" · ")

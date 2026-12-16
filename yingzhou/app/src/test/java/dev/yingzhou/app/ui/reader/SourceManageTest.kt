@@ -105,6 +105,15 @@ class SourceManageTest {
         assertEquals(listOf("a", "b"), moved(listOf("a", "b"), 0, 0))
     }
 
+    @Test fun exportFileNameIsProviderSafe() {
+        assertEquals("番茄_小说_源", SourceEditModel.exportFileName("番茄/小说:源"))
+        assertEquals("书源", SourceEditModel.exportFileName("..."))
+        assertEquals("书源", SourceEditModel.exportFileName("  "))
+        assertEquals("a_b_c", SourceEditModel.exportFileName("a*b?c"))
+        assertTrue(SourceEditModel.exportFileName("长".repeat(100)).length <= 60)
+        assertFalse(SourceEditModel.exportFileName("name. ").endsWith("."))
+    }
+
     @Test fun tabsCoverAllRuleSections() {
         assertEquals(listOf("基本", "搜索", "发现", "详情", "目录", "正文", "高级"),
             SourceEditModel.tabs)

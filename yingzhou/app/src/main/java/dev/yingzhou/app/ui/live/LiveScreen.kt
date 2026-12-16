@@ -236,6 +236,7 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                         LiveTab.ALL -> current?.third
                         LiveTab.FAVORITES -> siteOf(favorites.firstOrNull { it.vodId == vod.vodId }?.sourceId.orEmpty())
                         LiveTab.RECENT -> siteOf(recent.firstOrNull { it.vodId == vod.vodId }?.sourceId.orEmpty())
+                        LiveTab.SOURCES -> current?.third
                     }
                     ChannelCard(vod, owner?.let { library.isFavorite(it.id, vod.vodId) } == true,
                         nowNext = epg?.nowNext(vod.tvgId, vod.vodName, System.currentTimeMillis()),

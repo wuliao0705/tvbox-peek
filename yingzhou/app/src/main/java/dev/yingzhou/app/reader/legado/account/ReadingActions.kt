@@ -27,6 +27,16 @@ object ReadingActions {
     @Volatile var changedSource: String = ""
         private set
     @Synchronized fun changed(sourceId: String) { changedSource = sourceId; _revision.value++ }
+    // Explicit chapter-content refresh (java.refreshContent / login saved),
+    // kept apart from generic changed() so closing a comment panel does not
+    // refetch the chapter, while appearance/login changes still reload it.
+    private val _contentRefresh = MutableStateFlow(0L)
+    val contentRefresh = _contentRefresh.asStateFlow()
+    @Volatile var contentRefreshSource: String = ""
+        private set
+    @Synchronized fun requestContentRefresh(sourceId: String) {
+        contentRefreshSource = sourceId; _contentRefresh.value++; changed(sourceId)
+    }
     fun message(text: String) { _message.value = text.take(300) }
     fun clearMessage() { _message.value = "" }
     @Synchronized fun dismiss(id: Long, notify: Boolean = true) {
@@ -78,6 +88,8 @@ object ReadingActions {
                         event.optString("config").take(4000), evalOnly))
                 }
                 "reLoginView", "upLoginData" -> if (propagateRefresh) changed(sourceId)
+                "refreshContent", "refreshBookToc", "refreshBookInfo", "refreshTocUrl" ->
+                    if (propagateRefresh) requestContentRefresh(sourceId)
                 "getVerificationCode" -> message("此书源需要验证码，请在书源登录页完成验证后重试")
                 "copyText" -> scope.launch(Dispatchers.Main) {
                     val app = dev.yingzhou.app.YingzhouApp.instance

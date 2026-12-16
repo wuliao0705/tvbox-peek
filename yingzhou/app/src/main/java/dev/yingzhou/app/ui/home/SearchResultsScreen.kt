@@ -30,7 +30,6 @@ fun SearchResultsScreen(
     }) { padding ->
         SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourceMore,
             vm::cancelSearch, onOpen = { result ->
-                SearchPlaybackTarget.offer(result)
                 if (onOpenSourceResult != null) onOpenSourceResult(result) else onOpenDetail(result.vod)
             }, onRetry = vm::retrySearch, modifier = Modifier.fillMaxSize().padding(padding), wallpaperThrough = true)
     }

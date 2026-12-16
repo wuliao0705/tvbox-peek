@@ -18,6 +18,7 @@ import dev.yingzhou.app.player.*
 import dev.yingzhou.app.push.PushPlayback
 import dev.yingzhou.app.ui.home.*
 import dev.yingzhou.app.ui.player.PlayerScreen
+import dev.yingzhou.app.ui.detail.DetailScreen
 import dev.yingzhou.app.ui.library.*
 import dev.yingzhou.app.ui.settings.*
 import dev.yingzhou.app.ui.push.PushPlaySheet
@@ -40,6 +41,8 @@ private enum class RootTab(val key: String) {
     val hasRootBar get() = this == HOME || this == RECOMMEND || this == MUSIC || this == SETTINGS
 }
 private sealed interface UiRoute {
+    /** 影片详情（豆瓣式介绍+选集）：点影片先进这里，点选集才进 Player。 */
+    data class Detail(val id: String, val target: SourceSearchResult? = null) : UiRoute
     data class Player(val id: String, val group: Int = -1, val episode: Int = -1) : UiRoute
     data class Interfaces(val urlDraft: String? = null) : UiRoute
     data object Custom : UiRoute
@@ -125,7 +128,8 @@ fun RefinedNavHost() {
                     PushPlayback.restore(context, sourceId, if (resume) history?.positionMs ?: 0 else 0)
                 } else {
                     restoreBrowsingSource(sourceId); reload++
-                    push(UiRoute.Player(vodId))
+                    // 收藏/历史点开先进详情选集；「继续播放」才直达播放器续播。
+                    push(if (resume) UiRoute.Player(vodId) else UiRoute.Detail(vodId))
                 }
             } catch (e: Exception) { error = e.message ?: "记录恢复失败，请重新选择站源" }
         }
@@ -153,7 +157,7 @@ fun RefinedNavHost() {
         Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
             Box(Modifier.fillMaxSize()) {
                 if (route == null && tab == RootTab.HOME) holder.SaveableStateProvider("home") {
-                    HomeScreen(onOpenDetail = { push(UiRoute.Player(it.vodId)) }, onOpenSettings = { push(UiRoute.Interfaces()) },
+                    HomeScreen(onOpenDetail = { push(UiRoute.Detail(it.vodId)) }, onOpenSettings = { push(UiRoute.Interfaces()) },
                         onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
                         onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
                         onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
@@ -161,7 +165,7 @@ fun RefinedNavHost() {
                 }
                 if (route == null && tab == RootTab.RECOMMEND) holder.SaveableStateProvider("recommend") {
                     dev.yingzhou.app.ui.recommend.RecommendScreen(onPlay = { result ->
-                        SearchPlaybackTarget.offer(result); push(UiRoute.Player(result.vod.vodId))
+                        push(UiRoute.Detail(result.vod.vodId, result))
                     })
                 }
                 if (route == null && tab == RootTab.DRAMA) holder.SaveableStateProvider("drama") {
@@ -196,6 +200,16 @@ fun RefinedNavHost() {
                     DestinationScope {
                         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                             when (current) {
+                                is UiRoute.Detail -> DetailScreen(
+                                    vodId = current.id,
+                                    onBack = pop,
+                                    onPlay = { vodId, group, episode ->
+                                        // 跨源条目把原源快照交给播放器，保证点集播的是详情里这条线。
+                                        current.target?.let { SearchPlaybackTarget.offer(it) }
+                                        push(UiRoute.Player(vodId, group, episode))
+                                    },
+                                    searchTarget = current.target,
+                                )
                                 is UiRoute.Player -> PlayerScreen(current.id, current.group, current.episode, pop)
                                 is UiRoute.Interfaces -> SettingsScreen(onBack = pop, isRoot = true,
                                     onSelectSites = selectSites, onLocalManage = { push(UiRoute.Custom) },
@@ -227,10 +241,10 @@ fun RefinedNavHost() {
                                         push(UiRoute.Player(vod.vodId))
                                     })
                                 UiRoute.Search -> SearchScreen(onBack = pop, vm = searchVm,
-                                    onOpenSourceResult = { result -> push(UiRoute.Player(result.vod.vodId)) },
+                                    onOpenSourceResult = { result -> push(UiRoute.Detail(result.vod.vodId, result)) },
                                     onStartResults = { push(UiRoute.SearchResults) })
                                 UiRoute.SearchResults -> SearchResultsScreen(vm = searchVm, onBack = pop,
-                                    onOpenSourceResult = { result -> push(UiRoute.Player(result.vod.vodId)) })
+                                    onOpenSourceResult = { result -> push(UiRoute.Detail(result.vod.vodId, result)) })
                                 UiRoute.Logs -> LogScreen(pop)
                                 UiRoute.Appearance -> AppearanceCenter(pop, homeVm)
                                 UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm)

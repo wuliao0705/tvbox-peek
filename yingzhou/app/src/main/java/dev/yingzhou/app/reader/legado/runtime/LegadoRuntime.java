@@ -340,7 +340,7 @@ public final class LegadoRuntime {
             function(java,"upConfig",a->{events.put(new JSONObject().put("type","upConfig").put("config",jsonArg(a,0)));return null;});
             for(String name:Arrays.asList("getUserAgent","getWebViewUA"))function(java,name,a->"Mozilla/5.0 (Linux; Android) YingzhouReader/0.9");
             for(String name:Arrays.asList("log","toast","longToast"))function(java,name,a->{if(!name.equals("log"))event("toast",a);return null;});
-            for(String name:Arrays.asList("refreshExplore","refreshContent","refreshBookToc","refreshBookInfo","refreshTocUrl"))function(java,name,a->{refresh=true;return null;});
+            for(String name:Arrays.asList("refreshExplore","refreshContent","refreshBookToc","refreshBookInfo","refreshTocUrl"))function(java,name,a->{refresh=true;events.put(new JSONObject().put("type",name));return null;});
             for(String name:Arrays.asList("startBrowser","startBrowserAwait","startBrowserDp","showBrowser","showReadingBrowser","open","openUrl","reLoginView","webView","webview","openVideoPlayer","copyText","showPhoto"))function(java,name,a->{if(checkingLogin&&name.equals("reLoginView"))throw new UiRequired();event(name,a);if(name.equals("webView")||name.equals("webview")||name.equals("startBrowserAwait"))throw new UiRequired();return null;});
             function(java,"getCookie",a->state.cookie(sourceId,cookieUrl(arg(a,0))));
             function(java,"setCookie",a->{state.setCookie(sourceId,cookieUrl(arg(a,0)),arg(a,1));return null;});function(java,"removeCookie",a->{state.removeCookie(sourceId,cookieUrl(arg(a,0)));return null;});
@@ -752,7 +752,7 @@ public final class LegadoRuntime {
                 try{pic=RuntimeHttp.join(currentUrl,parsed.url);}catch(IllegalArgumentException ignored){}
                 if(!pic.isEmpty())picHeaders=coverHeaders(pic,parsed.headers);
             }
-            JSONObject out=new JSONObject().put("vod_id",id).put("vod_name",title).put("vod_actor",author).put("vod_author",author).put("vod_pic",pic).put("type_name",genre).put("vod_content",introText(introHtml)).put("detailHtml",introHtml).put("actions",htmlActions(introHtml)).put("vod_remarks",genre+(words.isEmpty()?"":" · "+words)).put("wordCount",words).put("vod_latest",field(row,rule,"lastChapter")).put("contentType",rowKind(row,rule,id));
+            JSONObject out=new JSONObject().put("vod_id",id).put("vod_name",title).put("vod_actor",author).put("vod_author",author).put("vod_pic",pic).put("type_name",genre).put("vod_content",introText(introHtml)).put("detailHtml",introHtml).put("actions",htmlActions(introHtml)).put("vod_remarks",genre+(words.isEmpty()?"":" · "+words)).put("wordCount",words).put("vod_latest",field(row,rule,"lastChapter")).put("updateTime",field(row,rule,"updateTime")).put("contentType",rowKind(row,rule,id));
             if(!picHeaders.isEmpty())out.put("vod_pic_headers",picHeaders);
             return out;
         }
@@ -770,23 +770,44 @@ public final class LegadoRuntime {
             try{pageOrigin=RuntimeHttp.origin(currentUrl);}catch(Exception ignored){}
             try{sourceOrigin=RuntimeHttp.origin(base);}catch(Exception ignored){}
             try{picOrigin=RuntimeHttp.origin(pic);}catch(Exception ignored){}
-            String referer=pageOrigin!=null?pageOrigin+"/":sourceOrigin!=null?sourceOrigin+"/":null;
+            String fallbackReferer=pageOrigin!=null?pageOrigin+"/":sourceOrigin!=null?sourceOrigin+"/":null;
+            String referer=fallbackReferer;
+            boolean sourceDeclared=false;
             String rawHeader=definition.optString("header").trim();
+            // header may be a JS form (@js:/<js> returning a JSON map), as in
+            // mediaResult; evaluate it or its Referer/UA never reach covers.
+            if(rawHeader.startsWith("@js:")||rawHeader.startsWith("<js>")){
+                try{rawHeader=RuleEvaluator.text(eval(rawHeader,current)).trim();}
+                catch(Exception ignored){rawHeader="";}
+            }
             if(rawHeader.startsWith("{")){
                 for(Map.Entry<String,String> e:RuntimeHttp.headers(jsonObject(rawHeader)).entrySet()){
-                    if(e.getKey().equalsIgnoreCase("Referer")&&!e.getValue().trim().isEmpty())referer=e.getValue().trim();
-                    if(e.getKey().equalsIgnoreCase("User-Agent")&&!e.getValue().trim().isEmpty())headers.put("User-Agent",e.getValue().trim());
+                    if(e.getKey().equalsIgnoreCase("Referer")&&!e.getValue().trim().isEmpty()){
+                        String cleaned=CoverUrls.cleanReferer(e.getValue(),fallbackReferer);
+                        if(cleaned!=null){referer=cleaned;sourceDeclared=true;}
+                    }
+                    if(e.getKey().equalsIgnoreCase("User-Agent")&&!e.getValue().trim().isEmpty()){
+                        headers.put("User-Agent",e.getValue().trim());sourceDeclared=true;
+                    }
                 }
             }
             if(referer!=null)headers.put("Referer",referer);
             boolean crossHost=picOrigin!=null&&!picOrigin.equals(pageOrigin)&&!picOrigin.equals(sourceOrigin);
             for(Map.Entry<String,String> e:explicit.entrySet()){
                 if(crossHost&&(e.getKey().equalsIgnoreCase("Cookie")||e.getKey().equalsIgnoreCase("Authorization")))continue;
-                headers.put(e.getKey(),e.getValue());
+                // Canonicalise Referer/UA keys: a lowercase duplicate next to
+                // the inherited one would race in the image layer.
+                if(e.getKey().equalsIgnoreCase("Referer")){
+                    String cleaned=CoverUrls.cleanReferer(e.getValue(),fallbackReferer);
+                    if(cleaned!=null)headers.put("Referer",cleaned);
+                }else if(e.getKey().equalsIgnoreCase("User-Agent")){
+                    if(!e.getValue().trim().isEmpty())headers.put("User-Agent",e.getValue().trim());
+                }else headers.put(e.getKey(),e.getValue());
             }
-            // Same-origin covers need no help: the global image interceptor
-            // already derives Referer/UA. Keep the wire small unless explicit.
-            if(explicit.isEmpty()&&picOrigin!=null&&picOrigin.equals(pageOrigin))return "";
+            // Same-origin covers need no help only when nothing was declared:
+            // a source-declared Referer/UA is exactly what same-origin
+            // anti-hotlink checks, and the interceptor cannot guess it.
+            if(explicit.isEmpty()&&!sourceDeclared&&picOrigin!=null&&picOrigin.equals(pageOrigin))return "";
             return headers.isEmpty()?"":new JSONObject(headers).toString();
         }
         /**

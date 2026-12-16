@@ -38,7 +38,7 @@ class ReaderUpgradeRulesTest {
     }
 
     @Test fun reviewSupportOnlyFromSourceSignals() {
-        val fanqie = ReaderUpgradeRules.reviewSupport("[{\"id\":\"段评\"},{\"id\":\"章评\"}]", "书评")
+        val fanqie = ReaderUpgradeRules.reviewSupport("[{\"id\":\"段评\"},{\"id\":\"章评\"}]", "<button>书评@onclick:openReview()</button>")
         assertTrue(fanqie.paragraph); assertTrue(fanqie.book); assertTrue(fanqie.chapter)
         val none = ReaderUpgradeRules.reviewSupport("[]", "")
         assertFalse(none.any)
@@ -64,6 +64,16 @@ class ReaderUpgradeRulesTest {
         assertEquals(speeds.sorted(), speeds)
         assertEquals(listOf("覆盖", "微读", "左右滑动", "仿真", "上下滚动", "无动画"),
             ReaderPageMode.entries.map { it.label })
+    }
+
+    @Test fun chapterRefreshOnlyForOwnSourceAfterPanelCloses() {
+        assertTrue(ReaderUpgradeRules.shouldRefreshChapter(1, 2, "fq", "fq", false, true))
+        // Panel still open: wait, do not tear it down.
+        assertFalse(ReaderUpgradeRules.shouldRefreshChapter(1, 2, "fq", "fq", true, true))
+        // Other source / already handled / nothing loaded yet.
+        assertFalse(ReaderUpgradeRules.shouldRefreshChapter(1, 2, "other", "fq", false, true))
+        assertFalse(ReaderUpgradeRules.shouldRefreshChapter(2, 2, "fq", "fq", false, true))
+        assertFalse(ReaderUpgradeRules.shouldRefreshChapter(1, 2, "fq", "fq", false, false))
     }
 
     @Test fun directionToggleRoundTripsAndRestoresLastPagedVariant() {

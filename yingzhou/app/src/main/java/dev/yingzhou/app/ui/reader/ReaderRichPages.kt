@@ -70,10 +70,14 @@ internal fun ReaderRichPages(
     val density = LocalDensity.current
     val owner = LocalLifecycleOwner.current
     // A content/settings recompose does not recreate the WebView or its native interface.
-    val document = remember(item, html, actions) { ReaderRichMarkup.prepare(html, actions, ReaderRichMarkup.chapterBaseUrl(item)) }
-    val session = remember(item, document, preferences) {
+    // Key by chapter identity + content, not the whole PlaybackItem: a refreshed item
+    // object for the same chapter must not recreate the session and re-read the
+    // debounced offset before the old session's dispose-flush has saved it.
+    val document = remember(item.identity, html, actions) { ReaderRichMarkup.prepare(html, actions, ReaderRichMarkup.chapterBaseUrl(item)) }
+    val session = remember(item.identity, document, preferences) {
         RichReaderSession(item, document, preferences, if (entryAtEnd) document.textLength else preferences.richOffset(item) ?: 0)
     }
+    SideEffect { session.item = item }
     var page by remember(session) { mutableIntStateOf(1) }
     var pages by remember(session) { mutableIntStateOf(1) }
     var fraction by remember(session) { mutableFloatStateOf(0f) }
@@ -237,7 +241,7 @@ private data class RichCallbacks(val action: (InkAction) -> Unit, val previous: 
     val progress: (Int, Int, Float) -> Unit, val seekHandled: () -> Unit, val stop: () -> Unit,
     val zones: List<InkAction>, val auto: Boolean)
 
-private class RichReaderSession(val item: PlaybackItem, val document: ReaderRichDocument,
+private class RichReaderSession(var item: PlaybackItem, val document: ReaderRichDocument,
     private val preferences: ReaderUiPreferences, initial: Int) {
     val nonce = UUID.randomUUID().toString().replace("-", "")
     val alive = AtomicBoolean(true)

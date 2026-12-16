@@ -9,6 +9,8 @@ import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.data.PlayUrlParser
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.YingzhouException
+import dev.yingzhou.app.ui.player.SourceSearchResolver
+import dev.yingzhou.app.ui.player.SourceSearchResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,6 +34,13 @@ class DetailViewModel : ViewModel() {
     private val _selectedGroup = MutableStateFlow(0)
     val selectedGroup: StateFlow<Int> = _selectedGroup.asStateFlow()
 
+    /** 历史续播集（无历史为 0）；「继续播放」与选集高亮都跟它走。 */
+    private val _selectedEpisode = MutableStateFlow(0)
+    val selectedEpisode: StateFlow<Int> = _selectedEpisode.asStateFlow()
+
+    /** 详情实际所属源（跨源搜索/推荐时不是当前源），收藏与历史按它记。 */
+    private var loadedSourceId: String = ""
+
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
 
@@ -46,8 +55,9 @@ class DetailViewModel : ViewModel() {
     private var generation = 0
     private var loadJob: Job? = null
 
-    fun load(vodId: String, force: Boolean = false) {
-        val sourceId = library.currentSourceId()
+    fun load(vodId: String, force: Boolean = false, searchTarget: SourceSearchResult? = null) {
+        // 跨源搜索/推荐带来的条目按其原源取详情，不能拿当前源的同 id 条目顶替。
+        val sourceId = searchTarget?.origin?.sourceId ?: library.currentSourceId()
         val key = "$sourceId\u0000$vodId"
         if (!force && loadedKey == key && _state.value is LoadState.Success<*>) return
         loadedKey = key
@@ -59,7 +69,19 @@ class DetailViewModel : ViewModel() {
         // 失败时也不会丢；成功后再覆盖。
         loadJob = viewModelScope.launch {
             try {
-                val vod = repo.detail(vodId)
+                val vod = if (searchTarget != null) {
+                    val resolver = SourceSearchResolver()
+                    try {
+                        resolver.detail(searchTarget)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 搜索结果本身已带选集时详情接口失败不挡路，用结果条目展示。
+                        if (searchTarget.vod.vodPlayUrl.isNotBlank()) searchTarget.vod else throw e
+                    } finally {
+                        resolver.close()
+                    }
+                } else repo.detail(vodId)
                 if (vod == null) {
                     if (gen == generation) {
                         _state.value = LoadState.Failure(
@@ -72,10 +94,15 @@ class DetailViewModel : ViewModel() {
                 val groups = PlayUrlParser.parse(vod.vodPlayFrom, vod.vodPlayUrl)
                 val lastLine = AppGraph.settings.lastPlayLine
                 val idx = groups.indexOfFirst { it.name == lastLine }
-                if (gen != generation || sourceId != library.currentSourceId()) return@launch
+                if (gen != generation) return@launch
+                if (searchTarget == null && sourceId != library.currentSourceId()) return@launch
+                loadedSourceId = sourceId
                 _groups.value = groups
                 val previous = library.findHistory(sourceId, vod.vodId)
                 _selectedGroup.value = previous?.groupIndex?.takeIf { it in groups.indices } ?: if (idx >= 0) idx else 0
+                val episodeCount = groups.getOrNull(_selectedGroup.value)?.episodes?.size ?: 0
+                _selectedEpisode.value = if (previous != null && _selectedGroup.value == previous.groupIndex)
+                    previous.episodeIndex.takeIf { it in 0 until episodeCount } ?: 0 else 0
                 _state.value = LoadState.Success(vod)
                 _isFavorite.value = library.isFavorite(sourceId, vod.vodId)
                 recordHistory(vod, sourceId)
@@ -106,12 +133,14 @@ class DetailViewModel : ViewModel() {
 
     fun selectGroup(index: Int) {
         _selectedGroup.value = index
+        val count = _groups.value.getOrNull(index)?.episodes?.size ?: 0
+        if (_selectedEpisode.value !in 0 until count) _selectedEpisode.value = 0
         _groups.value.getOrNull(index)?.let { AppGraph.settings.lastPlayLine = it.name }
     }
 
     fun toggleFavorite() {
         val vod = (_state.value as? LoadState.Success<Vod>)?.data ?: return
-        val sourceId = library.currentSourceId()
+        val sourceId = loadedSourceId.ifBlank { library.currentSourceId() }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 if (library.isFavorite(sourceId, vod.vodId)) {

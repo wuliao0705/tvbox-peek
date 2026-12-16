@@ -56,7 +56,7 @@ private fun AliceLoginDialog(name: String, dismiss: () -> Unit) {
         message = when {
             cleared && result.state == "guest" -> "官网登录与本书源会话已清除"
             cleared -> "官网仍显示登录状态，会话未清除，请在官网窗口确认退出后重试"
-            result.state == "member" -> "爱丽丝书屋账号已同步 · 同一站点会话用于本源正文阅读"
+            result.state == "member" -> "爱丽丝登录态已保存 · 章节直接在映舟阅读器内看"
             result.state == "guest" -> "官网显示游客状态 · 登录后再点完成即可同步"
             else -> "官网状态尚未识别 · 登录后可重新检查"
         }
@@ -74,11 +74,11 @@ private fun AliceLoginDialog(name: String, dismiss: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(when (state) {
-                "member" -> "官网当前显示已登录。正文请求会在同一站点会话中读取。"
+                "member" -> "已登录，登录态已保存到本书源。章节直接在映舟阅读器内看，不用去网站。"
                 "guest" -> "官网当前显示游客状态。请点下面按钮登录，完成后可直接回到章节。"
                 else -> "站点会话状态未确认；以爱丽丝官网页面显示为准。"
             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("登录状态与令牌仅同步至本书源的加密会话仓；同一专属站点窗口用于后续正文读取。", style = MaterialTheme.typography.bodySmall)
+            Text("登录令牌加密保存到本书源，正文请求自动带上；网站窗口只用于登录。", style = MaterialTheme.typography.bodySmall)
             if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

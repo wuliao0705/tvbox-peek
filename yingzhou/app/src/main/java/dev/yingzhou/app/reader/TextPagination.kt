@@ -44,12 +44,37 @@ object TextPagination {
         return if (page.end < text.length) raw.removeSuffix("\n") else raw
     }
 
+    /** Last complete visual line whose bottom fits [height]; always at least line 0. */
+    fun measuredLine(lineBottoms: FloatArray, height: Int): Int {
+        require(lineBottoms.isNotEmpty())
+        var line = 0
+        while (line + 1 < lineBottoms.size && lineBottoms[line + 1] <= height) line++
+        return line
+    }
+
     /** Fitting lines come from the real text layout; never use character-count page sizes. */
     fun measuredPage(text: String, start: Int, lineEnds: IntArray, lineBottoms: FloatArray, height: Int): TextPage {
         require(lineEnds.isNotEmpty() && lineEnds.size == lineBottoms.size)
-        var line = 0
-        while (line + 1 < lineEnds.size && lineBottoms[line + 1] <= height) line++
-        return page(text, start, start + lineEnds[line])
+        return page(text, start, start + lineEnds[measuredLine(lineBottoms, height)])
+    }
+
+    /** One correction-iteration candidate and its estimated rendered height in px. */
+    data class MeasuredCandidate(val range: TextPage, val renderedPx: Int)
+
+    /**
+     * The spacer/blank correction is discrete, so iterating it can oscillate around
+     * the budget instead of converging; accepting the last iterate could overflow
+     * the page (bottom lines pushed into in-page scroll) or underfill it (blank
+     * lower half). Pick the fullest candidate that fits; if none fits, the least
+     * overflowing one. All candidates share the same start offset.
+     */
+    fun chooseCandidate(candidates: List<MeasuredCandidate>, budgetPx: Int): TextPage {
+        require(candidates.isNotEmpty())
+        val fitting = candidates.filter { it.renderedPx <= budgetPx }
+        return if (fitting.isNotEmpty())
+            fitting.maxWith(compareBy({ it.renderedPx }, { it.range.end })).range
+        else
+            candidates.minWith(compareBy({ it.renderedPx }, { it.range.end })).range
     }
 
     /** Paragraph segments of one rendered page: split on LF exactly as the renderer does. */

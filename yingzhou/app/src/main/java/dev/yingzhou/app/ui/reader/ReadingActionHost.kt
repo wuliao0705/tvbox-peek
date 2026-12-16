@@ -79,7 +79,8 @@ private fun RemoteReadingLogin(page: ReadingPage) {
         ReadingActions.dismiss(page.id, notify = !saved)
         if (saved) {
             // A local settings page may still be in history. It must not suppress the change.
-            ReadingActions.changed(page.sourceId)
+            // Login can unlock the open chapter, so ask the reader to reload it.
+            ReadingActions.requestContentRefresh(page.sourceId)
             val hasCookies = result.data?.getBooleanExtra(SourceLoginActivity.EXTRA_HAS_COOKIES, false) == true
             ReadingActions.message(if (hasCookies) "本书源会话已保存 · 请使用书源的验证登录按钮确认上游状态" else "本书源会话已清除")
         }
@@ -170,8 +171,7 @@ private fun SourceHtmlPage(page: ReadingPage) {
                                     if (request.isForMainFrame) { loading = false; error = "本地阅读页面载入失败，可刷新或返回重试" }
                                 }
                             }
-                            val csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'\">"
-                            loadDataWithBaseURL(LOCAL_ORIGIN, csp + page.html, "text/html", "UTF-8", null)
+                            loadDataWithBaseURL(LOCAL_ORIGIN, sourcePageHtml(page.html), "text/html", "UTF-8", null)
                         }
                     })
                 }
@@ -180,6 +180,18 @@ private fun SourceHtmlPage(page: ReadingPage) {
     }
 }
 private const val LOCAL_ORIGIN = "https://yingzhou-reader.invalid/"
+
+/**
+ * Inject the CSP meta inside <head>. Prepending it before <!doctype html>
+ * drops the panel WebView into quirks mode, which breaks its height/scroll
+ * layout; fragments without a head keep the old prepend behaviour.
+ */
+internal fun sourcePageHtml(html: String): String {
+    val csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'\">"
+    val head = Regex("(?i)<head(\\s[^>]*)?>").find(html) ?: return csp + html
+    val at = head.range.last + 1
+    return html.replaceRange(at, at, csp)
+}
 
 private class SourcePageBridge(private val page: ReadingPage, private val alive: AtomicBoolean,
     private val events: (JSONObject) -> Unit, private val close: () -> Unit) {

@@ -110,8 +110,14 @@ internal object AliceSite {
         if (response.state == "member") {
             val values = JSONObject().put("access_token", response.accessToken)
             if (response.refreshToken.isNotBlank()) values.put("refresh_token", response.refreshToken)
+            // Register the site origin first: headersFor() only applies the saved
+            // login header to requests on the registered origin, so without this
+            // the persisted Bearer token never reaches the chapter API.
+            ReadingAccountStore.register(SOURCE, HOME)
             ReadingAccountStore.putLoginInfo(SOURCE, values.toString())
             ReadingAccountStore.putLoginHeader(SOURCE, JSONObject().put("Authorization", "Bearer ${response.accessToken}").toString())
+            check(ReadingAccountStore.headersFor(SOURCE, "$HOME/api/v1/chapters/1")
+                .any { it.key.equals("Authorization", true) }) { "爱丽丝登录态保存后未生效，请重新登录" }
         }
     }
 

@@ -98,7 +98,10 @@ class ChapterLoader(
             if (isCached(target)) return@forEach
             scope.async {
                 semaphore.withPermit {
-                    runCatching { load(target, forceRefresh = true) }
+                    // A comment/settings panel owns the source gate while open;
+                    // queued preloads must not start ahead of its bridge calls.
+                    if (dev.yingzhou.app.reader.legado.account.ReadingActions.page.value == null)
+                        runCatching { load(target, forceRefresh = true) }
                 }
             }
         }

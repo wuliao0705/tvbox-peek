@@ -201,6 +201,32 @@ final class CoverUrls {
         return "";
     }
 
+    /**
+     * Clean a declared Referer into an absolute http(s) URL: strip
+     * quotes/entities, complete protocol-relative, root-relative and
+     * bare-host forms against the page/source origin. Null when the
+     * value cannot be a Referer at all (caller keeps the fallback).
+     */
+    static String cleanReferer(String raw,String fallback){
+        if(raw==null)return null;
+        String value=raw.trim().replace("&amp;","&").replace("\\/","/");
+        while(value.length()>=2&&((value.startsWith("\"")&&value.endsWith("\""))
+                ||(value.startsWith("'")&&value.endsWith("'"))))
+            value=value.substring(1,value.length()-1).trim();
+        if(value.isEmpty()||value.matches("(?s).*\\s.*")
+                ||value.toLowerCase(Locale.ROOT).startsWith("javascript:"))return null;
+        try{
+            if(value.startsWith("//"))return RuntimeHttp.checkedUrl("https:"+value);
+            if(value.matches("(?i)^https?://.*"))return RuntimeHttp.checkedUrl(value);
+            if(value.startsWith("/")&&fallback!=null)
+                return RuntimeHttp.join(fallback,value);
+            if(value.matches("(?i)^[a-z0-9.-]+\\.[a-z]{2,}(:\\d+)?(/.*)?$"))
+                return RuntimeHttp.checkedUrl("https://"+value);
+            if(fallback!=null)return RuntimeHttp.join(fallback,value);
+        }catch(Exception ignored){}
+        return null;
+    }
+
     /** "——", "···", "", "＝＝" style separator labels carry no category. */
     static boolean symbolOnly(String value) {
         if (value == null) return true;

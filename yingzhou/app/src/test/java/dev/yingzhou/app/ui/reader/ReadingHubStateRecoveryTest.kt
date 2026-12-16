@@ -184,6 +184,21 @@ class ReadingHubStateRecoveryTest {
         assertEquals(false, message("login/login_required").contains("internal-data"))
     }
 
+    @Test fun searchPaginationToleratesDuplicatePagesButCannotLoopForever() {
+        // Growth always continues while the source claims a next page.
+        assertEquals(true, readingHasMore(true, 2, growth = 10, stallPages = 0, selectionsUnchanged = true))
+        // Duplicate-only pages get bounded retries, then stop.
+        assertEquals(true, readingHasMore(true, 2, growth = 0, stallPages = 0, selectionsUnchanged = true))
+        assertEquals(true, readingHasMore(true, 3, growth = 0, stallPages = 1, selectionsUnchanged = true))
+        assertEquals(false, readingHasMore(true, 4, growth = 0, stallPages = MAX_STALL_PAGES, selectionsUnchanged = true))
+        assertEquals(1, nextStallPages(0, 0))
+        assertEquals(0, nextStallPages(3, 2))
+        // No next page, changed selections, or an exhausted cursor all stop.
+        assertEquals(false, readingHasMore(false, 2, growth = 10, stallPages = 0, selectionsUnchanged = true))
+        assertEquals(false, readingHasMore(true, 2, growth = 10, stallPages = 0, selectionsUnchanged = false))
+        assertEquals(false, readingHasMore(true, Int.MAX_VALUE, growth = 10, stallPages = 0, selectionsUnchanged = true))
+    }
+
     private fun syntheticSource() = SearchSource(
         snapshot = RecommendationSnapshot("source", "", "", "LEGADO", null),
         name = "Fixture", groupId = "group", groupName = "Group",

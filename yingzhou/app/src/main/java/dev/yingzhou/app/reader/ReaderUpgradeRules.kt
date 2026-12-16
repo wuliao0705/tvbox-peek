@@ -83,6 +83,16 @@ object ReaderUpgradeRules {
     fun reviewSupport(actions: String, detailHtml: String): ReviewSupport =
         reviewSupport(actions, detailHtml, definitionJson = null)
 
+    /**
+     * Reload the open chapter after an explicit source refresh request
+     * (java.refreshContent, login saved): only for this source, only once
+     * per revision, and only after the source panel closes so the panel
+     * itself is never torn down mid-use.
+     */
+    fun shouldRefreshChapter(handledRevision: Long, revision: Long, refreshSource: String,
+                             sourceId: String, pageOpen: Boolean, hasDocument: Boolean): Boolean =
+        revision > handledRevision && refreshSource == sourceId && !pageOpen && hasDocument
+
     fun reviewSupport(actions: String, detailHtml: String, definitionJson: String?): ReviewSupport {
         val caps = SourceCapability.parse(definitionJson, SourceDetailSignals(actions, detailHtml))
         return ReviewSupport(paragraph = caps.paragraphReview, book = caps.bookReview,

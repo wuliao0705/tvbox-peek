@@ -281,6 +281,7 @@ class ReadingShelfStore internal constructor(
     private fun merge(old: Vod, fresh: Vod): Vod = fresh.copy(
         author = fresh.author.ifBlank { old.author }, latest = fresh.latest.ifBlank { old.latest },
         wordCount = fresh.wordCount.ifBlank { old.wordCount },
+        updateTime = fresh.updateTime.ifBlank { old.updateTime },
         vodName = fresh.vodName.ifBlank { old.vodName }, vodPic = fresh.vodPic.ifBlank { old.vodPic },
         vodPicHeaders = if (fresh.vodPic.isBlank()) old.vodPicHeaders else fresh.vodPicHeaders.ifBlank { old.vodPicHeaders },
         vodRemarks = fresh.vodRemarks.ifBlank { old.vodRemarks }, vodYear = fresh.vodYear.ifBlank { old.vodYear },

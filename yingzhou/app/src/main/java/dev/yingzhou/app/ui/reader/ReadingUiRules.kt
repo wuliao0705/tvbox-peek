@@ -3,6 +3,8 @@ package dev.yingzhou.app.ui.reader
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.reader.legado.ReadingMediaTypes
+import dev.yingzhou.app.reader.legado.SourceCapabilities
+import dev.yingzhou.app.reader.legado.SourceDetailField
 import dev.yingzhou.app.data.ContentKind
 import java.util.Locale
 
@@ -14,7 +16,8 @@ internal fun Vod.withListing(listing: Vod): Vod {
         vodPicHeaders = if (vodPic.isBlank()) listing.vodPicHeaders else vodPicHeaders.ifBlank { listing.vodPicHeaders }, typeName = typeName.ifBlank { listing.typeName },
         vodRemarks = vodRemarks.ifBlank { listing.vodRemarks }, vodContent = vodContent.ifBlank { listing.vodContent },
         author = author.ifBlank { listing.author }, latest = latest.ifBlank { listing.latest },
-        wordCount = wordCount.ifBlank { listing.wordCount })
+        wordCount = wordCount.ifBlank { listing.wordCount },
+        updateTime = updateTime.ifBlank { listing.updateTime })
 }
 
 internal data class ReadingFormat(val label: String, val unit: String, val directory: String, val verb: String)
@@ -43,10 +46,70 @@ internal fun readingFormat(book: Vod, groups: List<PlayGroup> = emptyList()): Re
     }
 }
 
+/** remarks 拆段（Legado 运行时把 kind·wordCount 合成进 vod_remarks）。 */
+internal fun remarkParts(book: Vod): List<String> =
+    book.vodRemarks.split('·', '/', '／', '|', '，', ',')
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+/**
+ * remarks 里真正新增的信息段：剔除已由分类/字数/最新/作者单独展示的段，
+ * 避免大卡出现「玄幻 · 10万字 · 玄幻 · 10万字」式合成重复。
+ */
+internal fun extraRemarkParts(book: Vod): List<String> {
+    val shown = setOf(book.typeName.trim(), book.wordCount.trim(), book.latest.trim(),
+        book.author.trim(), book.vodName.trim(), book.updateTime.trim())
+    return remarkParts(book).filterNot { it in shown }
+}
+
 internal fun readingFacts(book: Vod, sourceName: String, format: ReadingFormat): String {
-    val excluded = setOf(sourceName.trim(), book.vodName.trim(), book.author.trim(), book.latest.trim(), "")
-    return listOf(format.label, book.typeName, book.wordCount, book.vodRemarks)
+    val excluded = setOf(sourceName.trim(), book.vodName.trim(), book.author.trim(),
+        book.latest.trim(), book.updateTime.trim(), "")
+    return (listOf(format.label, book.typeName, book.wordCount) + extraRemarkParts(book))
         .map { it.trim() }.filterNot { it in excluded }.distinct().joinToString(" · ")
+}
+
+/**
+ * 大卡/详情标签胶囊：分类段 + 字数 + remarks 新增段。不按空格拆
+ * （英文分类名/状态短语会被拆碎），不重复作者/最新/书名。
+ */
+internal fun readingCardTags(book: Vod, includeKind: Boolean = true): List<String> {
+    val kindParts = if (includeKind) book.typeName.split('·', '/', '／', '|', '，', ',')
+        .map { it.trim() }.filter { it.isNotBlank() } else emptyList()
+    val excluded = setOf(book.author.trim(), book.latest.trim(), book.vodName.trim(), "")
+    return (kindParts + listOf(book.wordCount.trim()) + extraRemarkParts(book))
+        .filterNot { it in excluded }.distinct().take(6)
+}
+
+/**
+ * 详情头图事实行，按源能力门控：定义可解析时只显示源规则声明过的字段
+ * （detailFields 已含列表规则字段，列表并入的数据不会被误藏）；
+ * 无定义（Python/CMS 等）时按非空显示，保持旧行为。
+ */
+internal fun readingDetailFacts(book: Vod, caps: SourceCapabilities?): List<String> {
+    val known = caps?.takeIf { it.parseOk }
+    fun allowed(field: SourceDetailField) = known == null || field in known.detailFields
+    return listOfNotNull(
+        book.author.takeIf { it.isNotBlank() && allowed(SourceDetailField.AUTHOR) }
+            ?.let { "作者 · ${it.trim()}" },
+        book.typeName.takeIf { it.isNotBlank() && allowed(SourceDetailField.KIND) }
+            ?.let { "分类 · ${it.trim()}" },
+        book.wordCount.takeIf { it.isNotBlank() && allowed(SourceDetailField.WORD_COUNT) }
+            ?.let { "字数 · ${it.trim()}" },
+        book.latest.takeIf { it.isNotBlank() && allowed(SourceDetailField.LAST_CHAPTER) }
+            ?.let { "最新 · ${it.trim()}" },
+        book.updateTime.takeIf { it.isNotBlank() && allowed(SourceDetailField.UPDATE_TIME) }
+            ?.let { "更新时间 · ${it.trim()}" },
+        extraRemarkParts(book).takeIf { it.isNotEmpty() }
+            ?.let { "来源备注 · ${it.joinToString(" · ")}" },
+    ).distinct()
+}
+
+/** 简介区是否显示：有真实简介且（无定义或源声明了 intro 规则），或有讨论入口行。 */
+internal fun readingIntroVisible(book: Vod, caps: SourceCapabilities?, hasDiscussion: Boolean): Boolean {
+    if (hasDiscussion) return true
+    if (book.vodContent.isBlank()) return false
+    val known = caps?.takeIf { it.parseOk } ?: return true
+    return SourceDetailField.INTRO in known.detailFields
 }
 
 internal fun discoveryCanGrid(widthDp: Int, fontScale: Float) = widthDp >= 360 && fontScale < 1.3f

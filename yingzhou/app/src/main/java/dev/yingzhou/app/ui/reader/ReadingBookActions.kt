@@ -18,9 +18,12 @@ internal fun readingBookActions(raw: String, html: String): List<BookAction> {
     val items = ArrayList<BookAction>()
     runCatching {
         val array = JSONArray(raw.ifBlank { "[]" })
-        for (i in 0 until minOf(array.length(), 200)) array.optJSONObject(i)?.let { row ->
+        // A long chapter carries one action per paragraph bubble plus the
+        // chapter-end card last; scanning only the first 200 dropped that card.
+        for (i in 0 until minOf(array.length(), 4096)) array.optJSONObject(i)?.let { row ->
             val script = row.optString("script")
-            if (script.isNotBlank() && script.length <= 100_000) items += BookAction(row.optString("title").ifBlank { "查看讨论" }.take(150), script)
+            if (script.isNotBlank() && script.length <= 100_000)
+                items += BookAction(row.optString("title").trim().take(150), script)
         }
     }
     if (html.length <= 1_200_000) runCatching {
@@ -30,34 +33,26 @@ internal fun readingBookActions(raw: String, html: String): List<BookAction> {
             if (index >= 0) {
                 val script = text.substring(index + 9).trim()
                 if (script.isNotBlank() && script.length <= 100_000)
-                    items += BookAction(text.substring(0, index).trim().ifBlank { "查看讨论" }.take(150), script)
+                    items += BookAction(text.substring(0, index).trim().take(150), script)
             }
         }
     }
-    return items.distinctBy { it.script }.take(50)
-}
-
-/** Book-discussion (书籍评论) action: explicit label or declared book mode in its context. */
-internal fun BookAction.isBookDiscussion(): Boolean {
-    val label = title.lowercase()
-    if (listOf("书籍讨论", "书籍评论", "本书记评论", "书评", "评论与回复", "讨论")
-            .any { it in label }) return true
-    val token = Regex("[A-Za-z0-9_\\-]{24,}").find(script)?.value ?: return false
-    val decoded = runCatching {
-        String(java.util.Base64.getUrlDecoder().decode(token + "=".repeat((4 - token.length % 4) % 4)),
-            Charsets.UTF_8)
-    }.getOrNull() ?: return false
-    return Regex("\"mode\"\\s*:\\s*\"book\"").containsMatchIn(decoded)
-}
-
-/** Declared review kind of an action: book / chapter / paragraph, or null. */
-internal fun BookAction.reviewKind(): String? {
-    val label = title.lowercase()
-    when {
-        listOf("段评", "段落评论").any { it in label } -> return "paragraph"
-        listOf("本章说", "章评", "章节互动", "章节讨论").any { it in label } -> return "chapter"
-        isBookDiscussion() -> return "book"
+    // Keep book/chapter entries ahead of the per-paragraph bubble flood:
+    // a plain take(50) kept only bubbles and lost 本章说/书籍讨论 entirely.
+    val classified = items.distinctBy { it.script }.map { action ->
+        val kind = action.reviewKind()
+        val titled = if (action.title.isBlank() || action.title == "查看讨论") action.copy(title = when (kind) {
+            "book" -> "书籍讨论"; "chapter" -> "本章说"; "paragraph" -> "段评"; else -> "查看讨论"
+        }) else action
+        titled to kind
     }
+    fun takeKind(kind: String?, cap: Int) = classified.filter { it.second == kind }.take(cap).map { it.first }
+    return takeKind("book", 4) + takeKind("chapter", 4) +
+        takeKind("paragraph", 12) + takeKind(null, 50)
+}
+
+/** Declared "mode" inside an action's base64 context token, if any. */
+private fun BookAction.declaredMode(): String? {
     val token = Regex("[A-Za-z0-9_\\-]{24,}").find(script)?.value ?: return null
     val decoded = runCatching {
         String(java.util.Base64.getUrlDecoder().decode(token + "=".repeat((4 - token.length % 4) % 4)),
@@ -65,6 +60,30 @@ internal fun BookAction.reviewKind(): String? {
     }.getOrNull() ?: return null
     return Regex("\"mode\"\\s*:\\s*\"(book|chapter|paragraph)\"")
         .find(decoded)?.groupValues?.get(1)
+}
+
+/** Book-discussion (书籍评论) action: explicit label or declared book mode in its context. */
+internal fun BookAction.isBookDiscussion(): Boolean {
+    // No bare 讨论: the untitled-action placeholder 查看讨论 must not turn
+    // every paragraph bubble / chapter card into a book discussion.
+    val label = title.lowercase()
+    if (listOf("书籍讨论", "书籍评论", "本书记评论", "书评", "评论与回复", "讨论区")
+            .any { it in label }) return true
+    return declaredMode() == "book"
+}
+
+/** Declared review kind of an action: book / chapter / paragraph, or null. */
+internal fun BookAction.reviewKind(): String? {
+    // The script's declared mode is what actually opens; labels are only a
+    // fallback for sources that do not encode a context token.
+    declaredMode()?.let { return it }
+    val label = title.lowercase()
+    return when {
+        listOf("段评", "段落评论").any { it in label } -> "paragraph"
+        listOf("本章说", "章评", "章节互动", "章节讨论").any { it in label } -> "chapter"
+        isBookDiscussion() -> "book"
+        else -> null
+    }
 }
 
 /** Launch one source action (book discussion etc.) with book context. */
@@ -89,11 +108,23 @@ internal fun rememberBookActionLauncher(target: SourceSearchResult): (BookAction
 }
 
 @Composable
-internal fun ReadingBookActions(target: SourceSearchResult, excludeScripts: Set<String> = emptySet()) {
+internal fun ReadingBookActions(target: SourceSearchResult, excludeScripts: Set<String> = emptySet(),
+    capabilities: dev.yingzhou.app.reader.legado.SourceCapabilities? = null,
+    isVideo: Boolean = false) {
     if (target.origin.kind != "LEGADO") return
-    val rows = remember(target.vod.actions, target.vod.detailHtml, excludeScripts) {
+    val rows = remember(target.vod.actions, target.vod.detailHtml, excludeScripts, capabilities, isVideo) {
         readingBookActions(target.vod.actions, target.vod.detailHtml)
             .filter { it.script !in excludeScripts }
+            // 评论类动作按源能力门控：源不支持的那类（或视频条目）不出现在
+            // 详情「书友互动」里；非评论动作（源自定义入口）照常显示。
+            .filter { row ->
+                when (row.reviewKind()) {
+                    null -> true
+                    "book" -> !isVideo && capabilities?.bookReview != false
+                    "paragraph" -> !isVideo && capabilities?.paragraphReview != false
+                    else -> !isVideo && capabilities?.chapterReview != false
+                }
+            }
     }
     if (rows.isEmpty()) return
     val launch = rememberBookActionLauncher(target)

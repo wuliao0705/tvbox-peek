@@ -58,6 +58,35 @@ class ReaderRichMarkupTest {
             ResolvedDocument.Images("第1话", listOf("https://example.invalid/1.jpg"))))
     }
 
+    @Test fun longChapterKeepsEveryBubbleAndChapterCardClickable() {
+        // 600 paragraph bubbles then the chapter-end card: past the old 512
+        // action cap the card rendered but lost its click mapping.
+        val html = buildString {
+            for (i in 0 until 600) {
+                append("<p>第").append(i).append("段正文")
+                append("<img src=\"https://example.invalid/b.png,{&quot;click&quot;:&quot;fq3Tap(\\&quot;p")
+                append(i).append("\\&quot;,java)&quot;,&quot;style&quot;:&quot;text&quot;}\"></p>")
+            }
+            append("<p><img src=\"https://example.invalid/card.png,{&quot;click&quot;:&quot;fq3Tap(\\&quot;chapter\\&quot;,java)&quot;,&quot;style&quot;:&quot;FULL&quot;}\"></p>")
+        }
+        val document = ReaderRichMarkup.prepare(html)
+        assertEquals(601, document.scripts.size)
+        assertEquals(601, occurrences(document.body, "data-yz-action"))
+        assertTrue(document.scripts.values.any { "chapter" in it })
+    }
+
+    @Test fun splitOptionsHandlesNestedHeadersObject() {
+        val (url, options) = ReaderRichMarkup.splitOptions(
+            "https://example.invalid/a.jpg,{\"headers\":{\"User-Agent\":\"UA\"}," +
+                "\"click\":\"openComments()\",\"style\":\"FULL\"}")
+        assertEquals("https://example.invalid/a.jpg", url)
+        assertEquals("openComments()", options?.optString("click"))
+        assertEquals("FULL", options?.optString("style"))
+        val (plain, none) = ReaderRichMarkup.splitOptions("https://example.invalid/a.jpg")
+        assertEquals("https://example.invalid/a.jpg", plain)
+        assertEquals(null, none)
+    }
+
     @Test fun normalParagraphsAndSingleSpacerSurvive() {
         val html = "<p>甲</p><p><br></p><p>乙</p>"
         val body = ReaderRichMarkup.prepare(html).body

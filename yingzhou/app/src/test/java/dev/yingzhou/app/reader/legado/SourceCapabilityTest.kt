@@ -165,11 +165,11 @@ class SourceCapabilityTest {
 
     @Test fun detailSignalsWithoutDefinitionKeepLegacyBehavior() {
         val fanqie = SourceCapability.parse(null, SourceDetailSignals(
-            actions = """[{"id":"段评"},{"id":"章评"}]""", detailHtml = "书评"))
+            actions = """[{"id":"段评"},{"id":"章评"}]""", detailHtml = "书评如潮的好书"))
         assertFalse(fanqie.parseOk)
         assertEquals(SourceMediaType.UNKNOWN, fanqie.mediaType)
         assertTrue(fanqie.paragraphReview)
-        assertTrue(fanqie.bookReview)
+        assertFalse(fanqie.bookReview) // 散文提书评不是入口
         assertTrue(fanqie.chapterReview)
 
         val none = SourceCapability.parse(null, SourceDetailSignals(actions = "[]"))
@@ -201,7 +201,7 @@ class SourceCapabilityTest {
     }
 
     @Test fun malformedDefinitionDoesNotThrow() {
-        val caps = SourceCapability.parse("{not json", SourceDetailSignals(detailHtml = "短评"))
+        val caps = SourceCapability.parse("{not json", SourceDetailSignals(detailHtml = "<button>短评@onclick:openReview()</button>"))
         assertFalse(caps.parseOk)
         assertFalse(caps.explore)
         assertFalse(caps.search)
@@ -211,5 +211,43 @@ class SourceCapabilityTest {
 
         val badType = SourceCapability.parse("""{"bookSourceType":9}""")
         assertEquals(SourceMediaType.UNKNOWN, badType.mediaType)
+    }
+
+    @Test fun proseAndScriptMentionsAreNotReviewSignals() {
+        val prose = SourceCapability.parse(null, SourceDetailSignals(
+            actions = """[{"title":"刷新","script":"loadBookReview();getComments()"}]""",
+            detailHtml = "本书书评如潮，短评无数，章评热闹"))
+        assertFalse(prose.anyReview)
+        val button = SourceCapability.parse(null, SourceDetailSignals(
+            detailHtml = "<p>简介</p><button>书籍讨论 评论与回复@onclick:open()</button>"))
+        assertTrue(button.bookReview)
+        assertFalse(button.paragraphReview)
+    }
+
+    @Test fun detailFieldsUnionListRuleAndUpdateTime() {
+        val caps = SourceCapability.parse("""
+            {"searchUrl":"https://x/s",
+             "ruleSearch":{"bookList":".i","name":".t@text","author":".a@text",
+                           "coverUrl":"img@src","updateTime":".u@text"},
+             "ruleBookInfo":{"tocUrl":"a.toc@href","updateTime":".upd@text"},
+             "ruleToc":{"chapterList":".ch a","chapterUrl":"href"}}
+        """.trimIndent())
+        assertTrue(caps.bookInfo)
+        assertFalse(caps.detailFromList)
+        assertEquals(setOf(SourceDetailField.NAME, SourceDetailField.AUTHOR,
+            SourceDetailField.COVER, SourceDetailField.UPDATE_TIME,
+            SourceDetailField.TOC_URL), caps.detailFields)
+    }
+
+    @Test fun customButtonsParsedForDetailEntries() {
+        val buttons = SourceCapability.customButtons("""
+            {"customButton":[{"name":"书评","click":"openReview()"},
+                             {"title":"签到","click":"sign()"},
+                             {"name":"无脚本"},
+                             {"name":"书评","click":"openReview()"}]}
+        """.trimIndent())
+        assertEquals(listOf("书评" to "openReview()", "签到" to "sign()"), buttons)
+        assertTrue(SourceCapability.customButtons(null).isEmpty())
+        assertTrue(SourceCapability.customButtons("{oops").isEmpty())
     }
 }

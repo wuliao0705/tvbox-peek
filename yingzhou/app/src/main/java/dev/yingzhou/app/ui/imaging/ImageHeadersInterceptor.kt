@@ -25,7 +25,10 @@ internal object ImageHeaders {
         if (userAgent.isNullOrBlank() || userAgent.startsWith("okhttp", ignoreCase = true)) {
             out["User-Agent"] = BROWSER_UA
         }
-        if (referer.isNullOrBlank()) {
+        // A relative/junk explicit Referer cannot pass anti-hotlink checks;
+        // replace it with the derived one instead of sending it verbatim.
+        if (referer.isNullOrBlank() ||
+            CoverUrl.cleanReferer(referer, url.toString()) == null) {
             out["Referer"] = defaultReferer(url)
         }
         return out

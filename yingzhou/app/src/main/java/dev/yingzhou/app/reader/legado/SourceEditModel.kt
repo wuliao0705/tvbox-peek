@@ -189,6 +189,18 @@ internal object SourceEditModel {
         return Validation(errors, warnings)
     }
 
+    /**
+     * Safe export file name (without extension) for the document picker: path
+     * separators and characters common providers reject become '_', leading
+     * dots/spaces are dropped, and the result is never blank or over-long.
+     */
+    fun exportFileName(name: String): String {
+        val cleaned = name.map { ch ->
+            if (ch in "/\\:*?\"<>|" || ch.isISOControl()) '_' else ch
+        }.joinToString("").trim().trimStart('.').trim()
+        return cleaned.take(60).trimEnd('.', ' ').ifBlank { "书源" }
+    }
+
     fun pretty(json: String): String =
         GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
             .toJson(JsonParser.parseString(json))

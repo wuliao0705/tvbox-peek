@@ -70,7 +70,9 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     val chapterLoader = remember(context) { ChapterLoader(repo, chapterCache) }
     var downloading by remember(item.identity) { mutableStateOf(false) }
     var cacheMessage by remember(item.identity) { mutableStateOf("") }
-    var textPaged by remember { mutableStateOf(settings.mode.paged) }
+    // Keyed by book like settings: per-book layout must not inherit the previous
+    // book's horizontal/vertical mode (settings reload, textPaged would not).
+    var textPaged by remember(item.sourceId, item.vodId) { mutableStateOf(settings.mode.paged) }
     var zones by remember { mutableStateOf(ui.zones) }
     var speed by remember { mutableIntStateOf(ui.speed) }
     LaunchedEffect(item.sourceId, settings.theme) {
@@ -83,7 +85,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     }
     val setMode: (Boolean) -> Unit = { textPaged = it; ui.textPaged = it }
     // Last horizontal-paged variant, restored when leaving 上下滚动 via the direction switch.
-    var lastPagedMode by remember {
+    var lastPagedMode by remember(item.sourceId, item.vodId) {
         mutableStateOf(settings.mode.takeIf { it.paged } ?: ReaderPageMode.SLIDE)
     }
     val updateSettings: (ReaderProgressStore.Settings) -> Unit = { value ->
@@ -104,10 +106,15 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     var entry by remember(item.identity) { mutableStateOf(pendingEntry?.takeIf { it.matches(item) }) }
     var retry by remember(item.identity) { mutableIntStateOf(0) }
     var effectiveItem by remember(item.identity) { mutableStateOf(item) }
-    var document by remember(item.identity, retry) { mutableStateOf<ResolvedDocument?>(null) }
-    var error by remember(item.identity, retry) { mutableStateOf<String?>(null) }
+    // Not keyed by retry: a failed refresh keeps the readable chapter on
+    // screen instead of replacing it with a blank/error page.
+    var document by remember(item.identity) { mutableStateOf<ResolvedDocument?>(null) }
+    var error by remember(item.identity) { mutableStateOf<String?>(null) }
     var panel by remember(item.identity) { mutableStateOf<ReaderPanel?>(null) }
     var auto by remember(item.identity, retry) { mutableStateOf(false) }
+    // Auto-scroll only exists in vertical mode; switching to horizontal paging
+    // must not leave it armed (first tap would stop it instead of turning page).
+    LaunchedEffect(textPaged) { if (textPaged) auto = false }
     var page by remember(item.identity, retry) { mutableIntStateOf(1) }
     var pages by remember(item.identity, retry) { mutableIntStateOf(1) }
     var progress by remember(item.identity, retry) { mutableFloatStateOf(0f) }
@@ -166,9 +173,29 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
             chapterCache.write(target, repo.load(resolved)); true
         } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
-    LaunchedEffect(document, item.identity) {
+    val actionPage by dev.yingzhou.app.reader.legado.account.ReadingActions.page.collectAsState()
+    LaunchedEffect(document, item.identity, actionPage == null) {
         // Legado 式相邻预加载窗口：下1>上1>下2>下3，并发封顶，失败静默。
-        if (document != null) chapterLoader.preload(item) { chapterItem(it) }
+        // Delay briefly and never start while a source panel is open, so an
+        // immediate tap on a 段评气泡/本章说卡 wins the source gate.
+        if (document != null && actionPage == null) {
+            delay(900)
+            chapterLoader.preload(item) { chapterItem(it) }
+        }
+    }
+    // Source asked for a content refresh (appearance cards, login saved):
+    // reload once the panel closes instead of leaving stale bubbles/cards.
+    val contentRefresh by dev.yingzhou.app.reader.legado.account.ReadingActions.contentRefresh.collectAsState()
+    var handledContentRefresh by remember(item.identity) {
+        mutableLongStateOf(dev.yingzhou.app.reader.legado.account.ReadingActions.contentRefresh.value)
+    }
+    LaunchedEffect(contentRefresh, actionPage, document) {
+        if (ReaderUpgradeRules.shouldRefreshChapter(handledContentRefresh, contentRefresh,
+                dev.yingzhou.app.reader.legado.account.ReadingActions.contentRefreshSource,
+                item.sourceId, actionPage != null, document != null)) {
+            handledContentRefresh = contentRefresh
+            reload()
+        }
     }
     val download: () -> Unit = {
         if (!downloading) {
@@ -222,15 +249,23 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
             // directory selection must preserve saved plain/rich/image positions.
             effectiveItem = resolved
             document = loaded
+            error = null
         } catch (e: CancellationException) { throw e }
-        catch (e: ReaderException) { error = e.message ?: "内容加载失败，请重试" }
+        catch (e: ReaderException) {
+            if (document == null) error = e.message ?: "内容加载失败，请重试"
+            else cacheMessage = "刷新失败，已保留当前章节，可稍后重试"
+        }
         catch (e: Exception) {
-            // Surface the source/runtime diagnosis (付费/登录/未取得正文/HTTP…)
-            // instead of a generic blank failure; strip URLs/tokens.
-            val msg = e.message.orEmpty().trim()
-            error = if (msg.length in 1..220 &&
-                !msg.contains(Regex("(?i)(https?://|cookie|authorization|source-library)")))
-                msg else "阅读内容暂时不可用，请重试"
+            if (document != null) {
+                cacheMessage = "刷新失败，已保留当前章节，可稍后重试"
+            } else {
+                // Surface the source/runtime diagnosis (付费/登录/未取得正文/HTTP…)
+                // instead of a generic blank failure; strip URLs/tokens.
+                val msg = e.message.orEmpty().trim()
+                error = if (msg.length in 1..220 &&
+                    !msg.contains(Regex("(?i)(https?://|cookie|authorization|source-library)")))
+                    msg else "阅读内容暂时不可用，请重试"
+            }
         }
     }
     val palette = readerPalette(if (images) -1 else settings.theme)
@@ -286,7 +321,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                         effectiveItem.data.html.contains("<img", ignoreCase = true) || effectiveItem.data.html.contains("@onclick:"))
                                 // Rich markup that fails to prepare or yields no visible
                                 // text must fall back to plain text, never white-screen.
-                                val rich = richCandidate && remember(effectiveItem.identity, effectiveItem.data.html) {
+                                val rich = richCandidate && remember(effectiveItem.identity, effectiveItem.data.html, effectiveItem.data.actions) {
                                     runCatching {
                                         dev.yingzhou.app.reader.ReaderRichMarkup.prepare(
                                             effectiveItem.data.html, effectiveItem.data.actions,

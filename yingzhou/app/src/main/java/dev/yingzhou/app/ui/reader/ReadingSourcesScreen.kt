@@ -83,6 +83,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     var loginFor by remember { mutableStateOf<SearchSource?>(null) }
     var deleting by remember { mutableStateOf<List<SearchSource>>(emptyList()) }
     var exportIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var exportNote by rememberSaveable { mutableStateOf("") }
 
     fun task(block: suspend () -> Unit) {
         if (busy) return
@@ -114,6 +115,11 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         ordered.filter { row -> sourceMatches(row.name, groupOf(row), row.snapshot.kind,
             row.id !in settings.disabled, hasLogin(row), query, groupFilter, statusFilter) }
     }
+    // Prune selections whose source was deleted/refreshed away.
+    LaunchedEffect(all) {
+        val alive = all.mapTo(hashSetOf()) { it.id }
+        if (selected.any { it !in alive }) selected = selected intersect alive
+    }
     val groups = remember(all, records) { sourceGroupCounts(all.map { groupOf(it) }) }
     val enabledCount = all.count { it.id !in settings.disabled }
     val emptyState = sourceCatalogEmptyState(all.size, enabledCount)
@@ -137,20 +143,26 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     it.write(bytes.toByteArray())
                 } ?: error("无法写入导出文件")
             }
-            message = "已导出 ${ids.size} 个书源"
+            message = "已导出 ${ids.size} 个书源" + exportNote
+            exportNote = ""
         }
     }
     fun export(rows: List<SearchSource>) {
+        // Only Legado JSON and local Python files can be written out; subscription
+        // rows have no local payload and must be skipped, not fail as "脚本已移除".
         val legado = rows.filter { it.snapshot.kind == "LEGADO" }
-        val usable = if (legado.isNotEmpty()) legado else rows.take(1)
-        if (usable.isEmpty()) { message = "没有可导出的书源"; return }
-        if (legado.isNotEmpty() && legado.size < rows.size)
-            message = "Python 源不进 JSON 导出，本次导出 ${legado.size} 个 JSON 书源"
-        exportIds = usable.map { if (it.snapshot.kind == "LEGADO") it.id else localOf(it)?.id ?: it.id }
-        val name = if (usable.size == 1) usable.single().name
-            .replace('/', '_').replace('\\', '_').take(60) else "映舟书源-${usable.size}个"
+        val localPy = rows.filter { it.snapshot.kind != "LEGADO" && localOf(it) != null }
+        val usable = if (legado.isNotEmpty()) legado else localPy.take(1)
+        if (usable.isEmpty()) { message = "没有可导出的书源（订阅源请在接口管理中导出）"; return }
+        val skipped = rows.size - usable.size
+        exportNote = if (skipped > 0) "，跳过 $skipped 个（Python/订阅源不进 JSON 导出）" else ""
+        exportIds = usable.map { if (it.snapshot.kind == "LEGADO") it.id else localOf(it)!!.id }
+        val name = if (usable.size == 1) SourceEditModel.exportFileName(usable.single().name)
+            else "映舟书源-${usable.size}个"
         try { exporter.launch(name + if (usable.singleOrNull()?.snapshot?.kind == "PYTHON") ".py" else ".json") }
-        catch (_: android.content.ActivityNotFoundException) { message = "没有可用的文件选择器" }
+        catch (_: android.content.ActivityNotFoundException) {
+            exportNote = ""; message = "没有可用的文件选择器"
+        }
     }
     fun share(row: SearchSource) = task {
         val text = SourceEditModel.pretty(LegadoStore.read(row.id))
@@ -359,10 +371,12 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically) {
                 val rows = all.filter { it.id in selected }
+                // Pass only ids that still exist; stale selections must not
+                // accumulate ghost entries in the persisted disabled set.
                 TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
-                    task { preferences.setEnabled(selected, true) } }) { Text("启用") }
+                    task { preferences.setEnabled(rows.map { it.id }, true) } }) { Text("启用") }
                 TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
-                    task { preferences.setEnabled(selected, false) } }) { Text("停用") }
+                    task { preferences.setEnabled(rows.map { it.id }, false) } }) { Text("停用") }
                 TextButton(enabled = !busy && rows.isNotEmpty(),
                     onClick = { export(rows) }) { Text("导出") }
                 TextButton(enabled = !busy && rows.isNotEmpty(),

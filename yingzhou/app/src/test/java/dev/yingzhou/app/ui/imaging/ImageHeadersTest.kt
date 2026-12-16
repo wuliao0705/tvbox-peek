@@ -57,4 +57,32 @@ class ImageHeadersTest {
         assertEquals("data:image/png;base64,AA==",
             CoverUrl.parse("data:image/png;base64,AA==").url)
     }
+
+    @Test fun refererCleaningAndCanonicalHeaders() {
+        assertEquals("https://cdn.example.com/book/",
+            CoverUrl.cleanReferer("/book/", "https://cdn.example.com/a.jpg"))
+        assertEquals("https://source.example.org/",
+            CoverUrl.cleanReferer("//source.example.org/", "https://cdn.example.com/a.jpg"))
+        assertEquals("https://example.org/x",
+            CoverUrl.cleanReferer("example.org/x", "https://cdn.example.com/a.jpg"))
+        assertEquals(null, CoverUrl.cleanReferer("javascript:alert(1)", "https://cdn.example.com/a.jpg"))
+        assertEquals(null, CoverUrl.cleanReferer("not a url", "https://cdn.example.com/a.jpg"))
+        // Lowercase referer canonicalises instead of duplicating; relative
+        // referer completes against the cover origin.
+        val parsed = CoverUrl.parse("https://cdn.example.com/a.jpg",
+            "{\"referer\":\"/book/\",\"user-agent\":\"UA\"}")
+        assertEquals("https://cdn.example.com/book/", parsed.headers["Referer"])
+        assertEquals("UA", parsed.headers["User-Agent"])
+        assertEquals(2, parsed.headers.size)
+        // Backslash protocol-relative covers and junk values.
+        assertEquals("https://cdn.example.com/a.jpg",
+            CoverUrl.parse("\\\\cdn.example.com\\a.jpg").url)
+        assertEquals("", CoverUrl.parse("null").url)
+    }
+
+    @Test fun junkExplicitRefererIsReplacedByDerived() {
+        val headers = ImageHeaders.additions(
+            "https://cdn.example.com/pic/1.jpg".toHttpUrl(), "Mozilla/5.0", "not a url")
+        assertEquals("https://cdn.example.com/", headers["Referer"])
+    }
 }

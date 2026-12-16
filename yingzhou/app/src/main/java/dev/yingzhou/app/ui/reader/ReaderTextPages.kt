@@ -73,7 +73,7 @@ private fun indented(text: String, indentSp: Float): AnnotatedString {
 private suspend fun measurePages(text: String, width: Int, height: Int, style: TextStyle,
     measurer: TextMeasurer, linePx: Float, headingPx: Int, indentSp: Float = 0f,
     spacerPx: Int = 0): List<MeasuredPage> {
-    fun measureWindow(start: Int, available: Int): TextPage {
+    fun measureWindow(start: Int, available: Int): Pair<TextPage, Float> {
         val maxLines = (floor(available / linePx).toInt() + 4).coerceAtLeast(2)
         var windowEnd = (start + 4096).coerceAtMost(text.length)
         var layout: TextLayoutResult
@@ -84,9 +84,10 @@ private suspend fun measurePages(text: String, width: Int, height: Int, style: T
             if (windowEnd == text.length || layout.didOverflowHeight || layout.getLineBottom(layout.lineCount - 1) > available) break
             windowEnd = (start + (windowEnd - start) * 2).coerceAtMost(text.length)
         }
-        return TextPagination.measuredPage(text, start,
-            IntArray(layout.lineCount) { layout.getLineEnd(it, visibleEnd = false) },
-            FloatArray(layout.lineCount) { layout.getLineBottom(it) }, available)
+        val lineEnds = IntArray(layout.lineCount) { layout.getLineEnd(it, visibleEnd = false) }
+        val lineBottoms = FloatArray(layout.lineCount) { layout.getLineBottom(it) }
+        val line = TextPagination.measuredLine(lineBottoms, available)
+        return TextPagination.page(text, start, start + lineEnds[line]) to lineBottoms[line]
     }
     val result = ArrayList<MeasuredPage>()
     var start = 0
@@ -95,17 +96,21 @@ private suspend fun measurePages(text: String, width: Int, height: Int, style: T
         // Header is outside the chapter string. Only the first page has less room.
         val heading = if (start == 0) headingPx else 0
         var correction = 0
-        var range: TextPage
-        var iterations = 0
+        val candidates = ArrayList<TextPagination.MeasuredCandidate>()
         while (true) {
             val available = TextPagination.pageTextBudgetPx(height, 0, false, heading, correction)
-            range = measureWindow(start, available)
-            if (spacerPx <= 0 || range.end >= text.length || ++iterations >= 4) break
-            val next = TextPagination.renderedCorrectionPx(
-                TextPagination.displayText(text, range), linePx, spacerPx)
-            if (next == correction) break
-            correction = next
+            val (candidate, bottom) = measureWindow(start, available)
+            val renderedCorrection = if (spacerPx > 0) TextPagination.renderedCorrectionPx(
+                TextPagination.displayText(text, candidate), linePx, spacerPx) else 0
+            candidates += TextPagination.MeasuredCandidate(candidate,
+                kotlin.math.round(bottom).toInt() + renderedCorrection + heading)
+            // Correction is discrete and may oscillate; chooseCandidate below keeps
+            // the fullest fitting iterate instead of blindly taking the last one.
+            if (spacerPx <= 0 || candidate.end >= text.length ||
+                candidates.size >= 4 || renderedCorrection == correction) break
+            correction = renderedCorrection
         }
+        val range = TextPagination.chooseCandidate(candidates, height)
         val exact = measurer.measure(indented(TextPagination.displayText(text, range), indentSp), style = style,
             constraints = Constraints(maxWidth = width), overflow = TextOverflow.Clip)
         result += MeasuredPage(range, exact)

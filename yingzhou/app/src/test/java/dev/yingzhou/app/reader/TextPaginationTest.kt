@@ -53,6 +53,22 @@ class TextPaginationTest {
         assertEquals(2000 - 102 + 32, TextPagination.pageTextBudgetPx(2000, 102, true, 0, -32))
     }
 
+    @Test fun chooseCandidatePicksFullestFittingIterateWhenCorrectionOscillates() {
+        fun cand(end: Int, rendered: Int) =
+            TextPagination.MeasuredCandidate(TextPage(0, end), rendered)
+        // Spacer-heavy: first iterate overflows, corrected one fits.
+        assertEquals(TextPage(0, 80), TextPagination.chooseCandidate(
+            listOf(cand(100, 2100), cand(80, 1950)), 2000))
+        // Blank-heavy: first iterate underfills (blank lower half), enlarged fits fuller.
+        assertEquals(TextPage(0, 140), TextPagination.chooseCandidate(
+            listOf(cand(100, 1200), cand(140, 1980), cand(150, 2050)), 2000))
+        // Nothing fits (single huge line): least overflow wins, progress is kept.
+        assertEquals(TextPage(0, 10), TextPagination.chooseCandidate(
+            listOf(cand(30, 2600), cand(10, 2200)), 2000))
+        assertEquals(1, TextPagination.measuredLine(floatArrayOf(40f, 80f, 120f), 100))
+        assertEquals(0, TextPagination.measuredLine(floatArrayOf(400f, 800f), 100))
+    }
+
     @Test fun splittingNeverDropsSurrogatePairAndLegacyResumeUsesSourceOffsets() {
         val source = "甲\uD83D\uDE03乙"
         val page = TextPagination.page(source, 1, 2)

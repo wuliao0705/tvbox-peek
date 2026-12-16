@@ -15,6 +15,12 @@ class LegadoLoadRulesTest {
         assertTrue(LegadoLoadRules.preloadWindow(0, 0).isEmpty())
     }
 
+    @Test fun legadoPreloadIsSerialSoPanelsWinTheSourceGate() {
+        assertEquals(1, LegadoLoadRules.concurrency("LEGADO", download = false))
+        assertEquals(3, LegadoLoadRules.concurrency("LEGADO", download = true))
+        assertEquals(3, LegadoLoadRules.concurrency("PYTHON", download = false))
+    }
+
     @Test fun failureClassificationAndRetry() {
         assertEquals(LoadFailureKind.AUTH, LegadoLoadRules.classify("登录已过期"))
         assertEquals(LoadFailureKind.RATE_LIMIT, LegadoLoadRules.classify("请求频繁"))

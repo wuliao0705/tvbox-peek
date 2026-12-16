@@ -87,12 +87,13 @@ object LegadoLoadRules {
         else (current until minOf(count, current + size.coerceAtLeast(1))).toList()
 
     /**
-     * 并发上限：LEGADO 同源 JS 规则有串行门锁，并发只重叠网络/解析部分，
-     * 预加载并发 2 避免堵住前台切章；PYTHON 源无此门锁可 3；下载同理封顶 3 防限流。
+     * 并发上限：LEGADO 同源 JS 规则有串行门锁，预加载并发大于 1 只会在门锁
+     * 前排队，堵住前台段评/章评面板的桥调用，故预加载串行 1；
+     * PYTHON 源无此门锁可 3；下载是用户主动操作，封顶 3 防限流。
      */
     fun concurrency(sourceKind: String, download: Boolean): Int = when {
         download -> 3
-        sourceKind == "LEGADO" -> 2
+        sourceKind == "LEGADO" -> 1
         else -> 3
     }
 

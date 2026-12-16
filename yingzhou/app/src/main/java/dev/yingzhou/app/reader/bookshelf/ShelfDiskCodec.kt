@@ -68,12 +68,13 @@ internal object ShelfDiskCodec {
         .put("vodArea", vod.vodArea).put("typeName", vod.typeName).put("vodContent", vod.vodContent)
         .put("vodPlayFrom", vod.vodPlayFrom).put("vodPlayUrl", vod.vodPlayUrl).put("contentType", vod.contentType)
         .put("author", vod.author).put("latest", vod.latest).put("wordCount", vod.wordCount)
+        .put("updateTime", vod.updateTime)
         .put("vodPicHeaders", vod.vodPicHeaders)
     private fun vod(o: JSONObject): Vod = Vod(o.text("vodId"), o.text("vodName"), o.text("vodPic"),
         o.text("vodRemarks"), o.text("vodYear"), o.text("vodArea"), o.text("typeName"), o.text("vodContent"),
         o.text("vodPlayFrom"), o.text("vodPlayUrl"), o.text("contentType"),
         o.optString("author"), o.optString("latest"), o.optString("wordCount"),
-        vodPicHeaders = o.optString("vodPicHeaders"))
+        vodPicHeaders = o.optString("vodPicHeaders"), updateTime = o.optString("updateTime"))
 
     private inline fun <T> safe(block: () -> T): T = try { block() }
         catch (_: Exception) { throw ReadingShelfException("书架数据格式无效，原记录已保留") }

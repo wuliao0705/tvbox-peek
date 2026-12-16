@@ -48,9 +48,10 @@ import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 
 /**
- * 独立详情页（豆瓣样式）：大图头图 + 海报标题评分 → 播放/线路/选集 →
- * 简介/演员/剧照/预告/短评/相关推荐。点站点条目实际走 Player 同页详情，
- * 本页与播放页共用 TitleDetailSection 分区，资料口径一致。
+ * 独立详情页（豆瓣样式）：点影片先到这里——大图头图 + 海报标题评分 →
+ * 立即/继续播放 + 线路/选集（紧随介绍，不埋在演员短评之后）→
+ * 简介/演员/剧照/预告/短评/相关推荐。点选集才进播放器。
+ * 与播放页共用 TitleDetailSection 分区，资料口径一致。
  */
 @Composable
 fun DetailScreen(
@@ -58,19 +59,21 @@ fun DetailScreen(
     onBack: () -> Unit,
     onPlay: (vodId: String, groupIndex: Int, episodeIndex: Int) -> Unit,
     vm: DetailViewModel = viewModel(),
+    searchTarget: dev.yingzhou.app.ui.player.SourceSearchResult? = null,
 ) {
     val state by vm.state.collectAsState()
     val groups by vm.groups.collectAsState()
     val selected by vm.selectedGroup.collectAsState()
+    val selectedEpisode by vm.selectedEpisode.collectAsState()
     val isFavorite by vm.isFavorite.collectAsState()
     val enriched by vm.detail.collectAsState()
 
-    LaunchedEffect(vodId) { vm.load(vodId) }
+    LaunchedEffect(vodId, searchTarget?.key) { vm.load(vodId, searchTarget = searchTarget) }
 
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             is LoadState.Idle, is LoadState.Loading -> LoadingBlock("正在加载详情…")
-            is LoadState.Failure -> ErrorBlock(s.message, s.detail, onRetry = { vm.load(vodId, true) })
+            is LoadState.Failure -> ErrorBlock(s.message, s.detail, onRetry = { vm.load(vodId, true, searchTarget) })
             is LoadState.Success<dev.yingzhou.app.data.Vod> -> {
                 val vod = s.data
                 val detail = enriched ?: TitleDetailRules.merge(vod, null, null)
@@ -92,10 +95,12 @@ fun DetailScreen(
                         }
                     }
                     item(key = "play") {
-                        val firstEp = groups.firstOrNull()?.episodes?.firstOrNull()
+                        val episodes = groups.getOrNull(selected)?.episodes.orEmpty()
+                        val resumeIndex = selectedEpisode.coerceIn(0, (episodes.size - 1).coerceAtLeast(0))
+                        val resumeEp = episodes.getOrNull(resumeIndex)
                         Button(
-                            onClick = { onPlay(vodId, selected, 0) },
-                            enabled = firstEp != null,
+                            onClick = { onPlay(vodId, selected, resumeIndex) },
+                            enabled = resumeEp != null,
                             modifier = Modifier.fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .heightIn(min = 52.dp),
@@ -103,7 +108,12 @@ fun DetailScreen(
                         ) {
                             Icon(appGlyph("play"), contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (firstEp != null) "立即播放" else "无播放地址")
+                            Text(when {
+                                resumeEp == null -> "无播放地址"
+                                resumeIndex > 0 -> "继续播放 · ${resumeEp.name}"
+                                episodes.size > 1 -> "立即播放 · ${resumeEp.name}"
+                                else -> "立即播放"
+                            })
                         }
                     }
                     if (groups.isNotEmpty()) {
@@ -130,10 +140,12 @@ fun DetailScreen(
                             }
                         }
                         item(key = "episodes") {
-                            DetailSectionTitle("选集", "list")
+                            val episodes = groups.getOrNull(selected)?.episodes ?: emptyList()
+                            DetailSectionTitle("选集 · 共 ${episodes.size} 集", "list")
                             Box(Modifier.padding(horizontal = 16.dp)) {
                                 EpisodeGrid(
-                                    episodes = groups.getOrNull(selected)?.episodes ?: emptyList(),
+                                    episodes = episodes,
+                                    selectedIndex = selectedEpisode,
                                     onPick = { epIndex -> onPlay(vodId, selected, epIndex) },
                                 )
                             }
@@ -177,6 +189,7 @@ private fun HeaderButton(glyph: String, description: String, onClick: () -> Unit
 @Composable
 private fun EpisodeGrid(
     episodes: List<dev.yingzhou.app.data.Episode>,
+    selectedIndex: Int,
     onPick: (Int) -> Unit,
 ) {
     if (episodes.isEmpty()) {
@@ -192,7 +205,10 @@ private fun EpisodeGrid(
             Modifier
                 .padding(2.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceVariant))
+                .background(
+                    if (index == selectedIndex) MaterialTheme.colorScheme.primaryContainer
+                    else pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceVariant)
+                )
                 .heightIn(min = 48.dp)
                 .semantics { contentDescription = ep.name }
                 .clickable(enabled = ep.url.isNotBlank()) { onPick(index) }
@@ -202,8 +218,11 @@ private fun EpisodeGrid(
             Text(
                 ep.name,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (ep.url.isBlank()) MaterialTheme.colorScheme.outline
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = when {
+                    ep.url.isBlank() -> MaterialTheme.colorScheme.outline
+                    index == selectedIndex -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
     }

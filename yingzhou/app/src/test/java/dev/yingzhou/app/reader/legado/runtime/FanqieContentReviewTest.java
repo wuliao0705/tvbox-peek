@@ -128,6 +128,19 @@ public class FanqieContentReviewTest {
         }
     }
 
+    @Test public void refreshCallsCarryTheirType() throws Exception {
+        // The reader reloads the open chapter only for refreshContent-style
+        // requests; refreshExplore must stay distinguishable from them.
+        LegadoRuntime r = runtime(pages(), new RuntimeState.Memory(), null);
+        JSONObject content = r.action("java.refreshContent()", Collections.emptyMap());
+        assertTrue(content.optBoolean("refresh"));
+        assertEquals("refreshContent",
+            content.getJSONArray("events").getJSONObject(0).optString("type"));
+        JSONObject explore = r.action("java.refreshExplore()", Collections.emptyMap());
+        assertEquals("refreshExplore",
+            explore.getJSONArray("events").getJSONObject(0).optString("type"));
+    }
+
     @Test public void explicitScriptCookieNotClobberedByJar() throws Exception {
         RuntimeState.Memory state = new RuntimeState.Memory();
         state.setCookie("fq-sample", BASE + "/api", "stored=jar-value");

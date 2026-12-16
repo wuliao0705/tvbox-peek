@@ -120,11 +120,11 @@ internal fun ReaderInteractionSheet(
     }
 }
 
-/** 书详情书评区：评分真实字段 + 短评/长评入口；无数据明确提示。 */
+/** 书详情书评区：评分真实字段 + 按源能力说明入口；调用方已按 bookReview 门控整块显隐。 */
 @Composable
-internal fun ReadingReviewSection(score: String, doubanScore: String, actions: String, detailHtml: String) {
-    val support = remember(actions, detailHtml) { ReaderUpgradeRules.reviewSupport(actions, detailHtml) }
-    var tab by remember { mutableIntStateOf(0) }
+internal fun ReadingReviewSection(score: String, doubanScore: String,
+    capabilities: dev.yingzhou.app.reader.legado.SourceCapabilities,
+    hasDiscussionEntry: Boolean) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("书评", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -133,10 +133,15 @@ internal fun ReadingReviewSection(score: String, doubanScore: String, actions: S
             if (doubanScore.isNotBlank()) Text("  豆瓣 $doubanScore", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
         }
-        // 调用方已按 support.book 门控整块显隐；真正的书籍讨论入口在简介区
-        // （源富文本 button 解析出的可点行），这里只给评分与说明，不编造短评。
-        Text(
-            "点上方简介里的「书籍讨论 · 评论与回复」即可看书籍评论；阅读时章末「本章说」可看章评，段落旁气泡可看段评。游客可读，发表需登录书源账号。",
+        // 只承诺源真实提供的入口：有讨论行才指向上方简介，章评/段评只在
+        // 能力成立时提；都没有时说明入口在书源按钮/面板，不编造短评。
+        val hints = buildList {
+            if (hasDiscussionEntry) add("点上方简介里的书籍讨论入口即可看书籍评论")
+            if (capabilities.chapterReview) add("阅读时章末可看本章说")
+            if (capabilities.paragraphReview) add("正文段落旁可看段评")
+            if (isEmpty()) add("书籍评论入口在下方书源按钮或书源面板内")
+        }
+        Text(hints.joinToString("；") + "。游客可读，发表需登录书源账号。",
             Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.VodClass
+import dev.yingzhou.app.reader.legado.SourceCapability
 import dev.yingzhou.app.reader.ReadingMode
 import dev.yingzhou.app.reader.legado.DiscoverItem
 import dev.yingzhou.app.reader.parseSearchHistory
@@ -88,5 +90,38 @@ class ReadingUiUpgradeTest {
             listOf(VodClass("1", "玄幻", section = "分类"), VodClass("2", "都市", section = "分类")))
         assertEquals(1, filters.facets.size)
         assertEquals(2, filters.facets[0].entries.size)
+    }
+
+    @Test fun cardTagsAndFactsDropSyntheticRemarkDuplicates() {
+        // Legado runtime synthesises vod_remarks = kind + wordCount.
+        val book = Vod(vodName = "测试书", author = "甲", typeName = "玄幻·热血",
+            wordCount = "10万字", vodRemarks = "玄幻·热血 · 10万字 · 连载中",
+            latest = "第9章", updateTime = "2026-12-16")
+        assertEquals(listOf("玄幻", "热血", "10万字", "连载中"), readingCardTags(book))
+        val facts = readingFacts(book, "示例源", ReadingFormat("文字", "章", "章节目录", "阅读"))
+        assertEquals("文字 · 玄幻·热血 · 10万字 · 连载中", facts)
+        // English kind phrases are not split on spaces.
+        val english = book.copy(typeName = "Science Fiction", vodRemarks = "Science Fiction")
+        assertEquals(listOf("Science Fiction", "10万字"), readingCardTags(english))
+    }
+
+    @Test fun detailFactsGateBySourceCapability() {
+        val book = Vod(vodName = "测试书", author = "甲", typeName = "玄幻",
+            wordCount = "10万字", latest = "第9章", updateTime = "2026-12-16",
+            vodContent = "简介", vodRemarks = "玄幻 · 10万字")
+        // Source declares only name+toc in detail and author in search:
+        // kind/wordCount/latest/updateTime data must not be shown.
+        val caps = SourceCapability.parse("""
+            {"ruleSearch":{"bookList":".i","name":".t@text","author":".a@text"},
+             "ruleBookInfo":{"name":"h1@text","tocUrl":"a@href"}}
+        """.trimIndent())
+        assertEquals(listOf("作者 · 甲"), readingDetailFacts(book, caps))
+        assertFalse(readingIntroVisible(book, caps, false))
+        assertTrue(readingIntroVisible(book, caps, true))
+        // No definition (Python/CMS): non-blank fields show as before.
+        val unknown = SourceCapability.parse(null)
+        assertEquals(listOf("作者 · 甲", "分类 · 玄幻", "字数 · 10万字",
+            "最新 · 第9章", "更新时间 · 2026-12-16"), readingDetailFacts(book, unknown))
+        assertTrue(readingIntroVisible(book, unknown, false))
     }
 }

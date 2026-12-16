@@ -209,7 +209,7 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                 declaredCount = dev.yingzhou.app.ui.selection.SelectionRules.declaredCount(book.vodRemarks))
         } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            ReadingDetailHero(book, sourceName, format)
+            ReadingDetailHero(book, sourceName, format, capabilities)
             if (error.isNotBlank()) ReadingRetryNotice(error, loading) { refresh() }
             SettingsSection("目录与进度") {
                 when {
@@ -237,17 +237,21 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             // Rich intro actions (番茄: "💬 书籍讨论 评论与回复 ›@onclick:…") are the
             // BOOK discussion entry: hide the raw script, render a tappable row
             // right under the intro text (emoji facts stay in the intro).
-            val discussionRows = remember(book.actions, book.detailHtml) {
-                readingBookActions(book.actions, book.detailHtml).filter { it.isBookDiscussion() }
+            // 讨论入口与书评区同一门控：源不支持书评（或条目是视频）时不显示，
+            // 不让聚合源的视频条目套上书籍讨论。
+            val discussionRows = remember(book.actions, book.detailHtml, capabilities.bookReview, format.label) {
+                if (!capabilities.bookReview || format.label == "视频") emptyList()
+                else readingBookActions(book.actions, book.detailHtml).filter { it.isBookDiscussion() }
             }
             val launchDiscussion = rememberBookActionLauncher(result ?: target)
-            if (intro.isNotEmpty() || discussionRows.isNotEmpty()) SettingsSection("内容简介") {
+            val showIntroText = intro.isNotEmpty() && readingIntroVisible(book, capabilities, false)
+            if (showIntroText || discussionRows.isNotEmpty()) SettingsSection("内容简介") {
                 var expanded by remember(intro) { mutableStateOf(false) }
                 var overflow by remember(intro) { mutableStateOf(false) }
-                if (intro.isNotEmpty()) Text(intro, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                if (showIntroText) Text(intro, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
                     onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow }, style = MaterialTheme.typography.bodyLarge)
-                if (intro.isNotEmpty() && (overflow || expanded)) TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp)) {
+                if (showIntroText && (overflow || expanded)) TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp)) {
                     Text(if (expanded) "收起简介" else "展开简介")
                 }
                 discussionRows.forEach { row ->
@@ -265,11 +269,31 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             // 不支持的源整块隐藏，不占位、不说明；视频条目（聚合源）不套书评。
             if (capabilities.bookReview && format.label != "视频") {
                 SettingsSection("书评与讨论") {
-                    ReadingReviewSection(book.vodScore, book.vodDoubanScore, book.actions, book.detailHtml)
+                    ReadingReviewSection(book.vodScore, book.vodDoubanScore, capabilities,
+                        hasDiscussionEntry = discussionRows.isNotEmpty())
+                }
+            }
+            // 源自定义按钮（customButton）：Archive 按能力显示，点按才执行源脚本；
+            // 此前只被能力判定读取、从不渲染，书评按钮指向不存在的入口。
+            val customButtons = remember(sourceDefinition) {
+                dev.yingzhou.app.reader.legado.SourceCapability.customButtons(sourceDefinition)
+            }
+            if (customButtons.isNotEmpty() && target.origin.kind == "LEGADO") {
+                val launchCustom = rememberBookActionLauncher(result ?: target)
+                SettingsSection("书源按钮") {
+                    customButtons.forEach { (name, click) ->
+                        TextButton(onClick = { launchCustom(BookAction(name, click)) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            dev.yingzhou.app.ui.SvgIcon("chevron", null)
+                        }
+                    }
                 }
             }
             ReadingBookActions(result ?: target,
-                excludeScripts = discussionRows.map { it.script }.toSet())
+                excludeScripts = discussionRows.map { it.script }.toSet(),
+                capabilities = capabilities, isVideo = format.label == "视频")
         }
     } }
     if (account) ReadingLoginDialog(target.origin.sourceId, sourceName.ifBlank { "当前书源" }) { account = false }
@@ -295,16 +319,12 @@ private fun ReadingRetryNotice(message: String, loading: Boolean, retry: () -> U
 }
 
 @Composable
-private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingFormat) {
+private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingFormat,
+    capabilities: dev.yingzhou.app.reader.legado.SourceCapabilities) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stacked = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.5f
-        val facts = listOfNotNull(
-            book.author.takeIf { it.isNotBlank() }?.let { "作者 · $it" },
-            book.typeName.takeIf { it.isNotBlank() }?.let { "分类 · $it" },
-            book.wordCount.takeIf { it.isNotBlank() }?.let { "字数 · $it" },
-            book.latest.takeIf { it.isNotBlank() }?.let { "最新 · $it" },
-            book.vodRemarks.takeIf { it.isNotBlank() && it != book.latest }?.let { "来源备注 · $it" },
-        ).distinct()
+        // 只显示源能力字段（无定义时按非空）；合成 remarks 不再重复分类/字数。
+        val facts = readingDetailFacts(book, capabilities)
         val cover: @Composable () -> Unit = {
             ReadingCover(book.vodPic, book.vodName, Modifier.width(86.dp).height(118.dp), book.vodPicHeaders)
         }
@@ -317,10 +337,11 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            // Compat tag capsules: status/remarks only, facts above carry type/word-count/latest.
-            val tags = book.vodRemarks.split('·', '/', '，', ',')
-                .map { it.trim() }.filter { it.isNotBlank() && it != book.latest && it != book.typeName }
-                .distinct().take(6)
+            // 标签胶囊只取 remarks 新增段（分类/字数已在事实行），源未声明
+            // kind 时不拿 remarks 猜分类标签。
+            val tags = if (!capabilities.parseOk ||
+                dev.yingzhou.app.reader.legado.SourceDetailField.KIND in capabilities.detailFields)
+                extraRemarkParts(book).take(6) else emptyList()
             if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 tags.forEach { tag ->

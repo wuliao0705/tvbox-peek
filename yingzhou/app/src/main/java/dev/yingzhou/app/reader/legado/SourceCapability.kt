@@ -9,7 +9,9 @@ import com.google.gson.JsonParser
 // 纯函数：不执行源内 JS、不联网、不读凭据。实际已解析出的数据（章节/正文）
 // 永远优先于这里的声明判定——能力集只管入口与分区显隐，不否决真实数据。
 // 书评/段评/章评只认明确信号：定义里的 customButton 名称、带 review/comment
-// 的规则键，或详情 actions/detailHtml；备注/简介里提到「书评」不算。
+// 的规则键，或详情 actions 的标题/id 与 detailHtml 里 @onclick 按钮的标签；
+// 备注/简介正文、脚本函数名里提到「书评/comment」不算（简介写「书评如潮」
+// 不是书评入口）。
 // 视频源与下载源不套书评，即使信号里出现评论字样也整组关闭。
 
 /** bookSourceType 声明的媒体类型（0文字 1音频 2图片 3下载 4视频）；缺失按旧源惯例为文字。 */
@@ -106,12 +108,15 @@ object SourceCapability {
         )
 
         val info = root.rule("ruleBookInfo")
-        val detailFields = info?.let { fieldsOf(it, INFO_FIELDS) }.orEmpty()
-        val bookInfo = detailFields.isNotEmpty()
-        val listFields = if (bookInfo) emptySet() else
-            listOf("ruleSearch", "ruleExplore").firstNotNullOfOrNull { name ->
-                root.rule(name)?.let { fieldsOf(it, LIST_FIELDS) }?.takeIf { it.isNotEmpty() }
-            }.orEmpty()
+        val infoFields = info?.let { fieldsOf(it, INFO_FIELDS) }.orEmpty()
+        val bookInfo = infoFields.isNotEmpty()
+        // 详情页字段 = ruleBookInfo ∪ 列表规则（搜索+发现）：列表条目充当详情
+        // 时作者/封面/更新时间等来自列表规则，withListing 也会把它们并入详情。
+        // 只认详情规则会把源真实提供的字段误判为不支持而隐藏。
+        val listFields = listOf("ruleSearch", "ruleExplore")
+            .flatMap { name -> root.rule(name)?.let { fieldsOf(it, LIST_FIELDS) }.orEmpty() }
+            .toSet()
+        val detailFields = infoFields + listFields
 
         val tocRule = root.rule("ruleToc")
         val toc = tocRule?.text("chapterList")?.isNotBlank() == true
@@ -134,7 +139,7 @@ object SourceCapability {
             paragraphReview = defined.paragraph,
             chapterReview = defined.chapter,
             download = download,
-            detailFields = if (bookInfo) detailFields else listFields,
+            detailFields = detailFields,
             detailFromList = !bookInfo && listFields.isNotEmpty(),
             exploreBorrowsSearchRule = exploreDeclared &&
                 root.rule("ruleExplore")?.text("bookList").isNullOrBlank(),
@@ -152,8 +157,10 @@ object SourceCapability {
         if (mediaType == SourceMediaType.VIDEO || mediaType == SourceMediaType.DOWNLOAD) {
             return copy(bookReview = false, paragraphReview = false, chapterReview = false)
         }
-        val actions = detail.actions.lowercase()
-        val html = detail.detailHtml.lowercase()
+        // 只看标签：actions 的 title/id/name/label 与 detailHtml 中
+        // 「标签@onclick:脚本」的标签段。脚本正文与简介散文不算信号。
+        val labels = (actionLabels(detail.actions) + onclickLabels(detail.detailHtml))
+            .joinToString("\n").lowercase()
         // Explicit action labels from rich-text sources (e.g. 番茄共读):
         // detail intro button "💬 书籍讨论 评论与回复 ›@onclick:…" is the BOOK
         // discussion entry; chapter-end card is 本章说; paragraph bubbles 段评.
@@ -162,13 +169,58 @@ object SourceCapability {
         // honour that declared mode — still only source-given action signals.
         val modes = decodedActionModes(detail.actions)
         val paragraph = paragraphReview || "paragraph" in modes ||
-            listOf("段评", "段落评论", "paragraph", "comment").any { it in actions }
+            listOf("段评", "段落评论", "paragraph", "comment").any { it in labels }
         val book = bookReview || "book" in modes ||
             listOf("书评", "书籍讨论", "书籍评论", "本书记评论", "评论与回复",
-                "review", "短评", "长评").any { it in actions || it in html }
+                "review", "短评", "长评").any { it in labels }
         val chapter = chapterReview || paragraph || "chapter" in modes ||
-            listOf("章评", "本章说", "章节互动", "章节讨论").any { it in actions || it in html }
+            listOf("章评", "本章说", "章节互动", "章节讨论").any { it in labels }
         return copy(bookReview = book, paragraphReview = paragraph, chapterReview = chapter)
+    }
+
+    /** actions JSON 里每条的标签字段（title/id/name/label）；非 JSON 时不猜。 */
+    private fun actionLabels(actions: String): List<String> {
+        val array = runCatching { JsonParser.parseString(actions) }.getOrNull()
+            ?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+        return array.flatMap { item ->
+            when {
+                item.isJsonObject -> listOf("title", "id", "name", "label")
+                    .map { item.asJsonObject.text(it) }
+                item.isJsonPrimitive && item.asJsonPrimitive.isString ->
+                    listOf(item.asString)
+                else -> emptyList()
+            }
+        }.filter { it.isNotBlank() }
+    }
+
+    /** detailHtml 里「标签@onclick:脚本」的标签段（标签在同一标签文本内）。 */
+    private fun onclickLabels(html: String): List<String> {
+        if ("@onclick:" !in html) return emptyList()
+        return Regex("([^<>]{1,120})@onclick:").findAll(html)
+            .map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.toList()
+    }
+
+    /** 定义里的 customButton（名称+click 脚本）；详情页按源能力渲染入口。 */
+    fun customButtons(definitionJson: String?): List<Pair<String, String>> {
+        val root = definitionJson?.takeIf { it.isNotBlank() }?.let {
+            runCatching { JsonParser.parseString(it) }.getOrNull()
+                ?.takeIf { el -> el.isJsonObject }?.asJsonObject
+        } ?: return emptyList()
+        val element = root.get("customButton")
+        val array = when {
+            element == null || element.isJsonNull -> return emptyList()
+            element.isJsonArray -> element.asJsonArray
+            element.isJsonPrimitive && element.asJsonPrimitive.isString ->
+                runCatching { JsonParser.parseString(element.asString) }.getOrNull()
+                    ?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+            else -> return emptyList()
+        }
+        return array.mapNotNull { item ->
+            val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val name = obj.text("name").ifBlank { obj.text("title") }.trim()
+            val click = obj.text("click").trim()
+            if (name.isBlank() || click.isBlank()) null else name.take(60) to click
+        }.distinctBy { it.first + "\u0000" + it.second }.take(20)
     }
 
     /**
@@ -246,6 +298,7 @@ object SourceCapability {
         "kind" to SourceDetailField.KIND,
         "wordCount" to SourceDetailField.WORD_COUNT,
         "lastChapter" to SourceDetailField.LAST_CHAPTER,
+        "updateTime" to SourceDetailField.UPDATE_TIME,
         "coverUrl" to SourceDetailField.COVER,
         "tocUrl" to SourceDetailField.TOC_URL,
         "downloadUrls" to SourceDetailField.DOWNLOAD_URLS,

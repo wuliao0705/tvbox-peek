@@ -168,4 +168,56 @@ public class CoverLoadingTest {
         r.call("category", "cat:2", 1, Collections.emptyMap(), "", "", "");
         assertEquals(Collections.singletonList(BASE + "/c.html"), visited);
     }
+
+    @Test public void sameOriginCoverKeepsDeclaredSourceHeaders() throws Exception {
+        // Source header declares a specific Referer/UA; a same-origin cover
+        // must still carry them (anti-hotlink checks exactly those).
+        JSONObject source = exploreSource(new JSONObject().put("bookList", ".row")
+            .put("name", "a@text").put("bookUrl", "a@href").put("coverUrl", "img@src"))
+            .put("header", "{\"Referer\":\"/book/\",\"User-Agent\":\"SourceUA/1.0\"}");
+        Map<String, String> pages = Collections.singletonMap(BASE + "/list.html",
+            "<div class=row><img src='/covers/1.jpg'><a href='/book/1'>测试书</a></div>");
+        JSONObject book = firstBook(reader(source, pages));
+        JSONObject headers = new JSONObject(book.getString("vod_pic_headers"));
+        assertEquals(BASE + "/book/", headers.getString("Referer"));
+        assertEquals("SourceUA/1.0", headers.getString("User-Agent"));
+    }
+
+    @Test public void relativeAndBareHostReferersAreCompleted() {
+        assertEquals("https://source.example.org/book/",
+            CoverUrls.cleanReferer("/book/", "https://source.example.org/"));
+        assertEquals("https://cdn.example.net/",
+            CoverUrls.cleanReferer("//cdn.example.net/", "https://source.example.org/"));
+        assertEquals("https://example.org/x",
+            CoverUrls.cleanReferer("example.org/x", "https://source.example.org/"));
+        assertEquals("https://source.example.org/",
+            CoverUrls.cleanReferer("'https://source.example.org/'", null));
+        assertNull(CoverUrls.cleanReferer("javascript:alert(1)", "https://s.example.org/"));
+        assertNull(CoverUrls.cleanReferer("not a url", "https://s.example.org/"));
+    }
+
+    @Test public void lowercaseExplicitRefererDoesNotDuplicate() throws Exception {
+        JSONObject rule = new JSONObject().put("bookList", ".row")
+            .put("name", "a@text").put("bookUrl", "a@href").put("coverUrl", "img@data-src");
+        Map<String, String> pages = Collections.singletonMap(BASE + "/list.html",
+            "<div class=row><img data-src='https://cdn.example.net/c/1.jpg@headers:"
+                + "{\"referer\":\"https://source.example.org/book/1\"}'>"
+                + "<a href='/book/1'>测试书</a></div>");
+        JSONObject headers = new JSONObject(firstBook(reader(exploreSource(rule), pages))
+            .getString("vod_pic_headers"));
+        assertEquals("https://source.example.org/book/1", headers.getString("Referer"));
+        assertFalse(headers.has("referer"));
+    }
+
+    @Test public void updateTimeRuleIsExtracted() throws Exception {
+        JSONObject rule = new JSONObject().put("bookList", ".row")
+            .put("name", "a@text").put("bookUrl", "a@href")
+            .put("updateTime", ".upd@text").put("lastChapter", ".last@text");
+        Map<String, String> pages = Collections.singletonMap(BASE + "/list.html",
+            "<div class=row><a href='/book/1'>测试书</a>"
+                + "<span class=upd>2026-12-16</span><span class=last>第9章</span></div>");
+        JSONObject book = firstBook(reader(exploreSource(rule), pages));
+        assertEquals("2026-12-16", book.getString("updateTime"));
+        assertEquals("第9章", book.getString("vod_latest"));
+    }
 }

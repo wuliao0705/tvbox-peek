@@ -23,6 +23,8 @@ data class ReadingHubState(
     val classes: List<VodClass> = emptyList(), val category: String = "",
     val filters: List<VodFilter> = emptyList(), val selections: Map<String, String> = emptyMap(),
     val books: List<Vod> = emptyList(), val keyword: String = "", val page: Int = 0,
+    /** Consecutive appended pages that added no new books (duplicate-heavy sources). */
+    val stallPages: Int = 0,
     val loading: Boolean = false, val loadingMore: Boolean = false, val hasMore: Boolean = false,
     val error: String = "", val ready: Boolean = false,
     val discover: List<DiscoverItem> = emptyList(), val controlValues: Map<String, String> = emptyMap(), val hasLogin: Boolean = false,
@@ -75,6 +77,24 @@ internal fun ReadingHubState.retryAppend() = listError.isNotEmpty() && page in 1
     hasMore && books.isNotEmpty()
 
 internal fun ReadingHubState.canAppendDiscovery() = hasMore && !loading && !loadingMore && listError.isEmpty()
+
+/**
+ * Whether another page may be requested. The echoed page number is not trusted:
+ * sources that always report page=1 (or a total) would stop pagination early or
+ * skip pages, so the cursor advances by requested page and growth is the signal.
+ * A duplicate-only page does not end pagination immediately (later pages may
+ * still add books), but [MAX_STALL_PAGES] in a row do, so a source repeating the
+ * same page forever cannot loop.
+ */
+internal const val MAX_STALL_PAGES = 2
+
+internal fun readingHasMore(sourceHasNext: Boolean, requestedPage: Int, growth: Int,
+    stallPages: Int, selectionsUnchanged: Boolean): Boolean =
+    sourceHasNext && selectionsUnchanged && requestedPage in 1 until Int.MAX_VALUE &&
+        (growth > 0 || stallPages < MAX_STALL_PAGES)
+
+internal fun nextStallPages(growth: Int, stallPages: Int): Int =
+    if (growth > 0) 0 else stallPages + 1
 
 /** While a menu request is pending, keep the last stable discovery state as the search return point. */
 internal fun readingDiscoverySnapshotForSearch(
@@ -400,13 +420,17 @@ class ReadingHubViewModel : ViewModel() {
         if (old.canAppendDiscovery()) loadPage(old, append = true)
     }
 
-    fun search(keyword: String) {
+    /** Returns true only when the search was accepted and dispatched. A newer
+     *  search cancels the previous request (generation-guarded in [request]),
+     *  so rapid resubmits cannot interleave pages from two keywords. */
+    fun search(keyword: String): Boolean {
         val text = keyword.trim().take(200)
         val old = state.value
-        if (text.isEmpty() || old.selected?.searchable != true || !old.ready) return
-        if (old.keyword == text && old.loading) return
+        if (text.isEmpty() || old.selected?.searchable != true || !old.ready) return false
+        if (old.keyword == text && old.loading) return false
         if (old.keyword.isEmpty()) beforeSearch = readingDiscoverySnapshotForSearch(old, beforeSearch)
         loadPage(old.copy(keyword = text))
+        return true
     }
 
     fun clearSearch() {
@@ -427,7 +451,7 @@ class ReadingHubViewModel : ViewModel() {
         val search = old.keyword.isNotEmpty()
         val number = if (append) old.page + 1 else 1
         val start = if (append) old.copy(loadingMore = true) else old.copy(loading = true,
-            loadingMore = false, hasMore = false, page = 0, books = emptyList())
+            loadingMore = false, hasMore = false, page = 0, stallPages = 0, books = emptyList())
         request(start, if (append) "加载下一页" else if (search) "搜索" else "分类加载") {
             val page = withTimeout(65_000) {
                 if (search) resolver.search(old.keyword, number)
@@ -437,10 +461,14 @@ class ReadingHubViewModel : ViewModel() {
             val books = (start.books + page.list.filter { it.vodId.isNotBlank() }).distinctBy { it.vodId }
             val dimensions = if (search) old.filters else page.filters?.discoveryDimensions() ?: old.filters
             val selections = dimensions.validSelections(old.selections)
-            val hasMore = page.hasNext() && page.page >= number && page.page < Int.MAX_VALUE &&
-                books.size > start.books.size && selections == old.selections
+            val growth = books.size - start.books.size
+            val stallBefore = if (append) old.stallPages else 0
+            val hasMore = readingHasMore(page.hasNext(), number, growth, stallBefore,
+                selections == old.selections)
+            // Cursor is the requested page, never the source-echoed one.
             _state.value = state.value.copy(books = books, filters = dimensions, selections = selections,
-                loading = false, loadingMore = false, page = maxOf(number, page.page), hasMore = hasMore)
+                loading = false, loadingMore = false, page = number, hasMore = hasMore,
+                stallPages = nextStallPages(growth, stallBefore))
         }
     }
 

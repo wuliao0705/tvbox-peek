@@ -91,8 +91,10 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     var query by rememberSaveable(source?.id, state.keyword) { mutableStateOf(state.keyword) }
     val focus = LocalFocusManager.current
     val busy = state.refreshing || state.loading || state.loadingMore
-    val submit = { focus.clearFocus(); searching = false
-        uiPrefs.recordSearch(query); history = uiPrefs.searchHistory; vm.search(query) }
+    // Only an accepted search closes the box and enters history; a rejected one
+    // (source not ready / not searchable / blank) keeps the query editable.
+    val submit = { if (vm.search(query)) { focus.clearFocus(); searching = false
+        uiPrefs.recordSearch(query); history = uiPrefs.searchHistory } }
     val clear = { searching = false; query = ""; focus.clearFocus(); vm.clearSearch() }
     BackHandler(enabled = (searching || state.keyword.isNotEmpty()) && !menu && !picking && !login && !tools) { clear() }
     val revision by ReadingActions.revision.collectAsState()
@@ -375,6 +377,8 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (book.latest.isNotBlank()) Text("更新 · ${book.latest}", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (book.updateTime.isNotBlank()) Text(book.updateTime, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(source, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -398,10 +402,10 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
             val format = remember(book.contentType, book.typeName) { readingFormat(book) }
-            val tags = (listOf(book.wordCount) + book.vodRemarks.split('·', '/', ' ', '，', ',') +
-                listOf(book.typeName, format.label))
-                .map { it.trim() }.filter { it.isNotBlank() && it != book.author }
-                .distinct().take(6)
+            // 榜单大卡标签：分类段+字数+remarks 新增段+格式，不按空格拆碎
+            // 英文分类，合成 remarks 不与分类/字数重复。
+            val tags = (readingCardTags(book) + format.label)
+                .filter { it.isNotBlank() }.distinct().take(6)
             if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 tags.forEach { tag ->
@@ -415,6 +419,9 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
             }
             if (book.latest.isNotBlank()) Text("最新：${book.latest}",
                 style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
+            if (book.updateTime.isNotBlank()) Text("更新时间：${book.updateTime}",
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
             if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
                 android.text.Html.fromHtml(book.vodContent.take(1000), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()

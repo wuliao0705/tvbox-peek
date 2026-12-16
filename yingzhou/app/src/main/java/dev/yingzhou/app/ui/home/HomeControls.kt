@@ -61,6 +61,9 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
     onFavorites: () -> Unit, onRefresh: () -> Unit, onLive: () -> Unit = {},
     showSource: Boolean = true) {
     val d = LocalHomeLayout.current.detail
+    val liveVisible = dev.yingzhou.app.convenience.ZoneVisibilityStore(
+        androidx.compose.ui.platform.LocalContext.current)
+        .visible(dev.yingzhou.app.convenience.Zones.LIVE)
     Surface(Modifier.fillMaxWidth(), color = pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
         contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(8.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -88,10 +91,7 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
                 item { ToolPill("push", "推送播放", onPush) }
                 item { ToolPill("history", "历史", onHistory) }
                 item { ToolPill("heart", "收藏", onFavorites) }
-                if (dev.yingzhou.app.convenience.ZoneVisibilityStore(
-                        androidx.compose.ui.platform.LocalContext.current)
-                        .visible(dev.yingzhou.app.convenience.Zones.LIVE))
-                    item { ToolPill("play-circle", "直播专区", onLive) }
+                if (liveVisible) item { ToolPill("play-circle", "直播专区", onLive) }
                 item { ToolPill("refresh", "刷新当前站源", onRefresh) }
             }
         }
