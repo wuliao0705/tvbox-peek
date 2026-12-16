@@ -104,7 +104,7 @@ enum class CloudPanProvider(
 
         /** 一键配置 JSON 键名 -> 供应商（兼容 TVBox/CatVod 生态常见键名）。 */
         val credentialKeyToProvider: Map<String, CloudPanProvider> = buildMap {
-            entries.forEach { p -> p.credentialKeys.forEach { put(it, p) } }
+            CloudPanProvider.entries.forEach { p -> p.credentialKeys.forEach { put(it, p) } }
             // 生态别名
             put("aliyun_token", ALIYUN); put("ali_token", ALIYUN); put("refresh_token", ALIYUN)
             put("quark_token", QUARK); put("115_cookie", PAN115); put("cookie_115", PAN115)
