@@ -79,29 +79,6 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                 }
                 MediaDivider(Modifier.padding(horizontal = 16.dp))
             }
-            item(key = "preset-interfaces") {
-                Column(Modifier.padding(top = 16.dp)) {
-                    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("预置接口", style = MaterialTheme.typography.titleSmall)
-                        Text("一键导入 · 导入后自动启用", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    vm.presets.forEach { preset ->
-                        val imported = state.configs.firstOrNull { it.url == preset.url }
-                        Row(Modifier.fillMaxWidth().clickable(enabled = canAdd,
-                            onClickLabel = if (imported == null) "导入预置接口" else "使用预置接口") {
-                            vm.importPreset(preset)
-                        }.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SourceSummary(preset.name, preset.note, imported?.id == state.selectedConfigId,
-                                dev.yingzhou.app.ui.appGlyph("globe"))
-                            TextButton(onClick = { vm.importPreset(preset) }, enabled = canAdd) {
-                                Text(if (imported == null) "导入" else if (imported.id == state.selectedConfigId) "使用中" else "使用")
-                            }
-                        }
-                    }
-                }
-            }
             item {
                 Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
