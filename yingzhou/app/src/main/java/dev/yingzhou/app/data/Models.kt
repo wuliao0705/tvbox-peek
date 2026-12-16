@@ -26,6 +26,8 @@ data class Vod(
     val vodLang: String = "", val vodDuration: String = "", val vodClass: String = "",
     /** 封面请求头 JSON（源站 Referer/UA 或规则 @headers）；空则图片层按域名推导。 */
     val vodPicHeaders: String = "",
+    /** 直播频道 tvg-id（EPG 对齐用）；非直播为空。 */
+    val tvgId: String = "",
 ) {
     val subtitle: String
         get() = listOf(vodRemarks, vodYear, vodArea).filter { it.isNotBlank() }.joinToString(" · ")

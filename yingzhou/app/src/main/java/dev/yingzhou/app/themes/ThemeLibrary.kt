@@ -18,6 +18,8 @@ import java.util.UUID
 data class LibraryTheme(val key: String, val manifest: ThemeManifest, val folder: File)
 data class ThemeLibraryState(val themes: List<LibraryTheme> = emptyList(), val active: String = "", val loaded: Boolean = false)
 class ThemeLibrary private constructor(context: Context) {
+    private val retiredBuiltinIds = setOf("studio.mist", "studio.film", "studio.paper", "studio.tide",
+        "studio.neon", "studio.grove", "studio.orbit", "studio.vinyl")
     private val app = context.applicationContext
     private val folder = File(app.filesDir, "themes").apply { mkdirs() }
     private val prefs = app.getSharedPreferences("yingzhou_theme_library", Context.MODE_PRIVATE)
@@ -90,6 +92,14 @@ class ThemeLibrary private constructor(context: Context) {
     }
     suspend fun installBuiltins(): Unit = withContext(Dispatchers.IO) {
         awaitLoaded()
+        // Retired builtins (old studio.* eight): purge already-installed copies.
+        mutex.withLock {
+            val retired = state.value.themes.filter { it.manifest.id in retiredBuiltinIds }
+            if (retired.isNotEmpty()) {
+                retired.forEach { it.folder.deleteRecursively() }
+                publish(state.value.themes.filterNot { it in retired })
+            }
+        }
         for (name in app.assets.list("themes").orEmpty().filter { it.endsWith(".yztheme") || it.endsWith(".yzpack") }) {
             currentCoroutineContext().ensureActive()
             val c = app.assets.open("themes/$name").use { ThemeArchive.read(ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE)) }

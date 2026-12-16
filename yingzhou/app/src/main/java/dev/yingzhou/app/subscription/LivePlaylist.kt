@@ -55,7 +55,7 @@ internal class LivePlaylistCache(private val download: (SubscriptionSite) -> Sub
 private const val LIMIT = 60
 private const val DEFAULT_GROUP = "直播"
 private data class Channel(val name: String, val url: String, val group: String, val logo: String,
-    val headers: Map<String, String> = emptyMap()) {
+    val headers: Map<String, String> = emptyMap(), val tvgId: String = "") {
     fun vod(): Vod {
         // PlayUrlParser treats # and $$$ as separators. Keep the display title intact.
         val label = name.replace('#', '＃').replace('$', '＄')
@@ -63,11 +63,14 @@ private data class Channel(val name: String, val url: String, val group: String,
         // 频道 header 先存备注字段不丢失；播放走 LivePlaylist.player() 带上。
         val remarks = headers.entries.joinToString("; ") { (key, value) -> "$key=$value" }
         return Vod(vodId = url, vodName = name, vodPic = logo, vodRemarks = remarks, typeName = group,
-            vodPlayFrom = DEFAULT_GROUP, vodPlayUrl = "$label\$$link")
+            vodPlayFrom = DEFAULT_GROUP, vodPlayUrl = "$label\$$link", tvgId = tvgId)
     }
 }
 
-internal class LivePlaylist private constructor(private val byUrl: Map<String, Channel>) {
+internal class LivePlaylist private constructor(private val byUrl: Map<String, Channel>,
+    val epgUrl: String = "") {
+    val channelCount: Int get() = byUrl.size
+    val groupCount: Int get() = groups.size
     private val groups = byUrl.values.groupBy { it.group }
     private val classes = groups.keys.map { VodClass(it, it) }
     fun home() = HomeData(classes, byUrl.values.take(LIMIT).map { it.vod() })
@@ -93,13 +96,19 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
             var info: Info? = null
             var pendingHeaders = linkedMapOf<String, String>()
             var m3u = false
+            var epg = ""
             val context = currentCoroutineContext()
             for ((index, raw) in text.lineSequence().withIndex()) {
                 if (index % 256 == 0) context.ensureActive()
                 val line = raw.trim().removePrefix("\uFEFF").trimStart()
                 when {
                     line.isEmpty() -> continue
-                    line.startsWith("#EXTM3U", true) -> m3u = true
+                    line.startsWith("#EXTM3U", true) -> { m3u = true
+                        // #EXTM3U x-tvg-url="https://…/epg.xml" 节目单地址
+                        Regex("""(?:x-tvg-url|url-tvg|tvg-url)\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+                            .find(line)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+                            ?.let { epg = resolve(base, it).orEmpty() }
+                    }
                     line.startsWith("#EXTINF:", true) -> {
                         m3u = true
                         info = metadata(line)
@@ -150,17 +159,18 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                         val headers = vlcHeaders + pending?.headers.orEmpty() + pipeHeaders
                         out[url] = Channel(title.ifBlank { "频道${out.size + 1}" }, url,
                             pending?.group.orEmpty().ifBlank { group },
-                            resolve(base, pending?.logo.orEmpty()).orEmpty(), headers)
+                            resolve(base, pending?.logo.orEmpty()).orEmpty(), headers,
+                            pending?.tvgId.orEmpty())
                         if (out.size == 20_000) break
                     }
                 }
             }
-            return LivePlaylist(out)
+            return LivePlaylist(out, epg)
         }
     }
 }
 
-private data class Info(val name: String = "", val group: String = "", val logo: String = "",
+private data class Info(val name: String = "", val group: String = "", val logo: String = "", val tvgId: String = "",
     val headers: Map<String, String> = emptyMap())
 
 internal fun canonicalHeader(key: String): String = when (key.trim().lowercase()) {
@@ -206,6 +216,7 @@ private fun metadata(line: String): Info {
     var name = ""
     var group = ""
     var logo = ""
+    var tvgId = ""
     val headers = linkedMapOf<String, String>()
     for (match in token.findAll(line)) {
         if (match.value == ",") {
@@ -217,11 +228,12 @@ private fun metadata(line: String): Info {
             "tvg-name" -> name = value
             "group-title" -> group = value
             "tvg-logo" -> logo = value
+            "tvg-id" -> tvgId = value
             "http-user-agent", "user-agent" -> if (value.isNotBlank()) headers["User-Agent"] = value
             "http-referrer", "http-referer", "referer" -> if (value.isNotBlank()) headers["Referer"] = value
         }
     }
-    return Info(name, group, logo, headers)
+    return Info(name, group, logo, tvgId, headers)
 }
 
 private fun resolve(base: HttpUrl?, value: String): String? {

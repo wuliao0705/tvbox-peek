@@ -88,7 +88,10 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
                 item { ToolPill("push", "推送播放", onPush) }
                 item { ToolPill("history", "历史", onHistory) }
                 item { ToolPill("heart", "收藏", onFavorites) }
-                item { ToolPill("play-circle", "直播", onLive) }
+                if (dev.yingzhou.app.convenience.ZoneVisibilityStore(
+                        androidx.compose.ui.platform.LocalContext.current)
+                        .visible(dev.yingzhou.app.convenience.Zones.LIVE))
+                    item { ToolPill("play-circle", "直播专区", onLive) }
                 item { ToolPill("refresh", "刷新当前站源", onRefresh) }
             }
         }

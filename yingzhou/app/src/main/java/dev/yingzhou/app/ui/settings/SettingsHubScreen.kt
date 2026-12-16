@@ -23,13 +23,17 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
     onPlaybackSettings: () -> Unit = {}, onAppearance: () -> Unit = {}, onLogs: () -> Unit = {},
     onHomeTheme: () -> Unit = {}, onLive: () -> Unit = {}, onCloudPan: () -> Unit = {},
     onTelegram: () -> Unit = {}, onPlugins: () -> Unit = {},
-    onThemeMaker: () -> Unit = {}, onBlocks: () -> Unit = {}, onConvenience: () -> Unit = {}) {
+    onThemeMaker: () -> Unit = {}, onBlocks: () -> Unit = {}, onConvenience: () -> Unit = {},
+    onMusic: () -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
     val context = LocalContext.current
     val orderStore = remember { SettingsOrderStore(context) }
     var order by remember { mutableStateOf(orderStore.read()) }
     var editingOrder by remember { mutableStateOf(false) }
+    val zoneStore = remember { dev.yingzhou.app.convenience.ZoneVisibilityStore(context) }
+    var zoneTick by remember { mutableIntStateOf(0) }
+    fun zoneVisible(zone: String) = zoneTick.let { zoneStore.visible(zone) }
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(title = { Text("设置", style = MaterialTheme.typography.titleLarge) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent,
@@ -74,13 +78,17 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                         SettingsNavigationRow("接口管理",
                             if (interfaces.configs.isEmpty()) "添加地址或导入文件"
                             else "${interfaces.configs.size} 个配置 · 管理站点", onInterfaces)
-                        SettingsNavigationRow("直播", "直播源 · 频道分组 · 收藏与最近观看", onLive, icon = "play-circle")
-                        SettingsNavigationRow("网盘一键登录", "夸克/UC/百度/115 等十家 · 登录状态、测试与凭据分发", onCloudPan, icon = "cloud-sync")
-                        SettingsNavigationRow("TG 频道", "公开频道免登录 · 粘贴链接刷视频直接播", onTelegram, icon = "film")
+                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.LIVE))
+                            SettingsNavigationRow("直播专区", "直播源 · 分组 · 节目单 · 收藏与最近", onLive, icon = "play-circle")
+                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.CLOUD_PAN))
+                            SettingsNavigationRow("网盘一键登录", "夸克/UC/百度/115 等十家 · 登录状态、测试与凭据分发", onCloudPan, icon = "cloud-sync")
+                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.TELEGRAM))
+                            SettingsNavigationRow("TG 频道", "公开频道免登录 · 粘贴链接刷视频直接播", onTelegram, icon = "film")
                         SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings)
                         SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃、壁纸与字号", onHomeTheme)
                         SettingsNavigationRow("主题制作", "可视化调色布局 · 实时预览 · 导出导入", onThemeMaker, icon = "film")
                         SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "list")
+                        SettingsNavigationRow("音乐专区", "搜索 · 榜单 · 歌单 · 歌词 · 洛雪/MusicFree 音源", onMusic, icon = "headphones")
                         SettingsNavigationRow("更多区块", "音乐音源 · 公众号视频 · B站抖音订阅 · 追剧日历 · 自愈探活", onBlocks, icon = "play-circle")
                         SettingsNavigationRow("便捷功能", "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件", onConvenience, icon = "list")
                     }
@@ -102,6 +110,16 @@ fun SettingsHubScreen(onInterfaces: () -> Unit, onCustomSources: () -> Unit = {}
                             { open("https://github.com/wuliao0705/tvbox-peek/actions") })
                         SettingsNavigationRow("更新发布页", "Releases 下载与更新说明",
                             { open("https://github.com/wuliao0705/tvbox-peek/releases") })
+                    }
+                }
+            }
+            item(key = "zones") {
+                SettingsSection("专区显示", description = "隐藏后入口不再出现，数据保留；随时打开恢复") {
+                    dev.yingzhou.app.convenience.Zones.ALL.forEach { (zone, label) ->
+                        SettingsSwitchRow(label,
+                            if (zoneVisible(zone)) "显示中" else "已隐藏",
+                            checked = zoneVisible(zone),
+                            onCheckedChange = { zoneStore.setVisible(zone, it); zoneTick++ })
                     }
                 }
             }

@@ -59,7 +59,9 @@ fun BlocksHubScreen(onBack: () -> Unit) {
                 .forEach { key ->
                     item(key = "block:$key") {
                         when (key) {
-                            "music" -> MusicSection { message = it }
+                            "music" -> if (dev.yingzhou.app.convenience.ZoneVisibilityStore(context)
+                                    .visible(dev.yingzhou.app.convenience.Zones.MUSIC))
+                                MusicSection { message = it }
                             "wechat" -> WechatSection(scope) { message = it }
                             "social" -> SocialSection { message = it }
                             "follow" -> FollowSection { message = it }

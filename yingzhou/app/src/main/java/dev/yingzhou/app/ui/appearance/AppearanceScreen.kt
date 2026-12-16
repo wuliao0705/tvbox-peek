@@ -103,7 +103,7 @@ internal fun AppearanceScreen(nav: StudioNav) {
                         onCheckedChange = { enabled -> save { it.copy(glassEnabled = enabled) } })
                 }
             }
-            DisplayRow("底部导航", "首页与设置常驻，推荐/短剧/阅读可隐藏",
+            DisplayRow("底部导航", "首页与设置常驻，推荐/短剧/阅读/音乐可隐藏",
                 dev.yingzhou.app.ui.appGlyph("grid")) {
                 dev.yingzhou.app.ui.NavTabs.HIDEABLE.forEach { key ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),

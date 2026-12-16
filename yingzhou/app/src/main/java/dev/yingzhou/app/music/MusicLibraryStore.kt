@@ -1,0 +1,217 @@
+package dev.yingzhou.app.music
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+// 作者：无聊
+// 音乐专区本地库：收藏、自建歌单、最近播放、音质偏好、搜索历史、
+// 音源 userVariables（如 SESSDATA，KeyStore AES-GCM 加密存、不回显明文到日志）。
+
+data class UserPlaylist(
+    val id: String,
+    val title: String,
+    val songs: List<MusicSong> = emptyList(),
+    val createdAt: Long = 0L,
+)
+
+object MusicSongJson {
+    fun encode(song: MusicSong): JSONObject = JSONObject()
+        .put("id", song.id).put("title", song.title).put("artist", song.artist)
+        .put("album", song.album).put("cover", song.cover)
+        .put("durationSec", song.durationSec).put("source", song.source)
+        .put("qualities", JSONArray(song.qualities)).put("pluginId", song.pluginId)
+        .put("raw", song.raw)
+
+    fun decode(o: JSONObject): MusicSong? {
+        val id = o.optString("id"); val title = o.optString("title")
+        if (id.isBlank() || title.isBlank()) return null
+        val qualities = ArrayList<String>()
+        o.optJSONArray("qualities")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optString(i)
+                .takeIf { it.isNotBlank() }?.let { qualities += it }
+        }
+        return MusicSong(
+            id = id, title = title, artist = o.optString("artist"),
+            album = o.optString("album"), cover = o.optString("cover"),
+            durationSec = o.optInt("durationSec", 0), source = o.optString("source"),
+            qualities = qualities, pluginId = o.optString("pluginId"),
+            raw = o.optString("raw"),
+        )
+    }
+
+    fun encodeList(songs: List<MusicSong>): String =
+        JSONArray().apply { songs.forEach { put(encode(it)) } }.toString()
+
+    fun decodeList(json: String): List<MusicSong> {
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(::decode) }
+    }
+}
+
+class MusicLibraryStore(context: Context) {
+    private val prefs = context.applicationContext
+        .getSharedPreferences("music_library_v1", Context.MODE_PRIVATE)
+
+    // ---- 收藏 ----
+    @Synchronized fun favorites(): List<MusicSong> =
+        MusicSongJson.decodeList(prefs.getString(KEY_FAVORITES, "[]") ?: "[]")
+
+    @Synchronized fun isFavorite(song: MusicSong): Boolean =
+        favorites().any { it.key == song.key }
+
+    @Synchronized fun toggleFavorite(song: MusicSong): Boolean {
+        val current = favorites()
+        val exists = current.any { it.key == song.key }
+        val next = if (exists) current.filterNot { it.key == song.key }
+        else listOf(song) + current
+        prefs.edit().putString(KEY_FAVORITES, MusicSongJson.encodeList(next)).apply()
+        return !exists
+    }
+
+    // ---- 自建歌单 ----
+    @Synchronized fun playlists(): List<UserPlaylist> {
+        val arr = runCatching { JSONArray(prefs.getString(KEY_PLAYLISTS, "[]")) }
+            .getOrDefault(JSONArray())
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id"); val title = o.optString("title")
+            if (id.isBlank() || title.isBlank()) return@mapNotNull null
+            UserPlaylist(id, title,
+                MusicSongJson.decodeList(o.optJSONArray("songs")?.toString() ?: "[]"),
+                o.optLong("createdAt"))
+        }
+    }
+
+    private fun savePlaylists(items: List<UserPlaylist>) {
+        val arr = JSONArray()
+        items.forEach { p ->
+            arr.put(JSONObject().put("id", p.id).put("title", p.title)
+                .put("createdAt", p.createdAt)
+                .put("songs", JSONArray(MusicSongJson.encodeList(p.songs))))
+        }
+        prefs.edit().putString(KEY_PLAYLISTS, arr.toString()).apply()
+    }
+
+    @Synchronized fun createPlaylist(title: String): UserPlaylist {
+        val playlist = UserPlaylist(
+            id = "user:${System.currentTimeMillis()}", title = title.trim(),
+            createdAt = System.currentTimeMillis())
+        savePlaylists(playlists() + playlist)
+        return playlist
+    }
+
+    @Synchronized fun deletePlaylist(id: String) =
+        savePlaylists(playlists().filterNot { it.id == id })
+
+    @Synchronized fun addToPlaylist(playlistId: String, song: MusicSong): Boolean {
+        var added = false
+        savePlaylists(playlists().map { p ->
+            if (p.id != playlistId || p.songs.any { it.key == song.key }) p
+            else { added = true; p.copy(songs = p.songs + song) }
+        })
+        return added
+    }
+
+    @Synchronized fun removeFromPlaylist(playlistId: String, songKey: String) =
+        savePlaylists(playlists().map { p ->
+            if (p.id == playlistId) p.copy(songs = p.songs.filterNot { it.key == songKey }) else p
+        })
+
+    // ---- 最近播放 / 搜索历史 / 音质 ----
+    @Synchronized fun history(): List<MusicSong> =
+        MusicSongJson.decodeList(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
+
+    @Synchronized fun recordPlayed(song: MusicSong) {
+        val next = (listOf(song) + history().filterNot { it.key == song.key }).take(100)
+        prefs.edit().putString(KEY_HISTORY, MusicSongJson.encodeList(next)).apply()
+    }
+
+    @Synchronized fun searchHistory(): List<String> {
+        val arr = runCatching { JSONArray(prefs.getString(KEY_SEARCH, "[]")) }
+            .getOrDefault(JSONArray())
+        return (0 until arr.length()).mapNotNull {
+            arr.optString(it).takeIf { s -> s.isNotBlank() }
+        }
+    }
+
+    @Synchronized fun recordSearch(query: String) {
+        val q = query.trim(); if (q.isBlank()) return
+        val next = (listOf(q) + searchHistory().filterNot { it == q }).take(20)
+        prefs.edit().putString(KEY_SEARCH, JSONArray(next).toString()).apply()
+    }
+
+    var preferredQuality: String
+        get() = prefs.getString(KEY_QUALITY, "320k") ?: "320k"
+        set(value) { prefs.edit().putString(KEY_QUALITY, value).apply() }
+
+    // ---- 音源 userVariables（加密） ----
+    fun userVariables(pluginId: String): Map<String, String> {
+        val stored = prefs.getString(KEY_VARS_PREFIX + pluginId, "") ?: ""
+        if (stored.isBlank()) return emptyMap()
+        val plain = runCatching { decrypt(stored) }.getOrNull() ?: return emptyMap()
+        val o = runCatching { JSONObject(plain) }.getOrNull() ?: return emptyMap()
+        return o.keys().asSequence().associateWith { o.optString(it) }
+    }
+
+    fun setUserVariables(pluginId: String, values: Map<String, String>) {
+        val o = JSONObject()
+        values.forEach { (k, v) -> if (v.isNotBlank()) o.put(k, v) }
+        prefs.edit().putString(KEY_VARS_PREFIX + pluginId,
+            if (o.length() == 0) "" else encrypt(o.toString())).apply()
+    }
+
+    fun userVariablesJson(pluginId: String): String =
+        JSONObject(userVariables(pluginId)).toString()
+
+    private fun secretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
+            return it.secretKey
+        }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            .apply {
+                init(KeyGenParameterSpec.Builder(KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build())
+            }.generateKey()
+    }
+
+    private fun encrypt(plain: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val iv = cipher.iv
+        val cipherText = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(cipherText, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(stored: String): String {
+        val parts = stored.split(':', limit = 2)
+        require(parts.size == 2) { "密文格式错误" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(),
+            GCMParameterSpec(128, Base64.decode(parts[0], Base64.DEFAULT)))
+        return String(cipher.doFinal(Base64.decode(parts[1], Base64.DEFAULT)), Charsets.UTF_8)
+    }
+
+    private companion object {
+        const val KEY_FAVORITES = "favorites"
+        const val KEY_PLAYLISTS = "playlists"
+        const val KEY_HISTORY = "history"
+        const val KEY_SEARCH = "search_history"
+        const val KEY_QUALITY = "preferred_quality"
+        const val KEY_VARS_PREFIX = "user_vars:"
+        const val KEY_ALIAS = "yingzhou_music_vars"
+    }
+}

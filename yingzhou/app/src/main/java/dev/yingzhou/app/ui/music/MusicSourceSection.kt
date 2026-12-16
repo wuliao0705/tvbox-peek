@@ -1,0 +1,182 @@
+package dev.yingzhou.app.ui.music
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.music.ImportedPlugin
+import dev.yingzhou.app.music.MusicPluginKind
+import dev.yingzhou.app.music.MusicPluginParser
+import dev.yingzhou.app.music.MusicRepository
+import dev.yingzhou.app.plugin.PluginRuntime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// 作者：无聊
+// 音乐专区音源管理：洛雪 / MusicFree 脚本粘贴、文件、链接导入；
+// 启用/禁用、上下排序定优先序、删除、userVariables 填写（加密存）。
+
+@Composable
+fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val store = repository.store
+    var plugins by remember { mutableStateOf(store.list()) }
+    var scriptText by remember { mutableStateOf("") }
+    var linkText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val script = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                }.getOrNull()
+            }
+            if (script.isNullOrBlank()) onMessage("音源文件读取失败")
+            else store.import(script, uri.lastPathSegment ?: "imported.js")
+                .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list() }
+                .onFailure { onMessage(it.message ?: "导入失败") }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("音源管理", style = MaterialTheme.typography.titleLarge)
+        Text("MusicFree 音源负责搜索/榜单/歌单/歌词/取链；洛雪音源只负责取链兜底。" +
+            "只导入自己备好的脚本，只播公开免费内容。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (plugins.isEmpty()) {
+            Text("暂无音源脚本，粘贴脚本或从文件/链接导入。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        plugins.forEachIndexed { index, plugin ->
+            MusicPluginRow(repository, plugin, index, plugins.lastIndex,
+                onChanged = { plugins = store.list() }, onMessage = onMessage)
+        }
+        OutlinedTextField(scriptText, { scriptText = it }, label = { Text("粘贴音源脚本") },
+            minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                filePicker.launch(arrayOf("text/javascript", "application/javascript",
+                    "text/plain", "*/*"))
+            }, modifier = Modifier.weight(1f)) { Text("从文件导入") }
+            OutlinedButton(onClick = {
+                val url = linkText.trim()
+                if (!url.startsWith("http")) { onMessage("请填音源脚本链接"); return@OutlinedButton }
+                busy = true
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { PluginRuntime.httpGet(url) }
+                    }
+                    result.onSuccess { script ->
+                        store.import(script, url.substringAfterLast('/').ifBlank { "link.js" })
+                            .onSuccess {
+                                onMessage("已导入音源 ${it.meta.name}")
+                                plugins = store.list(); linkText = ""
+                            }
+                            .onFailure { onMessage(it.message ?: "导入失败") }
+                    }.onFailure { onMessage("下载音源失败：${it.message ?: it.javaClass.simpleName}") }
+                    busy = false
+                }
+            }, enabled = linkText.isNotBlank() && !busy,
+                modifier = Modifier.weight(1f)) { Text(if (busy) "下载中…" else "从链接导入") }
+        }
+        OutlinedTextField(linkText, { linkText = it },
+            label = { Text("音源脚本链接 https://….js") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            store.import(scriptText, "pasted.js")
+                .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list(); scriptText = "" }
+                .onFailure { onMessage(it.message ?: "导入失败") }
+        }, enabled = scriptText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text("导入音源脚本")
+        }
+    }
+}
+
+@Composable
+private fun MusicPluginRow(
+    repository: MusicRepository,
+    plugin: ImportedPlugin,
+    index: Int,
+    lastIndex: Int,
+    onChanged: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val store = repository.store
+    var showVariables by remember(plugin.id) { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(plugin.meta.name.ifBlank { plugin.fileName },
+                        style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        (if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) "洛雪 LX"
+                        else "MusicFree") +
+                            " · ${plugin.meta.author} ${plugin.meta.version}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val caps = plugin.meta.capabilities.joinToString(" / ")
+                    if (caps.isNotBlank()) Text(caps,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
+                        plugin.meta.searchTypes.forEach { platform ->
+                            Text(MusicPluginParser.lxSdkPlatformNote(platform),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                IconButton(onClick = { store.move(plugin.id, -1); onChanged() },
+                    enabled = index > 0) {
+                    dev.yingzhou.app.ui.SvgIcon("up", "上移", Modifier.size(20.dp)) }
+                IconButton(onClick = { store.move(plugin.id, 1); onChanged() },
+                    enabled = index < lastIndex) {
+                    dev.yingzhou.app.ui.SvgIcon("down", "下移", Modifier.size(20.dp)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = plugin.enabled, onClick = {
+                    store.setEnabled(plugin.id, !plugin.enabled); onChanged()
+                }, label = { Text(if (plugin.enabled) "启用" else "禁用") })
+                if (plugin.meta.userVariableKeys.isNotEmpty()) {
+                    OutlinedButton(onClick = { showVariables = !showVariables }) {
+                        Text("填写变量")
+                    }
+                }
+                OutlinedButton(onClick = { store.remove(plugin.id); onChanged() }) {
+                    Text("删除")
+                }
+            }
+            if (showVariables) {
+                val existing = remember(plugin.id) {
+                    repository.library.userVariables(plugin.id)
+                }
+                val drafts = remember(plugin.id) {
+                    mutableStateMapOf<String, String>().apply { putAll(existing) }
+                }
+                plugin.meta.userVariableKeys.forEach { key ->
+                    OutlinedTextField(
+                        value = drafts[key] ?: "",
+                        onValueChange = { drafts[key] = it },
+                        label = { Text(key) }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                }
+                Button(onClick = {
+                    repository.library.setUserVariables(plugin.id, drafts.toMap())
+                    onMessage("变量已加密保存，下次调用音源生效")
+                    showVariables = false
+                }, modifier = Modifier.fillMaxWidth()) { Text("保存变量") }
+            }
+        }
+    }
+}

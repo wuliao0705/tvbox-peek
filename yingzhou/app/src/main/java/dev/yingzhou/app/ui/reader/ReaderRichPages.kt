@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -144,7 +145,7 @@ internal fun ReaderRichPages(
         // columns must reflow at the new height instead of staying frozen at the
         // initial (possibly half-height) one with the lower half blank.
         key(session) { AndroidView(modifier = Modifier.weight(1f).fillMaxWidth()
-            .androidx.compose.ui.layout.onSizeChanged { session.viewportResized(it.width, it.height) },
+            .onSizeChanged { session.viewportResized(it.width, it.height) },
             factory = { viewContext ->
             WebView(viewContext).apply {
                 session.web = this

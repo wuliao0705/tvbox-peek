@@ -59,4 +59,14 @@ class LivePlaylistHeadersTest {
         assertTrue(playlistText.contains("#EXTVLCOPT:http-user-agent=ChanUA/2.0"))
         assertTrue(playlistText.contains("#EXTVLCOPT:http-referrer=https://r.example.com/"))
     }
+
+    @Test fun tvgIdAndEpgUrlParsed() = runBlocking {
+        val text = "#EXTM3U x-tvg-url=\"https://example.com/epg.xml.gz\"\n" +
+            "#EXTINF:-1 tvg-id=\"cctv1\" group-title=\"央视\",CCTV1\nhttps://example.com/cctv1.m3u8\n"
+        val playlist = LivePlaylist.parse("https://example.com/live.m3u", text)
+        assertEquals("https://example.com/epg.xml.gz", playlist.epgUrl)
+        assertEquals("cctv1", playlist.detail("https://example.com/cctv1.m3u8")!!.tvgId)
+        assertEquals(1, playlist.channelCount)
+        assertEquals(1, playlist.groupCount)
+    }
 }

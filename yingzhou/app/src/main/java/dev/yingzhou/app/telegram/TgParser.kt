@@ -17,7 +17,9 @@ object TgParser {
     fun parsePage(html: String, username: String): TgPage {
         val channel = parseChannel(html, username)
         val messages = parseMessages(html, username)
-        val cursor = Regex("""href="/s/${Regex.escape(username)}\?before=(\d+)"""")
+        // 用户名大小写与页面 href 可能不一致（如输入 Telegram），游标匹配不分大小写。
+        val cursor = Regex("""href="(?:https?://[^"/]+)?/s/${Regex.escape(username)}\?[^"]*?before=(\d+)"""",
+                RegexOption.IGNORE_CASE)
             .findAll(html).map { it.groupValues[1].toLong() }.minOrNull()
             ?.takeIf { c -> messages.isEmpty() || c <= messages.minOf { it.postId } }
         return TgPage(channel, messages, cursor)
@@ -104,9 +106,15 @@ object TgParser {
     fun classify(html: String, httpCode: Int): PageKind = when {
         httpCode == 404 -> PageKind.NOT_FOUND
         "tgme_widget_message_wrap" in html || "data-post=" in html -> PageKind.OK
-        "tgme_page" in html && ("Preview channel" in html || "View in Telegram" in html ||
-            "tgme_page_title" in html) -> PageKind.PREVIEW_OFF
-        httpCode in 200..299 && "og:title" in html -> PageKind.PREVIEW_OFF
+        // 频道不存在/是群组或用户：/s/<name> 302 到联系页（实测 200、og:title
+        // "Telegram: Contact @x"、Send Message、无频道信息），不是预览关闭。
+        "Telegram: Contact @" in html -> PageKind.NOT_FOUND
+        "tgme_page" in html && "Send Message" in html &&
+            "tgme_channel_info" !in html -> PageKind.NOT_FOUND
+        // 频道存在但网页预览关：有频道信息/订阅数，却没有消息块。
+        "tgme_channel_info" in html || "Preview channel" in html ||
+            "Join Channel" in html -> PageKind.PREVIEW_OFF
+        httpCode == 429 || httpCode >= 500 -> PageKind.UNKNOWN
         else -> PageKind.UNKNOWN
     }
 

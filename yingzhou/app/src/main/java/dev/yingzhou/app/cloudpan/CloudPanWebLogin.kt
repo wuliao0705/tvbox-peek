@@ -85,7 +85,7 @@ object CloudPanWebCapture {
     /** 捕获页面存储的 JS：收集指定键与所有 token 类键（含 JSON 内嵌 refresh/access）。 */
     fun captureScript(keys: List<String>): String {
         val wanted = keys.joinToString(",") { "'$it'" }
-        return """(function(){try{var o={},w=[$w];
+        return """(function(){try{var o={},w=[$wanted];
 function scan(s){for(var i=0;i<s.length;i++){var k=s.key(i);if(!k)continue;
 if(w.indexOf(k)>=0||/token|auth|refresh|session/i.test(k)){var v=s.getItem(k);
 if(v&&v.length<16000)o[k]=v;}}}

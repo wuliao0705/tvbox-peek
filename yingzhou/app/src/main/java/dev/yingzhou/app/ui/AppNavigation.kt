@@ -35,8 +35,9 @@ import kotlinx.coroutines.withContext
 import dev.yingzhou.app.reader.ReadingSourceClassifier
 
 private enum class RootTab(val key: String) {
-    HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), READING("reading"), SETTINGS("settings");
-    val hasRootBar get() = this == HOME || this == RECOMMEND || this == SETTINGS
+    HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), READING("reading"),
+    MUSIC("music"), SETTINGS("settings");
+    val hasRootBar get() = this == HOME || this == RECOMMEND || this == MUSIC || this == SETTINGS
 }
 private sealed interface UiRoute {
     data class Player(val id: String, val group: Int = -1, val episode: Int = -1) : UiRoute
@@ -77,6 +78,12 @@ fun RefinedNavHost() {
     val homeVm: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val readingVm: ReadingHubViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val searchVm: SearchViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "global-search")
+    // 音乐专区仓库与播放器活在根导航层：切页不中断播放，迷你条全局可见。
+    val musicRepository = remember(context) { dev.yingzhou.app.music.MusicRepository(context) }
+    val musicPlayer = remember(context) {
+        dev.yingzhou.app.music.MusicPlayer(context, musicRepository)
+    }
+    val musicState by musicPlayer.state.collectAsState()
     val local = AppGraph.content.local
     val localState by local.state.collectAsState()
     val navigationStyle = LocalThemeNavigation.current
@@ -165,6 +172,9 @@ fun RefinedNavHost() {
                         SearchPlaybackTarget.offer(result); push(UiRoute.Player(result.vod.vodId, group, chapter))
                     }, onInterfaces = { push(UiRoute.Interfaces()) }, revision = localState.entries)
                 }
+                if (route == null && tab == RootTab.MUSIC) holder.SaveableStateProvider("music") {
+                    dev.yingzhou.app.ui.music.MusicZoneScreen(musicRepository, musicPlayer)
+                }
                 if (route == null && tab == RootTab.SETTINGS) {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
@@ -173,7 +183,14 @@ fun RefinedNavHost() {
                         onCloudPan = { push(UiRoute.CloudPan) },
                         onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
                         onThemeMaker = { push(UiRoute.ThemeMaker) }, onBlocks = { push(UiRoute.Blocks) },
-                        onConvenience = { push(UiRoute.Convenience) })
+                        onConvenience = { push(UiRoute.Convenience) },
+                        onMusic = {
+                            // 专区被隐藏时从设置打开：先恢复底栏显示再切过去。
+                            AppearanceStore.get(context).update {
+                                it.copy(hiddenNav = it.hiddenNav - "music")
+                            }
+                            tab = RootTab.MUSIC
+                        })
                 }
                 route?.let { current -> key(current) {
                     DestinationScope {
@@ -235,6 +252,14 @@ fun RefinedNavHost() {
                     }
                 } }
             }
+        }
+        if (route == null && tab.hasRootBar && tab != RootTab.MUSIC &&
+            musicState.current != null) {
+            dev.yingzhou.app.ui.music.MusicMiniBar(musicPlayer,
+                onOpen = { tab = RootTab.MUSIC },
+                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = bottomBarClearance() + 8.dp))
         }
         if (route == null && tab.hasRootBar) {
             val visibleKeys = NavTabs.visible(hiddenNav)

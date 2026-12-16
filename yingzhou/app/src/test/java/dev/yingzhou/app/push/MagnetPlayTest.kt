@@ -107,6 +107,20 @@ class MagnetPlayTest {
         assertNull(TorrentRangeServer.byteRange("items=0-1", 100))
     }
 
+    @Test fun `无tracker磁力补公共tracker且不重复`() {
+        val bare = "magnet:?xt=urn:btih:$hex&dn=Big+Buck+Bunny"
+        val enriched = MagnetLink.withPublicTrackers(bare)
+        val parsed = MagnetLink.parse(enriched)!!
+        assertEquals(hex, parsed.infoHashV1Hex)
+        assertTrue(parsed.trackers.size >= 10)
+        assertTrue(parsed.trackers.any { it.contains("opentrackr") })
+        // 再补一次不重复
+        assertEquals(parsed.trackers.size,
+            MagnetLink.parse(MagnetLink.withPublicTrackers(enriched))!!.trackers.size)
+        // 非法磁力原样返回
+        assertEquals("magnet:?xt=urn:btih:bad", MagnetLink.withPublicTrackers("magnet:?xt=urn:btih:bad"))
+    }
+
     @Test fun `字节格式化`() {
         assertEquals("512 B", TorrentCacheManager.formatBytes(512))
         assertEquals("1.5 KB", TorrentCacheManager.formatBytes(1536))

@@ -20,8 +20,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // Pair contrasting covers. Reserve one slot per bundled id: explicit imports may share ids.
-private val studioIds = listOf("studio.mist", "studio.film", "studio.paper", "studio.tide",
-    "studio.neon", "studio.grove", "studio.orbit", "studio.vinyl")
+private val studioIds = listOf("yingzhou.mist-white", "yingzhou.disc-shelf", "yingzhou.midnight",
+    "yingzhou.celadon-study", "yingzhou.neon-market", "yingzhou.paper-cinema", "yingzhou.deepsea-radio")
 
 @Composable
 internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {

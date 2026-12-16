@@ -19,7 +19,14 @@ data class MusicSong(
     /** 来源插件 platform / 平台 id。 */
     val source: String = "",
     val qualities: List<String> = emptyList(),
-)
+    /** 产生这首歌的音源插件 id（MusicStore.ImportedPlugin.id），取链/歌词回原插件。 */
+    val pluginId: String = "",
+    /** 插件返回的原始条目 JSON，getMediaSource/getLyric 必须原样传回。 */
+    val raw: String = "",
+) {
+    /** 收藏/歌单去重键。 */
+    val key: String get() = "$pluginId|$source|$id"
+}
 
 data class MusicPlaylist(
     val id: String,
@@ -27,6 +34,23 @@ data class MusicPlaylist(
     val cover: String = "",
     val source: String = "",
     val songCount: Int = 0,
+    val pluginId: String = "",
+    /** 插件原始条目 JSON（榜单/歌单详情回传）。 */
+    val raw: String = "",
+    val description: String = "",
+    val playCount: Long = 0L,
+    /** true=排行榜条目（走 getTopListDetail），false=歌单（走 getMusicSheetInfo）。 */
+    val isTopList: Boolean = false,
+)
+
+/** 排行榜分组（getTopLists 返回的 [{title, data:[...]}]）。 */
+data class MusicTopGroup(val title: String, val items: List<MusicPlaylist>)
+
+/** 取链结果。 */
+data class MusicMedia(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val quality: String = "",
 )
 
 object MusicQuality {

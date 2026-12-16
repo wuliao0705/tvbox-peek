@@ -45,7 +45,7 @@ import dev.yingzhou.app.ui.medialist.MediaQuery
 import dev.yingzhou.app.ui.medialist.MediaTopBar
 import kotlinx.coroutines.launch
 
-private enum class TgFilter(val label: String) { VIDEO("只看视频"), ALL("全部媒体") }
+private enum class TgFilter(val label: String) { VIDEO("只看视频"), ALL("全部消息") }
 
 /**
  * Telegram 频道区块：一期公开频道免登录。
@@ -119,7 +119,7 @@ fun TelegramScreen(onBack: () -> Unit) {
                             store.upsert(resolved); channels = store.list()
                             notice = ""; current = resolved
                         }
-                        .onFailure { notice = it.message ?: "添加失败" }
+                        .onFailure { notice = tgErrorText(it, "添加失败") }
                 }
                 is TgLink.Post -> scope.launch {
                     runCatching { repo.page(link.username) }
@@ -128,7 +128,7 @@ fun TelegramScreen(onBack: () -> Unit) {
                             store.upsert(resolved); channels = store.list()
                             notice = ""; current = resolved
                         }
-                        .onFailure { notice = it.message ?: "添加失败" }
+                        .onFailure { notice = tgErrorText(it, "添加失败") }
                 }
                 is TgLink.Invite -> notice = "这是私有频道邀请链接，网页预览读不了。点右上角锁走账号授权（二期接入）。"
                 is TgLink.Invalid -> notice = link.reason
@@ -212,10 +212,14 @@ private fun TgChannelDetail(
                     messages = if (append) (messages + page.messages)
                         .distinctBy { it.postId }.sortedByDescending { it.postId }
                     else page.messages
+                    // 图文频道没有视频时别停在空网格：自动切到全部消息。
+                    if (!append && filter == TgFilter.VIDEO && messages.isNotEmpty() &&
+                        messages.none { it.kind == TgMediaKind.VIDEO ||
+                            it.kind == TgMediaKind.ROUND_VIDEO }) filter = TgFilter.ALL
                     cursor = page.beforeCursor
                 }
                 .onFailure {
-                    error = it.message ?: "加载失败"
+                    error = tgErrorText(it, "加载失败")
                     if (!append) messages = emptyList()
                 }
             loading = false
@@ -226,8 +230,8 @@ private fun TgChannelDetail(
     val shown = messages.filter { msg ->
         (when (filter) {
             TgFilter.VIDEO -> msg.kind == TgMediaKind.VIDEO || msg.kind == TgMediaKind.ROUND_VIDEO
-            // 全部媒体只展示能确认的媒体，纯文字不进媒体网格。
-            TgFilter.ALL -> msg.kind != TgMediaKind.TEXT && msg.kind != TgMediaKind.OTHER
+            // 全部消息含图文/文字，获取到什么展示什么，不藏内容。
+            TgFilter.ALL -> true
         }) &&
             (query.isBlank() || msg.text.contains(query, true) || msg.title.contains(query, true))
     }
@@ -279,8 +283,10 @@ private fun TgChannelDetail(
                 error.isNotBlank() && shown.isEmpty() ->
                     ErrorBlock(error, onRetry = { load(null, false) })
                 shown.isEmpty() -> EmptyBlock(
-                    if (query.isNotBlank()) "没有匹配的消息" else "这一页没有视频",
-                    if (filter == TgFilter.VIDEO) "切到「全部媒体」，或点下方加载更早消息。"
+                    if (query.isNotBlank()) "没有匹配的消息"
+                    else if (messages.isEmpty()) "频道暂无消息"
+                    else "这一页没有视频",
+                    if (filter == TgFilter.VIDEO) "切到「全部消息」，或点下方加载更早消息。"
                     else "点下方加载更早消息，或刷新频道。")
                 else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
@@ -294,7 +300,7 @@ private fun TgChannelDetail(
                             playingId = msg.postId
                             scope.launch {
                                 runCatching { TgPlayback.play(context, channel, playable, idx) }
-                                    .onFailure { onNotice(it.message ?: "播放失败") }
+                                    .onFailure { onNotice(tgErrorText(it, "播放失败")) }
                                 playingId = null
                             }
                         })
@@ -437,4 +443,11 @@ private fun TgAuthDialog(onDismiss: () -> Unit) {
             }) { Text("加密保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+}
+
+/** 错误文案带诊断详情（如需开代理），不只给一句失败。 */
+private fun tgErrorText(e: Throwable, fallback: String): String {
+    val msg = e.message?.takeIf { it.isNotBlank() } ?: fallback
+    val detail = (e as? dev.yingzhou.app.data.YingzhouException)?.detail.orEmpty()
+    return if (detail.isBlank()) msg else "$msg\n$detail"
 }

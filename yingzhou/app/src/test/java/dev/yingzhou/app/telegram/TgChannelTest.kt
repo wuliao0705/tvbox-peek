@@ -85,8 +85,15 @@ class TgChannelTest {
     @Test fun classifyPages() {
         assertEquals(TgParser.PageKind.OK, TgParser.classify(pageHtml, 200))
         assertEquals(TgParser.PageKind.NOT_FOUND, TgParser.classify("", 404))
-        assertEquals(TgParser.PageKind.PREVIEW_OFF,
-            TgParser.classify("""<meta property="og:title" content="X"><div class="tgme_page">View in Telegram</div>""", 200))
+        // 不存在的频道：302 到联系页（实测），判不存在而非预览关闭。
+        assertEquals(TgParser.PageKind.NOT_FOUND, TgParser.classify(
+            """<meta property="og:title" content="Telegram: Contact @nope123">
+            <div class="tgme_page_wrap"><a>Send Message</a></div>""", 200))
+        // 频道存在但预览关：有频道信息、无消息块。
+        assertEquals(TgParser.PageKind.PREVIEW_OFF, TgParser.classify(
+            """<meta property="og:title" content="X">
+            <div class="tgme_channel_info"><span class="counter_value">1K</span></div>""", 200))
+        assertEquals(TgParser.PageKind.UNKNOWN, TgParser.classify("<html>busy</html>", 429))
     }
 
     @Test fun textOnlyAndDedupe() {
@@ -98,5 +105,13 @@ class TgChannelTest {
         assertEquals(1, msgs.size)
         assertEquals(TgMediaKind.TEXT, msgs[0].kind)
         assertEquals("hello", msgs[0].title)
+    }
+}
+
+class TgCursorCaseTest {
+    @org.junit.Test fun cursorCaseInsensitiveUsername() {
+        val html = """<a href="/s/telegram?before=441">older</a>
+            <div data-post="telegram/441"><div class="tgme_widget_message_text">x</div></div>"""
+        assertEquals(441L, TgParser.parsePage(html, "Telegram").beforeCursor)
     }
 }

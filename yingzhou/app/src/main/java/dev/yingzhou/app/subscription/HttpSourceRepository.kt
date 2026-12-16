@@ -65,4 +65,26 @@ class LiveSourceRepository(private val subscriptions: SubscriptionRepository) {
     /** 频道 header（UA/Referer）在这里带上；ContentRepository 的 LIVE 分支改调此函数即可。 */
     suspend fun player(site: SubscriptionSite, id: String): PlayerData =
         read(site) { it.player(id, site.headers) } ?: PlayerData(url = id, header = site.headers)
+
+    data class LiveStats(val channels: Int, val groups: Int, val epgUrl: String)
+    suspend fun stats(site: SubscriptionSite): LiveStats =
+        read(site) { LiveStats(it.channelCount, it.groupCount, it.epgUrl) }
+
+    private val epgCache = mutableMapOf<String, Pair<Long, EpgGuide?>>()
+    /** 节目单：源声明 x-tvg-url 才拉（XMLTV，兼容 .gz），缓存 6 小时；无声明返回 null 不编造。 */
+    suspend fun epg(site: SubscriptionSite): EpgGuide? = withContext(Dispatchers.IO) {
+        val url = playlists.get(site).epgUrl.takeIf { it.isNotBlank() } ?: return@withContext null
+        synchronized(epgCache) { epgCache[url] }?.let { (at, guide) ->
+            if (System.currentTimeMillis() - at < 6 * 3600_000L) return@withContext guide
+        }
+        val guide = runCatching {
+            val bytes = subscriptions.resources.download(url, site.headers, 32 * 1024 * 1024).bytes
+            val xml = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())
+                java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes().toString(Charsets.UTF_8)
+            else bytes.toString(Charsets.UTF_8)
+            EpgGuide.parse(xml).takeIf { it.programmeCount > 0 }
+        }.getOrNull()
+        synchronized(epgCache) { epgCache[url] = System.currentTimeMillis() to guide }
+        guide
+    }
 }

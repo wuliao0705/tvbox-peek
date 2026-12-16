@@ -4,14 +4,15 @@ package dev.yingzhou.app.ui
 
 /**
  * 底部导航显隐规则（纯逻辑，可单测）。
- * 首页与设置永远保留，避免用户把自己锁在外面；推荐/短剧/阅读可隐藏。
+ * 首页与设置永远保留，避免用户把自己锁在外面；推荐/短剧/阅读/音乐可隐藏。
+ * 音乐专区隐藏后仍可从设置页「音乐专区」打开（打开时自动恢复底栏显示）。
  */
 object NavTabs {
-    val ALL = listOf("home", "recommend", "drama", "reading", "settings")
-    val HIDEABLE = listOf("recommend", "drama", "reading")
+    val ALL = listOf("home", "recommend", "drama", "reading", "music", "settings")
+    val HIDEABLE = listOf("recommend", "drama", "reading", "music")
     val LABELS = mapOf(
         "home" to "首页", "recommend" to "推荐", "drama" to "短剧",
-        "reading" to "阅读", "settings" to "设置",
+        "reading" to "阅读", "music" to "音乐", "settings" to "设置",
     )
 
     /** 归一化隐藏集合：只保留可隐藏项，去重。 */

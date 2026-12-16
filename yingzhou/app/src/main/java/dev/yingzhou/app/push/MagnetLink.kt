@@ -75,6 +75,37 @@ object MagnetLink {
 
     fun isValid(input: String): Boolean = parse(input) != null
 
+    /**
+     * 公共 tracker（无 tr 的磁力只靠 DHT，国内 UDP 常被拦导致 0 连接）。
+     * 注入磁力 URI 的 tr 参数，libtorrent 会同时向 tracker 与 DHT 找 peer。
+     */
+    val PUBLIC_TRACKERS = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.tracker.cl:1337/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker-udp.gbitt.info:80/announce",
+        "udp://explodie.org:6969/announce",
+        "udp://tracker.dler.org:6969/announce",
+        "udp://tracker.qu.ax:6969/announce",
+        "https://tracker.gbitt.info/announce",
+        "http://tracker.openbittorrent.com:80/announce",
+    )
+
+    /** 给磁力补齐公共 tracker（已有 tr 不重复添加），返回可直接喂 libtorrent 的 URI。 */
+    fun withPublicTrackers(input: String): String {
+        val info = parse(input) ?: return input
+        val have = info.trackers.map { it.lowercase().trimEnd('/') }.toSet()
+        val add = PUBLIC_TRACKERS.filter { it.lowercase().trimEnd('/') !in have }
+        if (add.isEmpty()) return input
+        val encoded = add.joinToString("") {
+            "&tr=" + java.net.URLEncoder.encode(it, "UTF-8")
+        }
+        return input.trim() + encoded
+    }
+
     /** 从整段粘贴文本里抽出第一条合法磁力链接。 */
     fun extract(text: String): String? =
         candidate.findAll(text).firstOrNull { parse(it.value) != null }?.value

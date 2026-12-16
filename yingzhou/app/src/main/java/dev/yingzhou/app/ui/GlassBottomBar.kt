@@ -31,6 +31,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     val rootItems = listOf(
         "home" to ("首页" to "home"), "recommend" to ("推荐" to "library"),
         "drama" to ("短剧" to "film"), "reading" to ("阅读" to "book"),
+        "music" to ("音乐" to "headphones"),
         "settings" to ("设置" to "settings"))
     val items = if (drama) listOf("推荐" to "library", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
         else if (reading) listOf("书架" to "bookmark", "发现" to "library", "搜索" to "search", "书源" to "book", "返回主页" to "arrow")
