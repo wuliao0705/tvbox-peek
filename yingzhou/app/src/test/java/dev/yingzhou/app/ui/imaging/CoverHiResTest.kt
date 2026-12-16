@@ -41,6 +41,21 @@ class CoverHiResTest {
             CoverHiRes.upgrade("https://cdn.example.com/a_thumb.jpg"))
     }
 
+    @Test fun smallTargetPicksSmallTier() {
+        // 列表海报约 330px：不再下 w780/l 档。
+        assertEquals("https://image.tmdb.org/t/p/w342/a.jpg",
+            CoverHiRes.upgrade("https://image.tmdb.org/t/p/w780/a.jpg", targetWidthPx = 330))
+        assertEquals("https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg",
+            CoverHiRes.upgrade("https://img9.doubanio.com/view/photo/l_ratio_poster/public/p1.jpg", targetWidthPx = 330))
+        assertEquals("https://lain.bgm.tv/pic/cover/c/1.jpg",
+            CoverHiRes.upgrade("https://lain.bgm.tv/pic/cover/l/1.jpg", targetWidthPx = 330))
+        assertEquals("https://cdn.example.com/a.jpg?imageView2/1/w/330",
+            CoverHiRes.upgrade("https://cdn.example.com/a.jpg?imageView2/1/w/120", targetWidthPx = 330))
+        // 小目标保留缩略图本身；大目标才去 thumb 后缀。
+        assertEquals("https://cdn.example.com/a_thumb.jpg",
+            CoverHiRes.upgrade("https://cdn.example.com/a_thumb.jpg", targetWidthPx = 180))
+    }
+
     @Test fun srcsetPicksLargestCandidate() {
         assertEquals("https://cdn.example.com/b.jpg",
             CoverUrl.parse("https://cdn.example.com/a.jpg 400w, https://cdn.example.com/b.jpg 800w").url)
