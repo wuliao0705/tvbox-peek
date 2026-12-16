@@ -5,6 +5,17 @@ plugins {
     id("com.chaquo.python")
 }
 
+// CI 里图标等二进制以 .b64 形式进仓、workflow 解码出 .png 后残留 .png.b64，
+// res/ 下的 .b64 会让 mergeDebugResources 报错（文件名须 .xml/.png）。
+// 合并资源前删掉 res 下已解码的 .b64；仅 CI 执行，本地构建不动 .b64。
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Resources") }.configureEach {
+    doFirst {
+        if (System.getenv("CI") != null) {
+            fileTree("src/main/res") { include("**/*.b64") }.forEach { it.delete() }
+        }
+    }
+}
+
 android {
     namespace = "dev.yingzhou.app"
     compileSdk = 36
