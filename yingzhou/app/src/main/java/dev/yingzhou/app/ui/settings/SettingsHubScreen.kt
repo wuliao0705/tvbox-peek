@@ -22,7 +22,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     onPlaybackSettings: () -> Unit = {}, onLogs: () -> Unit = {},
     onHomeTheme: () -> Unit = {}, onLive: () -> Unit = {}, onCloudPan: () -> Unit = {},
     onTelegram: () -> Unit = {}, onPlugins: () -> Unit = {},
-    onThemeMaker: () -> Unit = {}, onBlocks: () -> Unit = {}, onConvenience: () -> Unit = {},
+    onBlocks: () -> Unit = {}, onConvenience: () -> Unit = {},
     onMusic: () -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
@@ -103,9 +103,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                         SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings, icon = "equalizer")
                     }
                     SettingsSection("个性化与工具") {
-                        SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃、壁纸与字号", onHomeTheme, icon = "palette")
-                        SettingsDivider()
-                        SettingsNavigationRow("主题制作", "可视化调色布局 · 实时预览 · 导出导入", onThemeMaker, icon = "edit")
+                        SettingsNavigationRow("外观个性化", "主题、强调色、液态玻璃与字号", onHomeTheme, icon = "palette")
                         SettingsDivider()
                         SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "plug")
                         SettingsDivider()

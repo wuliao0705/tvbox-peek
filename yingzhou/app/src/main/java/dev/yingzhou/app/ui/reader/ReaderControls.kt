@@ -207,8 +207,7 @@ internal fun ReaderThemePresets(settings: ReaderProgressStore.Settings,
 
 @Composable
 internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
-    onChange: (ReaderProgressStore.Settings) -> Unit, wallpaperAvailable: Boolean,
-    useWallpaper: Boolean, onWallpaper: (Boolean) -> Unit) {
+    onChange: (ReaderProgressStore.Settings) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val night = dev.yingzhou.app.reader.InkReaderRules.night(settings.theme)
     val families = listOf("月白", "雾青", "素笺", "暖笺", "竹影", "柿染")
@@ -274,21 +273,6 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
                     RadioButton(selected = selected, onClick = { onChange(settings.copy(theme = target)) })
                 }
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
-        val checked = wallpaperAvailable && useWallpaper
-        Row(Modifier.fillMaxWidth().toggleable(value = checked, enabled = wallpaperAvailable,
-            role = Role.Switch, onValueChange = onWallpaper).padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(dev.yingzhou.app.ui.appGlyph("image"), null, tint = colors.primary)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("沿用应用壁纸", style = MaterialTheme.typography.bodyLarge)
-                Text(if (wallpaperAvailable) "作为阅读背景" else "请先在应用外观中设置壁纸",
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
-            Switch(checked = checked, onCheckedChange = null, enabled = wallpaperAvailable)
         }
         Spacer(Modifier.height(22.dp))
     }

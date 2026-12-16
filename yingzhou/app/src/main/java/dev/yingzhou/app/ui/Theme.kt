@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.ui.appearance.AppearanceStore
 import dev.yingzhou.app.ui.appearance.panelLimit
-import dev.yingzhou.app.ui.appearance.panelAlpha
 import dev.yingzhou.app.ui.appearance.LocalPanelAlpha
 import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -43,7 +42,10 @@ internal val LocalThemeDark = staticCompositionLocalOf { false }
 
 /** Selected package supplies colors only; personal wallpaper, font and day/night remain user-owned. */
 internal fun yingzhouThemeColorScheme(theme: ThemeManifest?, dark: Boolean,
-    wallpaper: Boolean = false): androidx.compose.material3.ColorScheme {
+    wallpaperRequested: Boolean = false): androidx.compose.material3.ColorScheme {
+    // Wallpaper display is disabled app-wide; ignore any wallpaper request so
+    // every page resolves to the solid theme palette.
+    val wallpaper = false
     val requested = ThemeColors.apply(yingzhouColorScheme(theme?.palette ?: "ocean", dark),
         (if (dark) theme?.dark else theme?.light).orEmpty())
     fun mix(a: Color, b: Long, amount: Float) = Color(dev.yingzhou.app.ui.appearance.blendInk(
@@ -115,11 +117,10 @@ fun YingzhouTheme(
     val dark = dev.yingzhou.app.ui.appearance.appearanceIsDark(appearance.themeMode, darkTheme)
     // Selection is read at the app root, so settings/reading never revert to a separate palette.
     // A package's preferred mode does not override the user's automatic/manual day/night setting.
-    val wallpaper = appearance.activeWallpaperPath != null
-    val tone = dev.yingzhou.app.ui.appearance.rememberWallpaperTone(appearance.activeWallpaperPath)
-    val inkDark = if (wallpaper && tone != null) dev.yingzhou.app.ui.appearance.wallpaperInkIsDark(
-        tone, appearance.wallpaperOpacity, appearance.wallpaperScrim, dark) else !dark
-    val surfaceDark = if (wallpaper) !inkDark else dark
+    // Wallpaper config is retained in the store but never displayed: solid
+    // background on every page, day/night follows the user's setting only.
+    val wallpaper = false
+    val surfaceDark = dark
     val colors = remember(selected, surfaceDark, wallpaper, appearance.accent) {
         val base = yingzhouThemeColorScheme(selected, surfaceDark, wallpaper)
         // 强调色：用户选定后覆盖主色系，主题其余配色保留。
@@ -145,8 +146,8 @@ fun YingzhouTheme(
     }
     val type = remember(wallpaper, surfaceDark) { yingzhouTypography(wallpaper, surfaceDark) }
     val density = LocalDensity.current
-    // 主题制作的字体缩放全 App 生效：以协议默认 0.95 为基准归一，
-    // 内置主题（0.95）不改变用户字号，制作页调大调小立刻可见。
+    // 主题字体缩放全 App 生效：以协议默认 0.95 为基准归一，
+    // 内置主题（0.95）不改变用户字号。
     val themeFontScale = ((selected?.fontScale ?: 0.95f) / 0.95f).coerceIn(.85f, 1.2f)
     // Preserve Android accessibility scaling; this is a bounded user multiplier, not a replacement.
     val scaledDensity = remember(density, appearance.fontScale, themeFontScale) {
@@ -159,7 +160,7 @@ fun YingzhouTheme(
         // 液态玻璃关时底栏退回实色极简样式。
         LocalThemeNavigation provides (if (appearance.glassEnabled)
             (selected?.navigation ?: "liquid") else "minimal"),
-        LocalPanelAlpha provides panelAlpha(surfaceDark, appearance.wallpaperOpacity, appearance.wallpaperScrim),
+        LocalPanelAlpha provides 1f,
         LocalWallpaperActive provides wallpaper) {
         CompositionLocalProvider(LocalTextStyle provides type.bodyMedium) {
         MaterialTheme(colorScheme = colors, typography = type,
@@ -172,7 +173,8 @@ fun YingzhouTheme(
     }
 }
 
-internal fun yingzhouTypography(wallpaper: Boolean, dark: Boolean): Typography {
+internal fun yingzhouTypography(wallpaperRequested: Boolean, dark: Boolean): Typography {
+    val wallpaper = false // no wallpaper behind text: no legibility shadow
     val base = Typography()
     // Ask Android for sans explicitly instead of inheriting decorative device fonts.
     val family = FontFamily.SansSerif

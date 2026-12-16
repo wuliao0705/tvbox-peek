@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -25,15 +24,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import dev.yingzhou.app.themes.LibraryTheme
 import dev.yingzhou.app.ui.home.HomeThemeOptions
 import dev.yingzhou.app.ui.yingzhouThemeColorScheme
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
-import java.io.File
 
 @Composable
-internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () -> Unit, onWallpaper: () -> Unit) {
+internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     StudioPanel {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
@@ -46,10 +43,10 @@ internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(current?.manifest?.name ?: "默认主题", style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                StudioNote(if (current == null) "首页使用个人壁纸与默认配色" else "配色与底栏全局跟随，其他页面保留个人壁纸")
+                StudioNote(if (current == null) "首页使用默认配色与纯色背景" else "配色与底栏全局跟随，所有页面纯色背景")
             }
-            TextButton(onClick = if (current == null) onWallpaper else onStop, enabled = enabled) {
-                Text(if (current == null) "设置壁纸" else "停用主题", fontSize = 14.sp)
+            if (current != null) TextButton(onClick = onStop, enabled = enabled) {
+                Text("停用主题", fontSize = 14.sp)
             }
         }
     }
@@ -80,21 +77,16 @@ internal fun StudioSearch(query: String, onQuery: (String) -> Unit, labels: List
     }
 }
 
-/** Center crop the package artwork, not the current app wallpaper. Color-only imports get their palette. */
+/** Palette swatch only: theme wallpaper artwork is never rendered. */
 @Composable
 private fun CoverArt(entry: LibraryTheme) {
     val theme = entry.manifest
     val dark = dev.yingzhou.app.ui.LocalThemeDark.current
     val swatch = remember(theme, dark) {
-        yingzhouThemeColorScheme(theme, dark, theme.wallpaper != null)
+        yingzhouThemeColorScheme(theme, dark, wallpaperRequested = false)
     }
     Box(Modifier.fillMaxSize().background(Brush.linearGradient(
-        listOf(swatch.primary, swatch.primaryContainer, swatch.surface)))) {
-        theme.wallpaper?.let { name ->
-            AsyncImage(model = File(entry.folder, name), contentDescription = null,
-                modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop, alignment = Alignment.Center)
-        }
-    }
+        listOf(swatch.primary, swatch.primaryContainer, swatch.surface))))
 }
 
 @Composable

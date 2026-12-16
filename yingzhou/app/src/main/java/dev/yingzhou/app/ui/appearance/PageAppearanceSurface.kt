@@ -13,22 +13,16 @@ import androidx.compose.runtime.compositionLocalOf
 internal val LocalPanelAlpha = compositionLocalOf { pageAppearanceAlpha(true, true) }
 
 @Composable
-private fun resolvedAlpha(dense: Boolean): Float =
-    if (dense && LocalWallpaperActive.current) LocalPanelAlpha.current
-    else pageAppearanceAlpha(LocalWallpaperActive.current, dense)
+private fun resolvedAlpha(dense: Boolean): Float = 1f // solid pages: no wallpaper shows through
 
-/** A local panel color. Use dense for text/control panels, never a second full-page tint.
- * When PageAppearanceSurface owns the root, inner Scaffold/container colors must be transparent.
- */
+/** A local panel color, always opaque now that wallpaper display is disabled. */
 @Composable
 fun pageAppearanceColor(dense: Boolean = false,
     surface: Color = MaterialTheme.colorScheme.background): Color = surface.copy(
     alpha = resolvedAlpha(dense))
 
-/** One root tint above AppWallpaper, covering content AND the bottom bar / safe-area region.
- * Root destinations must not add another PageAppearanceSurface or opaque Scaffold background.
- * Dense is for local panels only. Explicit reader paper surfaces may remain opaque separately.
- * This composable does not draw wallpaper or implement backdrop blur.
+/** One opaque root surface covering content AND the bottom bar / safe-area region.
+ * No wallpaper is drawn anywhere; every destination sits on this solid color.
  */
 @Composable
 fun PageAppearanceSurface(modifier: Modifier = Modifier, dense: Boolean = false,

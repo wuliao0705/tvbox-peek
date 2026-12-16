@@ -21,8 +21,6 @@ import dev.yingzhou.app.diagnostics.AppLog
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.reader.*
 import dev.yingzhou.app.reader.bookshelf.ReadingShelfStore
-import dev.yingzhou.app.ui.appearance.AppWallpaper
-import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -48,8 +46,6 @@ private data class ChapterEntry(val source: String, val book: String, val group:
 fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: () -> Unit,
                        onFavorite: () -> Unit, isFavorite: Boolean) {
     val context = LocalContext.current
-    val appearance = remember(context) { dev.yingzhou.app.ui.appearance.AppearanceStore.get(context) }
-    val appearanceState by appearance.state.collectAsState()
     val store = remember(context) { ReaderProgressStore(context) }
     val ui = remember(context) { ReaderUiPreferences(context) }
     val repo = remember { ReaderRepository() }
@@ -275,15 +271,9 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
         }
     }
     val palette = readerPalette(if (images) -1 else settings.theme)
-    val wallpaperAvailable = !images && appearanceState.activeWallpaperPath != null
-    var useWallpaper by remember { mutableStateOf(ui.useAppWallpaper) }
     MaterialTheme(colorScheme = palette) {
+        // Solid paper background only: wallpaper display is disabled app-wide.
         Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.onBackground) {
-            if (wallpaperAvailable && useWallpaper) {
-                AppWallpaper(Modifier.fillMaxSize(), pageSurface = palette.background)
-                val opacity = if (InkReaderRules.night(settings.theme)) .55f else .48f
-                Box(Modifier.fillMaxSize().background(palette.background.copy(alpha = opacity)))
-            }
             Box(Modifier.fillMaxSize().inkPaper(!images && settings.theme in setOf(3, 6, 8, 9, 10, 11)).statusBarsPadding().navigationBarsPadding()) {
                 Column(Modifier.fillMaxSize()) {
                     if (!images) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -432,9 +422,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                         update = { ui.zones = it; zones = it }, setSpeed = { ui.speed = it; speed = it })
                     ReaderPanel.TYPE -> ReaderTypesettingPanel(settings = settings, images = images,
                         textPaged = textPaged, onTextMode = setMode, onChange = updateSettings, onClose = dismiss)
-                    else -> ReaderThemePanel(settings = settings, onChange = updateSettings,
-                        wallpaperAvailable = wallpaperAvailable, useWallpaper = useWallpaper,
-                        onWallpaper = { ui.useAppWallpaper = it; useWallpaper = it })
+                    else -> ReaderThemePanel(settings = settings, onChange = updateSettings)
                 }
             }
         }

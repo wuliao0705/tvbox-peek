@@ -149,8 +149,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     if (loadFailed) StudioPanel {
                         TextButton(onClick = { retry++ }) { Text("未能载入全部主题，点此重试") }
                     }
-                    if (state.loaded) StudioCurrent(current, enabled = ready, onStop = { stopping = true },
-                        onWallpaper = { nav.select(2) })
+                    if (state.loaded) StudioCurrent(current, enabled = ready, onStop = { stopping = true })
                     StudioSearch(query, onQuery = { query = it },
                         labels = listOf("全部 ${state.themes.size}", "内置 ${builtins.size}", "我的 ${mine.size}"),
                         selected = filter, onSelect = { focus.clearFocus(); filter = it })
@@ -194,10 +193,10 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
     }
     if (stopping) AlertDialog(onDismissRequest = { stopping = false },
         title = { Text("停用当前主题？") },
-        text = { Text("首页恢复个人壁纸与默认布局，全局配色和底栏恢复默认。个人壁纸与日夜模式保持不变；主题文件仍保留，可在菜单撤销。") },
+        text = { Text("首页恢复默认布局，全局配色和底栏恢复默认。日夜模式保持不变；主题文件仍保留，可在菜单撤销。") },
         confirmButton = { Button(onClick = {
             stopping = false
-            action("已停用主题，个人壁纸已保留") { library.deactivate() }
+            action("已停用主题") { library.deactivate() }
         }) { Text("停用主题") } },
         dismissButton = { TextButton(onClick = { stopping = false }) { Text("取消") } })
     deleting?.let { entry ->

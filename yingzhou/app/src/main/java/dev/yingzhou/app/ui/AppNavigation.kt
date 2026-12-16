@@ -56,7 +56,6 @@ private sealed interface UiRoute {
     data object CloudPan : UiRoute
     data object Telegram : UiRoute
     data object Plugins : UiRoute
-    data object ThemeMaker : UiRoute
     data object Blocks : UiRoute
     data object Convenience : UiRoute
     data class Library(val tab: LibraryTab) : UiRoute
@@ -149,8 +148,7 @@ fun RefinedNavHost() {
         val activeTheme = if (route == null && tab == RootTab.HOME) library.themes.firstOrNull { it.key == library.active } else null
         val allowPersonal = route != UiRoute.Appearance && route != UiRoute.HomeTheme
         HomePresentation(activeTheme, allowPersonal = allowPersonal) {
-        if (allowPersonal) HomeBackground(activeTheme)
-        // One full-window treatment: the content and bar share the same wallpaper.
+        // Solid background on every page: wallpaper display is disabled.
         PageAppearanceSurface(Modifier.fillMaxSize()) {
         val clearance = if (route == null && tab.hasRootBar) bottomBarClearance() else 0.dp
         CompositionLocalProvider(LocalBottomBarClearance provides clearance) {
@@ -186,7 +184,7 @@ fun RefinedNavHost() {
                         onHomeTheme = { push(UiRoute.HomeTheme) }, onLive = { push(UiRoute.Live) },
                         onCloudPan = { push(UiRoute.CloudPan) },
                         onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
-                        onThemeMaker = { push(UiRoute.ThemeMaker) }, onBlocks = { push(UiRoute.Blocks) },
+                        onBlocks = { push(UiRoute.Blocks) },
                         onConvenience = { push(UiRoute.Convenience) },
                         onMusic = {
                             // 专区被隐藏时从设置打开：先恢复底栏显示再切过去。
@@ -257,7 +255,6 @@ fun RefinedNavHost() {
                                 UiRoute.CloudPan -> dev.yingzhou.app.ui.settings.CloudPanScreen(pop)
                                 UiRoute.Telegram -> TelegramScreen(pop)
                                 UiRoute.Plugins -> PluginManagerScreen(pop)
-                                UiRoute.ThemeMaker -> ThemeMakerScreen(pop)
                                 UiRoute.Blocks -> BlocksHubScreen(pop)
                                 UiRoute.Convenience -> ConvenienceScreen(pop,
                                     onInterfaces = { url -> push(UiRoute.Interfaces(url)) },

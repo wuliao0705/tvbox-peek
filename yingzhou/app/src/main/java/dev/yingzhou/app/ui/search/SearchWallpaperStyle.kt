@@ -9,16 +9,10 @@ import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
 import dev.yingzhou.app.ui.medialist.mediaReadingColor
 
-/**
- * Standalone search destinations should let the navigation-owned wallpaper run
- * continuously through their content. Embedded player search keeps its normal
- * reading surface so controls below video remain visually bounded.
- *
- * With wallpaper disabled this deliberately resolves to the historical surface
- * color instead of changing the non-wallpaper appearance.
- */
-internal fun searchUsesWallpaper(wallpaperThrough: Boolean, wallpaperActive: Boolean): Boolean =
-    wallpaperThrough && wallpaperActive
+/** Wallpaper display is disabled app-wide: search always uses its solid
+ * reading surface, standalone and embedded alike. Parameters are retained
+ * only so existing call sites keep compiling. */
+internal fun searchUsesWallpaper(wallpaperThrough: Boolean, wallpaperActive: Boolean): Boolean = false
 
 @Composable
 internal fun searchPageColor(wallpaperThrough: Boolean): Color =

@@ -20,7 +20,6 @@ internal fun LiveHomePreview(entry: LibraryTheme?, homeVm: HomeViewModel, dark: 
     focus: String? = null, compact: Boolean = false) {
     HomePresentation(entry, dark, allowPersonal = layout != null) {
         Box(Modifier.fillMaxSize()) {
-            HomeBackground(entry)
             PageAppearanceSurface(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalBottomBarClearance provides
                     (if (compact) 0.dp else (navigationHeight(LocalDensity.current.fontScale) + NavLift).dp)) {

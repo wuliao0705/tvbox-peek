@@ -35,9 +35,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
     val library by remember(context) { ThemeLibrary.get(context) }.state.collectAsState()
     val current = library.themes.firstOrNull { it.key == library.active }
     val appearance by remember(context) { AppearanceStore.get(context) }.state.collectAsState()
-    val personalTone = rememberWallpaperTone(appearance.activeWallpaperPath)
-    val baseDark = appearanceIsDark(appearance.themeMode, isSystemInDarkTheme())
-    val actualDark = personalTone?.let { !wallpaperInkIsDark(it, appearance.wallpaperOpacity, appearance.wallpaperScrim, baseDark) } ?: baseDark
+    val actualDark = appearanceIsDark(appearance.themeMode, isSystemInDarkTheme())
     val snack = remember { SnackbarHostState() }
     var full by rememberSaveable { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
@@ -133,7 +131,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
     if (full) ThemePreviewDialog(current, homeVm, onDismiss = { full = false }, layout = editor.shown,
         focus = editor.target, initialDark = actualDark)
     if (resetting) AlertDialog(onDismissRequest = { resetting = false }, title = { Text("恢复默认布局？") },
-        text = { Text("将恢复默认叠层布局，保留主题和壁纸。可撤销这次调整。") },
+        text = { Text("将恢复默认叠层布局，保留主题。可撤销这次调整。") },
         confirmButton = { Button({ resetting = false; update(HomeLayoutSpec(), "top", true) }) { Text("恢复默认") } },
         dismissButton = { TextButton({ resetting = false }) { Text("取消") } })
 }

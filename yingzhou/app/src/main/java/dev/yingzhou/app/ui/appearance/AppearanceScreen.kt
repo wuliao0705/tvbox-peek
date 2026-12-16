@@ -1,7 +1,5 @@
 package dev.yingzhou.app.ui.appearance
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,7 +24,8 @@ import kotlin.math.roundToInt
 private val modes = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")
 private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
 
-/** Wallpaper, typography and color-mode controls belong to this feature only. */
+/** Typography and color-mode controls. Wallpaper display is disabled
+ * app-wide; its stored configuration is retained but has no UI here. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun AppearanceScreen(nav: StudioNav) {
@@ -36,8 +34,6 @@ internal fun AppearanceScreen(nav: StudioNav) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    var importing by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
     var fontDraft by remember(state.fontScale) { mutableFloatStateOf(state.fontScale) }
     val mode = modes.indexOfFirst { it.first == state.themeMode }.coerceAtLeast(0)
     val finishPreview: () -> Unit = {
@@ -51,17 +47,9 @@ internal fun AppearanceScreen(nav: StudioNav) {
         finishPreview()
     }
     DisposableEffect(store) { onDispose { store.persistPreview() } }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !importing) {
-            importing = true
-            scope.launch {
-                val result = try { store.importWallpaper(uri) } finally { importing = false }
-                snack.showSnackbar(result.fold(onSuccess = { "已导入并启用壁纸" },
-                    onFailure = { it.message ?: "未能导入图片，已保留原壁纸" }))
-            }
         }
     }
-    StudioFrame(nav, snack, busy = importing) {
+    StudioFrame(nav, snack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -132,76 +120,8 @@ internal fun AppearanceScreen(nav: StudioNav) {
                     { save { it.copy(fontScale = fontDraft) } }) { fontDraft = it }
                 StudioNote("拖动预览，松手后保存。系统无障碍字号仍然生效。")
             }
-            DisplayRow("个人壁纸", when {
-                state.wallpaperPath == null -> "未导入图片"
-                state.wallpaperEnabled -> "已开启 · 本地图片"
-                else -> "已保存 · 当前关闭"
-            }, dev.yingzhou.app.ui.appGlyph("image")) {
-                val photoState = state
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("显示个人壁纸", style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(if (photoState.wallpaperPath == null) "导入图片后可开启或关闭" else
-                            if (photoState.wallpaperEnabled) "关闭后图片仍保留，可随时重开" else "图片已保留，重新开启即可恢复",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = photoState.wallpaperEnabled && photoState.wallpaperPath != null,
-                        onCheckedChange = { enabled -> save { it.copy(wallpaperEnabled = enabled) } },
-                        enabled = photoState.wallpaperPath != null && !importing)
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = !importing,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("image"), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (importing) "正在处理…" else if (photoState.wallpaperPath == null) "从相册选择" else "更换图片")
-                    }
-                    if (photoState.wallpaperPath != null) TextButton(enabled = !importing,
-                        onClick = { removing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("delete"), null, Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(8.dp))
-                        Text("移除图片", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-                val activeWallpaperPath = photoState.activeWallpaperPath
-                if (activeWallpaperPath != null) {
-                    WallpaperConfigurationPreview(
-                        path = activeWallpaperPath,
-                        opacity = photoState.wallpaperOpacity,
-                        blur = photoState.wallpaperBlur,
-                        scrim = photoState.wallpaperScrim,
-                    )
-                }
-                StudioNote("支持 20 MiB 以内的图片。导入后保存在本机；关闭只停用显示，不删除图片或调节值。")
-                StudioSlider("不透明度", state.wallpaperOpacity, 0f..1f,
-                    percent(state.wallpaperOpacity), finishPreview) { v ->
-                    store.preview { it.copy(wallpaperOpacity = v) }
-                }
-                StudioSlider("模糊程度", state.wallpaperBlur, 0f..32f,
-                    "${state.wallpaperBlur.roundToInt()} dp", finishPreview) { v ->
-                    store.preview { it.copy(wallpaperBlur = v) }
-                }
-                StudioSlider("深色遮罩", state.wallpaperScrim, 0f..0.85f,
-                    percent(state.wallpaperScrim), finishPreview) { v ->
-                    store.preview { it.copy(wallpaperScrim = v) }
-                }
-            }
         }
     }
-    if (removing) AlertDialog(onDismissRequest = { removing = false }, title = { Text("移除个人壁纸？") },
-        text = { Text("将删除应用保存的图片并关闭壁纸。相册原图不受影响，透明度、模糊和遮罩设置保留。") },
-        confirmButton = { TextButton(onClick = {
-            removing = false
-            scope.launch {
-                if (!withContext(Dispatchers.IO) { store.removeWallpaper() })
-                    snack.showSnackbar("壁纸移除失败，请重试")
-            }
-        }) { Text("移除图片", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { removing = false }) { Text("取消") } })
 }
 
 @Composable

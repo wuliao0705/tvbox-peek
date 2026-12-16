@@ -2,12 +2,11 @@ package dev.yingzhou.app.ui.search
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchWallpaperStyleTest {
-    @Test fun standaloneSearchOnlyUsesAnActiveWallpaper() {
-        assertTrue(searchUsesWallpaper(wallpaperThrough = true, wallpaperActive = true))
+    @Test fun standaloneSearchNeverUsesWallpaper() {
+        assertFalse(searchUsesWallpaper(wallpaperThrough = true, wallpaperActive = true))
         assertFalse(searchUsesWallpaper(wallpaperThrough = true, wallpaperActive = false))
     }
 

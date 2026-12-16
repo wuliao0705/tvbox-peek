@@ -48,7 +48,7 @@ internal fun ThemePreviewDialog(
                         Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "退出预览")
                     }
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(theme?.name ?: "应用壁纸", style = MaterialTheme.typography.titleSmall,
+                        Text(theme?.name ?: "默认主题", style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (!canApply) "当前布局预览" else if (source) "主题源码 · 只读" else "首页预览 · 配色与底栏全局生效",
                             style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
