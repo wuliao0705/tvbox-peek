@@ -75,6 +75,32 @@ class TgChannelTest {
         assertEquals(441L, page.beforeCursor)
     }
 
+    @Test fun linkParserPrivateForms() {
+        assertEquals(TgLink.PrivatePost("1234567890", 42L),
+            TgLinkParser.parse("https://t.me/c/1234567890/42"))
+        assertEquals(TgLink.Channel("telegram"),
+            TgLinkParser.parse("tg://resolve?domain=telegram"))
+        assertEquals(TgLink.Post("telegram", 7L),
+            TgLinkParser.parse("tg://resolve?domain=telegram&post=7"))
+        val invite = TgLinkParser.parse("tg://join?invite=AbCdEf")
+        assertTrue(invite is TgLink.Invite && invite.raw == "https://t.me/+AbCdEf")
+        val bare = TgLinkParser.parse("t.me/+AbCdEf123")
+        assertTrue(bare is TgLink.Invite && bare.raw.startsWith("https://"))
+    }
+
+    @Test fun parseInvitePreviewMeta() {
+        val html = """
+            <meta property="og:title" content="私密影院">
+            <meta property="og:description" content="每日更新 &amp; 精选">
+            <meta property="og:image" content="https://cdn1.telesco.pe/file/a.jpg">
+            <div>12.3K subscribers</div>
+        """.trimIndent()
+        val pv = TgParser.parseInvitePreview(html, "https://t.me/+AbCdEf")
+        assertEquals("私密影院", pv.title)
+        assertEquals("每日更新 & 精选", pv.description)
+        assertEquals("12.3K", pv.members)
+    }
+
     @Test fun parseEmbedFreshMedia() {
         val html = """<video src="https://cdn1.telesco.pe/file/new.mp4?token=fake2" class="tgme_widget_message_video"></video>"""
         val (media, _) = TgParser.parseEmbedMedia(html)

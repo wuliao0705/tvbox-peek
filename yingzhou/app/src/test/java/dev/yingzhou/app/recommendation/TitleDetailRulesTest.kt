@@ -180,4 +180,23 @@ class TitleDetailRulesTest {
         assertTrue(detail.stills.isEmpty() && detail.comments.isEmpty())
         assertNull(detail.rating)
     }
+
+    @Test fun doubanCommentsAndReviewsParse() {
+        val comments = TitleDetailRepository.parseDoubanComments(
+            """{"total":1234,"interests":[{"comment":"好看","rating":{"value":4},
+            "user":{"name":"甲","avatar":"https://img.example.com/a.jpg"},
+            "create_time":"2026-01-02 03:04:05","vote_count":9}]}""")
+        assertEquals(1, comments.size)
+        assertEquals("甲", comments[0].author)
+        assertEquals(4, comments[0].stars)
+        val reviews = TitleDetailRepository.parseDoubanReviews(
+            """{"reviews":[{"title":"长评标题","abstract":"摘要正文",
+            "author":{"name":"乙"},"rating":{"value":5},
+            "useful_count":42,"sharing_url":"https://movie.douban.com/review/1/"}]}""")
+        assertEquals(1, reviews.size)
+        assertEquals("长评标题", reviews[0].title)
+        assertEquals(42, reviews[0].votes)
+        assertTrue(TitleDetailRepository.parseDoubanReviews(null).isEmpty())
+        assertTrue(TitleDetailRepository.parseDoubanReviews("{bad").isEmpty())
+    }
 }

@@ -53,6 +53,12 @@ class ImageHeadersTest {
         assertEquals("https://cdn.example.com/a.jpg", withOptions.url)
         assertEquals("UA", withOptions.headers["User-Agent"])
         assertEquals("https://s.example.org/", withOptions.headers["Referer"])
+        // Protocol-relative cover + relative external Referer: the Referer
+        // must be completed against the normalized cover origin, not dropped.
+        val relativeReferer = CoverUrl.parse("//cdn.example.com/a.jpg",
+            "{\"Referer\":\"/book/123\"}")
+        assertEquals("https://cdn.example.com/a.jpg", relativeReferer.url)
+        assertEquals("https://cdn.example.com/book/123", relativeReferer.headers["Referer"])
         assertEquals("/b.jpg", CoverUrl.parse("/a.jpg 400w, /b.jpg 800w").url) // srcset 取最大
         assertEquals("data:image/png;base64,AA==",
             CoverUrl.parse("data:image/png;base64,AA==").url)
