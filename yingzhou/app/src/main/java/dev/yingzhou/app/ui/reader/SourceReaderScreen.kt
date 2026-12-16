@@ -336,15 +336,10 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     MaterialTheme(colorScheme = palette) {
         // Solid paper background only: wallpaper display is disabled app-wide.
         Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.onBackground) {
-            Box(Modifier.fillMaxSize().inkPaper(!images && settings.theme in setOf(3, 6, 8, 9, 10, 11)).statusBarsPadding().navigationBarsPadding()) {
+            // Archive 满屏阅读：纸面铺满含状态栏区，章名只在正文页眉/点按菜单里，
+            // 不再常驻 48dp 章节头行把正文挤下去；底部保留导航栏避让保页脚可读。
+            Box(Modifier.fillMaxSize().inkPaper(!images && settings.theme in setOf(3, 6, 8, 9, 10, 11)).navigationBarsPadding()) {
                 Column(Modifier.fillMaxSize()) {
-                    if (!images) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(chapter, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-                            color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (sourceHasLogin) IconButton(onClick = { showLogin = true }) {
-                            Icon(dev.yingzhou.app.ui.appGlyph("user"), "账号与阅读设置", Modifier.size(20.dp))
-                        }
-                    }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when (display) {
                             null -> Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {

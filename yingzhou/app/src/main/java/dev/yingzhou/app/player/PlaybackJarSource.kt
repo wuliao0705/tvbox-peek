@@ -8,14 +8,13 @@ import com.google.gson.JsonArray
 import dalvik.system.DexClassLoader
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.PlayerData
-import dev.yingzhou.app.data.YingzhouException
 import dev.yingzhou.app.jar.JarProxyRegistry
+import dev.yingzhou.app.jar.SpiderBridge
 import dev.yingzhou.app.subscription.SubscriptionParser
 import dev.yingzhou.app.subscription.SubscriptionSite
 import dev.yingzhou.app.subscription.TvBoxJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
@@ -55,14 +54,15 @@ internal object PlaybackJarSource {
         val lease = Lease(spider, loader)
         leases[key] = lease
         synchronized(lease.lock) {
-            runCatching { klass.getField("siteKey").set(spider, site.key) }
-            if (spider is Spider) spider.initApi(object : SpiderApi() {
+            val api = object : SpiderApi() {
                 override fun getAddress(local: Boolean): String = base()
                 override fun getPort(): String = AppGraph.pythonBridge.gatewayPort.toString()
                 override fun log(message: String) = SpiderDebug.log(message)
                 override fun multiReq(requests: JsonArray): String = throw UnsupportedOperationException("JAR依赖未提供的multiReq")
                 override fun webParse(url: String, headers: String): String = throw UnsupportedOperationException("JAR依赖未提供的网页嗅探")
-            })
+            }
+            // Also reaches the inner spider Guard jars delegate to; must precede init().
+            SpiderBridge.bindHost(spider, site.key, api)
             val extend = if (site.ext is String && (site.extend.startsWith("./") || site.extend.startsWith("../") || site.extend.startsWith("/")))
                 SubscriptionParser.resolve(subscriptions.config(site).url, site.extend) else site.extend
             val initializer = klass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java)) }
@@ -72,12 +72,12 @@ internal object PlaybackJarSource {
                 check(!lease.closed) { "播放实例已停止" }
                 val own = klass.methods.firstOrNull { it.name in setOf("localProxy", "proxyLocal", "proxy") &&
                     it.parameterCount == 1 && Map::class.java.isAssignableFrom(it.parameterTypes[0]) && it.declaringClass != Spider::class.java }
-                if (own != null) own.invoke(spider, HashMap(params)) as? Array<*>
+                if (own != null) own.invoke(spider, HashMap(params)) as? Array<*> ?: SpiderBridge.proxyNotFound()
                 else {
-                    val proxy = loader.loadClass("com.github.catvod.spider.Proxy").methods.firstOrNull {
+                    val proxy = runCatching { loader.loadClass("com.github.catvod.spider.Proxy") }.getOrNull()?.methods?.firstOrNull {
                         it.name == "proxy" && Modifier.isStatic(it.modifiers) && it.parameterCount == 1 && Map::class.java.isAssignableFrom(it.parameterTypes[0])
-                    } ?: throw UnsupportedOperationException("JAR未提供代理")
-                    proxy.invoke(null, HashMap(params)) as? Array<*>
+                    } ?: return@bind SpiderBridge.proxyNotFound()
+                    proxy.invoke(null, HashMap(params)) as? Array<*> ?: SpiderBridge.proxyNotFound()
                 }
             } }
             // A playback lease has its own Spider; repeat detail on this exact
@@ -93,10 +93,10 @@ internal object PlaybackJarSource {
             }
             val flags = subscriptions.config(site).raw.optJSONArray("flags")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             val method = klass.methods.firstOrNull { it.name == "playerContent" && it.parameterCount == 3 }
-                ?: throw YingzhouException("JAR未实现playerContent")
-            val json = method.invoke(spider, flag, token, flags)?.toString().orEmpty()
-            require(json.isNotBlank() && json.length <= 8 * 1024 * 1024) { "JAR播放响应无效" }
-            TvBoxJson.player(JSONObject(json), { JarProxyRegistry.normalize(it, key, base()) })
+            // Unimplemented/blank playerContent is an empty result (FongMi semantics);
+            // the caller reports the empty play URL instead of a bridge failure.
+            val json = method?.invoke(spider, flag, token, flags)?.toString()
+            TvBoxJson.player(SpiderBridge.parseResult(json), { JarProxyRegistry.normalize(it, key, base()) })
         }
     }
 

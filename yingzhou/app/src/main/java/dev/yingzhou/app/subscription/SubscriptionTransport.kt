@@ -1,30 +1,54 @@
 package dev.yingzhou.app.subscription
 
 import kotlinx.coroutines.CancellationException
+import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.TlsVersion
+import java.io.EOFException
+import java.net.SocketException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 
-/** Default trust on both transports; only a TLS connection reset may use the platform engine.
- * Every hop and both transports share one deadline and one redirect counter. */
+/**
+ * 接口/资源下载传输。重定向手动逐跳跟随（凭据 header 不跨源），所有跳与所有
+ * 兜底策略共用一个总时限与重定向计数。
+ *
+ * TLS 兼容阶梯：部分 CDN/网盘站在握手阶段直接断开 OkHttp（Conscrypt）的
+ * ClientHello，真机报 SSLHandshakeException → EOFException，curl/浏览器却正常
+ * （如 pan.meil.wang 的 2423 加密接口）。单策略无解，故握手被中断时逐级换
+ * 引擎/连接规格重试同一跳：
+ *   默认 OkHttp → 平台引擎（Cronet，Chromium TLS 指纹，API 34+）
+ *   → COMPATIBLE_TLS + HTTP/1.1 → 仅 TLS 1.2 + HTTP/1.1。
+ * 证书链/域名校验失败（CertificateException、SSLPeerUnverifiedException）
+ * 绝不降级重试，直接报错；所有策略都保持系统信任与主机名校验。
+ * 某策略成功过一跳后，后续跳优先复用它（302 签名地址多为同站）。
+ */
 class SubscriptionTransport(
     private val client: OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .callTimeout(40, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build(),
     private val platform: PlatformHttpTransport.Downloader = PlatformHttpTransport.defaultDownloader(),
     private val budgetNanos: Long = TimeUnit.SECONDS.toNanos(40),
 ) {
-    private fun mayFallback(error: Exception, stage: String): Boolean {
-        val chain = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
-        return stage == "TLS" && SubscriptionFailure.from(error, stage).code == "TLS_CONNECTION" &&
-            chain.none { it is javax.net.ssl.SSLException || it is java.security.cert.CertificateException || it is java.security.GeneralSecurityException } &&
-            chain.any { it is java.net.SocketException && it.message.orEmpty().contains("reset", ignoreCase = true) }
+    internal enum class Strategy(val label: String) {
+        DEFAULT("默认"), PLATFORM("平台引擎"), COMPATIBLE_HTTP11("兼容TLS+HTTP/1.1"), TLS12_HTTP11("TLS1.2+HTTP/1.1")
     }
+
+    private sealed interface HopOutcome {
+        class Redirect(val next: String, val scoped: Map<String, String>) : HopOutcome
+        class Done(val download: SubscriptionDownload) : HopOutcome
+    }
+
     private fun httpFailure(code: Int) = SubscriptionFailure("HTTP", "HTTP_$code", when (code) {
         401, 403 -> "服务端拒绝访问，请检查接口授权是否有效"
         404 -> "配置不存在，请检查地址"
         429 -> "请求过于频繁，请稍后重试"
         else -> "服务端返回HTTP $code，请稍后重试"
     })
+
     fun download(url: String, headers: Map<String, String>, limit: Int): SubscriptionDownload {
         val started = System.nanoTime()
         // One shared budget across retries: at most 2 backoff retries on timeout/429/5xx.
@@ -63,11 +87,13 @@ class SubscriptionTransport(
             }
         }
     }
+
     private fun downloadImpl(url: String, headers: Map<String, String>, limit: Int,
         deadline: Long): SubscriptionDownload {
         require(limit >= 0)
-        var target = SubscriptionUrls.normalize(url) ?: url; var scoped = headers
-        var usePlatform = false
+        var target = SubscriptionUrls.normalize(SubscriptionUrls.cleanInput(url)) ?: url
+        var scoped = headers
+        var sticky: Strategy? = null
         fun redirectHeaders(from: String, to: String, original: Map<String, String>): Map<String, String> {
             val a = java.net.URI(from); val b = java.net.URI(to)
             fun port(u: java.net.URI) = if (u.port >= 0) u.port else if (u.scheme.equals("https", true)) 443 else 80
@@ -78,96 +104,173 @@ class SubscriptionTransport(
             }
         }
         val phase = java.util.concurrent.atomic.AtomicReference("连接")
-        // System trust/hostname verification and OkHttp ConnectionSpec remain enabled.
-        val observed = client.newBuilder().followRedirects(false).followSslRedirects(false).eventListener(object : okhttp3.EventListener() {
-            override fun dnsStart(call: okhttp3.Call, domainName: String) { phase.set("DNS") }
-            override fun dnsEnd(call: okhttp3.Call, domainName: String, inetAddressList: List<java.net.InetAddress>) { phase.set("连接") }
-            override fun secureConnectStart(call: okhttp3.Call) { phase.set("TLS") }
-            override fun secureConnectEnd(call: okhttp3.Call, handshake: okhttp3.Handshake?) { phase.set("HTTP") }
-            override fun responseHeadersStart(call: okhttp3.Call) { phase.set("HTTP") }
-        }).build()
+        // System trust/hostname verification stays enabled on every strategy.
+        fun clientFor(strategy: Strategy): OkHttpClient {
+            val builder = client.newBuilder().followRedirects(false).followSslRedirects(false)
+                .retryOnConnectionFailure(true)
+                .eventListener(object : okhttp3.EventListener() {
+                    override fun dnsStart(call: okhttp3.Call, domainName: String) { phase.set("DNS") }
+                    override fun dnsEnd(call: okhttp3.Call, domainName: String, inetAddressList: List<java.net.InetAddress>) { phase.set("连接") }
+                    override fun secureConnectStart(call: okhttp3.Call) { phase.set("TLS") }
+                    override fun secureConnectEnd(call: okhttp3.Call, handshake: okhttp3.Handshake?) { phase.set("HTTP") }
+                    override fun responseHeadersStart(call: okhttp3.Call) { phase.set("HTTP") }
+                })
+            when (strategy) {
+                Strategy.COMPATIBLE_HTTP11 -> builder
+                    .connectionSpecs(listOf(ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
+                    .protocols(listOf(Protocol.HTTP_1_1))
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                Strategy.TLS12_HTTP11 -> builder
+                    .connectionSpecs(listOf(
+                        ConnectionSpec.Builder(ConnectionSpec.COMPATIBLE_TLS)
+                            .tlsVersions(TlsVersion.TLS_1_2).build(),
+                        ConnectionSpec.CLEARTEXT))
+                    .protocols(listOf(Protocol.HTTP_1_1))
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                else -> Unit
+            }
+            return builder.build()
+        }
+        fun effectiveHeaders(): Map<String, String> {
+            // 浏览器 UA + Accept 对两条引擎一致下发；此前平台引擎拿到的是
+            // okhttp UA，部分网盘站/WAF 会直接断握手或 403。
+            val out = LinkedHashMap(scoped)
+            if (out.keys.none { it.equals("User-Agent", true) }) out["User-Agent"] = BROWSER_UA
+            if (out.keys.none { it.equals("Accept", true) }) out["Accept"] = "*/*"
+            return out
+        }
+        fun resolveRedirect(from: String, location: String, hop: Int): HopOutcome.Redirect {
+            if (hop >= 5) throw SubscriptionFailure("HTTP", "REDIRECT_LIMIT", "重定向超过5次")
+            val next = SubscriptionParser.resolve(from, location)
+            if (java.net.URI(next).scheme !in setOf("http", "https"))
+                throw SubscriptionFailure("HTTP", "INSECURE_REDIRECT", "已阻止重定向至非HTTP(S)地址")
+            if (java.net.URI(from).scheme == "https" && java.net.URI(next).scheme == "http")
+                // 用户主动填的接口允许 https→http 降级；凭据 header 已剥离并记录。
+                dev.yingzhou.app.diagnostics.AppLog.record("接口", "重定向降级", level = "WARN",
+                    method = "GET", url = next, detail = "https 重定向至 http，已剥离凭据 header")
+            return HopOutcome.Redirect(next, redirectHeaders(from, next, scoped))
+        }
+        fun attemptOkHttp(strategy: Strategy, hop: Int): HopOutcome {
+            val request = Request.Builder().url(target)
+            // One malformed header from a subscription must not kill the whole
+            // import; skip it like the reading transport does.
+            effectiveHeaders().forEach { (key, value) -> runCatching { request.header(key, value) } }
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
+            val call = clientFor(strategy).newCall(request.build())
+            call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
+            call.execute().use { response ->
+                if (response.code in setOf(301, 302, 303, 307, 308)) {
+                    val location = response.header("Location")
+                        ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
+                    return resolveRedirect(target, location, hop)
+                }
+                if (!response.isSuccessful) throw httpFailure(response.code)
+                phase.set("读取")
+                val body = response.body ?: throw SubscriptionFailure("读取", "EMPTY", "响应没有正文")
+                if (body.contentLength() > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
+                val output = java.io.ByteArrayOutputStream()
+                body.byteStream().use { input -> val buffer = ByteArray(16384); while (true) {
+                    if (System.nanoTime() >= deadline) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
+                    val n = input.read(buffer); if (n < 0) break
+                    if (output.size() + n > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
+                    output.write(buffer, 0, n)
+                } }
+                return HopOutcome.Done(SubscriptionDownload(output.toByteArray(), target, body.contentType()?.charset()?.name()))
+            }
+        }
+        fun attemptPlatform(hop: Int): HopOutcome? {
+            if (deadline - System.nanoTime() <= 0)
+                throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
+            val fallback = try { platform.download(target, effectiveHeaders(), limit, deadline) }
+                catch (_: LinkageError) { null }
+            if (fallback == null) return null // 平台引擎不可用（API<34/未初始化），继续下一策略
+            if (System.nanoTime() >= deadline) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
+            if (fallback.status in setOf(301, 302, 303, 307, 308)) {
+                val location = fallback.location
+                    ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
+                return resolveRedirect(target, location, hop)
+            }
+            if (fallback.status !in 200..299) throw httpFailure(fallback.status)
+            if (fallback.bytes.size > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
+            return HopOutcome.Done(SubscriptionDownload(fallback.bytes, target, fallback.charset))
+        }
         try {
             repeat(6) { hop ->
                 require(java.net.URI(target).scheme in setOf("http", "https")) { "资源只接受 HTTP(S)" }
-                val request = Request.Builder().url(target)
-                // One malformed header from a subscription must not kill the whole
-                // import; skip it like the reading transport does.
-                scoped.forEach { (key, value) -> runCatching { request.header(key, value) } }
-                if (scoped.keys.none { it.equals("User-Agent", true) })
-                    request.header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
-                val remaining = deadline - System.nanoTime()
-                if (remaining <= 0) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
-                var primaryError: Exception? = null
-                val response = if (usePlatform) null else {
-                    val call = observed.newCall(request.build())
-                    call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
-                    try { call.execute() } catch (e: Exception) {
-                        if (!mayFallback(e, phase.get()) || !java.net.URI(target).scheme.equals("https", true)) throw e
-                        primaryError = e; null
-                    }
-                }
-                if (response == null) {
-                    val fallback = try { platform.download(target, scoped, limit, deadline) }
-                        catch (_: LinkageError) { null }
-                    if (fallback == null) throw primaryError ?: SubscriptionFailure("连接", "TLS_CONNECTION", "平台安全传输不可用")
-                    if (System.nanoTime() >= deadline) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
-                    usePlatform = true
-                    if (fallback.status in setOf(301, 302, 303, 307, 308)) {
-                        if (hop >= 5) throw SubscriptionFailure("HTTP", "REDIRECT_LIMIT", "重定向超过5次")
-                        val location = fallback.location ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
-                        val next = SubscriptionParser.resolve(target, location)
-                        if (java.net.URI(next).scheme !in setOf("http", "https"))
-                            throw SubscriptionFailure("HTTP", "INSECURE_REDIRECT", "已阻止重定向至非HTTP(S)地址")
-                        if (java.net.URI(next).scheme == "http") {
-                            // 用户主动填的接口允许 https→http 降级；凭据 header 已剥离并记录。
-                            dev.yingzhou.app.diagnostics.AppLog.record("接口", "重定向降级", level = "WARN",
-                                method = "GET", url = next, detail = "https 重定向至 http，已剥离凭据 header")
-                            usePlatform = false // 平台引擎只走 https，降级后回 OkHttp
+                val https = java.net.URI(target).scheme.equals("https", true)
+                var firstError: Exception? = null
+                for (strategy in strategyOrder(https, sticky)) {
+                    phase.set("连接")
+                    try {
+                        val outcome = if (strategy == Strategy.PLATFORM) attemptPlatform(hop)
+                            else attemptOkHttp(strategy, hop)
+                        if (outcome == null) continue // 平台不可用，试下一策略
+                        sticky = strategy
+                        when (outcome) {
+                            is HopOutcome.Done -> return outcome.download
+                            is HopOutcome.Redirect -> {
+                                scoped = outcome.scoped; target = outcome.next
+                                // 平台引擎只走 https，降级到 http 后不能再粘它。
+                                if (sticky == Strategy.PLATFORM &&
+                                    !java.net.URI(target).scheme.equals("https", true)) sticky = null
+                            }
                         }
-                        scoped = redirectHeaders(target, next, scoped); target = next
-                        phase.set("连接")
-                    } else {
-                        if (fallback.status !in 200..299) throw httpFailure(fallback.status)
-                        if (fallback.bytes.size > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
-                        return SubscriptionDownload(fallback.bytes, target, fallback.charset)
-                    }
-                    return@repeat
-                }
-                response.use { response ->
-                    if (response.code in setOf(301,302,303,307,308)) {
-                        if (hop >= 5) throw SubscriptionFailure("HTTP", "REDIRECT_LIMIT", "重定向超过5次")
-                        val location = response.header("Location") ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
-                        val next = SubscriptionParser.resolve(target, location)
-                        if (java.net.URI(next).scheme !in setOf("http", "https"))
-                            throw SubscriptionFailure("HTTP", "INSECURE_REDIRECT", "已阻止重定向至非HTTP(S)地址")
-                        if (java.net.URI(target).scheme == "https" && java.net.URI(next).scheme == "http")
-                            dev.yingzhou.app.diagnostics.AppLog.record("接口", "重定向降级", level = "WARN",
-                                method = "GET", url = next, detail = "https 重定向至 http，已剥离凭据 header")
-                        scoped = redirectHeaders(target, next, scoped); target = next
-                        phase.set("连接")
-                    } else {
-                        if (!response.isSuccessful) throw SubscriptionFailure("HTTP", "HTTP_${response.code}", when(response.code) {
-                            401, 403 -> "服务端拒绝访问，请检查接口授权是否有效"
-                            404 -> "配置不存在，请检查地址"
-                            429 -> "请求过于频繁，请稍后重试"
-                            else -> "服务端返回HTTP ${response.code}，请稍后重试"
-                        })
-                        phase.set("读取")
-                        val body = response.body ?: throw SubscriptionFailure("读取", "EMPTY", "响应没有正文")
-                        if (body.contentLength() > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
-                        val output = java.io.ByteArrayOutputStream()
-                        body.byteStream().use { input -> val buffer = ByteArray(16384); while (true) {
-                            if (System.nanoTime() >= deadline) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
-                            val n = input.read(buffer); if (n < 0) break
-                            if (output.size() + n > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
-                            output.write(buffer,0,n)
-                        } }
-                        return SubscriptionDownload(output.toByteArray(), target, body.contentType()?.charset()?.name())
+                        return@repeat
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        if (firstError == null) firstError = e
+                        val escalate = isConnectionInterruption(e, phase.get()) &&
+                            strategy != strategyOrder(https, sticky).last()
+                        if (!escalate) throw e
+                        dev.yingzhou.app.diagnostics.AppLog.record("接口", "连接兜底", level = "WARN",
+                            method = "GET", url = target.substringBefore('?'),
+                            detail = "${strategy.label} 被中断（${phase.get()} · ${e.javaClass.simpleName}），换下一策略重试")
                     }
                 }
+                throw firstError ?: SubscriptionFailure("连接", "CONNECTION", "下载未取得可用响应")
             }
             throw SubscriptionFailure("HTTP", "REDIRECT", "重定向失败")
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { throw SubscriptionFailure.from(e, phase.get()) }
+    }
+
+    companion object {
+        const val BROWSER_UA =
+            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+
+        /** https 全阶梯；http 无 TLS，只保留 HTTP/1.1 兼容重试。sticky 成功策略排最前。 */
+        internal fun strategyOrder(https: Boolean, sticky: Strategy?): List<Strategy> {
+            val base = if (https) listOf(Strategy.DEFAULT, Strategy.PLATFORM,
+                Strategy.COMPATIBLE_HTTP11, Strategy.TLS12_HTTP11)
+            else listOf(Strategy.DEFAULT, Strategy.COMPATIBLE_HTTP11)
+            if (sticky == null || sticky !in base) return base
+            return listOf(sticky) + base.filter { it != sticky }
+        }
+
+        /**
+         * 是否值得换引擎/连接规格重试：握手或连接被对端中断（EOF/reset）。
+         * 证书链、域名校验、DNS、超时、HTTP 状态都不在此列——换策略也无用，
+         * 证书问题更不能靠降级绕过。
+         */
+        internal fun isConnectionInterruption(error: Exception, stage: String): Boolean {
+            if (error is SubscriptionFailure) return error.code == "CONNECTION"
+            val chain = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+            if (chain.any { it is SSLPeerUnverifiedException ||
+                    it is java.security.cert.CertificateException ||
+                    it is java.security.GeneralSecurityException }) return false
+            if (chain.any { it is java.net.UnknownHostException ||
+                    it is java.net.SocketTimeoutException }) return false
+            val interrupted = chain.any { it is EOFException } ||
+                chain.any { it is SocketException && it.message.orEmpty().let { m ->
+                    m.contains("reset", true) || m.contains("closed", true) ||
+                        m.contains("aborted", true) || m.contains("broken pipe", true)
+                } }
+            // SSLHandshakeException → EOFException 是真机实报形态：握手被对端掐断。
+            if (chain.any { it is SSLHandshakeException }) return interrupted || stage == "TLS"
+            if (chain.any { it is SSLException }) return interrupted
+            return interrupted && stage in setOf("连接", "TLS", "HTTP", "读取")
+        }
     }
 }

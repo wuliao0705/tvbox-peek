@@ -149,6 +149,42 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                     onClick = { tag = if (tag == name) "" else name })
             }
         }
+        // Archive 式继续阅读大卡：最近读过的一本置顶，点开直接续读；
+        // 筛选/管理时不显示，避免与结果列表抢位。
+        val continueBook = remember(state.books) {
+            dev.yingzhou.app.reader.continueReadingCandidate(state.books) { it.lastReadAt }
+        }
+        if (continueBook != null && query.isBlank() && tag.isBlank() && !managing) {
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(onClick = { onRead(continueBook) },
+                        onLongClick = { onBook(continueBook) }),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
+            ) {
+                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    ReadingCover(continueBook.vod.vodPic, continueBook.vod.vodName,
+                        Modifier.width(64.dp).height(86.dp), continueBook.vod.vodPicHeaders)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("继续阅读", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(continueBook.vod.vodName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                        Text(continueBook.chapterName.ifBlank { "尚未开始阅读" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(dev.yingzhou.app.ui.appGlyph("play"), "继续阅读",
+                        Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
         if (busy || !state.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.error.isNotBlank() && contentState != ShelfContentState.INITIAL_ERROR) {
             Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

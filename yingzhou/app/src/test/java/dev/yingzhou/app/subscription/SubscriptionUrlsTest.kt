@@ -28,6 +28,33 @@ class SubscriptionUrlsTest {
             SubscriptionUrls.normalize("http://EXAMPLE.com:8080/a b.json"))
     }
 
+    @Test fun cleanInputExtractsUrlFromProse() {
+        assertEquals("https://pan.meil.wang/f/bzds1/meijia.json",
+            SubscriptionUrls.cleanInput("接口地址：https://pan.meil.wang/f/bzds1/meijia.json 好用记得收藏"))
+        assertEquals("https://pan.meil.wang/f/9rqtX/meilansese1.json",
+            SubscriptionUrls.cleanInput("【新接口】\nhttps://pan.meil.wang/f/9rqtX/meilansese1.json。"))
+    }
+
+    @Test fun cleanInputFixesFullwidthZeroWidthAndQuotes() {
+        assertEquals("https://pan.meil.wang/f/bzds1/meijia.json",
+            SubscriptionUrls.cleanInput("ｈｔｔｐｓ：／／pan.meil.wang/f/bzds1/meijia.json"))
+        assertEquals("https://pan.meil.wang/f/bzds1/meijia.json",
+            SubscriptionUrls.cleanInput(" \"https://pan.meil.wang/f/bzds1/\u200Bmeijia.json\"\n"))
+        assertEquals("https://pan.meil.wang/f/bzds1/meijia.json",
+            SubscriptionUrls.cleanInput("https://pan.meil.wang/f/bzds1/\nmeijia.json"))
+    }
+
+    @Test fun cleanInputAddsSchemeForBareHost() {
+        assertEquals("https://pan.meil.wang/f/bzds1/meijia.json",
+            SubscriptionUrls.cleanInput("pan.meil.wang/f/bzds1/meijia.json"))
+        assertEquals("https://example.com:8080/a.json?x=1",
+            SubscriptionUrls.cleanInput("example.com:8080/a.json?x=1"))
+        // 洗不出的原样返回，交给校验报错，不乱补。
+        assertEquals("不是地址", SubscriptionUrls.cleanInput("不是地址"))
+        assertEquals("https://example.com/a.json",
+            SubscriptionUrls.cleanInput("https://example.com/a.json"))
+    }
+
     @Test fun invalidRejected() {
         assertNull(SubscriptionUrls.normalize("example.com/config.json"))
         assertNull(SubscriptionUrls.normalize("https:///config.json"))

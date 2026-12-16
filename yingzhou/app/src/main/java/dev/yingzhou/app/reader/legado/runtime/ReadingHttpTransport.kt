@@ -1,6 +1,9 @@
 package dev.yingzhou.app.reader.legado.runtime
 
+import okhttp3.ConnectionSpec
 import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -14,7 +17,47 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true)
         .build()
 
+    // TLS 降级客户端：兼容规格 + HTTP/1.1（SNI 干扰/ALPN 不兼容时握手成功率更高），
+    // 证书校验与主客户端完全一致，不信任所有证书。
+    private val compatibleClient = client.newBuilder()
+        .connectionSpecs(listOf(ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .build()
+
     override fun execute(request: RuntimeHttp.Request): RuntimeHttp.Response {
+        try {
+            return executeOnce(request, client)
+        } catch (error: Exception) {
+            // 爱丽丝等站手机直连 SSL 握手失败：此前直接把失败抛给 UI（分类/详情全挂）。
+            // 握手失败时请求未发出，可安全降级重试：先兼容规格同址，再换备用域名。
+            if (!dev.yingzhou.app.reader.ReaderTlsFallbackRules.isTlsFailure(error) ||
+                !dev.yingzhou.app.reader.ReaderTlsFallbackRules.canRetry(request.method, error)) throw error
+            var last: Exception = error
+            for (step in dev.yingzhou.app.reader.ReaderTlsFallbackRules.plan(request.url)) {
+                val target = when (step) {
+                    dev.yingzhou.app.reader.ReaderTlsFallbackRules.Step.COMPATIBLE_SAME_HOST -> request
+                    dev.yingzhou.app.reader.ReaderTlsFallbackRules.Step.COMPATIBLE_ALTERNATE_HOST -> {
+                        val alternate = dev.yingzhou.app.reader.ReaderTlsFallbackRules
+                            .alternateHostUrl(request.url) ?: continue
+                        // 换域名不带原域名 Cookie/Authorization（凭据按域名隔离）。
+                        RuntimeHttp.Request(alternate, request.method, request.body,
+                            request.charset, request.headers.filterKeys {
+                                !it.equals("Cookie", true) && !it.equals("Authorization", true)
+                            }, request.timeoutMillis, request.stopUrls)
+                    }
+                }
+                try {
+                    return executeOnce(target, compatibleClient)
+                } catch (retryError: Exception) {
+                    last = retryError
+                    if (!dev.yingzhou.app.reader.ReaderTlsFallbackRules.isTlsFailure(retryError)) throw retryError
+                }
+            }
+            throw last
+        }
+    }
+
+    private fun executeOnce(request: RuntimeHttp.Request, baseClient: OkHttpClient): RuntimeHttp.Response {
         var url = request.url
         var method = request.method
         var body = request.body
@@ -52,7 +95,7 @@ object ReadingHttpTransport : RuntimeHttp.Transport {
             val contentType = headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value
             val payload = if (method in setOf("GET", "HEAD")) null else bytes.toRequestBody(contentType?.toMediaTypeOrNull())
             builder.method(method, payload)
-            client.newBuilder().callTimeout(remaining, TimeUnit.MILLISECONDS)
+            baseClient.newBuilder().callTimeout(remaining, TimeUnit.MILLISECONDS)
                 .connectTimeout(minOf(remaining, 10_000L), TimeUnit.MILLISECONDS).readTimeout(remaining, TimeUnit.MILLISECONDS).build()
                 .newCall(builder.build()).execute().use { response ->
                     val next = response.header("Location")

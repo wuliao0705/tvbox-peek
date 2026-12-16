@@ -38,7 +38,7 @@ import dev.yingzhou.app.reader.ReadingSourceClassifier
 private enum class RootTab(val key: String) {
     HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), READING("reading"),
     MUSIC("music"), HTML("html"), SETTINGS("settings");
-    val hasRootBar get() = this == HOME || this == RECOMMEND || this == MUSIC || this == HTML || this == SETTINGS
+    val hasRootBar get() = this == HOME || this == RECOMMEND || this == HTML || this == SETTINGS
 }
 private sealed interface UiRoute {
     /** 影片详情（豆瓣式介绍+选集）：点影片先进这里，点选集才进 Player。 */
@@ -175,7 +175,8 @@ fun RefinedNavHost() {
                     }, onInterfaces = { push(UiRoute.Interfaces()) }, revision = localState.entries)
                 }
                 if (route == null && tab == RootTab.MUSIC) holder.SaveableStateProvider("music") {
-                    dev.yingzhou.app.ui.music.MusicZoneScreen(musicRepository, musicPlayer)
+                    dev.yingzhou.app.ui.music.MusicZoneScreen(musicRepository, musicPlayer,
+                        onExit = { tab = RootTab.HOME })
                 }
                 if (route == null && tab == RootTab.HTML) holder.SaveableStateProvider("html") {
                     dev.yingzhou.app.ui.htmlzone.HtmlZoneScreen(onSearch = { title ->
@@ -316,9 +317,12 @@ fun RefinedNavHost() {
                     kind = dev.yingzhou.app.ui.floating.AudioOrbKind.MUSIC,
                     title = song.title,
                     subtitle = song.artist.ifBlank { song.album },
-                    cover = song.cover,
-                    playing = musicState.isPlaying,
-                    loading = musicState.isLoading,
+                    cover = song.cover.ifBlank { musicState.coverUrl },
+                    // 以播放意图为准：取链/缓冲期 isPlaying=false，
+                    // 显示已暂停会让暂停看起来无效。
+                    playing = dev.yingzhou.app.ui.floating.AudioOrbRules
+                        .effectivePlaying(musicState.isPlaying, musicState.wantPlay),
+                    loading = musicState.isLoading && musicState.wantPlay,
                     progress = dev.yingzhou.app.ui.floating.AudioOrbRules.progress(
                         musicState.positionMs, musicState.durationMs),
                     progressLabel = if (musicState.durationMs > 0)
@@ -328,9 +332,7 @@ fun RefinedNavHost() {
                     error = musicState.error,
                 ),
                 stackIndex = 0,
-                onToggle = {
-                    if (musicState.isPlaying) musicPlayer.pause() else musicPlayer.resume()
-                },
+                onToggle = { musicPlayer.togglePlay() },
                 onClose = { musicPlayer.stop() },
                 onReturnZone = {
                     AppearanceStore.get(context).update {
@@ -339,6 +341,7 @@ fun RefinedNavHost() {
                     route = null; stack = emptyList(); tab = RootTab.MUSIC
                 },
                 onNext = { musicPlayer.next() },
+                onPrevious = { musicPlayer.previous() },
             )
         }
         if (speechOrbVisible) {

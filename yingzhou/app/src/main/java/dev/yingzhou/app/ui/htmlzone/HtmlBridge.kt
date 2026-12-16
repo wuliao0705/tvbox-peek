@@ -1,0 +1,949 @@
+package dev.yingzhou.app.ui.htmlzone
+
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.widget.Toast
+import dev.yingzhou.app.cloudpan.CloudPanDiagnosis
+import dev.yingzhou.app.cloudpan.CloudPanException
+import dev.yingzhou.app.cloudpan.CloudPanLinkParser
+import dev.yingzhou.app.cloudpan.CloudPanLoginMetaStore
+import dev.yingzhou.app.cloudpan.CloudPanProvider
+import dev.yingzhou.app.cloudpan.CloudPanResolver
+import dev.yingzhou.app.cloudpan.CloudPanStore
+import dev.yingzhou.app.data.Episode
+import dev.yingzhou.app.data.PlayGroup
+import dev.yingzhou.app.data.PlayerData
+import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.data.YingzhouException
+import dev.yingzhou.app.net.SharedHttp
+import dev.yingzhou.app.player.PlaybackChainRules
+import dev.yingzhou.app.player.PlaybackConnection
+import dev.yingzhou.app.player.PlaybackItem
+import dev.yingzhou.app.player.PlaybackNavigation
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.coroutines.resume
+
+/**
+ * fm 原生桥（WebHome 式，借鉴 WebHTV 的 WebHome + fm SDK 思路独立实现，未抄其代码）。
+ *
+ * 页面协议要点（内置 bilibili/youtube/panlian/pomo 四页实测口径）：
+ * - fm.req(url, opt) 跨域请求，返回 {ok,status,url,headers,body,text,data,error}；
+ *   传输层失败也 resolve（ok=false），页面统一按 r.ok 判错，不靠 reject。
+ * - fm.play(url,title,opt) / fm.playVod(vod) / fm.vodInline(vod)：episodes 可带
+ *   resolve:true + pageUrl，点哪集才回调页面注册的
+ *   window.__fmWebHomeInlineResolver(episode) -> {url,format,headers} 还原真实地址；
+ *   地址也可能是 data: 清单（自拼 MPD）、解析页/分享页，起播前必须先还原，
+ *   不能把网页地址直接塞给 ExoPlayer（此前「地址返回的不是可播媒体」根因）。
+ * - fm.pan.check(items) -> {results:[{state:ok|bad|uncertain|unsupported,...}]}；
+ *   fm.pan.play({type,url,password,title}) 走网盘登录凭据/AList 还原；
+ *   fm.pan.login()/status() 接已有网盘登录界面与凭据状态（不回显凭据）。
+ * - fm.config() -> {driveCheck:true,...}，检测真跑才报 true。
+ */
+
+/** 页面给的一集：url 可能是直链、data: 清单、播放页或 resolver 占位（如 meep://0）。 */
+data class HtmlEpisode(
+    val name: String,
+    val url: String,
+    val pageUrl: String = "",
+    val resolve: Boolean = false,
+    val format: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val extJson: String = "",
+)
+
+/** 地址分类（纯规则，可单测）：决定起播前走哪条还原路。 */
+object HtmlRestoreRules {
+    enum class Kind { DATA_MEDIA, DIRECT, PAGE, PAN_SHARE, MAGNET, UNKNOWN_SCHEME, EMPTY }
+
+    fun kindOf(url: String): Kind {
+        val raw = url.trim().substringBefore('|')
+        if (raw.isBlank()) return Kind.EMPTY
+        val lower = raw.lowercase()
+        if (lower.startsWith("data:")) {
+            val mime = lower.substringAfter("data:").substringBefore(';').substringBefore(',')
+            return if (mime.startsWith("video/") || mime.startsWith("audio/") ||
+                "dash+xml" in mime || "mpegurl" in mime) Kind.DATA_MEDIA else Kind.UNKNOWN_SCHEME
+        }
+        if (lower.startsWith("magnet:")) return Kind.MAGNET
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            return if (PlaybackChainRules.isDirectMediaUrl(raw)) Kind.DIRECT else Kind.UNKNOWN_SCHEME
+        }
+        if (CloudPanLinkParser.parse(raw) != null) return Kind.PAN_SHARE
+        if (PlaybackChainRules.isDirectMediaUrl(raw)) return Kind.DIRECT
+        return Kind.PAGE
+    }
+
+    /** data: 清单的容器格式（页面没声明 format 时靠 mime 定，Exo 不靠猜）。 */
+    fun dataFormat(url: String, declared: String = ""): String {
+        if (declared.isNotBlank()) return declared
+        val mime = url.trim().lowercase().substringAfter("data:", "")
+            .substringBefore(';').substringBefore(',')
+        return when {
+            "dash+xml" in mime -> "application/dash+xml"
+            "mpegurl" in mime -> "application/x-mpegURL"
+            mime.startsWith("video/") || mime.startsWith("audio/") -> mime
+            else -> ""
+        }
+    }
+
+    /** resolver 返回值是否可用：有 url 且不是又一个网页占位。 */
+    fun resolverUsable(url: String): Boolean =
+        kindOf(url) == Kind.DATA_MEDIA || kindOf(url) == Kind.DIRECT ||
+            kindOf(url) == Kind.PAGE
+}
+
+/**
+ * 选集 token 编解码：url + \u0001 + JSON 元数据（请求头/格式/resolve/pageUrl/ext/会话）。
+ * 旧版 token（\u0001 后直接是请求头 JSON）继续可读，历史记录不失效。
+ */
+object HtmlTokenCodec {
+    data class Decoded(val episode: HtmlEpisode, val session: String)
+
+    fun encode(episode: HtmlEpisode, session: String): String {
+        val meta = JSONObject()
+            .put("v", 2)
+            .put("name", episode.name)
+            .put("pageUrl", episode.pageUrl)
+            .put("resolve", episode.resolve)
+            .put("format", episode.format)
+            .put("session", session)
+            .put("h", JSONObject(episode.headers as Map<*, *>))
+        if (episode.extJson.isNotBlank()) meta.put("ext", episode.extJson)
+        return episode.url + "\u0001" + meta.toString()
+    }
+
+    fun decode(token: String): Decoded {
+        val parts = token.split("\u0001", limit = 2)
+        val url = parts[0]
+        if (parts.size < 2) return Decoded(HtmlEpisode("", url), "")
+        val meta = runCatching { JSONObject(parts[1]) }.getOrNull()
+            ?: return Decoded(HtmlEpisode("", url), "")
+        if (meta.optInt("v") != 2) {
+            // 旧版：整段就是请求头。
+            val headers = buildMap { meta.keys().forEach { put(it, meta.optString(it)) } }
+            return Decoded(HtmlEpisode("", url, headers = headers), "")
+        }
+        val headers = meta.optJSONObject("h")?.let { h ->
+            buildMap { h.keys().forEach { put(it, h.optString(it)) } }
+        }.orEmpty()
+        return Decoded(
+            HtmlEpisode(
+                name = meta.optString("name"), url = url,
+                pageUrl = meta.optString("pageUrl"),
+                resolve = meta.optBoolean("resolve"),
+                format = meta.optString("format"),
+                headers = headers,
+                extJson = meta.optString("ext"),
+            ),
+            meta.optString("session"),
+        )
+    }
+}
+
+/** fm.req 重试/超时/默认头策略（纯规则，可单测）。 */
+object HtmlReqPolicy {
+    const val DEFAULT_UA =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    /** timeout 口径：页面传秒（20）；传毫秒的大数（>600）按毫秒折算；钳到 3–60 秒。 */
+    fun timeoutSeconds(raw: Long): Long = when {
+        raw <= 0L -> 20L
+        raw > 600L -> (raw / 1000L).coerceIn(3L, 60L)
+        else -> raw.coerceIn(3L, 60L)
+    }
+
+    /** 只重试幂等方法：POST 重放可能重复下单/重复登录，绝不自动重试。 */
+    fun maxAttempts(method: String): Int =
+        if (method.equals("GET", true) || method.equals("HEAD", true)) 3 else 1
+
+    /** connection closed / reset / EOF 这类瞬时断连与网关 502/503/504 才重试。 */
+    fun shouldRetry(method: String, attempt: Int, status: Int?, error: Throwable?): Boolean {
+        if (attempt >= maxAttempts(method)) return false
+        if (status != null) return status in setOf(502, 503, 504)
+        return error is IOException
+    }
+
+    fun backoffMs(attempt: Int): Long = when (attempt) {
+        1 -> 400L
+        2 -> 900L
+        else -> 1600L
+    }
+
+    /** 传输失败的人话原因（页面直接展示，不再裸抛 "connection closed"）。 */
+    fun friendlyError(error: Throwable, attempts: Int): String {
+        val raw = (error.message ?: error.javaClass.simpleName).take(80)
+        val kind = when {
+            "closed" in raw.lowercase() || "reset" in raw.lowercase() ||
+                "eof" in raw.lowercase() || "broken pipe" in raw.lowercase() ->
+                "连接被服务器中断"
+            "timeout" in raw.lowercase() || "timed out" in raw.lowercase() -> "请求超时"
+            "unable to resolve host" in raw.lowercase() -> "域名解析失败（网络或 DNS 问题）"
+            else -> "网络请求失败"
+        }
+        return if (attempts > 1) "$kind（已重试 $attempts 次）：$raw" else "$kind：$raw"
+    }
+}
+
+/** fm.pan.check 状态映射（纯规则，可单测）：只在确证失效时报 bad，避免误删可用资源。 */
+object HtmlPanCheckRules {
+    private val deadMarkers = listOf(
+        "链接已失效", "分享已取消", "分享已过期", "文件不存在", "该分享不存在",
+        "链接不存在", "已被删除", "share has expired", "link expired", "not found",
+    )
+
+    /**
+     * @param providerKnown 是否识别为已知网盘分享
+     * @param httpStatus 探测状态码，null=探测本身失败（网络问题，不判死）
+     * @param bodySnippet 探测页前段文本
+     * @param login 该网盘（或 AList）是否已登录/已配置
+     */
+    fun state(providerKnown: Boolean, httpStatus: Int?, bodySnippet: String): String = when {
+        !providerKnown -> "unsupported"
+        httpStatus == 404 || httpStatus == 410 -> "bad"
+        bodySnippet.isNotBlank() && deadMarkers.any { it in bodySnippet.lowercase() } -> "bad"
+        httpStatus != null && httpStatus in 200..399 -> "uncertain"
+        else -> "uncertain"
+    }
+
+    /** 页面 type 字符串 -> 网盘供应商（与内置页口径对齐）。 */
+    fun providerOfType(type: String): CloudPanProvider = when (type.trim().lowercase()) {
+        "aliyun", "alipan", "ali" -> CloudPanProvider.ALIYUN
+        "quark" -> CloudPanProvider.QUARK
+        "uc" -> CloudPanProvider.UC
+        "baidu" -> CloudPanProvider.BAIDU
+        "tianyi", "189" -> CloudPanProvider.TIANYI
+        "123", "pan123" -> CloudPanProvider.PAN123
+        "xunlei" -> CloudPanProvider.XUNLEI
+        "115", "pan115" -> CloudPanProvider.PAN115
+        "mobile", "139", "mobile139" -> CloudPanProvider.MOBILE139
+        "guangya" -> CloudPanProvider.GUANGYA
+        "alist" -> CloudPanProvider.ALIST
+        "webdav" -> CloudPanProvider.WEBDAV
+        else -> CloudPanProvider.UNKNOWN
+    }
+
+    fun typeOfProvider(provider: CloudPanProvider): String = when (provider) {
+        CloudPanProvider.ALIYUN -> "aliyun"
+        CloudPanProvider.QUARK -> "quark"
+        CloudPanProvider.UC -> "uc"
+        CloudPanProvider.BAIDU -> "baidu"
+        CloudPanProvider.TIANYI -> "tianyi"
+        CloudPanProvider.PAN123 -> "123"
+        CloudPanProvider.XUNLEI -> "xunlei"
+        CloudPanProvider.PAN115 -> "115"
+        CloudPanProvider.MOBILE139 -> "mobile"
+        CloudPanProvider.GUANGYA -> "guangya"
+        CloudPanProvider.ALIST -> "alist"
+        CloudPanProvider.WEBDAV -> "webdav"
+        CloudPanProvider.UNKNOWN -> "http"
+    }
+}
+
+/**
+ * 页面 resolver 注册表：进播放页后 HTML 专区退出组合，WebView 若随之销毁，
+ * 切集时就没法再回调 __fmWebHomeInlineResolver。起播时把 WebView 交给这里保活
+ * （只保最近一个会话），切集/下一集经它回调页面还原地址；新页面打开或用户
+ * 在专区主动关闭页面时释放销毁。
+ */
+object HtmlResolverRegistry {
+    private val lock = Any()
+    private var session: String = ""
+    private var webView: WebView? = null
+    private val pending = ConcurrentHashMap<String, (String?) -> Unit>()
+
+    /** 登记当前页面，返回会话 id；旧会话的 WebView 在此销毁。 */
+    fun attach(view: WebView): String {
+        val id = "html-" + UUID.randomUUID()
+        synchronized(lock) {
+            val old = webView
+            session = id
+            webView = view
+            if (old != null && old !== view) old.post { runCatching { old.destroy() } }
+        }
+        return id
+    }
+
+    fun isAlive(id: String): Boolean = synchronized(lock) { id.isNotBlank() && id == session && webView != null }
+
+    fun isRetained(view: WebView): Boolean = synchronized(lock) { webView === view }
+
+    /** 用户在专区主动关闭页面：释放并销毁，不再为播放保活。 */
+    fun release(view: WebView) {
+        synchronized(lock) {
+            if (webView === view) { webView = null; session = "" }
+        }
+        pending.clear()
+    }
+
+    fun onResult(callId: String, payloadJson: String?) {
+        pending.remove(callId)?.invoke(payloadJson)
+    }
+
+    /**
+     * 回调页面 resolver 还原一集。返回 {url,format,headers} 或 null（页面没注册/
+     * 返回空/会话已失效）；页面抛错时抛带页面原因的异常，调用方决定是否嗅探兜底。
+     */
+    suspend fun resolve(sessionId: String, episode: HtmlEpisode): JSONObject? {
+        val view = synchronized(lock) {
+            if (sessionId.isBlank() || sessionId != session) null else webView
+        } ?: return null
+        val callId = "rz-" + UUID.randomUUID()
+        val ep = JSONObject()
+            .put("name", episode.name).put("url", episode.url)
+            .put("pageUrl", episode.pageUrl).put("resolve", episode.resolve)
+        if (episode.extJson.isNotBlank()) {
+            runCatching { ep.put("ext", JSONObject(episode.extJson)) }
+        }
+        val script = "(function(){var id=${JSONObject.quote(callId)};" +
+            "function done(v){try{YingzhouHtml.resolverResult(id,v==null?'':JSON.stringify(v));}catch(e){}}" +
+            "try{var fn=window.__fmWebHomeInlineResolver;" +
+            "if(typeof fn!=='function'){done(null);return;}" +
+            "Promise.resolve(fn($ep)).then(done,function(e){" +
+            "done({error:String((e&&e.message)||e||'页面解析失败')});});" +
+            "}catch(e){done({error:String((e&&e.message)||e)});}})();"
+        val payload = try {
+            withTimeout(35_000) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    pending[callId] = { value -> if (cont.isActive) cont.resume(value) }
+                    cont.invokeOnCancellation { pending.remove(callId) }
+                    view.post {
+                        runCatching { view.evaluateJavascript(script, null) }
+                            .onFailure { onResult(callId, null) }
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            // 只是 resolver 超时（父协程还活着）：返回 null 走嗅探兜底，不误杀调用方。
+            if (kotlinx.coroutines.currentCoroutineContext().isActive) null else throw e
+        }
+        if (payload.isNullOrBlank() || payload == "null") return null
+        val obj = runCatching { JSONObject(payload) }.getOrNull() ?: return null
+        val error = obj.optString("error")
+        if (error.isNotBlank()) throw YingzhouException("页面解析失败：$error")
+        return obj.takeIf { it.optString("url").isNotBlank() }
+    }
+}
+
+/** HTML 起播与切集还原：所有地址先还原成可播媒体再交给播放器。 */
+object HtmlPlayback {
+
+    suspend fun play(
+        context: Context, title: String, pic: String, groupName: String,
+        episodes: List<HtmlEpisode>, mark: String = "", session: String = "",
+    ) {
+        require(episodes.isNotEmpty()) { "没有可播放的集数" }
+        val index = episodes.indexOfFirst { it.name == mark }
+            .takeIf { it >= 0 } ?: episodes.indexOfFirst { it.url.isNotBlank() }.coerceAtLeast(0)
+        // 首集先还原（resolver/嗅探/格式/请求头），失败直接把原因抛回页面，
+        // 不再把解析页地址塞进播放器等 Exo 报「不是可播媒体」。
+        val data = restore(context, episodes[index], session)
+        val id = "html-" + UUID.randomUUID()
+        val eps = episodes.map { ep ->
+            Episode(ep.name.ifBlank { title }, HtmlTokenCodec.encode(ep, session))
+        }
+        val vod = Vod(
+            vodId = id, vodName = title.ifBlank { "HTML 播放" }, vodPic = pic,
+            vodRemarks = "HTML 专区", typeName = "HTML", vodPlayFrom = groupName,
+        )
+        val item = PlaybackItem(
+            vod.vodName, eps[index].name, data, "html:$id", id, 0, index,
+            eps[index].url, 0, vod,
+            listOf(PlayGroup(groupName.ifBlank { "HTML" }, eps)), "",
+            sourceKind = "HTML",
+        )
+        withContext(Dispatchers.Main.immediate) {
+            val connection = PlaybackConnection(context)
+            try {
+                connection.bind()
+                val service = withTimeout(8_000) { connection.service.filterNotNull().first() }
+                service.accept(item)
+                PlaybackNavigation.requestActive()
+            } finally {
+                connection.close()
+            }
+        }
+    }
+
+    /** 切集/续播还原（PlaybackSource 的 HTML 分支调用）。 */
+    suspend fun resolveToken(context: Context, token: String): PlayerData {
+        val decoded = HtmlTokenCodec.decode(token)
+        return restore(context, decoded.episode, decoded.session)
+    }
+
+    /**
+     * 单集还原管线：
+     * 1) resolve:true 先回调页面 resolver（保活 WebView），拿到直链/data 清单；
+     *    resolver 不可用时，pageUrl 是网页就走订阅解析+嗅探兜底；
+     * 2) data: 清单按 mime 定格式；直链补请求头归一与格式推断；
+     * 3) 解析页/分享页走 PushResolver.resolveViaParses（JSON 解析→网页嗅探 m3u8/mp4），
+     *    请求头全程透传合并；
+     * 4) 网盘分享链不假装能播：抛登录/转存引导；磁力与未知占位同理明说。
+     */
+    suspend fun restore(context: Context, episode: HtmlEpisode, session: String): PlayerData {
+        var ep = episode
+        if (ep.resolve) {
+            val resolved = try {
+                HtmlResolverRegistry.resolve(session, ep)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (ep.pageUrl.isBlank() && HtmlRestoreRules.kindOf(ep.url) != HtmlRestoreRules.Kind.PAGE) throw e
+                null // 有网页地址可嗅探兜底时不直接判死
+            }
+            if (resolved != null) {
+                val url = resolved.optString("url")
+                if (HtmlRestoreRules.resolverUsable(url)) {
+                    val headers = resolved.optJSONObject("headers")?.let { h ->
+                        buildMap { h.keys().forEach { put(it, h.optString(it)) } }
+                    }.orEmpty()
+                    ep = ep.copy(
+                        url = url, resolve = false,
+                        format = resolved.optString("format").ifBlank { ep.format },
+                        headers = ep.headers + headers,
+                    )
+                }
+            } else if (HtmlRestoreRules.kindOf(ep.url) == HtmlRestoreRules.Kind.UNKNOWN_SCHEME &&
+                ep.pageUrl.isBlank()
+            ) {
+                throw YingzhouException(
+                    "这一集要靠页面现场解析，但 HTML 页面已关闭",
+                    "回 HTML 专区重新打开该页面再点播；切集解析依赖页面保活。",
+                )
+            }
+        }
+        val (cleanUrl, pipeHeaders) = PlaybackChainRules.splitPipeHeaders(ep.url)
+        val headers = pipeHeaders + ep.headers
+        return when (HtmlRestoreRules.kindOf(cleanUrl)) {
+            HtmlRestoreRules.Kind.DATA_MEDIA -> PlayerData(
+                url = cleanUrl, header = PlaybackChainRules.normalizeHeaders(cleanUrl, headers),
+                format = HtmlRestoreRules.dataFormat(cleanUrl, ep.format),
+            )
+            HtmlRestoreRules.Kind.DIRECT -> PlayerData(
+                url = cleanUrl,
+                header = PlaybackChainRules.normalizeHeaders(cleanUrl, headers),
+                format = PlaybackChainRules.inferFormat(cleanUrl, ep.format),
+            )
+            HtmlRestoreRules.Kind.PAGE -> {
+                val target = cleanUrl
+                val payload = try {
+                    dev.yingzhou.app.push.PushResolver(context.applicationContext)
+                        .resolveViaParses(target, headers)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw YingzhouException(
+                        e.message ?: "解析页还原失败",
+                        "地址是解析/分享网页，已试订阅解析与网页嗅探仍没拿到 m3u8/mp4 直链，可换一条线路。",
+                    )
+                }
+                PlayerData(
+                    url = payload.url,
+                    header = PlaybackChainRules.normalizeHeaders(payload.url, headers + payload.headers),
+                    format = PlaybackChainRules.inferFormat(
+                        payload.url, ep.format.ifBlank { payload.format }),
+                    subtitle = payload.subtitle,
+                )
+            }
+            HtmlRestoreRules.Kind.PAN_SHARE -> throw YingzhouException(
+                "这是网盘分享链接，不能直接播放",
+                "先在 HTML 专区点「网盘登录」登录对应网盘并转存，或配置 AList 后走网盘播放。",
+            )
+            HtmlRestoreRules.Kind.MAGNET -> throw YingzhouException(
+                "这是磁力链接，HTML 播放不直接起播",
+                "请到推送播放里用磁力模式选文件播放。",
+            )
+            HtmlRestoreRules.Kind.EMPTY -> throw YingzhouException("播放地址为空")
+            HtmlRestoreRules.Kind.UNKNOWN_SCHEME -> {
+                // resolve 占位且页面已失效、但带 pageUrl 网页：嗅探兜底。
+                if (ep.pageUrl.startsWith("http")) {
+                    restore(context, ep.copy(url = ep.pageUrl, resolve = false), session)
+                } else {
+                    throw YingzhouException(
+                        "页面给的地址不是可播媒体：${cleanUrl.take(60)}",
+                        "回 HTML 专区重新点播，或换一条直链线路。",
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** fm 桥注入脚本：页面脚本运行前装好 window.fm / fongmiClient。 */
+object HtmlBridgeScript {
+    fun inject(html: String): String {
+        val script = "<script>" + JS + "</script>"
+        val head = Regex("(?i)<head[^>]*>").find(html)
+        return if (head != null) html.replaceRange(head.range.last + 1, head.range.last + 1, script)
+        else script + html
+    }
+
+    // 注意：不用 $ 模板字面量，避免 Kotlin 字符串插值问题。
+    val JS = """
+(function(){
+ if(window.fm&&window.fm.__yingzhou)return;
+ var seq=0,pending={};
+ window.__yzCb=function(id,ok,payload){var p=pending[id];if(!p)return;delete pending[id];
+   if(ok)p.resolve(payload);else p.reject(new Error(payload&&payload.message||'请求失败'));};
+ function call(method,args){return new Promise(function(resolve,reject){
+   var id='r'+(++seq);pending[id]={resolve:resolve,reject:reject};
+   try{YingzhouHtml.call(id,method,JSON.stringify(args||{}));}
+   catch(e){delete pending[id];reject(e);}});}
+ function cacheGet(k,ns){try{var v=localStorage.getItem('yz:'+(ns||'')+':'+k);
+   return Promise.resolve(v==null?null:JSON.parse(v));}catch(e){return Promise.resolve(null);}}
+ function cacheSet(k,v,ns){try{localStorage.setItem('yz:'+(ns||'')+':'+k,JSON.stringify(v));}catch(e){}
+   return Promise.resolve(true);}
+ function playArgs(url,title,opt){
+   if(url&&typeof url==='object'){opt=url;title=opt.title||opt.name||'';url=opt.url||opt.playUrl||'';}
+   return {url:url||'',title:title||'',opt:opt||{}};}
+ var fm={__yingzhou:true,
+  req:function(url,opt){return call('req',{url:url,opt:opt||{}});},
+  play:function(url,title,opt){return call('play',playArgs(url,title,opt));},
+  playUrl:function(url,title,opt){return call('play',playArgs(url,title,opt));},
+  playVod:function(vod){return call('vod',{vod:vod||{}});},
+  vodInline:function(vod){return call('vod',{vod:vod||{}});},
+  search:function(kw,opt){return call('search',{kw:kw,opt:opt||{}});},
+  config:function(){return call('config',{});},
+  cache:{get:cacheGet,set:cacheSet,
+    remove:function(k,ns){try{localStorage.removeItem('yz:'+(ns||'')+':'+k);}catch(e){}return Promise.resolve(true);}},
+  ui:{setChrome:function(){return Promise.resolve(true);},
+      toast:function(m){try{YingzhouHtml.toast(String(m||''));}catch(e){}return Promise.resolve(true);}},
+  pan:{check:function(items){return call('panCheck',{items:items||[]});},
+       play:function(p){return call('panPlay',{payload:p||{}});},
+       login:function(type){return call('panLogin',{type:type||''});},
+       status:function(){return call('panStatus',{});}},
+  ext:{log:function(){return Promise.resolve(true);}},
+  res:function(url){return url;},
+  preloadArtwork:function(){return Promise.resolve(true);},
+  ctrl:function(){return Promise.resolve(true);}};
+ fm.video={play:function(v){return fm.playVod(v);}};
+ fm.player={play:function(v){return fm.playVod(v);}};
+ window.fm=fm;window.fongmiBridge=fm;window.fongmi=fm;
+ window.fongmiClient={isLeanback:false,isMobile:true,app:'yingzhou'};
+})();
+""".trimIndent()
+}
+
+internal class HtmlBridge(
+    private val context: Context,
+    private val webView: () -> WebView?,
+    private val session: () -> String,
+    private val onSearch: (String) -> Unit,
+    private val onPanLogin: (String) -> Unit,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun reply(id: String, ok: Boolean, payload: String) {
+        webView()?.post {
+            webView()?.evaluateJavascript(
+                "window.__yzCb&&__yzCb(${JSONObject.quote(id)},$ok,$payload)", null,
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun toast(message: String) {
+        webView()?.post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+    }
+
+    @JavascriptInterface
+    fun resolverResult(callId: String, payloadJson: String) {
+        HtmlResolverRegistry.onResult(callId, payloadJson)
+    }
+
+    @JavascriptInterface
+    fun call(id: String, method: String, argsJson: String) {
+        scope.launch {
+            try {
+                val args = JSONObject(argsJson)
+                val result: String = when (method) {
+                    "req" -> req(args)
+                    "play" -> { play(args); "true" }
+                    "vod" -> { vod(args.optJSONObject("vod") ?: JSONObject()); "true" }
+                    "panPlay" -> { panPlay(args.optJSONObject("payload") ?: JSONObject()); "true" }
+                    "panCheck" -> panCheck(args.optJSONArray("items") ?: JSONArray())
+                    "panLogin" -> {
+                        withContext(Dispatchers.Main) { onPanLogin(args.optString("type")) }
+                        "true"
+                    }
+                    "panStatus" -> panStatusJson().toString()
+                    "config" -> JSONObject()
+                        .put("driveCheck", true).put("app", "yingzhou")
+                        .put("pan", panStatusJson()).toString()
+                    "search" -> {
+                        val kw = args.optString("kw")
+                        withContext(Dispatchers.Main) { onSearch(kw) }
+                        "true"
+                    }
+                    else -> "true"
+                }
+                reply(id, true, result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                reply(
+                    id, false,
+                    JSONObject().put("message", e.message ?: "操作失败").toString(),
+                )
+            }
+        }
+    }
+
+    // ---------- fm.req：重试/超时/UA/Cookie 持久化 ----------
+
+    private suspend fun req(args: JSONObject): String {
+        val url = args.getString("url")
+        require(url.startsWith("http://") || url.startsWith("https://")) { "只支持 http/https 请求" }
+        val opt = args.optJSONObject("opt") ?: JSONObject()
+        val method = opt.optString("method", "GET").uppercase()
+        val timeout = HtmlReqPolicy.timeoutSeconds(opt.optLong("timeout", 20))
+        val pageHeaders = linkedMapOf<String, String>()
+        opt.optJSONObject("headers")?.let { h ->
+            h.keys().forEach { k -> pageHeaders[k] = h.optString(k) }
+        }
+        if (pageHeaders.keys.none { it.equals("User-Agent", true) }) {
+            pageHeaders["User-Agent"] = HtmlReqPolicy.DEFAULT_UA
+        }
+        if (pageHeaders.keys.none { it.equals("Accept", true) }) {
+            pageHeaders["Accept"] = "*/*"
+        }
+        if (pageHeaders.keys.none { it.equals("Accept-Language", true) }) {
+            pageHeaders["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.8"
+        }
+        // credentials:include 时带上 WebView CookieManager 里该站的 Cookie，
+        // 页面没显式给 Cookie 才补（显式给的以页面为准）。
+        if (opt.optString("credentials") == "include" &&
+            pageHeaders.keys.none { it.equals("Cookie", true) }
+        ) {
+            runCatching { CookieManager.getInstance().getCookie(url) }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+                ?.let { pageHeaders["Cookie"] = it }
+        }
+        val bodyText = when (val raw = opt.opt("body")) {
+            is JSONObject, is JSONArray -> raw.toString()
+            null -> ""
+            else -> raw.toString()
+        }
+        val maxAttempts = HtmlReqPolicy.maxAttempts(method)
+        var attempt = 0
+        while (true) {
+            attempt++
+            try {
+                val builder = Request.Builder().url(url)
+                pageHeaders.forEach { (k, v) ->
+                    if (v.isNotBlank()) runCatching { builder.header(k, v) }
+                }
+                if (method != "GET" && method != "HEAD") {
+                    val type = pageHeaders.entries
+                        .firstOrNull { it.key.equals("Content-Type", true) }?.value
+                        ?.toMediaTypeOrNull()
+                        ?: "application/json; charset=utf-8".toMediaTypeOrNull()
+                    builder.method(method, bodyText.toRequestBody(type))
+                } else if (method == "HEAD") {
+                    builder.head()
+                }
+                val client = SharedHttp.builder()
+                    .connectTimeout(timeout, TimeUnit.SECONDS)
+                    .readTimeout(timeout, TimeUnit.SECONDS)
+                    .writeTimeout(timeout, TimeUnit.SECONDS)
+                    .callTimeout(timeout + 5, TimeUnit.SECONDS)
+                    .build()
+                client.newCall(builder.build()).execute().use { resp ->
+                    // Set-Cookie 持久化进 CookieManager，后续 fm.req 与页面 fetch 共用登录态。
+                    val setCookies = resp.headers("Set-Cookie")
+                    if (setCookies.isNotEmpty()) {
+                        runCatching {
+                            val cm = CookieManager.getInstance()
+                            setCookies.forEach { cm.setCookie(url, it) }
+                            cm.flush()
+                        }
+                    }
+                    if (HtmlReqPolicy.shouldRetry(method, attempt, resp.code, null) &&
+                        attempt < maxAttempts
+                    ) {
+                        delay(HtmlReqPolicy.backoffMs(attempt))
+                        return@use null
+                    }
+                    val text = resp.body?.string().orEmpty().take(8 * 1024 * 1024)
+                    val bodyValue: Any = if (opt.optString("responseType") == "json") {
+                        runCatching { JSONObject(text) as Any }
+                            .getOrElse {
+                                runCatching { JSONArray(text) as Any }.getOrDefault(text)
+                            }
+                    } else {
+                        text
+                    }
+                    val headers = JSONObject()
+                    resp.headers.forEach { (k, v) -> headers.put(k, v) }
+                    if (setCookies.isNotEmpty()) {
+                        // 页面 mergeCookie 按 ", " 切分；同时给小写键，读得到才续得上登录。
+                        headers.put("set-cookie", setCookies.joinToString(", "))
+                    }
+                    return JSONObject().put("ok", resp.isSuccessful).put("status", resp.code)
+                        .put("url", resp.request.url.toString()).put("headers", headers)
+                        .put("body", bodyValue).put("text", text).put("data", bodyValue)
+                        .put("error", if (resp.isSuccessful) "" else "HTTP ${resp.code}")
+                        .toString()
+                } ?: continue
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                if (HtmlReqPolicy.shouldRetry(method, attempt, null, e) && attempt < maxAttempts) {
+                    delay(HtmlReqPolicy.backoffMs(attempt))
+                    continue
+                }
+                // 传输失败也 resolve（ok=false）：页面统一按 r.ok 判错并展示 error。
+                return JSONObject().put("ok", false).put("status", 0).put("url", url)
+                    .put("headers", JSONObject()).put("body", "").put("text", "")
+                    .put("data", "").put("error", HtmlReqPolicy.friendlyError(e, attempt))
+                    .toString()
+            }
+        }
+    }
+
+    // ---------- fm.play / fm.playVod ----------
+
+    private fun headersOf(opt: JSONObject?): Map<String, String> {
+        val out = linkedMapOf<String, String>()
+        listOf("headers", "header").forEach { key ->
+            opt?.optJSONObject(key)?.let { h -> h.keys().forEach { out[it] = h.optString(it) } }
+        }
+        opt?.optString("referer")?.takeIf { it.isNotBlank() }?.let { out["Referer"] = it }
+        return out
+    }
+
+    private suspend fun play(args: JSONObject) {
+        val url = args.optString("url")
+        require(url.isNotBlank()) { "播放地址为空" }
+        val opt = args.optJSONObject("opt")
+        val title = args.optString("title").ifBlank { "HTML 播放" }
+        val episode = HtmlEpisode(
+            name = title, url = url,
+            pageUrl = opt?.optString("pageUrl").orEmpty(),
+            resolve = opt?.optBoolean("resolve") ?: false,
+            format = opt?.optString("format").orEmpty(),
+            headers = headersOf(opt),
+        )
+        HtmlPlayback.play(
+            context, title, opt?.optString("pic").orEmpty(), "HTML",
+            listOf(episode), session = session(),
+        )
+    }
+
+    private suspend fun vod(v: JSONObject) {
+        val title = v.optString("vod_name").ifBlank { v.optString("title", "HTML 播放") }
+        val pic = v.optString("vod_pic").ifBlank { v.optString("pic") }
+        val group = v.optString("vod_play_from").ifBlank { "HTML" }
+        val baseHeaders = headersOf(v)
+        val episodes = mutableListOf<HtmlEpisode>()
+        v.optJSONArray("episodes")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val url = e.optString("url")
+                if (url.isBlank()) continue
+                episodes += HtmlEpisode(
+                    name = e.optString("name", "第${i + 1}集"),
+                    url = url,
+                    pageUrl = e.optString("pageUrl"),
+                    resolve = e.optBoolean("resolve"),
+                    format = e.optString("format"),
+                    headers = baseHeaders + headersOf(e),
+                    extJson = e.optJSONObject("ext")?.toString().orEmpty(),
+                )
+            }
+        }
+        if (episodes.isEmpty()) {
+            val url = v.optString("url").ifBlank { v.optString("playUrl") }
+            if (url.isNotBlank()) {
+                episodes += HtmlEpisode(
+                    title, url, pageUrl = v.optString("pageUrl"),
+                    resolve = v.optBoolean("resolve"),
+                    format = v.optString("format"), headers = baseHeaders,
+                )
+            }
+        }
+        require(episodes.isNotEmpty()) { "页面没有给出可播放地址" }
+        HtmlPlayback.play(context, title, pic, group, episodes, v.optString("mark"), session())
+    }
+
+    // ---------- fm.pan.*：登录状态/检测/播放 ----------
+
+    /** 各网盘登录状态（只报状态与标签，绝不回显凭据）。 */
+    private fun panStatusJson(): JSONObject {
+        val store = CloudPanStore(context)
+        val states = CloudPanLoginMetaStore(context).states(store)
+        val out = JSONObject()
+        states.forEach { state ->
+            out.put(
+                HtmlPanCheckRules.typeOfProvider(state.provider),
+                JSONObject()
+                    .put("label", state.provider.label)
+                    .put("login", store.isConfigured(state.provider))
+                    .put("status", state.status.name)
+                    .put("statusLabel", state.status.label),
+            )
+        }
+        return out
+    }
+
+    private fun loginOf(provider: CloudPanProvider, store: CloudPanStore): Boolean =
+        store.isConfigured(provider) || store.isConfigured(CloudPanProvider.ALIST)
+
+    /**
+     * 网盘有效性检测：识别供应商 + 轻量探测分享页（确证 404/失效文案才报 bad，
+     * 探测不通/页面活着都报 uncertain 并附登录状态，不误删可用资源、不冒充已验证可播）。
+     */
+    private suspend fun panCheck(items: JSONArray): String {
+        val store = CloudPanStore(context)
+        val gate = Semaphore(4)
+        val results = coroutineScope {
+            (0 until minOf(items.length(), 30)).map { i ->
+                async(Dispatchers.IO) {
+                    val item = items.optJSONObject(i) ?: JSONObject()
+                    val url = item.optString("url")
+                    val type = item.optString("type")
+                    val share = CloudPanLinkParser.parse(
+                        if (item.optString("password").isNotBlank()) {
+                            "$url 提取码 ${item.optString("password")}"
+                        } else {
+                            url
+                        },
+                    )
+                    val provider = share?.provider
+                        ?: HtmlPanCheckRules.providerOfType(type)
+                    val known = provider != CloudPanProvider.UNKNOWN && share != null
+                    var status: Int? = null
+                    var snippet = ""
+                    if (known && url.startsWith("http")) {
+                        gate.withPermit {
+                            runCatching {
+                                val client = SharedHttp.builder()
+                                    .connectTimeout(6, TimeUnit.SECONDS)
+                                    .readTimeout(8, TimeUnit.SECONDS)
+                                    .callTimeout(10, TimeUnit.SECONDS)
+                                    .build()
+                                val request = Request.Builder().url(url)
+                                    .header("User-Agent", HtmlReqPolicy.DEFAULT_UA)
+                                    .build()
+                                client.newCall(request).execute().use { resp ->
+                                    status = resp.code
+                                    snippet = resp.body?.byteStream()?.use { input ->
+                                        val buf = ByteArray(64 * 1024)
+                                        var filled = 0
+                                        while (filled < buf.size) {
+                                            val n = input.read(buf, filled, buf.size - filled)
+                                            if (n < 0) break
+                                            filled += n
+                                        }
+                                        String(buf, 0, filled, Charsets.UTF_8)
+                                    }.orEmpty()
+                                }
+                            }
+                        }
+                    }
+                    val login = loginOf(provider, store)
+                    JSONObject()
+                        .put("url", url)
+                        .put("type", type.ifBlank { HtmlPanCheckRules.typeOfProvider(provider) })
+                        .put("state", HtmlPanCheckRules.state(known, status, snippet))
+                        .put("provider", provider.label)
+                        .put("login", login)
+                        .put("needLogin", known && !login)
+                        .put(
+                            "message", when {
+                                !known -> "未识别为已知网盘分享"
+                                !login -> "未登录${provider.label}，播放前需先登录/转存"
+                                else -> "已登录${provider.label}（分享有效性未联网确证）"
+                            },
+                        )
+                }
+            }.awaitAll()
+        }
+        val arr = JSONArray()
+        results.forEach { arr.put(it) }
+        return JSONObject().put("results", arr).toString()
+    }
+
+    /**
+     * 网盘播放：直链直接播；AList/WebDAV 路径经已有凭据取直链；
+     * 各家分享链走 CloudPanResolver 诊断——未登录时打开已有网盘登录界面并
+     * 把引导抛回页面，不再把分享页地址塞进播放器假装能播。
+     */
+    private suspend fun panPlay(p: JSONObject) {
+        val url = p.optString("url").trim()
+        require(url.isNotBlank()) { "网盘链接为空" }
+        val title = p.optString("title").ifBlank { "网盘播放" }
+        val password = p.optString("password")
+        when (HtmlRestoreRules.kindOf(url)) {
+            HtmlRestoreRules.Kind.DIRECT, HtmlRestoreRules.Kind.DATA_MEDIA -> {
+                HtmlPlayback.play(
+                    context, title, p.optString("pic"), "网盘",
+                    listOf(HtmlEpisode(title, url, headers = headersOf(p))),
+                    session = session(),
+                )
+                return
+            }
+            HtmlRestoreRules.Kind.MAGNET -> throw YingzhouException(
+                "这是磁力链接，请到推送播放里用磁力模式选文件播放",
+            )
+            else -> Unit
+        }
+        val input = if (password.isNotBlank() && "pwd=" !in url && "提取码" !in url) {
+            "$url 提取码 $password"
+        } else {
+            url
+        }
+        val store = CloudPanStore(context)
+        try {
+            when (val result = CloudPanResolver.resolve(input, store)) {
+                is CloudPanResolver.Result.Playable -> {
+                    val payload = result.payload
+                    dev.yingzhou.app.push.PushPlayback.play(
+                        context,
+                        payload.copy(title = payload.title.ifBlank { title }),
+                        url, dev.yingzhou.app.push.PushMode.CLOUD,
+                    )
+                }
+                is CloudPanResolver.Result.FileList -> throw YingzhouException(
+                    "这是网盘目录（共 ${result.files.size} 项），请到推送播放的网盘模式里选文件",
+                )
+            }
+        } catch (e: CloudPanException) {
+            if (e.diagnosis == CloudPanDiagnosis.NEED_CONFIG) {
+                val provider = CloudPanLinkParser.parse(input)?.provider
+                withContext(Dispatchers.Main) {
+                    onPanLogin(provider?.let { HtmlPanCheckRules.typeOfProvider(it) }.orEmpty())
+                }
+            }
+            throw e
+        }
+    }
+}
+

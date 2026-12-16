@@ -52,13 +52,19 @@ private fun AzSymbol() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DiscoveryTitle(name: String?, hasMenu: Boolean, pick: () -> Unit, full: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+    // Archive 顶部源下拉：胶囊底 + 源名 + 下拉箭头，一眼看出可点切换（旧版纯文字像标题）。
+    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
         .combinedClickable(role = Role.Button, onClickLabel = "切换书源", onClick = pick,
             onLongClickLabel = if (hasMenu) "打开本源全部分类和筛选" else null,
-            onLongClick = if (hasMenu) full else null), verticalAlignment = Alignment.CenterVertically) {
-        Text(name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+            onLongClick = if (hasMenu) full else null)
+        .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(name ?: "选择发现书源", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(appGlyph("expand"), null, Modifier.size(18.dp))
+        Icon(appGlyph("expand"), "切换书源", Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

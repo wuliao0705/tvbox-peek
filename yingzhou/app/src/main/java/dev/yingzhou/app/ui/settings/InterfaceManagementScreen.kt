@@ -19,7 +19,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.subscription.SubscriptionConfig
+import dev.yingzhou.app.subscription.SubscriptionUrls
 import dev.yingzhou.app.ui.InlineEmptyState
+
+/**
+ * 粘贴清洗：整段粘贴（长度跳变）或带空白/零宽/全角符号时立刻洗成纯地址，
+ * 逐字输入不打扰。掩码框里看不见脏字符，必须在粘贴当下就处理。
+ */
+internal fun cleanPastedUrl(old: String, new: String): String {
+    val pasteLike = new.length - old.length > 1 ||
+        new.any { it.isWhitespace() || it in "\u200B\u200C\u200D\uFEFF" || it.code in 0xFF01..0xFF5E }
+    return if (pasteLike) SubscriptionUrls.cleanInput(new) else new
+}
 
 /** Tap an interface to use it; site selection stays separate. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -170,7 +181,8 @@ internal fun interfaceHost(url: String): String = runCatching { java.net.URI(url
 private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, onDismiss: () -> Unit) {
     var name by androidx.compose.runtime.saveable.rememberSaveable(config?.id) { mutableStateOf(config?.label ?: vm.subscriptionName.value) }
     var url by androidx.compose.runtime.saveable.rememberSaveable(config?.id) { mutableStateOf(config?.url ?: vm.subscriptionUrl.value) }
-    var reveal by remember(config?.id) { mutableStateOf(false) }
+    // 默认明文：粘贴的地址要能当场核对，圆点掩码只会把脏字符藏到报错时。
+    var reveal by remember(config?.id) { mutableStateOf(true) }
     val busy by vm.busy.collectAsState()
     val error by vm.subscriptionError.collectAsState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -180,7 +192,12 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") },
                     placeholder = { Text("例如：我的片库") }, singleLine = true, enabled = !busy)
-                OutlinedTextField(url, { url = it }, label = { Text(if (config?.importedFromFile == true) "文件标识" else "接口地址") }, singleLine = true, enabled = !busy && config?.importedFromFile != true,
+                OutlinedTextField(url, { url = cleanPastedUrl(url, it) }, label = { Text(if (config?.importedFromFile == true) "文件标识" else "接口地址") }, singleLine = true, enabled = !busy && config?.importedFromFile != true,
+                    placeholder = { Text("https://…") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                        autoCorrectEnabled = false),
                     visualTransformation = if (reveal) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     MediaAction(if (reveal) dev.yingzhou.app.ui.appGlyph("eye-off") else dev.yingzhou.app.ui.appGlyph("eye"),
@@ -191,11 +208,13 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                Text(if (config == null) "导入后可选择站点。" else "改名无需下载。新地址加载成功后才会替换原接口。",
+                Text(if (config == null) "粘贴整段文字会自动提取地址。导入后可选择站点。"
+                    else "改名无需下载。新地址加载成功后才会替换原接口。",
                     style = MaterialTheme.typography.bodySmall)
             }
         }, confirmButton = {
             TextButton(enabled = !busy && name.isNotBlank() && url.isNotBlank(), onClick = {
+                url = SubscriptionUrls.cleanInput(url)
                 if (config == null) {
                     vm.subscriptionName.value = name; vm.subscriptionUrl.value = url; vm.importSubscription(onDismiss)
                 } else vm.editSubscription(config.id, name, url, onDismiss)
@@ -248,6 +267,7 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
         mutableStateOf(config?.baseUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty())
     }
     var selected by remember { mutableStateOf<android.net.Uri?>(null) }
+    var revealBase by remember(config?.id) { mutableStateOf(true) }
     val busy by vm.busy.collectAsState()
     val error by vm.subscriptionError.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected = it }
@@ -256,8 +276,17 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("选择 TVBox 配置、站点数组或直播 M3U/TXT 文件（最大 8 MiB）。多线路将先显示选择页。部分站点仍需联网。", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") }, enabled = !busy, singleLine = true)
-            OutlinedTextField(base, { base = it }, label = { Text("原配置地址（可选）") }, enabled = !busy, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), supportingText = { Text("仅在文件含相对路径时填写，不会访问此地址。") })
+            OutlinedTextField(base, { base = cleanPastedUrl(base, it) }, label = { Text("原配置地址（可选）") }, enabled = !busy, singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                    autoCorrectEnabled = false),
+                visualTransformation = if (revealBase) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                supportingText = { Text("仅在文件含相对路径时填写，不会访问此地址。") })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                MediaAction(if (revealBase) dev.yingzhou.app.ui.appGlyph("eye-off") else dev.yingzhou.app.ui.appGlyph("eye"),
+                    if (revealBase) "隐藏地址" else "显示地址") { revealBase = !revealBase }
+            }
             TextButton(onClick = { picker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, enabled = !busy) {
                 Text(if (selected == null) "选择配置文件" else "已选择文件，点此重选")
             }

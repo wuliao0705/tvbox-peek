@@ -102,8 +102,45 @@ object MusicQuality {
     }
 }
 
-/** LRC 歌词一行。 */
-data class LyricLine(val timeMs: Long, val text: String)
+/** LRC 歌词一行；translation 为同时间戳的翻译行（无翻译为空串）。 */
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    val translation: String = "",
+)
+
+/** 一首歌的歌词原文 + 翻译（MusicFree translation / 洛雪 tlyric）。 */
+data class MusicLyric(
+    val raw: String = "",
+    val translation: String = "",
+) {
+    val isBlank: Boolean get() = raw.isBlank()
+}
+
+/**
+ * 歌词显示设置（详情页可调、MusicLibraryStore 持久化）。
+ * fontSizeSp 为非当前行字号，当前行在此基础上放大；lineSpacing 为行高倍数。
+ */
+data class LyricSettings(
+    val fontSizeSp: Float = DEFAULT_FONT_SP,
+    val lineSpacing: Float = DEFAULT_LINE_SPACING,
+    val autoScroll: Boolean = true,
+    val showTranslation: Boolean = true,
+) {
+    fun clamped(): LyricSettings = copy(
+        fontSizeSp = fontSizeSp.coerceIn(MIN_FONT_SP, MAX_FONT_SP),
+        lineSpacing = lineSpacing.coerceIn(MIN_LINE_SPACING, MAX_LINE_SPACING),
+    )
+
+    companion object {
+        const val MIN_FONT_SP = 14f
+        const val MAX_FONT_SP = 28f
+        const val DEFAULT_FONT_SP = 17f
+        const val MIN_LINE_SPACING = 1.0f
+        const val MAX_LINE_SPACING = 2.2f
+        const val DEFAULT_LINE_SPACING = 1.45f
+    }
+}
 
 object LrcParser {
     private val TIME_RE = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
@@ -133,6 +170,27 @@ object LrcParser {
             .sortedBy { it.timeMs }
     }
 
+    /**
+     * 原文 + 翻译合并：翻译行按时间戳挂到原文行上（精确命中优先，
+     * 否则取 1 秒内最近的一行；翻译与原文同文时不重复挂）。
+     * 无翻译时等价于 parse(raw)。
+     */
+    fun merge(raw: String, translation: String): List<LyricLine> {
+        val lines = parse(raw)
+        if (lines.isEmpty() || translation.isBlank()) return lines
+        val translated = parse(translation).filter { it.text.isNotBlank() }
+        if (translated.isEmpty()) return lines
+        val byTime = translated.associateBy { it.timeMs }
+        return lines.map { line ->
+            val hit = byTime[line.timeMs] ?: translated
+                .minByOrNull { kotlin.math.abs(it.timeMs - line.timeMs) }
+                ?.takeIf { kotlin.math.abs(it.timeMs - line.timeMs) <= 1000L }
+            val text = hit?.text.orEmpty()
+            if (text.isBlank() || text == line.text) line
+            else line.copy(translation = text)
+        }
+    }
+
     /** 当前播放位置对应的歌词行下标，-1 表示还没到第一行。 */
     fun indexAt(lines: List<LyricLine>, positionMs: Long): Int {
         var lo = 0; var hi = lines.size - 1; var ans = -1
@@ -142,5 +200,59 @@ object LrcParser {
             else hi = mid - 1
         }
         return ans
+    }
+}
+
+/**
+ * 发现页「为你推荐」本地合并（纯逻辑）：收藏 > 最近 > 自建歌单，
+ * 按 key 去重、封顶。本地为空时 UI 再用榜单歌曲兜底，不在这里造假数据。
+ */
+object MusicRecommend {
+    fun merge(
+        favorites: List<MusicSong>,
+        history: List<MusicSong>,
+        playlistSongs: List<MusicSong>,
+        limit: Int = 18,
+    ): List<MusicSong> {
+        if (limit <= 0) return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<MusicSong>()
+        for (song in favorites + history + playlistSongs) {
+            if (seen.add(song.key)) {
+                out += song
+                if (out.size >= limit) break
+            }
+        }
+        return out
+    }
+
+    /** 推荐区副标题口径：有本地数据说来源，没有就明说榜单兜底。 */
+    fun subtitle(hasLocal: Boolean, chartTitle: String): String = when {
+        hasLocal -> "来自你的收藏、最近播放与歌单"
+        chartTitle.isNotBlank() -> "来自$chartTitle，听过收藏后会更懂你"
+        else -> "榜单加载后这里会有歌"
+    }
+}
+
+/** 队列切歌下标（纯逻辑，播放器与单测共用）。返回 -1 表示停在当前首。 */
+object MusicQueueNav {
+    fun nextIndex(
+        queueSize: Int, index: Int, repeatMode: MusicRepeatMode,
+        auto: Boolean, randomIndex: (Int) -> Int = { 0 },
+    ): Int {
+        if (queueSize <= 0) return -1
+        if (repeatMode == MusicRepeatMode.SHUFFLE && queueSize > 1) {
+            var candidate = randomIndex(queueSize).coerceIn(0, queueSize - 1)
+            if (candidate == index) candidate = (candidate + 1) % queueSize
+            return candidate
+        }
+        if (index + 1 < queueSize) return index + 1
+        // 顺序自动播完停在最后一首；手动下一首绕回第一首。
+        return if (auto) -1 else 0
+    }
+
+    fun previousIndex(queueSize: Int, index: Int): Int {
+        if (queueSize <= 0) return -1
+        return if (index - 1 >= 0) index - 1 else queueSize - 1
     }
 }

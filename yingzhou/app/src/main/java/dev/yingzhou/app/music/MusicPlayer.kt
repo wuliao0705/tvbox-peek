@@ -34,15 +34,28 @@ enum class MusicRepeatMode { SEQUENCE, SHUFFLE, ONE }
 data class MusicPlayerState(
     val queue: List<MusicSong> = emptyList(),
     val index: Int = -1,
+    /** ExoPlayer 实际出声中（缓冲/取链时为 false）。 */
     val isPlaying: Boolean = false,
+    /**
+     * 用户播放意图：点播放/切歌=true，点暂停=false。取链/缓冲期
+     * isPlaying 还是 false，只看 isPlaying 判断暂停会把暂停吞掉
+     * （取链完成照样自动播）——UI 图标与悬浮球一律看这个字段。
+     */
+    val wantPlay: Boolean = false,
     val isLoading: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val repeatMode: MusicRepeatMode = MusicRepeatMode.SEQUENCE,
     val lyricLines: List<LyricLine> = emptyList(),
     val lyricIndex: Int = -1,
-    /** 洛雪 pic 动作兜底封面（歌曲自带封面为空时）。 */
+    /** 兜底封面（洛雪 pic / 酷我）：悬浮球等只认单图的老入口用这个。 */
     val coverUrl: String = "",
+    /**
+     * 封面候选链：自带/raw picUrl -> 洛雪 pic -> 酷我，UI 加载失败
+     * 自动切下一条，全失败才占位。coverUrl 恒为链中第一条非自带候选
+     * （无兜底时为自带封面本身）。
+     */
+    val coverCandidates: List<String> = emptyList(),
     val quality: String = "",
     val error: String = "",
 ) {
@@ -80,6 +93,14 @@ class MusicPlayer(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _state.value = _state.value.copy(isPlaying = isPlaying)
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // 耳机拔出/音频焦点丢失等外部暂停同步回意图，避免图标说
+                // 播放中、点暂停却无声变化；用户自己的操作已在 pause/resume 里写。
+                if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST &&
+                    reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    _state.value = _state.value.copy(wantPlay = false)
+                }
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     consecutiveFailures = 0
@@ -116,6 +137,8 @@ class MusicPlayer(
     }
 
     fun playAt(index: Int) {
+        // 显式点歌/切歌即播放意图；同曲换源重试走 playAtInternal 保留暂停意图。
+        _state.value = _state.value.copy(wantPlay = true)
         streamRetries = 0
         failedUrls.clear()
         playAtInternal(index)
@@ -128,7 +151,10 @@ class MusicPlayer(
         _state.value = _state.value.copy(
             index = index, isLoading = true, isPlaying = false, positionMs = 0L,
             durationMs = song.durationSec * 1000L, lyricLines = emptyList(),
-            lyricIndex = -1, coverUrl = "", quality = "",
+            lyricIndex = -1, coverUrl = MusicCover.normalize(song.cover),
+            coverCandidates = MusicCover.candidates(
+                song.cover, MusicCover.fromRaw(song.raw)),
+            quality = "",
             error = if (streamRetries > 0) _state.value.error else "")
         resolveJob = scope.launch {
             try {
@@ -143,27 +169,54 @@ class MusicPlayer(
                 val item = MediaItem.Builder().setUri(media.url).setMediaId(song.key)
                     .setMediaMetadata(MediaMetadata.Builder()
                         .setTitle(song.title).setArtist(song.artist)
-                        .setAlbumTitle(song.album).build())
+                        .setAlbumTitle(song.album)
+                        .apply {
+                            MusicCover.normalize(song.cover)
+                                .takeIf { it.startsWith("http") }
+                                ?.let { setArtworkUri(android.net.Uri.parse(it)) }
+                        }.build())
                     .build()
                 player.setMediaSource(
                     DefaultMediaSourceFactory(factory).createMediaSource(item))
                 player.prepare()
-                player.playWhenReady = true
-                player.play()
+                // 取链期间用户按了暂停（wantPlay=false）：备好但不自动播，
+                // 这是「悬浮球暂停无效」的真因之一。
+                player.playWhenReady = _state.value.wantPlay
+                if (_state.value.wantPlay) player.play()
                 lastMediaUrl = media.url
                 _state.value = _state.value.copy(quality = media.quality, error = "")
                 repository.library.recordPlayed(song)
                 startTicker()
+                // 封面候选链与歌词并行补齐，不挡播放；自带封面是死链时
+                // UI 靠候选链切兜底图（洛雪 pic / 酷我），不再空白。
                 launch {
-                    if (song.cover.isBlank()) {
-                        val pic = runCatching { repository.pic(song) }.getOrDefault("")
-                        if (_state.value.current?.key == song.key && pic.isNotBlank()) {
-                            _state.value = _state.value.copy(coverUrl = pic)
+                    val candidates = runCatching {
+                        repository.coverCandidates(song)
+                    }.getOrDefault(emptyList())
+                    if (_state.value.current?.key == song.key &&
+                        candidates.isNotEmpty()) {
+                        val merged = (candidates +
+                            _state.value.coverCandidates).distinct()
+                        _state.value = _state.value.copy(
+                            coverCandidates = merged,
+                            coverUrl = merged.firstOrNull {
+                                it != MusicCover.normalize(song.cover)
+                            } ?: merged.first(),
+                        )
+                        // 自带封面为空时把兜底真图回写本地库，下次直接显示。
+                        if (song.cover.isBlank()) {
+                            repository.library.updateCover(
+                                song.key, merged.first())
                         }
                     }
-                    val lyric = runCatching { repository.lyric(song) }.getOrDefault("")
-                    if (_state.value.current?.key == song.key && lyric.isNotBlank()) {
-                        _state.value = _state.value.copy(lyricLines = LrcParser.parse(lyric))
+                }
+                launch {
+                    val lyric = runCatching { repository.lyric(song) }
+                        .getOrDefault(MusicLyric())
+                    if (_state.value.current?.key == song.key && !lyric.isBlank) {
+                        _state.value = _state.value.copy(
+                            lyricLines = LrcParser.merge(
+                                lyric.raw, lyric.translation))
                     }
                 }
             } catch (e: Exception) {
@@ -178,7 +231,7 @@ class MusicPlayer(
         val state = _state.value
         if (consecutiveFailures >= 3 || state.queue.size <= 1) {
             _state.value = state.copy(isLoading = false, isPlaying = false,
-                error = message)
+                wantPlay = false, error = message)
             return
         }
         _state.value = state.copy(error = "$message，已自动下一首")
@@ -194,45 +247,49 @@ class MusicPlayer(
         }
     }
 
-    /** 小圆框「暂停」：只暂停不丢队列与位置。 */
+    /**
+     * 暂停：只暂停不丢队列与位置。取链/缓冲期 player.isPlaying 还是
+     * false，旧实现 `if (player.isPlaying) pause()` 直接吞掉暂停、
+     * 取链完成照样播——现在先落意图 wantPlay=false，再停播放器。
+     */
     fun pause() {
-        if (player.isPlaying) player.pause()
+        _state.value = _state.value.copy(wantPlay = false, isPlaying = false)
+        player.playWhenReady = false
+        player.pause()
     }
 
-    /** 小圆框「继续播放」：暂停处续播；已结束/空闲则重播当前首。 */
+    /** 继续播放：暂停处续播；已结束/空闲则重播当前首。 */
     fun resume() {
-        if (_state.value.current == null || player.isPlaying) return
+        if (_state.value.current == null) return
+        _state.value = _state.value.copy(wantPlay = true)
+        if (player.isPlaying) return
         if (player.playbackState == Player.STATE_IDLE ||
             player.playbackState == Player.STATE_ENDED) {
             playAt(_state.value.index)
-        } else player.play()
+        } else {
+            player.playWhenReady = true
+            player.play()
+        }
     }
 
+    /** 按用户意图切换（不是按 isPlaying，缓冲期也能暂停）。 */
     fun togglePlay() {
         if (_state.value.current == null) return
-        if (player.isPlaying) player.pause() else {
-            if (player.playbackState == Player.STATE_IDLE ||
-                player.playbackState == Player.STATE_ENDED) {
-                playAt(_state.value.index)
-            } else player.play()
-        }
+        if (_state.value.wantPlay) pause() else resume()
     }
 
     fun next(auto: Boolean = false) {
         val state = _state.value
-        if (state.queue.isEmpty()) return
-        val nextIndex = when {
-            state.repeatMode == MusicRepeatMode.SHUFFLE && state.queue.size > 1 -> {
-                var candidate = Random.nextInt(state.queue.size)
-                if (candidate == state.index) candidate = (candidate + 1) % state.queue.size
-                candidate
+        val nextIndex = MusicQueueNav.nextIndex(
+            state.queue.size, state.index, state.repeatMode, auto,
+        ) { size -> Random.nextInt(size) }
+        if (nextIndex < 0) {
+            // 顺序自动播完停在最后一首，意图一并落下。
+            if (state.queue.isNotEmpty()) {
+                _state.value = state.copy(
+                    isPlaying = false, isLoading = false, wantPlay = false)
             }
-            state.index + 1 < state.queue.size -> state.index + 1
-            auto -> { // 顺序播完停在最后一首
-                _state.value = state.copy(isPlaying = false, isLoading = false)
-                return
-            }
-            else -> 0
+            return
         }
         playAt(nextIndex)
     }
@@ -241,7 +298,7 @@ class MusicPlayer(
         val state = _state.value
         if (state.queue.isEmpty()) return
         if (player.currentPosition > 3000) { player.seekTo(0); return }
-        playAt(if (state.index - 1 >= 0) state.index - 1 else state.queue.lastIndex)
+        playAt(MusicQueueNav.previousIndex(state.queue.size, state.index))
     }
 
     fun seekTo(positionMs: Long) {
@@ -250,6 +307,32 @@ class MusicPlayer(
         _state.value = _state.value.copy(
             positionMs = target,
             lyricIndex = LrcParser.indexAt(_state.value.lyricLines, target))
+    }
+
+    /**
+     * UI 报告某候选封面加载失败（死链/防盗链）：从候选链剔除，
+     * 队列里当前歌的 cover 同步换成下一候选并回写本地库，
+     * 悬浮球/迷你条/收藏下次打开都是真图而不是同一张死图。
+     */
+    fun onCoverFailed(url: String) {
+        val state = _state.value
+        val song = state.current ?: return
+        val failed = MusicCover.normalize(url)
+        if (failed.isBlank() || failed !in state.coverCandidates) return
+        val remaining = state.coverCandidates.filterNot { it == failed }
+        val next = remaining.firstOrNull().orEmpty()
+        val queue = if (MusicCover.normalize(song.cover) == failed) {
+            state.queue.mapIndexed { i, s ->
+                if (i == state.index) s.copy(cover = next) else s
+            }
+        } else state.queue
+        _state.value = state.copy(
+            queue = queue, coverCandidates = remaining,
+            coverUrl = next.ifBlank { state.coverUrl.takeIf { it != failed }
+                .orEmpty() },
+        )
+        repository.forgetCoverCandidate(song.key, failed)
+        if (next.isNotBlank()) repository.library.updateCover(song.key, next)
     }
 
     fun cycleRepeatMode() {

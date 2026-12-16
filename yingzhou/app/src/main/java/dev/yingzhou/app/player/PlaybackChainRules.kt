@@ -93,11 +93,19 @@ object PlaybackChainRules {
         RegexOption.IGNORE_CASE)
     private val parseLine = Regex("解析|jx|parse|网页|分享", RegexOption.IGNORE_CASE)
 
-    /** 地址本身就是媒体直链（带媒体扩展名，或本机代理/网关地址）。 */
+    /** 地址本身就是媒体直链（带媒体扩展名、本机代理/网关地址，或 data: 媒体清单）。 */
     fun isDirectMediaUrl(url: String): Boolean {
         val raw = url.trim().substringBefore('|')
         if (raw.isBlank()) return false
         if (raw.startsWith("content://") || raw.startsWith("file://")) return true
+        // HTML 专区自拼清单（bilibili/youtube 的 data: MPD/HLS）：本身就是可播清单，
+        // 不是网页，不能送去解析/嗅探。
+        if (raw.startsWith("data:", true)) {
+            val mime = raw.lowercase().substringAfter("data:")
+                .substringBefore(';').substringBefore(',')
+            return mime.startsWith("video/") || mime.startsWith("audio/") ||
+                "dash+xml" in mime || "mpegurl" in mime
+        }
         if (raw.contains("127.0.0.1") || raw.contains("localhost")) return true
         return mediaExt.containsMatchIn(raw)
     }
@@ -194,6 +202,16 @@ object PlaybackChainRules {
         val known = declared.trim().lowercase()
         if (known.isNotBlank()) return known
         val raw = url.lowercase()
+        // data: 清单靠 mime 定容器（此前 852P 的 data MPD 无格式被 Exo 判容器不支持）。
+        if (raw.startsWith("data:")) {
+            val mime = raw.substringAfter("data:").substringBefore(';').substringBefore(',')
+            return when {
+                "dash+xml" in mime -> "application/dash+xml"
+                "mpegurl" in mime -> "application/x-mpegurl"
+                mime.startsWith("video/") || mime.startsWith("audio/") -> mime
+                else -> ""
+            }
+        }
         return when {
             ".m3u8" in raw || "/hls/" in raw || "type=m3u8" in raw ||
                 "format=hls" in raw -> "m3u8"

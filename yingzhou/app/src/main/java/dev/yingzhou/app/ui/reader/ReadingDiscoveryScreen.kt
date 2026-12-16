@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -548,12 +549,12 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 }
             }
             } else {
-            items(state.books, key = { "book:${it.vodId}" }) { book ->
+            itemsIndexed(state.books, key = { _, book -> "book:${book.vodId}" }) { index, book ->
                 val open: () -> Unit = { vm.target(book)?.let(onBook) }
                 val onShelf = dev.yingzhou.app.reader.isOnShelf(
                     dev.yingzhou.app.reader.ShelfIdentity(source?.id.orEmpty(), book.vodId, book.vodName, book.author), shelfIds)
                 if (displayGrid) DiscoveryBookCard(book, source?.name.orEmpty(), open, onShelf)
-                else DiscoveryBook(book, source?.name.orEmpty(), open, onShelf)
+                else DiscoveryBook(book, source?.name.orEmpty(), open, onShelf, rank = index)
             }
             bottomListError?.let { row -> errorRow(row, "error-list-bottom") }
             if (state.books.isNotEmpty() && state.listError.isEmpty()) fullRow("footer") {
@@ -735,50 +736,79 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit, onShe
 
 @Composable
 private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: Boolean = false,
-    sourceCountLabel: String = "") {
-    // 单列榜单行（Archive 式）：左封面右文，行间细分隔线，不再套大圆角卡片。
+    sourceCountLabel: String = "", rank: Int = -1) {
+    // Archive 榜单大卡：标题横贯卡顶（序号徽章+书名+在架标），下左 96×128 大封面、
+    // 右作者/标签/简介/最新章。旧版 72×96 小封面+右列标题与普通列表无区别，用户看不出搬了 Archive。
     val c = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = open)
-            .padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ReadingCover(book.vodPic, book.vodName, Modifier.width(72.dp).height(96.dp), book.vodPicHeaders)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(book.vodName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val format = remember(book.contentType, book.typeName) { readingFormat(book) }
-                val byline = listOf(if (onShelf) "已在书架" else "", book.author, format.label).filter { it.isNotBlank() }
-                    .distinct().joinToString(" · ")
-                if (byline.isNotBlank()) Text(byline, style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
-                // 同书多源合并条：来源数一眼可见，点开选源。
-                if (sourceCountLabel.isNotBlank()) Text(sourceCountLabel,
-                    style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, color = c.primary, fontWeight = FontWeight.SemiBold)
-                // 标签克制：灰底小字、最多 4 个，不与作者/格式行重复。
-                val tags = readingCardTags(book).filter { it.isNotBlank() && it != format.label }
-                    .distinct().take(4)
-                if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tags.forEach { tag ->
-                        Surface(shape = RoundedCornerShape(6.dp), color = c.surfaceContainerHigh) {
-                            Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                color = c.onSurfaceVariant)
+    val (coverW, coverH) = dev.yingzhou.app.reader.discoveryCoverSizeDp(
+        androidx.compose.ui.platform.LocalDensity.current.fontScale)
+    Surface(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = open),
+        shape = RoundedCornerShape(14.dp),
+        color = c.surfaceVariant.copy(alpha = .38f),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rank >= 0) Box(
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (rank < 3) c.primary else c.surfaceContainerHigh)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(dev.yingzhou.app.reader.rankBadgeLabel(rank),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (rank < 3) c.onPrimary else c.onSurfaceVariant)
+                }
+                Text(book.vodName, Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                if (onShelf) Text("已在书架", style = MaterialTheme.typography.labelSmall,
+                    color = c.primary, fontWeight = FontWeight.SemiBold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ReadingCover(book.vodPic, book.vodName,
+                    Modifier.width(coverW.dp).height(coverH.dp), book.vodPicHeaders)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val format = remember(book.contentType, book.typeName) { readingFormat(book) }
+                    val byline = listOf(book.author, format.label).filter { it.isNotBlank() }
+                        .distinct().joinToString(" · ")
+                    if (byline.isNotBlank()) Text(byline,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
+                    if (sourceCountLabel.isNotBlank()) Text(sourceCountLabel,
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = c.primary,
+                        fontWeight = FontWeight.SemiBold)
+                    val tags = readingCardTags(book).filter { it.isNotBlank() && it != format.label }
+                        .distinct().take(4)
+                    if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tags.forEach { tag ->
+                            Surface(shape = RoundedCornerShape(6.dp), color = c.surfaceContainerHigh) {
+                                Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                    color = c.onSurfaceVariant)
+                            }
                         }
                     }
+                    if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
+                        android.text.Html.fromHtml(book.vodContent.take(1000),
+                            android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+                    }, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    val foot = listOf(
+                        book.latest.takeIf { it.isNotBlank() }?.let { "最新 · $it" }.orEmpty(),
+                        book.updateTime,
+                    ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    if (foot.isNotBlank()) Text(foot,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
                 }
-                if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
-                    android.text.Html.fromHtml(book.vodContent.take(1000), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-                }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    color = c.onSurfaceVariant)
-                val foot = listOf(
-                    book.latest.takeIf { it.isNotBlank() }?.let { "最新 · $it" }.orEmpty(),
-                    book.updateTime,
-                ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                if (foot.isNotBlank()) Text(foot, style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
             }
         }
-        HorizontalDivider(Modifier.padding(start = 84.dp), color = c.outlineVariant.copy(alpha = .4f))
     }
 }

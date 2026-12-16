@@ -87,12 +87,19 @@ internal fun TitleDetailHeader(
     overlay: @Composable () -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
+    // 样式二（横版大图，默认）：头图加高、标题压图底渐变上；样式一保持海报重叠排版。
+    // 此前样式只作用于推荐货架，详情页选了样式二也毫无变化——现在真正生效。
+    val headerContext = LocalContext.current.applicationContext
+    val wideStyle = remember(headerContext) {
+        dev.yingzhou.app.recommendation.DiscoverPreferences(headerContext).read().style ==
+            dev.yingzhou.app.recommendation.TmdbStyle.STYLE2
+    }
     var showPoster by remember(vod.vodId) { mutableStateOf(false) }
     if (showPoster) dev.yingzhou.app.ui.player.PosterViewerDialog(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(208.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (wideStyle) 264.dp else 208.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> AsyncImage(
                         detail.backdrop, "${vod.vodName}剧照大图",
@@ -191,7 +198,7 @@ internal fun TitleDetailHeader(
     if (detail.ratings.isNotEmpty()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             detail.ratings.forEach { rating -> RatingBlock(rating) }
@@ -206,7 +213,13 @@ internal fun TitleDetailHeader(
 
 @Composable
 private fun RatingBlock(rating: RatingInfo) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // 评分徽章：胶囊底色承载分数/星级/来源，豆瓣与 TMDB 一眼分开。
+    Column(
+        Modifier.clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 String.format(Locale.ROOT, "%.1f", rating.score),
@@ -288,16 +301,22 @@ internal fun DetailOverviewSection(rawOverview: String) {
 }
 
 @Composable
-internal fun DetailCastSection(cast: List<CastMember>) {
+internal fun DetailCastSection(
+    cast: List<CastMember>, title: String = "演员表",
+    onPerson: ((CastMember) -> Unit)? = null,
+) {
     if (cast.isEmpty()) return
-    DetailSectionTitle("演员表", "user")
+    DetailSectionTitle(title, "user")
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(cast, key = { it.name + it.role }) { person ->
             Column(
-                Modifier.width(68.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.width(68.dp)
+                    .then(if (onPerson != null && person.personId > 0)
+                        Modifier.clickable { onPerson(person) } else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(

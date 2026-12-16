@@ -47,7 +47,7 @@ import kotlinx.coroutines.isActive
 fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean,
     canPrevious: Boolean, canNext: Boolean, holdSpeed: Float, display: PlaybackDisplayOptions,
     onBack: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onFullscreen: () -> Unit,
-    onOptions: () -> Unit, onAddress: () -> Unit, onDanmaku: () -> Unit, onEpisodes: () -> Unit,
+    onOptions: () -> Unit, onDanmaku: () -> Unit, onEpisodes: () -> Unit,
     onVisibleChanged: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
     feedback: String? = null, feedbackLoading: Boolean = false,
     progressAlwaysVisible: Boolean = false, onTimer: () -> Unit = {}, onReload: () -> Unit = {},
@@ -240,8 +240,6 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         verticalAlignment = Alignment.CenterVertically) {
                         TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
                             if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("link"), "播放地址信息", { action(onAddress) },
-                            iconSize = 25.dp, angle = -45f, target = 44.dp)
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 44.dp)
                     }
                 }

@@ -201,6 +201,7 @@ class TitleDetailRepository internal constructor(
                         person.rows("roles").joinToString(" / ") { it.text("character") }
                     },
                     image(person.text("profile_path"), "w185"),
+                    personId = person.number("id"),
                 )
             }.filter { it.name.isNotBlank() },
             rating = vote?.takeIf { it > 0 }?.let { RatingInfo("TMDB", it, data.number("vote_count")) },
@@ -218,7 +219,37 @@ class TitleDetailRepository internal constructor(
                     tmdbId = row.number("id"), mediaType = media,
                 )
             },
+            tmdbId = data.number("id"),
+            tmdbMediaType = media,
+            tagline = data.text("tagline"),
+            seasons = parseTmdbSeasons(data) { path, size -> image(path, size) },
+            crew = (data.rows("created_by").map { person ->
+                CastMember(person.text("name"), "Creator",
+                    image(person.text("profile_path"), "w185"), personId = person.number("id"))
+            }.filter { it.name.isNotBlank() } +
+                parseTmdbCrew(credits) { path, size -> image(path, size) })
+                .distinctBy { it.personId.takeIf { id -> id > 0 } ?: it.name.hashCode() },
         )
+    }
+
+    /** TMDB 季集列表（详情子页点季时拉）；失败返回空，不抛给 UI。 */
+    suspend fun tmdbSeasonEpisodes(mediaType: String, tmdbId: Int, seasonNumber: Int): List<TmdbEpisodeInfo> {
+        if (!config.tmdbActive || mediaType != "tv" || tmdbId <= 0 || seasonNumber < 0) return emptyList()
+        return safe {
+            parseTmdbEpisodes(obj(tmdb("/3/tv/$tmdbId/season/$seasonNumber", emptyMap()))) { path, size ->
+                image(path, size)
+            }
+        }.orEmpty()
+    }
+
+    /** TMDB 人物详情（点演职头像）；失败返回 null，UI 显示重试/关闭。 */
+    suspend fun tmdbPerson(personId: Int): TmdbPersonDetail? {
+        if (!config.tmdbActive || personId <= 0) return null
+        return safe {
+            parseTmdbPerson(
+                obj(tmdb("/3/person/$personId", mapOf("append_to_response" to "images"))),
+            ) { path, size -> image(path, size) }
+        }
     }
 
     // ---------- HTTP（与 DiscoverRepository 同纪律：无 cookie、不重定向、限大小） ----------
@@ -284,6 +315,80 @@ class TitleDetailRepository internal constructor(
             (get(key) as? JsonArray)?.mapNotNull {
                 if (it.isJsonPrimitive) it.asString else null
             }?.filter { it.isNotBlank() }.orEmpty()
+
+        /** 季列表解析：跳过无集数的季（特别篇保留），按季号排序。 */
+        internal fun parseTmdbSeasons(
+            data: JsonObject, image: (String, String) -> String,
+        ): List<TmdbSeasonInfo> = data.rows("seasons").mapNotNull { row ->
+            val count = row.number("episode_count")
+            if (count <= 0) null else TmdbSeasonInfo(
+                seasonNumber = row.number("season_number"),
+                name = row.text("name"),
+                episodeCount = count,
+                poster = image(row.text("poster_path"), "w500"),
+                overview = row.text("overview"),
+                airDate = row.text("air_date"),
+            )
+        }.sortedBy { it.seasonNumber }
+
+        /** 主创团队：导演/编剧/制片等关键岗位，同人多岗合并角色串，去重保序。 */
+        internal fun parseTmdbCrew(
+            credits: JsonObject, image: (String, String) -> String,
+        ): List<CastMember> {
+            val keyJobs = setOf("Director", "Writer", "Screenplay", "Creator",
+                "Executive Producer", "Producer", "Original Music Composer")
+            val byId = linkedMapOf<Int, CastMember>()
+            credits.rows("crew").forEach { person ->
+                val jobs = (listOf(person.text("job")) +
+                    person.rows("jobs").map { it.text("job") }).filter { it in keyJobs }.distinct()
+                val name = person.text("name")
+                if (jobs.isEmpty() || name.isBlank()) return@forEach
+                val id = person.number("id")
+                val role = jobs.joinToString(" / ")
+                val old = byId[id]
+                byId[id] = if (old == null) CastMember(
+                    name, role, image(person.text("profile_path"), "w185"), personId = id)
+                else old.copy(role = (old.role.split(" / ") + jobs).distinct().joinToString(" / "))
+            }
+            return byId.values.take(24)
+        }
+
+        internal fun parseTmdbEpisodes(
+            data: JsonObject, image: (String, String) -> String,
+        ): List<TmdbEpisodeInfo> = data.rows("episodes").map { row ->
+            TmdbEpisodeInfo(
+                episodeNumber = row.number("episode_number"),
+                name = row.text("name"),
+                still = image(row.text("still_path"), "w500"),
+                overview = row.text("overview"),
+                airDate = row.text("air_date"),
+                runtime = row.number("runtime"),
+                voteAverage = row.get("vote_average")?.let {
+                    runCatching { it.asDouble }.getOrNull() } ?: 0.0,
+            )
+        }.sortedBy { it.episodeNumber }
+
+        internal fun parseTmdbPerson(
+            data: JsonObject, image: (String, String) -> String,
+        ): TmdbPersonDetail? {
+            val name = data.text("name")
+            if (name.isBlank() || data.number("id") <= 0) return null
+            return TmdbPersonDetail(
+                id = data.number("id"),
+                name = name,
+                profile = image(data.text("profile_path"), "w500"),
+                knownForDepartment = data.text("known_for_department"),
+                genderLabel = TitleDetailRules.genderLabel(data.number("gender")),
+                birthday = data.text("birthday"),
+                deathday = data.text("deathday"),
+                placeOfBirth = data.text("place_of_birth"),
+                alsoKnownAs = data.strings("also_known_as").distinct().take(12),
+                biography = data.text("biography"),
+                photos = data.objectOrNull("images")?.rows("profiles").orEmpty()
+                    .map { image(it.text("file_path"), "w500") }
+                    .filter { it.isNotBlank() }.distinct().take(12),
+            )
+        }
 
         internal fun parseDoubanCandidates(text: String): List<DoubanCandidate> =
             obj(text).rows("items").mapNotNull { item ->

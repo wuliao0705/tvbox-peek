@@ -91,9 +91,3 @@ fun PlaybackItem.favoriteEntry() = LibraryStore.FavoriteEntry(
 internal fun recommendationItems(items: List<Vod>): List<Vod> =
     items.filter { it.vodId.isNotBlank() && it.vodName.isNotBlank() }.distinctBy { it.vodId }
 
-internal fun PlaybackItem.addressBlocks(): List<Pair<String, String>> = listOf(
-    "播放源（flag）" to groups.getOrNull(groupIndex)?.name.orEmpty(),
-    "原始链接（play）" to episodeToken,
-    "实际播放地址" to data.url,
-    "请求头（Headers）" to data.header.entries.joinToString("\n") { "${it.key}: ${it.value}" },
-)

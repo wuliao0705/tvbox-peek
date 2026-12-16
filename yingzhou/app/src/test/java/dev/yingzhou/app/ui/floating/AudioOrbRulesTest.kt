@@ -47,4 +47,15 @@ class AudioOrbRulesTest {
         assertEquals("1:02:03", AudioOrbRules.timeLabel(3_723_000))
         assertEquals("0:00", AudioOrbRules.timeLabel(-1))
     }
+
+    @Test fun effectivePlayingFollowsIntentWhileLoading() {
+        // 取链/缓冲期实际没出声，但用户没按暂停：仍显示播放中，
+        // 面板主按钮给「暂停」而不是「继续播放」。
+        assertTrue(AudioOrbRules.effectivePlaying(isPlaying = false, wantPlay = true))
+        assertEquals("暂停", AudioOrbRules.toggleLabel(
+            AudioOrbRules.effectivePlaying(isPlaying = false, wantPlay = true)))
+        // 用户按了暂停：意图落下，显示已暂停。
+        assertFalse(AudioOrbRules.effectivePlaying(isPlaying = false, wantPlay = false))
+        assertTrue(AudioOrbRules.effectivePlaying(isPlaying = true, wantPlay = false))
+    }
 }
