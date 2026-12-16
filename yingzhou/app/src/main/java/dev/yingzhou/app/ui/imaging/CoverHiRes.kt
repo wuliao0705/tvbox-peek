@@ -65,7 +65,7 @@ internal object CoverHiRes {
                     target <= 420 -> "c"
                     else -> "l"
                 }
-                out = out.replace(Regex("(?i)(/pic/(?:cover|photo)/)[smcg]/")) { m ->
+                out = out.replace(Regex("(?i)(/pic/(?:cover|photo)/)[smlcg]/")) { m ->
                     m.groupValues[1] + tier + "/"
                 }
             }
