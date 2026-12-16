@@ -31,6 +31,14 @@ public final class RuleEvaluator {
     // (@href/@src suffix, $.bookUrl/$.name style key), which stays first-only.
     public String string(Object input,String rule) { for(Object v:values(input,rule,false)) if(v!=null&&v!=JSONObject.NULL&&!text(v).trim().isEmpty()) return text(v); return ""; }
     public List<Object> values(Object input,String raw,boolean elements) {
+        return values(input,raw,elements,false);
+    }
+    // preserve=true is the <js>/@js: head pipeline: the script's result input
+    // must keep its structure (JSONArray/JSONObject/Element/Number), not the
+    // trimmed String the field-value path produces. Stringifying
+    // $..ItemData turned the array into JSON text, so result[0] in a script
+    // (and the JSONArray the pipeline contract promises) never materialised.
+    private List<Object> values(Object input,String raw,boolean elements,boolean preserve) {
         if(raw==null||raw.trim().isEmpty()) return Collections.emptyList();
         if(raw.length()>128*1024) throw new IllegalArgumentException("规则过长");
         String rule=raw.trim();
@@ -63,18 +71,18 @@ public final class RuleEvaluator {
             String tail=rule.substring(end+5).trim();
             Object jsInput=input;
             if(!head.isEmpty()) {
-                List<Object> headValues=values(input,head,elements);
+                List<Object> headValues=values(input,head,elements,true);
                 jsInput=headValues.size()==1?headValues.get(0):headValues;
             }
             Object v=scripts.eval(rule.substring(jsStart+4,end),jsInput);
-            return tail.isEmpty()?flat(v):values(v,tail,elements);
+            return tail.isEmpty()?wrap(v,preserve):values(v,tail,elements,preserve);
         }
         int atJs=findTopAny(rule,"@js:","@JS:");
         if(atJs>=0) {
             String head=rule.substring(0,atJs).trim();
             Object jsInput=input;
-            if(!head.isEmpty()) jsInput=joinOrList(values(input,head,false));
-            return flat(scripts.eval(rule.substring(atJs+4),jsInput));
+            if(!head.isEmpty()) jsInput=joinOrList(values(input,head,false,true));
+            return wrap(scripts.eval(rule.substring(atJs+4),jsInput),preserve);
         }
         // Archive interpolates {{...}} inside field rules (e.g. chapterUrl
         // "https://host{{@@a@href}}"); without this the template reaches Jsoup as CSS.
@@ -89,8 +97,8 @@ public final class RuleEvaluator {
                 if(!spans.isEmpty()) {
                     if(spans.size()==1&&spans.get(0)[0]==0&&spans.get(0)[1]==rule.length()) {
                         String expr=rule.substring(2,rule.length()-2).trim();
-                        if(isRuleExpr(expr)) return values(input,expr,elements);
-                        return flat(scripts.eval(expr,input));
+                        if(isRuleExpr(expr)) return values(input,expr,elements,preserve);
+                        return wrap(scripts.eval(expr,input),preserve);
                     }
                     StringBuilder expanded=new StringBuilder(), outside=new StringBuilder();
                     int at=0;
@@ -105,7 +113,7 @@ public final class RuleEvaluator {
                     // selector: the expanded text itself is the value
                     // (chapterUrl, coverUrl, ...). Selector-shaped surroundings
                     // (a[href*={{$.id}}]@href) re-evaluate as a rule instead.
-                    return looksLikeRule(outside.toString())?values(input,expanded.toString(),elements):flat(expanded.toString());
+                    return looksLikeRule(outside.toString())?values(input,expanded.toString(),elements,preserve):flat(expanded.toString());
                 }
             }
         }
@@ -128,18 +136,27 @@ public final class RuleEvaluator {
             boolean joinAnd=!elements&&parts.size()>1&&!singleValueShape(parts);
             List<Object> out=new ArrayList<>();
             for(String part:parts) {
-                List<Object> selected=evalPart(input,part.trim(),elements);
-                if(elements) for(Object value:selected) out.addAll(flat(value)); else out.addAll(selected);
+                List<Object> selected=evalPart(input,part.trim(),elements,preserve);
+                // flat() would expand a JSONArray head value into its items;
+                // a preserved pipeline value stays whole for the script.
+                if(elements&&!preserve) for(Object value:selected) out.addAll(flat(value)); else out.addAll(selected);
             }
-            if(!elements) {
+            if(!elements||preserve) {
                 List<Object> cleaned=new ArrayList<>();
                 for(Object v:out) {
-                    String s=text(v);
-                    if(regex!=null&&!regex.isEmpty()) s=applyReplacement(s,regex,repl,replaceFirst);
-                    if(!s.trim().isEmpty()) cleaned.add(s.trim());
+                    if(v==null||v==JSONObject.NULL) continue;
+                    if(regex!=null&&!regex.isEmpty()) {
+                        String s=applyReplacement(text(v),regex,repl,replaceFirst);
+                        if(!s.trim().isEmpty()) cleaned.add(s.trim());
+                    } else if(preserve&&!(v instanceof String)) {
+                        cleaned.add(v);
+                    } else {
+                        String s=text(v);
+                        if(!s.trim().isEmpty()) cleaned.add(s.trim());
+                    }
                 }
                 out=cleaned;
-                if(joinAnd&&out.size()>1) {
+                if(joinAnd&&out.size()>1&&allScalar(out)) {
                     List<Object> joined=new ArrayList<>();
                     joined.add(joinStrings(out));
                     out=joined;
@@ -149,17 +166,30 @@ public final class RuleEvaluator {
         }
         return Collections.emptyList();
     }
-    private List<Object> evalPart(Object input,String part,boolean elements) {
+    private List<Object> evalPart(Object input,String part,boolean elements,boolean preserve) {
         if(part.isEmpty()) return Collections.emptyList();
         // A <js>/@js: stage surviving the split was quoted or nested at the
         // whole-rule level; route it back through values() rather than CSS.
-        if(findTop(part,"<js>")>=0||findTopAny(part,"@js:","@JS:")>=0) return values(input,part,elements);
+        if(findTop(part,"<js>")>=0||findTopAny(part,"@js:","@JS:")>=0) return values(input,part,elements,preserve);
         return select(input,part,elements);
+    }
+    // Script results flatten for field output, but a preserved pipeline
+    // (this rule is itself a <js> head) keeps a returned array/object whole.
+    private static List<Object> wrap(Object value,boolean preserve) {
+        if(!preserve) return flat(value);
+        List<Object> out=new ArrayList<>();
+        if(value!=null&&value!=JSONObject.NULL) out.add(value);
+        return out;
+    }
+    private static boolean allScalar(List<Object> values) {
+        for(Object v:values)
+            if(!(v instanceof String)&&!(v instanceof Number)&&!(v instanceof Boolean)) return false;
+        return true;
     }
     private static Object joinOrList(List<Object> values) {
         if(values.isEmpty()) return "";
         if(values.size()==1) return values.get(0);
-        for(Object v:values) if(!(v instanceof String)&&!(v instanceof Number)) return values;
+        for(Object v:values) if(!(v instanceof String)&&!(v instanceof Number)&&!(v instanceof Boolean)) return values;
         return joinStrings(values);
     }
     private static String joinStrings(List<Object> values) {
@@ -169,12 +199,40 @@ public final class RuleEvaluator {
     }
     private String applyReplacement(String value,String regex,String repl,boolean replaceFirst) {
         try {
-            Matcher m=Pattern.compile(regex).matcher(value);
+            Matcher m=Pattern.compile(normalizeReplacementRegex(regex)).matcher(value);
             return replaceFirst?m.replaceFirst(repl):m.replaceAll(repl);
         } catch(PatternSyntaxException|IndexOutOfBoundsException e) {
             diag("替换正则无效，已保留原文: "+regex);
             return value;
         }
+    }
+    // The ## segment is split off before || alternatives are considered, so
+    // a doubled || inside the pattern is the author's escaped alternation
+    // ((a||b) means a-or-b), not Java's a|empty|b -- the latter turned
+    // "ab"##(a||b)##x into "xxbx" via empty matches. Collapse unescaped ||
+    // outside a character class to a single |; \[||] and \|\| stay literal.
+    private static String normalizeReplacementRegex(String regex) {
+        if(!regex.contains("||")) return regex;
+        StringBuilder out=new StringBuilder(regex.length());
+        boolean inClass=false;
+        for(int i=0;i<regex.length();i++) {
+            char c=regex.charAt(i);
+            if(c=='\\'&&i+1<regex.length()) { out.append(regex,i,i+2); i++; continue; }
+            if(!inClass&&c=='[') {
+                inClass=true; out.append(c);
+                // A ] right after [ or [^ is a literal, not the class end.
+                int j=i+1;
+                if(j<regex.length()&&regex.charAt(j)=='^') { out.append('^'); j++; }
+                if(j<regex.length()&&regex.charAt(j)==']') { out.append(']'); j++; }
+                i=j-1; continue;
+            }
+            if(inClass&&c==']') inClass=false;
+            if(!inClass&&c=='|'&&i+1<regex.length()&&regex.charAt(i+1)=='|') {
+                out.append('|'); i++; continue;
+            }
+            out.append(c);
+        }
+        return out.toString();
     }
     // Single-valued rule shapes keep first-non-empty semantics under &&:
     // URL attributes and name/id-style JSON keys. Anything else joins.
@@ -607,7 +665,9 @@ public final class RuleEvaluator {
                     current=applyBracket(current,p.substring(i+1,close).trim());
                     i=close+1;
                 } else throw new Unsupported(p.substring(i));
-                if(current.isEmpty()) return current;
+                // No early return on empty: a missing intermediate key
+                // ($.data.ItemData.length) must not swallow an unsupported
+                // tail (.length()) that owes the caller a diagnostic.
             }
         } catch(Unsupported e) {
             // Unsupported shapes degrade to empty plus a diagnostic; they
@@ -847,6 +907,11 @@ public final class RuleEvaluator {
         List<Element> context=new ArrayList<>(); context.add(root);
         int i=0;
         boolean descendant=false, first=true;
+        // A leading // step is descendant-or-self: a bookList row that IS the
+        // anchor must match //a/@href, not only anchors nested inside it.
+        // Later // steps keep strict descendant semantics (//div//div does
+        // not re-match the outer div).
+        boolean firstStep=true;
         while(i<e.length()) {
             if(e.startsWith("//",i)) { descendant=true; i+=2; }
             else if(e.charAt(i)=='/') { descendant=false; i++; }
@@ -871,7 +936,7 @@ public final class RuleEvaluator {
             if(step.equals("..")) {
                 List<Element> parents=new ArrayList<>();
                 for(Element el:context) if(el.parent()!=null&&!parents.contains(el.parent())) parents.add(el.parent());
-                context=parents; descendant=false; continue;
+                context=parents; descendant=false; firstStep=false; continue;
             }
             Matcher sm=Pattern.compile("^([A-Za-z*][\\w-]*)(.*)$",Pattern.DOTALL).matcher(step);
             if(!sm.matches()) { diag("暂不支持此 XPath 步骤，已降级为空: "+step); return Collections.emptyList(); }
@@ -888,7 +953,7 @@ public final class RuleEvaluator {
             for(Element ctx:context) {
                 List<Element> pool=descendant?ctx.getAllElements():ctx.children();
                 for(Element el:pool) {
-                    if(el==ctx) continue;
+                    if(el==ctx&&!(descendant&&firstStep)) continue;
                     if(!tag.equals("*")&&!el.tagName().equalsIgnoreCase(tag)) continue;
                     if(seen.add(el)) candidates.add(el);
                 }
@@ -899,6 +964,7 @@ public final class RuleEvaluator {
             }
             context=candidates;
             descendant=false;
+            firstStep=false;
             if(context.isEmpty()) break;
         }
         return xpathOut(context,attr,elements);

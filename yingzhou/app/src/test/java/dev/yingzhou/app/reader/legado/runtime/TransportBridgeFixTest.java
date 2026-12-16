@@ -73,7 +73,9 @@ public class TransportBridgeFixTest {
             + "+'|'+Packages.java.util.Arrays.copyOf([1,2,3],5).join(',')"
             + "+'|'+u.getProtocol()+'/'+u.getHost()+'/'+u.getPort()+'/'+u.getPath()"
             + "+'/'+u.getQuery()+'/'+u.getRef()+'/'+u.getFile();");
-        assertEquals("0,1,2,3|true|3/a/z/a|1,2,3,0,0|https/example.com/8443/a/b/q=1/frag/a/b?q=1",
+        // java.net.URL semantics: getPath()/getFile() keep the leading slash,
+        // so the '/'-joined string has double slashes (verified against JDK).
+        assertEquals("0,1,2,3|true|3/a/z/a|1,2,3,0,0|https/example.com/8443//a/b/q=1/frag//a/b?q=1",
             value);
     }
 

@@ -61,16 +61,19 @@ internal object SourceEditModel {
         "intro" to "简介规则", "kind" to "分类/标签规则", "wordCount" to "字数规则",
         "lastChapter" to "最新章节规则", "coverUrl" to "封面规则", "tocUrl" to "目录地址规则",
     ) + rule("目录", "ruleToc",
-        "preUpdateJs" to "目录预处理 preUpdateJs", "chapterList" to "章节列表规则",
-        "chapterName" to "章节名规则", "chapterUrl" to "章节地址规则",
-        "formatJs" to "章节名格式化 formatJs", "isVip" to "VIP 标记规则",
+        // Section-contiguous order (目录脚本/目录规则/翻页): sectionsOf groups
+        // by section, so interleaved sections would reorder the editor.
+        "preUpdateJs" to "目录预处理 preUpdateJs", "formatJs" to "章节名格式化 formatJs",
+        "chapterList" to "章节列表规则", "chapterName" to "章节名规则",
+        "chapterUrl" to "章节地址规则", "isVip" to "VIP 标记规则",
         "isVolume" to "卷名标记规则", "updateTime" to "更新时间规则",
         "nextTocUrl" to "下一页目录规则",
     ) + rule("正文", "ruleContent",
-        "content" to "正文规则", "nextContentUrl" to "下一页正文规则",
-        "webJs" to "网页脚本 webJs", "sourceRegex" to "来源匹配 sourceRegex",
-        "replaceRegex" to "净化规则 replaceRegex", "imageStyle" to "图片样式 imageStyle",
-        "payAction" to "付费动作 payAction",
+        // Section-contiguous order (正文规则/正文处理/翻页), as above.
+        "content" to "正文规则", "imageStyle" to "图片样式 imageStyle",
+        "payAction" to "付费动作 payAction", "webJs" to "网页脚本 webJs",
+        "sourceRegex" to "来源匹配 sourceRegex", "replaceRegex" to "净化规则 replaceRegex",
+        "nextContentUrl" to "下一页正文规则",
     ) + listOf(
         SourceFieldSpec("高级", "jsLib", "JS 库 jsLib", SourceFieldKind.LONG_TEXT),
         SourceFieldSpec("高级", "bookUrlPattern", "详情地址匹配 bookUrlPattern", SourceFieldKind.LONG_TEXT),
@@ -124,8 +127,19 @@ internal object SourceEditModel {
     }
 
     /** Sections of one tab in field order, each with its fields. */
-    fun sectionsOf(tab: String): List<Pair<String, List<SourceFieldSpec>>> =
-        fieldsOf(tab).groupBy(::sectionOf).entries.map { it.key to it.value }
+    fun sectionsOf(tab: String): List<Pair<String, List<SourceFieldSpec>>> {
+        // Consecutive runs, not groupBy: groupBy merges a section that
+        // recurs after another one, silently reordering fields vs fieldsOf
+        // (目录脚本/目录规则 interleaving did exactly that). Runs keep the
+        // flatMap of sections identical to fieldsOf by construction.
+        val sections = mutableListOf<Pair<String, MutableList<SourceFieldSpec>>>()
+        for (spec in fieldsOf(tab)) {
+            val section = sectionOf(spec)
+            if (sections.lastOrNull()?.first == section) sections.last().second += spec
+            else sections += section to mutableListOf(spec)
+        }
+        return sections
+    }
 
     private fun elementText(element: JsonElement?): String = when {
         element == null || element.isJsonNull -> ""
