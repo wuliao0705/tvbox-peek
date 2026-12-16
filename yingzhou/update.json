@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "configVersion": 28,
-  "issuedAt": 1797434675,
-  "expiresAt": 1805210675,
+  "configVersion": 29,
+  "issuedAt": 1797436009,
+  "expiresAt": 1805212009,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 0,
   "latest": {
-    "versionCode": 51,
-    "versionName": "0.16.17",
+    "versionCode": 52,
+    "versionName": "0.16.18",
     "apkUrl": "https://github.com/wuliao0705/tvbox-peek/releases/latest/download/yingzhou.apk",
     "sha256": "",
-    "notes": "GitHub全类型蒸馏：直播换线/弹幕合并/TXT章节/音源路由/更新准入纯逻辑模块；书源引擎修org.jsoup顶层绑定与JSON形式jsLib外链库",
+    "notes": "修复洛雪音源链接全角括号剥离（构建#68 LxProtocolTest）",
     "force": false
   },
-  "checksum": "ce1be098c874707427cadd3bdfdb3ae039633332a2546b10fdc2491e968ba369"
+  "checksum": "5d008f8ebc8ce47ac7f780a0115b250f75f65fdfd3792d5a21076cfb1808efbe"
 }

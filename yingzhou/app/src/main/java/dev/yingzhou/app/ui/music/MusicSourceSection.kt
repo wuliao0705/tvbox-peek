@@ -242,7 +242,7 @@ private fun MusicPluginRow(
 /** 链接导入归一：抠出首个 http(s) 链接，github.com/.../blob/... 换 raw 直链。 */
 internal fun normalizeScriptUrl(input: String): String? {
     val url = Regex("""https?://[^\s"'<>]+""").find(input)?.value
-        ?.trimEnd(')', ']', '}', ',', '。', '，', ';', '；', '、') ?: return null
+        ?.trimEnd(')', ']', '}', ',', '。', '，', ';', '；', '、', '）', '】', '》', '」', '』', '”', '’', '！', '？') ?: return null
     val github = Regex("""^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$""").find(url)
     if (github != null) {
         val (owner, repo, rest) = github.destructured
