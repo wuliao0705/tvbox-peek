@@ -66,8 +66,9 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 singleLine = true, placeholder = { Text("搜索源名称或订阅") },
                 leadingIcon = { SvgIcon("search", null) }, shape = RoundedCornerShape(12.dp))
+            val groupNames = remember(choices) { listOf("全部") + choices.map { it.group }.distinct() }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(remember(choices) { listOf("全部") + choices.map { it.group }.distinct() }, key = { it }) { name ->
+                items(groupNames, key = { it }) { name ->
                     dev.yingzhou.app.ui.YzChip(name, selected = group == name, onClick = { group = name })
                 }
             }

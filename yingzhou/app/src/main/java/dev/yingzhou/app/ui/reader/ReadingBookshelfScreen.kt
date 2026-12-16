@@ -108,8 +108,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             placeholder = { Text("筛选书架中的书") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null) }, trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
             })
+        val groupLabels = remember(state.groups) { listOf("全部") + state.groups }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(remember(state.groups) { listOf("全部") + state.groups }, key = { it }) { label ->
+            items(groupLabels, key = { it }) { label ->
                 dev.yingzhou.app.ui.YzChip(label, selected = group == label, onClick = { group = label })
             }
         }

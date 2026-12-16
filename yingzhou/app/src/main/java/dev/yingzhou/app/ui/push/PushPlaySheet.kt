@@ -96,8 +96,9 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                         Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭解析服务列表")
                     }
                 }
+                val parserOptions = remember(services) { listOf("自动嗅探" to "") + services }
                 LazyColumn(Modifier.weight(1f).selectableGroup(), contentPadding = PaddingValues(bottom = 12.dp)) {
-                    items(remember(services) { listOf("自动嗅探" to "") + services }, key = { it.second + "|" + it.first }) { (name, url) ->
+                    items(parserOptions, key = { it.second + "|" + it.first }) { (name, url) ->
                         val chosen = state.parseService == url
                         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
                             .background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else Color.Transparent, RoundedCornerShape(8.dp))

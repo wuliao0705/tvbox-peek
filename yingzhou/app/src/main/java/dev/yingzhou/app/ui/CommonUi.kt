@@ -181,7 +181,7 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
                 dev.yingzhou.app.ui.appGlyph("film"),
                 contentDescription = null,
                 modifier = Modifier.size(YzIcon.standard),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (label.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))

@@ -28,10 +28,6 @@ class ThemeLibrary private constructor(context: Context) {
     private val mutable = MutableStateFlow(ThemeLibraryState())
     val state: StateFlow<ThemeLibraryState> = mutable.asStateFlow()
     private val pending = File(folder, "pending.json")
-    private companion object {
-        const val MAX_SNAPSHOT_CHARS = 2 * 1024 * 1024
-        const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024
-    }
     private val undo = File(folder, "undo.json")
     @Volatile private var initialized = CompletableDeferred<Unit>()
     init { scope.launch {
@@ -267,6 +263,8 @@ class ThemeLibrary private constructor(context: Context) {
         writePackage(target, ThemeManifest.parse(j.toString().toByteArray()), item)
     } }
     companion object {
+        private const val MAX_SNAPSHOT_CHARS = 2 * 1024 * 1024
+        private const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024
         @Volatile private var instance: ThemeLibrary?=null
         fun get(context: Context): ThemeLibrary = instance ?: synchronized(this) {
             instance ?: ThemeLibrary(context.applicationContext).also { instance=it }

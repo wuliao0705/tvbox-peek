@@ -139,7 +139,7 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                         if (libState.themes.isEmpty()) {
                             Text("主题库加载中…", style = MaterialTheme.typography.bodySmall)
                         }
-                        libState.themes.forEach { item ->
+                        for (item in libState.themes) {
                             ExistingThemeRow(item, active = item.key == libState.active, busy = busy,
                                 onApply = {
                                     act({}) {

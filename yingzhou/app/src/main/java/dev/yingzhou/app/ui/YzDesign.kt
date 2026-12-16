@@ -18,6 +18,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ object YzRadius {
 }
 
 /** 区块标题：标题左、弱化副题/动作右，层级靠字重与留白，不靠色块。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YzSectionHeader(
     title: String,
@@ -97,6 +99,7 @@ fun YzSectionHeader(
 }
 
 /** 克制标签：静默底色小字，选中才上强调色，不用描边大胶囊堆叠。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null, enabled: Boolean = true) {

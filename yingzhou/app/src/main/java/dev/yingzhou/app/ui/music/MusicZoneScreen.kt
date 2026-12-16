@@ -30,12 +30,12 @@ import dev.yingzhou.app.music.MusicTopGroup
 import dev.yingzhou.app.music.UserPlaylist
 import dev.yingzhou.app.ui.LocalBottomBarClearance
 import dev.yingzhou.app.ui.SvgIcon
-
-private val QUALITIES = listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")
 import kotlinx.coroutines.launch
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.YzChip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private val QUALITIES = listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")
 
 // 作者：无聊
 // 音乐专区：独立布局页。发现（榜单+推荐歌单）/ 搜索 / 歌单（收藏+自建+最近）/ 音源。
