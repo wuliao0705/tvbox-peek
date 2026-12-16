@@ -17,6 +17,11 @@ object PushRecognizer {
         val text = input.trim()
         if (text.isEmpty()) return null
         MagnetLink.extract(text)?.let { return Result(PushMode.MAGNET, "识别为磁力链接", it) }
+        // Classify even a malformed btih magnet as MAGNET so the magnet flow
+        // reports the bad hash instead of falling through to unrecognized.
+        Regex("(?i)magnet:\\?[^\\s\"'<>]*xt=urn:btih:[^\\s\"'<>]+").find(text)?.let {
+            return Result(PushMode.MAGNET, "识别为磁力链接", it.value)
+        }
         ed2k.find(text)?.let {
             return Result(PushMode.MAGNET, "识别为电驴链接（暂不支持，请换磁力或 .torrent）", it.value)
         }

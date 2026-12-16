@@ -104,7 +104,8 @@ object HomeRules {
             }
         // 保持站点原有顺序中的相对次序只做轻量重排：有图优先，其余按原序。
         val withArt = ranked.filter { it.vodBackdrop.isNotBlank() || it.vodPic.isNotBlank() }
-        return (withArt.ifEmpty { ranked }).take(max)
+        // Artwork first, then fill remaining slots in ranked order.
+        return (withArt + ranked.filter { it !in withArt }).take(max)
     }
 }
 

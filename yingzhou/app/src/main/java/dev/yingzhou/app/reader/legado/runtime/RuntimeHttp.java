@@ -85,8 +85,8 @@ public final class RuntimeHttp {
     /** Some CDNs gzip even when the client did not ask; decode instead of feeding
      *  compressed bytes to rule parsing (a real-device empty-list cause). */
     public static byte[] decodeBody(byte[] raw,String encoding) throws IOException {
-        if(raw==null||raw.length==0||encoding==null) return raw==null?new byte[0]:raw;
-        String enc=encoding.toLowerCase(Locale.ROOT);
+        if(raw==null||raw.length==0) return new byte[0];
+        String enc=encoding==null?"":encoding.toLowerCase(Locale.ROOT);
         InputStream in=null;
         if(enc.contains("gzip")||(raw.length>2&&(raw[0]&255)==0x1f&&(raw[1]&255)==0x8b))
             in=new java.util.zip.GZIPInputStream(new ByteArrayInputStream(raw));

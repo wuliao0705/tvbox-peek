@@ -66,7 +66,7 @@ class StudioRegressionTest {
         assertFalse(base.active)
     }
     @Test fun layoutCombinationsSurviveNormalization() {
-        assertEquals(8,HomeThemeOptions.heroes.size)
+        assertEquals(9,HomeThemeOptions.heroes.size)
         assertEquals(6,HomeThemeOptions.cards.size)
         for (hero in HomeThemeOptions.heroes) for (card in HomeThemeOptions.cards) {
             for (height in listOf(140, 224, 360)) {

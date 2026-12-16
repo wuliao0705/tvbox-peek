@@ -231,7 +231,14 @@ public final class LegadoRuntime {
             // read undefined and concatenate it into request URLs.
             if(javaObject!=null){ScriptableObject.putProperty(javaObject,"url",javaUrlOverride!=null?javaUrlOverride:currentUrl);ScriptableObject.putProperty(javaObject,"ruleUrl","");}
             String code=script.trim();if(code.startsWith("@js:"))code=code.substring(4);if(code.startsWith("<js>")&&code.endsWith("</js>"))code=code.substring(4,code.length()-5);
-            Object result=cx.evaluateString(scope,code,"source-rule",1,null);check();return plain(result);
+            Object result;
+            try { result=cx.evaluateString(scope,code,"source-rule",1,null); }
+            catch (EvaluatorException e) {
+                // Legado @js scripts commonly use top-level return; wrap and retry.
+                if (e.getMessage()==null||!e.getMessage().contains("invalid return")) throw e;
+                result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
+            }
+            check();return plain(result);
         }
         Object evalAction(String script) throws Exception {click=true;try{return eval(script,current);}catch(UiRequired e){return null;}finally{click=false;renderedMenu=null;}}
         void loginScript() throws Exception {String code=definition.optString("loginUrl").trim();if(!code.isEmpty()&&!code.matches("(?is)^https?://.*")){eval(code,"");}}
@@ -649,7 +656,9 @@ public final class LegadoRuntime {
                     response=pageRequest(next);
                     if(response.code>=400) throw new Failure("network",response.code<=599?"status_"+response.code:"status");
                     currentUrl=response.url;current=response.body;
-                    if(!visited.add(currentUrl))throw new Failure("list","next_page_loop");
+                    // nextKey already recorded this URL; only a redirect to a
+                    // different, previously visited URL is a loop.
+                    if(!currentUrl.equals(nextKey)&&!visited.add(currentUrl))throw new Failure("list","next_page_loop");
                 }
                 set("page",page);
             }
@@ -678,7 +687,7 @@ public final class LegadoRuntime {
             boolean more=books.length()>0&&page<10000&&(paged||hasNextRule);
             if(hasNextRule)more=more&&!rules.string(listingInput,rule.optString("nextPageUrl")).trim().isEmpty();
             JSONObject result=pageResult(books,page,more);
-            if(books.length()==0)result.put("msg",(rows.isEmpty()?"发现列表结构不匹配：规则未匹配到书目行":"列表为空：规则匹配 "+rows.size()+" 行但无可用书目")+"，坏链接 "+badLinks+"，HTTP "+response.code+"，正文 "+String.valueOf(listingInput).length()+" 字；可刷新发现菜单、换分类或切换书源");
+            if(books.length()==0)result.put("msg",(rows.isEmpty()?"列表为空：发现列表结构不匹配，规则未匹配到书目行":"列表为空：规则匹配 "+rows.size()+" 行但无可用书目")+"，坏链接 "+badLinks+"，HTTP "+response.code+"，正文 "+String.valueOf(listingInput).length()+" 字；可刷新发现菜单、换分类或切换书源");
             return result;
         }
         JSONObject pageResult(JSONArray books,int page,boolean more)throws JSONException{return new JSONObject().put("list",books).put("page",page).put("pagecount",page+(more?1:0)).put("limit",Math.max(1,books.length()));}

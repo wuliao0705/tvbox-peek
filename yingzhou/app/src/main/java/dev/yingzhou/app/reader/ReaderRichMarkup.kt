@@ -158,6 +158,9 @@ internal object ReaderRichMarkup {
     private fun pruneEmptyBlocks(body: Element) {
         for (parent in body.getAllElements().asReversed()) {
             if (parent.parent() == null && parent !== body) continue
+            // Leaf blocks are pruned as a whole by their parent; descending into
+            // them first would strip the <br> from a kept spacer (<p><br></p>).
+            if (parent !== body && parent.normalName() in setOf("p", "h1", "h2", "h3", "h4", "h5", "h6", "figcaption", "dt", "dd", "pre")) continue
             val children = parent.childNodes().toList()
             if (children.none { it is Element }) continue
             fun emptyBlock(node: org.jsoup.nodes.Node): Boolean =
