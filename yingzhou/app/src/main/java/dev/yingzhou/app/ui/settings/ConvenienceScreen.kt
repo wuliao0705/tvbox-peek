@@ -183,7 +183,7 @@ private fun SmartImportSection(
                 }
             }
             SmartKind.INTERFACE, SmartKind.LIVE_SOURCE -> onInterfaces(hit.payload)
-            SmartKind.WECHAT_ARTICLE, SmartKind.BOOK_SOURCE -> {
+            SmartKind.BOOK_SOURCE -> {
                 clipboard.setText(AnnotatedString(hit.payload))
                 onMessage("已复制，去「更多区块/阅读书源」粘贴导入")
                 onBlocks()
@@ -287,6 +287,7 @@ private fun DanmakuConfigSection(onMessage: (String) -> Unit) {
             }, enabled = baseText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                 Text("导入并启用")
             }
+            DanmakuPresetPicker(onMessage) { refresh() }
         }
     }
 }

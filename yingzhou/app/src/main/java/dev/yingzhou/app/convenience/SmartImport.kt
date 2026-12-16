@@ -16,7 +16,6 @@ enum class SmartKind(val label: String) {
     BACKUP("映舟备份"),
     MAGNET("磁力链接"),
     TG_CHANNEL("TG 频道"),
-    WECHAT_ARTICLE("公众号文章"),
     CLOUD_SHARE("网盘分享"),
     VIDEO_LINK("视频直链"),
     UNKNOWN("未识别"),
@@ -61,8 +60,6 @@ object SmartImport {
             // 扩展名判定看路径部分，带签名 query 的直链不能误判成接口。
             val path = lower.substringBefore('?').substringBefore('#')
             when {
-                "mp.weixin.qq.com" in lower ->
-                    hits += SmartHit(SmartKind.WECHAT_ARTICLE, url, "解析收藏公众号视频")
                 Regex("""(?:^|//)(?:t\.me|telegram\.me)/""").containsMatchIn(lower) ->
                     hits += SmartHit(SmartKind.TG_CHANNEL, url, "添加 TG 频道")
                 isCloudShare(lower) ->

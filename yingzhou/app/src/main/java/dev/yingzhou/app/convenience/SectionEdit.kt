@@ -108,10 +108,6 @@ object SectionCatalogs {
 
     val BLOCKS = listOf(
         BlockDef("music", "音乐音源"),
-        BlockDef("wechat", "公众号视频"),
-        BlockDef("social", "B站 / 抖音订阅"),
-        BlockDef("follow", "追剧日历"),
-        BlockDef("heal", "换源自愈探活"),
         BlockDef("danmaku", "弹幕聚合"),
     )
 

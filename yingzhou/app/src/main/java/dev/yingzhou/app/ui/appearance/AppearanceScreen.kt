@@ -47,8 +47,6 @@ internal fun AppearanceScreen(nav: StudioNav) {
         finishPreview()
     }
     DisposableEffect(store) { onDispose { store.persistPreview() } }
-        }
-    }
     StudioFrame(nav, snack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 32.dp),

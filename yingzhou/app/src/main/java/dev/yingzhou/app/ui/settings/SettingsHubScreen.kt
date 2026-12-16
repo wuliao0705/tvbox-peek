@@ -97,7 +97,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                             SettingsNavigationRow("音乐专区", "搜索 · 榜单 · 歌单 · 歌词 · 洛雪/MusicFree 音源", onMusic, icon = "headphones")
                         }
                         SettingsDivider()
-                        SettingsNavigationRow("更多区块", "音乐音源 · 公众号视频 · B站抖音订阅 · 追剧日历 · 自愈探活", onBlocks, icon = "layers")
+                        SettingsNavigationRow("更多区块", "音乐音源 · 弹幕聚合", onBlocks, icon = "layers")
                     }
                     SettingsSection("播放") {
                         SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings, icon = "equalizer")

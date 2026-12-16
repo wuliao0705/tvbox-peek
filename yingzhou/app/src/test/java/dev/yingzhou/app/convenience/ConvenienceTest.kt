@@ -40,7 +40,7 @@ class ConvenienceTest {
             SmartImport.recognize("https://danmu.example.com/api/v2/fongmi/danmaku?name=x").first().kind)
         assertEquals(SmartKind.MUSIC_LINK,
             SmartImport.recognize("https://example.com/lx-source.js").first().kind)
-        assertEquals(SmartKind.WECHAT_ARTICLE,
+        assertEquals(SmartKind.INTERFACE,
             SmartImport.recognize("看这个 https://mp.weixin.qq.com/s/abc 好").first().kind)
         assertEquals(SmartKind.TG_CHANNEL,
             SmartImport.recognize("https://t.me/somechannel").first().kind)

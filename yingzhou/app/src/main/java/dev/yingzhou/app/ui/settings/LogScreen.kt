@@ -150,7 +150,12 @@ fun LogScreen(onBack: () -> Unit) {
                 Text("清空", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
             }
         }) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+        // 整页单 LazyColumn：统计/诊断/筛选都随列表滚动，不再固定占大半屏、
+        // 下面滑不动（2026-12-16 真机反馈）。
+        LazyColumn(Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "stats") {
             // 统计头：总量/错误/警告/请求/占用，一眼看健康度；开关与记录级别同卡。
             Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f),
                 modifier = Modifier.fillMaxWidth()) {
@@ -181,8 +186,11 @@ fun LogScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            // 诊断摘要：结论先行，原始条目在下方。
-            if (rows.isNotEmpty()) Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
+            }
+            // 诊断摘要：结论先行，原始条目在下方；默认只露前 3 条，点开看全部。
+            item(key = "diagnosis") {
+            var diagExpanded by rememberSaveable { mutableStateOf(false) }
+            if (rows.isNotEmpty()) Surface(onClick = { diagExpanded = !diagExpanded },shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -191,12 +199,14 @@ fun LogScreen(onBack: () -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         Text("诊断摘要", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     }
-                    hints.forEach { hint ->
+                    (if (diagExpanded) hints else hints.take(3)).forEach { hint ->
                         Text("· $hint", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
+            }
+            item(key = "report") {
             if (report != null && "上次退出" !in categories) Surface(onClick = {
                 categories = setOf("上次退出"); minLevelName = LogLevel.DEBUG.name; query = ""
                 onlyRequests = false; slowOnly = false
@@ -212,12 +222,16 @@ fun LogScreen(onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            }
+            item(key = "search") {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 singleLine = true, placeholder = { Text("筛选关键词 / 类别 / 错误码（如 403）") },
                 leadingIcon = { SvgIcon("search", null) },
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) {
                     SvgIcon("close", "清除筛选") } }) else null)
+            }
             // 级别筛选（带计数）：点哪级看哪级及以上。
+            item(key = "levels") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LogLevel.entries.forEach { level ->
@@ -228,7 +242,9 @@ fun LogScreen(onBack: () -> Unit) {
                 FilterChip(onlyRequests, { onlyRequests = !onlyRequests }, label = { Text("仅请求") })
                 FilterChip(slowOnly, { slowOnly = !slowOnly }, label = { Text("仅慢 ≥1s") })
             }
+            }
             // 类别筛选（多选，空=全部）。
+            item(key = "categories") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(categories.isEmpty(), { categories = emptySet() }, label = { Text("全部类别") })
@@ -239,9 +255,12 @@ fun LogScreen(onBack: () -> Unit) {
                     }, label = { Text("$category $count") })
                 }
             }
-            if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(bottom = 4.dp))
-            if (selected.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            }
+            if (message.isNotBlank()) item(key = "message") {
+                Text(message, style = MaterialTheme.typography.labelSmall)
+            }
+            if (selected.isEmpty()) item(key = "empty") {
+                Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(when {
@@ -254,13 +273,11 @@ fun LogScreen(onBack: () -> Unit) {
                         onlyRequests = false; slowOnly = false
                     }) { Text("清除全部筛选") }
                 }
-            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(selected, key = { it.id }) { entry -> LogCard(entry) {
-                    clipboard.setText(AnnotatedString(AppLog.exportReadable(listOf(entry), "单条")))
-                    message = "已复制该条日志"
-                } }
-            }
+                }
+            } else items(selected, key = { it.id }) { entry -> LogCard(entry) {
+                clipboard.setText(AnnotatedString(AppLog.exportReadable(listOf(entry), "单条")))
+                message = "已复制该条日志"
+            } }
         }
     }
 }

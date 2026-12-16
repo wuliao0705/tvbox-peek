@@ -34,6 +34,36 @@ object DanmakuConfigs {
     fun probeUrl(base: String): String = DanmuApi.searchAnimeUrl(base, "test")
 }
 
+/**
+ * 可选择预置（2026-12-16 GitHub 核查）：
+ * - api.danmu.icu：上游 huangxd-/danmu_api 的 OTHER_SERVER 默认兜底第三方服务器。
+ * - 其余公共实例来自 ForwardWidgets 公开弹幕服务器列表；公共实例随时可能失效，
+ *   启用前先探活，探活不过就换一条或自部署。
+ * - 本机自部署：Docker/Node 跑 danmu_api 后默认地址（token 默认 87654321）。
+ * 其他方案（自部署，最稳）：GitHub huangxd-/danmu_api 支持 Vercel / Cloudflare /
+ * Netlify / EdgeOne 一键部署与 Docker（logvar/danmu-api），部署后把地址粘贴导入即可。
+ */
+object DanmakuPresets {
+    data class Preset(val name: String, val base: String, val note: String)
+
+    const val GITHUB_REPO = "https://github.com/huangxd-/danmu_api"
+    const val DOCKER_CMD =
+        "docker run -d -p 9321:9321 --name danmu-api -e TOKEN=87654321 logvar/danmu-api:latest"
+
+    val ALL: List<Preset> = listOf(
+        Preset("公共实例 · danmu.icu", "https://api.danmu.icu", "上游默认兜底第三方"),
+        Preset("公共实例 · lyz05", "https://fc.lyz05.cn", "公开列表，先探活"),
+        Preset("公共实例 · 56uxi", "https://danmu.56uxi.com", "公开列表，先探活"),
+        Preset("公共实例 · hls.one", "https://dmku.hls.one", "公开列表，先探活"),
+        Preset("公共实例 · 678.ooo", "https://se.678.ooo", "公开列表，先探活"),
+        Preset("公共实例 · lxlad", "https://dm.lxlad.com", "公开列表，先探活"),
+        Preset("本机自部署", "http://127.0.0.1:9321/87654321", "Docker/Node 本地跑 danmu_api"),
+    )
+
+    /** 预置地址都须能被 normalizeBase 接受，否则点选了也存不进去。 */
+    fun valid(): List<Preset> = ALL.filter { DanmuApi.normalizeBase(it.base).isNotBlank() }
+}
+
 class DanmakuConfigStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("yingzhou_danmaku_configs", Context.MODE_PRIVATE)
