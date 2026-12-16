@@ -190,8 +190,22 @@ public final class LegadoRuntime {
             sourceBridge();javaBridge();cacheBridge();cookieBridge();loadSelection(Collections.emptyMap());new SafeCompat(cx,scope).install();
             function(scope,"refreshExplore",a->{refresh=true;return null;});
             String lib=definition.optString("jsLib");if(lib.length()>1024*1024)throw new IllegalArgumentException("JS 库过大");if(!lib.trim().isEmpty()) {
-                try { compiledLibrary(lib).exec(cx,scope); }
+                try {
+                    // Archive jsLib may be a JSON map {name: url} of external libraries:
+                    // fetch each (cached per process) and exec in declaration order.
+                    String trimmed=lib.trim();boolean external=false;
+                    if(trimmed.startsWith("{")){try{JSONObject libs=new JSONObject(trimmed);external=libs.length()>0;
+                        for(Iterator<String> i=libs.keys();i.hasNext()&&external;){Object v=libs.opt(i.next());if(!(v instanceof String)||!((String)v).startsWith("http"))external=false;}
+                        if(external)for(Iterator<String> i=libs.keys();i.hasNext();){String url=libs.optString(i.next());
+                            Object cached=MEMORY_CACHE.get("jslib:"+url);String code=cached instanceof String?(String)cached:null;
+                            if(code==null){code=request(url,"","",null).body;if(code==null||code.length()>1024*1024)throw new Failure("library","jslib_fetch");MEMORY_CACHE.put("jslib:"+url,code);}
+                            compiledLibrary(code).exec(cx,scope);}
+                    }catch(JSONException ignored){external=false;}}
+                    if(!external)compiledLibrary(lib).exec(cx,scope);
+                }
+                catch (Failure e) { throw e; }
                 catch (RhinoException e) { throw new Failure("library","js",e); }
+                catch (Exception e) { throw new Failure("library","jslib",e); }
             }
         }
         void check(){if(Thread.currentThread().isInterrupted()||clock.expired(System.nanoTime()))throw new Limit();}

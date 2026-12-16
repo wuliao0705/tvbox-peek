@@ -48,8 +48,8 @@ class ReaderToolsRulesTest {
     }
 
     @Test fun replaceRegexLiteralReplacementAndInvalidSkipped() {
-        val regex = ReplaceRule("r", "第\\d+章", "$标题", isRegex = true)
-        assertEquals("$标题 开始", ReplaceRules.apply("第12章 开始", listOf(regex)))
+        val regex = ReplaceRule("r", "第\\d+章", "\$标题", isRegex = true)
+        assertEquals("\$标题 开始", ReplaceRules.apply("第12章 开始", listOf(regex)))
         val invalid = ReplaceRule("bad", "([", "x", isRegex = true)
         assertEquals(false, ReplaceRules.isValid(invalid))
         assertEquals("原文", ReplaceRules.apply("原文", listOf(invalid)))
