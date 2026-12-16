@@ -47,7 +47,7 @@ public class RuntimeCompatFix1Test {
                 .put("bookUrl", "href").put("name", "text"));
     }
 
-    @Test public void looseOptionsSplitAndInlineDataStatics() {
+    @Test public void looseOptionsSplitAndInlineDataStatics() throws Exception {
         assertEquals("POST", RuntimeHttp.parseOptions("{'method':'POST'}").optString("method"));
         assertEquals("x", RuntimeHttp.parseOptions("{type:\"x\"}").optString("type"));
         assertEquals("a=1", RuntimeHttp.parseOptions("{method:POST,body:'a=1',}").optString("body"));
