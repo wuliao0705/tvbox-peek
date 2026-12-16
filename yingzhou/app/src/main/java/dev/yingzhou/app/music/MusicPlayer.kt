@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -61,7 +60,7 @@ class MusicPlayer(
     private var resolveJob: Job? = null
     private var consecutiveFailures = 0
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = dev.yingzhou.app.net.SharedHttp.builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true).build()
 

@@ -125,8 +125,8 @@ object MusicJsonParser {
         val url = o.optString("url")
         if (!url.startsWith("http")) return null
         val headers = HashMap<String, String>()
-        o.optJSONObject("headers")?.keys()?.forEach { k ->
-            headers[k] = o.optJSONObject("headers")!!.optString(k)
+        o.optJSONObject("headers")?.let { headerObj ->
+            headerObj.keys().forEach { k -> headers[k] = headerObj.optString(k) }
         }
         return MusicMedia(url, headers, o.optString("quality").ifBlank { quality })
     }

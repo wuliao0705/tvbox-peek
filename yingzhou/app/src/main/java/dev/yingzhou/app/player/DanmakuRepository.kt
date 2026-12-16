@@ -8,7 +8,6 @@ import kotlin.coroutines.resumeWithException
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Response
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,7 +19,7 @@ data class DanmakuComment(val timeMs: Long, val text: String, val color: Int = C
 
 /** Bilibili XML and common JSON timelines. All times are normalized to milliseconds. */
 object DanmakuRepository {
-    private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    private val client = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private const val LIMIT = 4 * 1024 * 1024
     suspend fun load(url: String, headers: Map<String, String>): List<DanmakuComment> =
         parse(fetchText(url, headers))

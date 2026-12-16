@@ -16,7 +16,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -44,8 +43,11 @@ class MusicJsEngine(context: Context) {
     private val loaded = ConcurrentHashMap<String, String>() // pluginId -> script hash
     @Volatile private var webView: WebView? = null
     @Volatile private var ready: CompletableDeferred<Unit>? = null
+    // 音源脚本不可信：HTTP 桥线程与 crypto 输入都必须封顶，
+    // 否则脚本可无限起线程/喂超大 base64 把进程拖到 OOM。
+    private val httpSlots = java.util.concurrent.Semaphore(8)
 
-    private val http = OkHttpClient.Builder()
+    private val http = dev.yingzhou.app.net.SharedHttp.builder()
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true).followSslRedirects(true).build()
 
@@ -66,6 +68,9 @@ class MusicJsEngine(context: Context) {
         @JavascriptInterface
         fun crypto(op: String, dataB64: String, keyB64: String, ivB64: String, mode: String): String =
             runCatching {
+                require(dataB64.length <= 8 * 1024 * 1024 && keyB64.length <= 4096 && ivB64.length <= 4096) {
+                    "crypto 输入过大"
+                }
                 val data = Base64.decode(dataB64, Base64.DEFAULT)
                 val key = if (keyB64.isBlank()) null else Base64.decode(keyB64, Base64.DEFAULT)
                 val iv = if (ivB64.isBlank()) null else Base64.decode(ivB64, Base64.DEFAULT)
@@ -117,6 +122,12 @@ class MusicJsEngine(context: Context) {
         @JavascriptInterface
         fun http(id: String, method: String, url: String, headersJson: String,
                  body: String, responseType: String) {
+            if (!httpSlots.tryAcquire()) {
+                val js = "window.__yz_http_done(${JSONObject.quote(id)},0,\"{} \",\"\"," +
+                    "${JSONObject.quote("音源并发请求过多")})"
+                main.post { webView?.evaluateJavascript(js, null) }
+                return
+            }
             Thread {
                 var status = 0
                 var headersOut = "{}"
@@ -136,6 +147,7 @@ class MusicJsEngine(context: Context) {
                             runCatching { builder.header(key, headers.optString(key).take(2048)) }
                         }
                     }
+                    require(body.length <= 1024 * 1024) { "音源请求体过大" }
                     val upper = method.uppercase()
                     if (upper in setOf("POST", "PUT", "PATCH")) {
                         val mediaType = if (hasContentType) null
@@ -169,16 +181,22 @@ class MusicJsEngine(context: Context) {
                 val js = "window.__yz_http_done(${JSONObject.quote(id)},$status," +
                     "${JSONObject.quote(headersOut)},${JSONObject.quote(bodyB64)}," +
                     "${JSONObject.quote(error)})"
-                main.post { webView?.evaluateJavascript(js, null) }
+                try { main.post { webView?.evaluateJavascript(js, null) } }
+                finally { httpSlots.release() }
             }.apply { isDaemon = true; name = "music-http" }.start()
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun ensureReady() {
-        if (webView != null) { ready?.await(); return }
+        // 已有 WebView 但初始化 deferred 永不完成（渲染进程死/页面错误）时，
+        // 无超时 await 会让所有音乐调用永久挂死；超时后重置引擎下次重建。
+        if (webView != null) {
+            try { withTimeout(15_000) { ready?.await() }; return }
+            catch (e: Exception) { resetEngine("音乐引擎初始化超时"); throw e }
+        }
         loadMutex.withLock {
-            if (webView != null) { ready?.await(); return }
+            if (webView != null) { withTimeout(15_000) { ready?.await() }; return }
             val deferred = CompletableDeferred<Unit>()
             ready = deferred
             val shim = withContext(Dispatchers.IO) {
@@ -195,13 +213,50 @@ class MusicJsEngine(context: Context) {
                     override fun onPageFinished(v: WebView, url: String) {
                         v.evaluateJavascript(shim) { deferred.complete(Unit) }
                     }
+                    override fun onReceivedError(
+                        v: WebView, request: android.webkit.WebResourceRequest,
+                        error: android.webkit.WebResourceError,
+                    ) {
+                        if (request.isForMainFrame) {
+                            deferred.completeExceptionally(
+                                IllegalStateException("音乐引擎页面加载失败"))
+                        }
+                    }
+                    override fun onRenderProcessGone(
+                        v: WebView, detail: android.webkit.RenderProcessGoneDetail,
+                    ): Boolean {
+                        // 不处理时系统会杀掉整个 App 进程；重置后下次调用重建引擎。
+                        deferred.completeExceptionally(
+                            IllegalStateException("音乐引擎渲染进程已退出"))
+                        resetEngine("音乐引擎渲染进程已退出")
+                        return true
+                    }
                 }
                 webView = view
                 view.loadDataWithBaseURL("https://music.yingzhou.local/", "<html></html>",
                     "text/html", "utf-8", null)
             }
-            withTimeout(15_000) { deferred.await() }
+            try {
+                withTimeout(15_000) { deferred.await() }
+            } catch (e: Exception) {
+                resetEngine("音乐引擎初始化失败")
+                throw e
+            }
         }
+    }
+
+    /** 销毁并清空引擎状态，唤醒所有等待者；下次调用重新创建 WebView。 */
+    private fun resetEngine(reason: String) {
+        val view = webView
+        webView = null
+        ready?.completeExceptionally(IllegalStateException(reason))
+        ready = null
+        loaded.clear()
+        pending.values.forEach {
+            it.complete(Result.failure(IllegalStateException(reason)))
+        }
+        pending.clear()
+        if (view != null) main.post { runCatching { view.destroy() } }
     }
 
     private suspend fun eval(js: String): String {
@@ -258,9 +313,8 @@ class MusicJsEngine(context: Context) {
     }
 
     fun destroy() {
-        main.post {
-            webView?.destroy(); webView = null; ready = null; loaded.clear()
-        }
+        // 先唤醒等待者再销毁，避免调用方只能等满 30 秒超时。
+        resetEngine("音乐引擎已关闭")
     }
 
     private companion object { const val MAX_HTTP_BYTES = 4 * 1024 * 1024 }

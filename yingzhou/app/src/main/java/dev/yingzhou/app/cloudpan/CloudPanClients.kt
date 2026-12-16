@@ -1,5 +1,7 @@
 package dev.yingzhou.app.cloudpan
 
+import dev.yingzhou.app.data.stringBounded
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,7 +53,7 @@ class AListClient(
             .build()
         val text = try {
             http.newCall(request).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
+                val raw = response.body.stringBounded(4 * 1024 * 1024)
                 if (response.code == 401 || response.code == 403)
                     throw CloudPanException(CloudPanDiagnosis.CONFIG_INVALID, "AList 令牌被拒绝（HTTP ${response.code}）")
                 if (response.code == 429)
@@ -71,7 +73,7 @@ class AListClient(
     }
 
     companion object {
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder()
             .connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS).build()
 

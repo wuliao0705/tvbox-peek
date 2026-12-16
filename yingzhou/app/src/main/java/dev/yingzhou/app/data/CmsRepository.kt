@@ -1,6 +1,5 @@
 package dev.yingzhou.app.data
 
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,7 +15,7 @@ import java.util.concurrent.TimeUnit
  */
 class CmsRepository(private val settings: SettingsStore) {
 
-    private val client = OkHttpClient.Builder()
+    private val client = dev.yingzhou.app.net.SharedHttp.builder()
         .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("源调用"))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -100,7 +99,7 @@ class CmsRepository(private val settings: SettingsStore) {
                         "请求：$url\n响应：${resp.message}"
                     )
                 }
-                resp.body?.string() ?: ""
+                resp.body.stringBounded(8 * 1024 * 1024)
             }
         } catch (e: IOException) {
             throw YingzhouException("无法连接 CMS 接口", "请求：$url\n错误：${e.message}")

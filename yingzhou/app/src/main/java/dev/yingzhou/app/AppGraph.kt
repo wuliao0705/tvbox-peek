@@ -52,9 +52,9 @@ object AppGraph {
             sourcesDir = File(app.filesDir, "sources").apply { mkdirs() }
             cacheDir = File(app.filesDir, "spider_cache").apply { mkdirs() }
             pythonBridge = PythonBridge(app)
-            // 主代理实现：启动本机动态端口媒体网关并注入 proxyPort/sourceKey。
-            // 幂等、失败不阻断解释器启动。
-            pythonBridge.configureGateway(app)
+            // 主代理实现：本机动态端口媒体网关后台预热、首用时同步兜底，
+            // 不占冷启动主线程。幂等、失败不阻断解释器启动。
+            pythonBridge.prewarmGateway()
             val pythonRepo = PythonSourceRepository(pythonBridge)
             content = ContentRepository(
                 settings = settings,

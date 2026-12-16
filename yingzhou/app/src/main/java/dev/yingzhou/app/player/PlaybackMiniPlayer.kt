@@ -9,11 +9,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Put above the root tab bar. Clicking title returns to the exact active source/episode. */
 @Composable
 fun PlaybackMiniPlayer(onOpen: (PlaybackItem) -> Unit, modifier: Modifier = Modifier) {
-    val state by PlaybackService.state.collectAsState()
+    val state by PlaybackService.state.collectAsStateWithLifecycle()
     val item = state.item ?: return
     val context = LocalContext.current
     Surface(modifier.fillMaxWidth(), tonalElevation = 4.dp) {

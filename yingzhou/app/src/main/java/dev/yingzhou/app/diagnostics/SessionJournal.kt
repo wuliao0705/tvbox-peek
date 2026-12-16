@@ -121,7 +121,9 @@ internal fun stackSummary(thread: Thread, failure: Throwable): String {
 internal class RecordingHandler(
     private val original: Thread.UncaughtExceptionHandler?,
     private val write: (Thread, Throwable) -> Unit,
-    private val terminate: () -> Unit
+    private val terminate: () -> Unit,
+    /** 返回 true 表示已安排错误恢复页，随后直接终止本进程，不再走系统崩溃对话框。 */
+    private val recover: ((Thread, Throwable) -> Boolean)? = null,
 ) : Thread.UncaughtExceptionHandler {
     private val handling = ThreadLocal<Boolean>()
     override fun uncaughtException(thread: Thread, failure: Throwable) {
@@ -129,7 +131,9 @@ internal class RecordingHandler(
         handling.set(true)
         try {
             runCatching { write(thread, failure) }
-            if (original == null || original === this) terminate()
+            if (recover != null && runCatching { recover(thread, failure) }.getOrDefault(false)) {
+                terminate()
+            } else if (original == null || original === this) terminate()
             else try { original.uncaughtException(thread, failure) } catch (_: Throwable) { terminate() }
         } finally { handling.remove() }
     }

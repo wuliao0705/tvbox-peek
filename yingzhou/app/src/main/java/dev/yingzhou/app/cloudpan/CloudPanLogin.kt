@@ -3,7 +3,6 @@ package dev.yingzhou.app.cloudpan
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -262,7 +261,7 @@ object CloudPanLoginTester {
             val (url, headers) = WebDavLink.build(
                 store.get("webdav_server"), store.get("webdav_username"),
                 store.get("webdav_password"), "/")
-            val client = OkHttpClient.Builder()
+            val client = dev.yingzhou.app.net.SharedHttp.builder()
                 .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
             val request = Request.Builder().url(url).head().apply {
                 headers.forEach { (k, v) -> header(k, v) }

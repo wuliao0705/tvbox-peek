@@ -30,11 +30,14 @@ internal class PythonImportViewModel : ViewModel() {
         if (restored) return
         restored = true
         // Snapshot the old IDs before receiving new grants. Restore can never rewrite a live read.
-        val oldIds = (ids + PythonImportSession.pendingIds(root)).distinct()
-        if (oldIds.isEmpty()) return
+        // 目录扫描+日志解析是文件 IO，不占冷启动主线程；ids 已同步快照。
         operations++
         viewModelScope.launch {
             try {
+                val oldIds = withContext(Dispatchers.IO) {
+                    (ids + PythonImportSession.pendingIds(root)).distinct()
+                }
+                if (oldIds.isEmpty()) return@launch
                 val recovered = withContext(Dispatchers.IO) {
                     oldIds.mapNotNull { id -> runCatching { PythonImportSession.restore(root, id) }.getOrNull() }
                 }

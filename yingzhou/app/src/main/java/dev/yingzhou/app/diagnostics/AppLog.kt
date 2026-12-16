@@ -29,6 +29,11 @@ object AppLog {
     val minLevel = _minLevel.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var flushJob: Job? = null
+    // 待发布队列：record() 只入队（O(1)），合并后批量发 StateFlow。
+    // 此前每条日志都全量拷贝最多 1600 条列表并发射，海报墙一屏几十张图
+    // 就是几十次拷贝+订阅者重组，滚动热路径上纯属浪费。
+    private val pending = ArrayDeque<LogEntry>()
+    private var publishJob: Job? = null
     private var epoch = 0L
     @Volatile private var app: Context? = null
     @Synchronized fun init(context: Context) {
@@ -52,6 +57,7 @@ object AppLog {
             val report = if (_enabled.value && mark != null) previousExit(context, mark, started) else null
             synchronized(this@AppLog) {
                 if (epoch == loadingEpoch) {
+                    publishLocked()
                     val prior = old.distinctBy { it.id }
                     val live = _entries.value
                     ids.updateAndGet { current -> maxOf(current, prior.maxOfOrNull { it.id } ?: current,
@@ -89,28 +95,56 @@ object AppLog {
             title, detail, method, url, status, elapsedMs))
         synchronized(this) {
             if (!_enabled.value) return
-            val entry = safe.copy(id = ids.incrementAndGet())
-            val list = _entries.value + entry
-            // Keep the last exit report reachable even during lengthy HLS sessions.
-            val report = list.lastOrNull { it.category == "上次退出" }
-            _entries.value = if (list.size > MAX_ROWS && report != null && report !in list.takeLast(MAX_ROWS))
-                listOf(report) + list.takeLast(MAX_ROWS - 1) else list.takeLast(MAX_ROWS)
-            val writeEpoch = epoch
-            if (flushJob == null) flushJob = scope.launch {
-                delay(600)
-                synchronized(this@AppLog) {
-                    if (epoch != writeEpoch) return@launch
-                    flushJob = null
+            pending.addLast(safe.copy(id = ids.incrementAndGet()))
+            // 攒满一批或重要条目立即发布；其余 300ms 合并一次，
+            // 日志页观感无差，热路径从每条一次全量拷贝降到每批一次。
+            if (pending.size >= 64 || category == "上次退出" || safe.level == "ERROR") {
+                publishLocked()
+            } else if (publishJob == null) {
+                val publishEpoch = epoch
+                publishJob = scope.launch {
+                    delay(300)
+                    synchronized(this@AppLog) {
+                        publishJob = null
+                        if (epoch == publishEpoch) publishLocked()
+                    }
                 }
-                persist(writeEpoch)
             }
+            schedulePersistLocked()
         }
     }
+    /** 调用方须持有 this 锁。把待发布队列并入 entries 并截断到上限。 */
+    private fun publishLocked() {
+        if (pending.isEmpty()) return
+        val list = _entries.value + pending
+        pending.clear()
+        // Keep the last exit report reachable even during lengthy HLS sessions.
+        val report = list.lastOrNull { it.category == "上次退出" }
+        _entries.value = if (list.size > MAX_ROWS && report != null && report !in list.takeLast(MAX_ROWS))
+            listOf(report) + list.takeLast(MAX_ROWS - 1) else list.takeLast(MAX_ROWS)
+    }
+    /** 调用方须持有 this 锁。落盘防抖 600ms，发布与落盘共用同一节奏。 */
+    private fun schedulePersistLocked() {
+        val writeEpoch = epoch
+        if (flushJob == null) flushJob = scope.launch {
+            delay(600)
+            synchronized(this@AppLog) {
+                if (epoch != writeEpoch) return@launch
+                flushJob = null
+                publishLocked()
+            }
+            persist(writeEpoch)
+        }
+    }
+    /** 导出/读取前先把待发布队列并入，保证看到的是完整日志。 */
+    fun flushPending() = synchronized(this) { publishLocked() }
     fun clear() {
         synchronized(this) {
             epoch++
             SessionDiagnostics.reset(_enabled.value)
             flushJob?.cancel(); flushJob = null
+            publishJob?.cancel(); publishJob = null
+            pending.clear()
             _entries.value = emptyList()
             // Epoch gates any in-flight rename. Remove persisted evidence before returning.
             file()?.let { target ->
@@ -121,10 +155,15 @@ object AppLog {
         }
     }
     fun bytes(): Long = file()?.length() ?: 0L
-    fun export(rows: List<LogEntry> = _entries.value): String = rows.joinToString("\n") { encode(it).toString() }
+    fun export(rows: List<LogEntry>? = null): String {
+        if (rows == null) flushPending()
+        return (rows ?: _entries.value).joinToString("\n") { encode(it).toString() }
+    }
     /** 人读诊断报告（报告头+诊断摘要+明细），给人看/发给开发者；JSONL 仍走 export()。 */
-    fun exportReadable(rows: List<LogEntry> = _entries.value, filterDesc: String = "全部"): String =
-        LogExport.readable(rows, "映舟 ${dev.yingzhou.app.BuildConfig.VERSION_NAME}", filterDesc)
+    fun exportReadable(rows: List<LogEntry>? = null, filterDesc: String = "全部"): String {
+        if (rows == null) flushPending()
+        return LogExport.readable(rows ?: _entries.value, "映舟 ${dev.yingzhou.app.BuildConfig.VERSION_NAME}", filterDesc)
+    }
     private fun file(): File? = app?.let { File(it.filesDir, "diagnostics/events.jsonl") }
     private fun persist(writeEpoch: Long): Boolean {
         val rows = synchronized(this) { if (epoch != writeEpoch) return false else _entries.value }

@@ -29,7 +29,7 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
 
     private val appContext = context.applicationContext
 
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder()
         .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("播放"))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)

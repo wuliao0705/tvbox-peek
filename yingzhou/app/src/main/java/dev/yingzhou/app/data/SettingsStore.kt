@@ -9,39 +9,46 @@ class SettingsStore(context: Context) {
     val applicationContext: Context = context.applicationContext
 
     var activeSubscriptionSiteId: String
-        get() = prefs.getString("subscription_site_id", "") ?: ""
+        get() = safeString("subscription_site_id")
         set(value) = prefs.edit { putString("subscription_site_id", value) }
 
     var subscriptionRevision: Long
-        get() = prefs.getLong("subscription_revision", 0)
+        get() = safeLong("subscription_revision")
         set(value) = prefs.edit { putLong("subscription_revision", value) }
 
     var activeInterfaceId: String
-        get() = prefs.getString("active_interface_id", "local") ?: "local"
+        get() = safeString("active_interface_id", "local")
         set(value) = prefs.edit { putString("active_interface_id", value) }
 
     var activeSubscriptionSignature: String
-        get() = prefs.getString("active_subscription_signature", "") ?: ""
+        get() = safeString("active_subscription_signature")
         set(value) = prefs.edit { putString("active_subscription_signature", value) }
 
     var activeCustomSourceId: String
-        get() = prefs.getString("custom_source_id", "") ?: ""
+        get() = safeString("custom_source_id")
         set(value) = prefs.edit { putString("custom_source_id", value) }
 
     var customRevision: Long
-        get() = prefs.getLong("custom_revision", 0)
+        get() = safeLong("custom_revision")
         set(value) = prefs.edit { putLong("custom_revision", value) }
 
     private val prefs = context.applicationContext
         .getSharedPreferences("yingzhou_settings", Context.MODE_PRIVATE)
 
+    // 旧版/损坏/恢复数据可能让同一键类型变化，getString/getLong 直接抛
+    // ClassCastException 且发生在首页必经路径上会每次启动必崩；读失败回默认值。
+    private fun safeString(key: String, fallback: String = ""): String =
+        runCatching { prefs.getString(key, fallback) }.getOrNull() ?: fallback
+    private fun safeLong(key: String): Long =
+        runCatching { prefs.getLong(key, 0) }.getOrDefault(0)
+
     var cmsApiUrl: String
-        get() = prefs.getString(KEY_CMS_URL, "") ?: ""
+        get() = safeString(KEY_CMS_URL)
         set(value) = prefs.edit { putString(KEY_CMS_URL, value.trim()) }
 
     /** 当前选中的 Python 源（私有目录内的绝对路径）。 */
     var activeSourcePath: String
-        get() = prefs.getString(KEY_ACTIVE_SOURCE, "") ?: ""
+        get() = safeString(KEY_ACTIVE_SOURCE)
         set(value) = prefs.edit { putString(KEY_ACTIVE_SOURCE, value) }
 
     /** 当前源的 extend 参数（活跃源的快捷读写，实际持久化到 per-path 映射）。 */
@@ -69,7 +76,7 @@ class SettingsStore(context: Context) {
 
     /** 上次使用的播放线路名，切集时保持。 */
     var lastPlayLine: String
-        get() = prefs.getString(KEY_LAST_LINE, "") ?: ""
+        get() = safeString(KEY_LAST_LINE)
         set(value) = prefs.edit { putString(KEY_LAST_LINE, value) }
 
     val hasCms: Boolean get() = cmsApiUrl.isNotBlank()
@@ -91,7 +98,7 @@ class SettingsStore(context: Context) {
     // ---------- 内部 ----------
 
     private fun readExtendMap(): Map<String, String> {
-        val raw = prefs.getString(KEY_EXTEND_MAP, null) ?: return emptyMap()
+        val raw = runCatching { prefs.getString(KEY_EXTEND_MAP, null) }.getOrNull() ?: return emptyMap()
         if (raw.startsWith("{")) {
             return try {
                 val obj = org.json.JSONObject(raw)
@@ -99,7 +106,7 @@ class SettingsStore(context: Context) {
             } catch (_: Exception) {
                 // 损坏隔离：extend 可能含源配置/凭据，下次写入前先保存原文防永久覆盖。
                 val corruptKey = "$KEY_EXTEND_MAP.corrupt"
-                if (prefs.getString(corruptKey, null) != raw) {
+                if (runCatching { prefs.getString(corruptKey, null) }.getOrNull() != raw) {
                     prefs.edit().putString(corruptKey, raw).commit()
                 }
                 emptyMap()

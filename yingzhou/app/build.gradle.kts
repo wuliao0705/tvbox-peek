@@ -26,8 +26,11 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.15.9"
+        versionCode = 34
+        versionName = "0.16.0"
+        // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
+        // appcompat/material/media3 字符串与布局进包。
+        resourceConfigurations += setOf("en", "zh")
 
         // Chaquopy：首版只打包真机主流 ABI，减少体积并避开已停供的 32 位解释器
         ndk {
@@ -61,6 +64,10 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // 纯构建元数据，运行时不读；DebugProbes 只在调试协程时用。
+            excludes += "/META-INF/*.version"
+            excludes += "/META-INF/INDEX.LIST"
+            excludes += "DebugProbesKt.bin"
         }
     }
 }
@@ -100,9 +107,9 @@ dependencies {
 
     implementation(platform("androidx.compose:compose-bom:2025.06.01"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    // 不引 material-icons-extended：图标走自绘 YingzhouGlyphs，
+    // extended 两千余图标类在未开 minify 时全量进包。
 
     implementation("androidx.media3:media3-exoplayer:1.8.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.1")
@@ -122,6 +129,7 @@ dependencies {
     implementation("io.coil-kt:coil-svg:2.7.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-tooling-preview")
 
     testImplementation("junit:junit:4.13.2")
     // Unit tests run against the mockable android.jar, whose org.json methods

@@ -5,7 +5,6 @@ import android.util.Base64
 import dev.yingzhou.app.python.PythonBridge
 import dev.yingzhou.app.jar.JarProxyRegistry
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.BufferedInputStream
@@ -31,7 +30,7 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
     @Volatile private var running = true
     private val workers = ThreadPoolExecutor(2, 8, 30, TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(40), ThreadPoolExecutor.AbortPolicy())
-    private val client = OkHttpClient.Builder()
+    private val client = dev.yingzhou.app.net.SharedHttp.builder()
         .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("网络"))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()

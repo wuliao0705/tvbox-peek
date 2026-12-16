@@ -177,7 +177,7 @@ class LibraryStore(context: Context) {
     }
 
     private fun <T> readList(key: String, parse: (JSONObject) -> T): List<T> {
-        val raw = prefs.getString(key, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(key, null) }.getOrNull() ?: return emptyList()
         val arr = try {
             JSONArray(raw)
         } catch (e: Exception) {
@@ -201,7 +201,7 @@ class LibraryStore(context: Context) {
     /** 损坏原文隔离：每键只保留最近一份，避免无限增长；commit 防进程被杀丢失。 */
     private fun quarantineCorrupt(key: String, raw: String) {
         val corruptKey = "$key.corrupt"
-        if (prefs.getString(corruptKey, null) != raw) {
+        if (runCatching { prefs.getString(corruptKey, null) }.getOrNull() != raw) {
             prefs.edit().putString(corruptKey, raw)
                 .putLong("$key.corruptAt", System.currentTimeMillis()).commit()
         }
