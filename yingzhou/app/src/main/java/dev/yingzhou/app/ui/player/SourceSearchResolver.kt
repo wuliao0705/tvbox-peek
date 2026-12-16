@@ -64,11 +64,13 @@ object SourceSearchCatalog {
 class SourceSearchResolver(
     private val sourceTimeoutMs: Long = 9_000,
     private val batchTimeoutMs: Long = 20_000,
+    concurrency: Int = CONCURRENCY,
 ) {
-    // 自动连批后批次加大减少轮次；并发仍限 3，Python/JAR 源重活不挤爆 CPU。
-    companion object { const val BATCH_SIZE = 6; const val CONCURRENCY = 3 }
+    // 自动连批后批次加大减少轮次；默认并发 3，Python/JAR 源重活不挤爆 CPU。
+    // 推荐找源快源（CMS/T4）打头阵时可传更高并发，批次上限放宽到 24。
+    companion object { const val BATCH_SIZE = 6; const val CONCURRENCY = 3; const val MAX_BATCH = 24 }
     @Volatile private var closed = false
-    private val permits = Semaphore(CONCURRENCY)
+    private val permits = Semaphore(concurrency.coerceIn(1, 8))
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val browsers = java.util.Collections.synchronizedMap(mutableMapOf<String, RecommendationResolver>())
     private fun browser(snapshot: RecommendationSnapshot): RecommendationResolver = synchronized(browsers) {
@@ -82,7 +84,7 @@ class SourceSearchResolver(
 
     suspend fun batch(sources: List<SearchSource>, keyword: String, quick: Boolean,
                       pages: Map<String, Int> = emptyMap(), onGroup: (SourceSearchGroup) -> Unit) = supervisorScope {
-        require(sources.size <= BATCH_SIZE)
+        require(sources.size <= MAX_BATCH)
         check(!closed)
         val completed = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         try {

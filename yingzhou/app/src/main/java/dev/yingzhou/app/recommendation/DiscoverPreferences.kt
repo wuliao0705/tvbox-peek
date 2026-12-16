@@ -18,4 +18,27 @@ class DiscoverPreferences(context: Context) {
             .putString("region", config.region.trim().uppercase())
             .putBoolean("inlinePlayer", config.inlinePlayer).apply()
     }
+
+    /** 推荐找源范围选择（范围名/勾选接口/勾选站源/单选站源/仅快速），下次进详情直接沿用。 */
+    data class SourceScopeSelection(
+        val scope: String = "", val groupIds: Set<String> = emptySet(),
+        val sourceIds: Set<String> = emptySet(), val singleSourceId: String = "",
+        val quickOnly: Boolean = false,
+    )
+
+    fun readSourceScope(): SourceScopeSelection = SourceScopeSelection(
+        scope = prefs.getString("sourceScope", "").orEmpty(),
+        groupIds = prefs.getStringSet("sourceScopeGroups", emptySet()).orEmpty().toSet(),
+        sourceIds = prefs.getStringSet("sourceScopeSources", emptySet()).orEmpty().toSet(),
+        singleSourceId = prefs.getString("sourceScopeSingle", "").orEmpty(),
+        quickOnly = prefs.getBoolean("sourceScopeQuick", false),
+    )
+
+    fun writeSourceScope(value: SourceScopeSelection) {
+        prefs.edit().putString("sourceScope", value.scope)
+            .putStringSet("sourceScopeGroups", value.groupIds)
+            .putStringSet("sourceScopeSources", value.sourceIds)
+            .putString("sourceScopeSingle", value.singleSourceId)
+            .putBoolean("sourceScopeQuick", value.quickOnly).apply()
+    }
 }

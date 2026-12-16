@@ -60,6 +60,27 @@ object DanmakuPresets {
         Preset("本机自部署", "http://127.0.0.1:9321/87654321", "Docker/Node 本地跑 danmu_api"),
     )
 
+    /** App 内教程：可选配置怎么选、自部署怎么配、填什么格式、探活不过怎么办。 */
+    val TUTORIAL: List<Pair<String, String>> = listOf(
+        "方案一 · 公共实例（最省事）" to
+            "直接在上方预置里点「探活」，通过了再点「启用」。公共实例是别人部署的 danmu_api，" +
+            "随时可能失效或限流；探活不过就换下一条，不要反复重试同一条。",
+        "方案二 · 一键云部署（推荐，最稳）" to
+            "点下方「打开 GitHub 一键部署」进 huangxd-/danmu_api 仓库，选 Vercel / Cloudflare / " +
+            "Netlify / EdgeOne 任一按钮，用自己的账号一键部署；在平台的环境变量里加 TOKEN（自己定一串），" +
+            "保存后重新部署。部署完拿到形如 https://你的域名 的地址，回到这里填 https://你的域名/你的TOKEN 保存。",
+        "方案三 · Docker / 本地部署" to
+            "有 NAS 或小鸡时点「复制 Docker 命令」到机器上执行（镜像 logvar/danmu-api，端口 9321，" +
+            "TOKEN 环境变量自己改）；没 Docker 也可装 Node 18+ 后克隆仓库 npm install && npm start。" +
+            "同一局域网填 http://机器IP:9321/你的TOKEN；只在本机跑才用 127.0.0.1 预置。",
+        "地址格式" to
+            "只填服务根地址，不要带 /api/v2/... 路径。自定义 TOKEN 时格式是 域名/TOKEN；" +
+            "用默认 TOKEN 87654321 时可只填域名。填完点保存，再点对应预置或播放一集验证弹幕是否挂载。",
+        "探活不过怎么办" to
+            "先确认地址能在浏览器打开、TOKEN 没填错、云平台已重新部署生效；公共实例全挂时换自部署。" +
+            "弹幕没挂载多半是片名/集号没匹配上，可在播放页手动搜索弹幕。",
+    )
+
     /** 预置地址都须能被 normalizeBase 接受，否则点选了也存不进去。 */
     fun valid(): List<Preset> = ALL.filter { DanmuApi.normalizeBase(it.base).isNotBlank() }
 }

@@ -60,7 +60,8 @@ internal fun RecommendScreen(onPlay: (dev.yingzhou.app.ui.player.SourceSearchRes
     if (detail != null) RecommendDetailScreen(detail, state.detail, state.detailLoading, state.playback,
         state.playbackLoading, state.playbackError, state.selectedSeason, state.seasonLoading, vm::loadSeason,
         onCancel = vm::cancelPlaybackSearch, onBack = vm::closeDetail,
-        onFind = { vm.findPlayback(detail) }, onPlay = { result -> vm.play(result); vm.takePlayback()?.let(onPlay) })
+        onFind = { vm.findPlayback(detail) }, onPlay = { result -> vm.play(result); vm.takePlayback()?.let(onPlay) },
+        state = state, vm = vm)
     else Scaffold(containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.YzPageHeader("推荐", "豆瓣 / TMDB 榜单与资料",
             Modifier.statusBarsPadding()) {
@@ -230,7 +231,8 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
     groups: List<dev.yingzhou.app.ui.player.SourceSearchGroup>, searching: Boolean, error: String,
     selectedSeason: DiscoverSeason?, seasonLoading: Boolean, onSeason: (Int) -> Unit,
     onCancel: () -> Unit, onBack: () -> Unit, onFind: () -> Unit,
-    onPlay: (dev.yingzhou.app.ui.player.SourceSearchResult) -> Unit) {
+    onPlay: (dev.yingzhou.app.ui.player.SourceSearchResult) -> Unit,
+    state: RecommendState, vm: RecommendViewModel) {
     val info = detail?.title ?: title
     Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(title = { Text(title.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回") } }) }) { padding ->
@@ -253,29 +255,55 @@ private fun RecommendDetailScreen(title: DiscoverTitle, detail: DiscoverDetail?,
                         }
                         Text(info.overview.ifBlank { if (loading) "正在载入影视资料…" else "暂无简介" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 5, overflow = TextOverflow.Ellipsis)
                         Button(onClick = if (searching) onCancel else onFind) {
-                            Text(if (searching) "停止找源" else "在接口中找源播放")
+                            Text(if (searching) "停止找源" else "按所选范围找源播放")
                         }
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                 if (detail?.error?.isNotBlank() == true) Text(detail.error, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    RecommendSourceScopeBar(state, vm)
+                    if (searching || state.playbackTotal > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        val found = groups.sumOf { it.items.size }
+                        Text(if (searching)
+                            "正在找源 ${state.playbackSearched}/${state.playbackTotal} 个站源 · 已找到 $found 条"
+                            else "已搜 ${state.playbackSearched}/${state.playbackTotal} 个站源 · 找到 $found 条",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (searching && state.playbackTotal > 0) LinearProgressIndicator(
+                            progress = { state.playbackSearched.toFloat() / state.playbackTotal },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    }
+                }
             }
             if (error.isNotBlank()) item { Text(error, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-            groups.forEach { group ->
-                if (group.items.isNotEmpty() || group.error != null) item {
-                    Text(group.source.name + if (group.error != null) " · ${group.error}" else " · ${group.items.size} 项",
-                        Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            // 有结果的组逐组展示（精确命中标出）；失败/空组折叠成一行，不刷屏。
+            groups.filter { it.items.isNotEmpty() }.forEach { group ->
+                item(key = "playback:${group.source.id}") {
+                    Text("${group.source.groupName} · ${group.source.name} · ${group.items.size} 项",
+                        Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     group.items.forEach { result ->
                         TextButton(onClick = { onPlay(result) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp)) {
                             Icon(dev.yingzhou.app.ui.appGlyph("play"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("${result.vod.vodName} · ${result.vod.typeName}",
+                            Text("${result.vod.vodName} · ${result.vod.typeName}" +
+                                if (discoverTitleScore(title, result.vod) >= 100) " · 精确匹配" else "",
                                 Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
+            }
+            val failedGroups = groups.count { it.items.isEmpty() && it.error != null }
+            if (failedGroups > 0 && !searching) item(key = "playback-failed") {
+                Text("$failedGroups 个站源无结果或搜索失败（超时/失效），可换范围重试",
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             detail?.let { d ->
                 if (d.cast.isNotEmpty()) item {

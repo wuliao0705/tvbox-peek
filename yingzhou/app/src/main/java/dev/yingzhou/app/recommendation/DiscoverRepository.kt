@@ -38,7 +38,7 @@ class DiscoverRepository internal constructor(
     constructor(context: Context, config: DiscoverConfig) : this(context.applicationContext.cacheDir, config, publicClient())
     private val cache = File(cacheRoot, "discover-public-v3")
     private val gson = Gson()
-    private val permits = Semaphore(3)
+    private val permits = Semaphore(4)
     private data class Feed(val key: String, val label: String, val provider: String,
         val kind: DiscoverKind = DiscoverKind.UNKNOWN, val load: suspend () -> List<DiscoverTitle>)
     private class PublicFailure(val display: String) : IOException(display)
@@ -49,6 +49,35 @@ class DiscoverRepository internal constructor(
             if (shelf.key == "calendar") calendarShelves(shelf) else listOf(shelf)
         }
     }
+
+    /** 磁盘缓存货架（不打网络）：进推荐页先秒出上次内容，再流式刷新。 */
+    suspend fun cachedShelves(): List<DiscoverShelf> {
+        if (!config.enabled) return emptyList()
+        return feeds().mapNotNull { feed -> readShelf(feed.key)?.copy(kind = feed.kind) }
+            .flatMap { shelf -> if (shelf.key == "calendar") calendarShelves(shelf) else listOf(shelf) }
+    }
+
+    /**
+     * 流式货架：哪个榜单先回来先上屏，不再等最慢的一条（Netflix TSV/超时榜单）
+     * 拖住整页。每次发射按 feed 固定顺序的累计列表，UI 直接整表替换。
+     */
+    fun shelvesStream(force: Boolean = false): kotlinx.coroutines.flow.Flow<List<DiscoverShelf>> =
+        kotlinx.coroutines.flow.channelFlow {
+            if (!config.enabled) { send(emptyList()); return@channelFlow }
+            val feedList = feeds()
+            val done = java.util.Collections.synchronizedMap(mutableMapOf<Int, DiscoverShelf>())
+            coroutineScope {
+                feedList.mapIndexed { index, feed -> async {
+                    val shelf = permits.withPermit { loadShelf(feed, force) }
+                    val snapshot = synchronized(done) {
+                        done[index] = shelf
+                        feedList.indices.mapNotNull { done[it] }
+                    }
+                    send(snapshot.flatMap { s ->
+                        if (s.key == "calendar") calendarShelves(s) else listOf(s) })
+                } }.awaitAll()
+            }
+        }
 
     internal fun feedKeys(): List<String> = if (config.enabled) feeds().map { it.key } else emptyList()
 

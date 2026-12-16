@@ -109,6 +109,7 @@ private fun MusicSection(onMessage: (String) -> Unit) {
                     }
                 }
             }
+            dev.yingzhou.app.ui.music.LxPresetPicker(store, onMessage) { plugins = store.list() }
             OutlinedTextField(scriptText, { scriptText = it }, label = { Text("粘贴音源脚本") },
                 minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,6 +219,19 @@ internal fun DanmakuPresetPicker(onMessage: (String) -> Unit, onChanged: () -> U
                 if (saved != null) { onChanged(); onMessage("已启用弹幕预置：${preset.name}") }
                 else onMessage("预置地址不合法")
             }) { Text("启用") }
+        }
+    }
+    var showTutorial by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { showTutorial = !showTutorial }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (showTutorial) "收起配置教程" else "配置教程：怎么选 / 怎么自部署")
+    }
+    if (showTutorial) {
+        dev.yingzhou.app.player.DanmakuPresets.TUTORIAL.forEach { (title, body) ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.labelLarge)
+                Text(body, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
     Text("其他方案：自部署最稳。GitHub huangxd-/danmu_api 支持 Vercel / Cloudflare / " +

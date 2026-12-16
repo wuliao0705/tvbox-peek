@@ -139,6 +139,7 @@ fun YingzhouTheme(
         SideEffect {
             context.activityOrNull()?.window?.let { window ->
                 window.statusBarColor = colors.background.toArgb()
+                window.navigationBarColor = colors.background.toArgb()
                 WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !surfaceDark
                 WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !surfaceDark
             }

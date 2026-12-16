@@ -21,4 +21,11 @@ class DanmakuPresetsTest {
         assertTrue(DanmakuPresets.GITHUB_REPO.contains("huangxd-/danmu_api"))
         assertTrue(DanmakuPresets.DOCKER_CMD.contains("logvar/danmu-api"))
     }
+
+    @Test fun tutorialCoversChoicesDeployAndFormat() {
+        val text = DanmakuPresets.TUTORIAL.joinToString(" ") { it.first + it.second }
+        listOf("公共实例", "Vercel", "Cloudflare", "Docker", "TOKEN", "探活").forEach {
+            assertTrue(it, text.contains(it))
+        }
+    }
 }

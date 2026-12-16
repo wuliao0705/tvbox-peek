@@ -413,12 +413,17 @@
     var consoleShim = {
       log: function () { try { YzNative.log(Array.prototype.join.call(arguments, ' ').slice(0, 500)); } catch (e) {} },
       warn: function () {}, error: function () {}, info: function () {},
+      debug: function () {}, trace: function () {}, table: function () {},
+      group: function () {}, groupEnd: function () {}, groupCollapsed: function () {},
+      time: function () {}, timeEnd: function () {}, count: function () {},
+      assert: function () {}, clear: function () {},
     };
     if (kind === 'LX_SCRIPT') {
       var lx = {
         EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
         version: '2.0.0', env: 'android',
-        currentScriptInfo: { name: pluginId, description: '', version: '', author: '', homepage: '', rawScript: '' },
+        // rawScript 须是脚本原文：星澜/杰翔等会解析自己文件头的 @name/@version。
+        currentScriptInfo: { name: pluginId, description: '', version: '', author: '', homepage: '', rawScript: script },
         on: function (name, handler) { if (name === 'request') record.lxHandler = handler; },
         send: function (name, data) {
           if (name === 'inited') record.lxSources = (data && data.sources) || data || {};
@@ -448,6 +453,11 @@
             aesEncrypt: function (buffer, key, iv) {
               var mode = iv ? 'CBC/Pkcs7' : 'ECB/Pkcs7';
               return bufferFrom(nativeCrypto('aes-enc', toBytes(buffer), toBytes(key),
+                iv ? toBytes(iv) : null, mode));
+            },
+            aesDecrypt: function (buffer, key, iv) {
+              var mode = iv ? 'CBC/Pkcs7' : 'ECB/Pkcs7';
+              return bufferFrom(nativeCrypto('aes-dec', toBytes(buffer), toBytes(key),
                 iv ? toBytes(iv) : null, mode));
             },
             randomBytes: function (n) {

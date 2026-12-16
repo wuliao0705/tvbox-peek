@@ -219,15 +219,27 @@ class MusicRepository(context: Context) {
     private fun pluginById(id: String): ImportedPlugin? =
         store.list().firstOrNull { it.id == id }
 
-    /** 跨全部启用 MusicFree 音源并行搜索；单源失败不拖垮其他源，错误汇总返回。 */
+    /** 跨全部启用 MusicFree 音源并行搜索；有洛雪音源时并入内置酷我搜索
+     * （洛雪只取链无搜索，只导入洛雪也能搜歌播放）。单源失败不拖垮其他源。 */
     suspend fun search(query: String, page: Int = 1): Pair<List<MusicSong>, List<String>> {
         val sources = musicFreePlugins().filter { "search" in it.meta.capabilities }
-        if (sources.isEmpty()) {
+        if (sources.isEmpty() && lxPlugins().isEmpty()) {
             return emptyList<MusicSong>() to listOf(noSourceHint())
         }
         val errors = ArrayList<String>()
+        val builtin: suspend () -> List<MusicSong> = {
+            if (lxPlugins().isEmpty()) emptyList() else runCatching {
+                val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(KuwoSearch.searchUrl(query, page))
+                }
+                KuwoSearch.parse(json)
+            }.getOrElse { e ->
+                synchronized(errors) { errors += "内置酷我搜索：${e.message ?: "搜索失败"}" }
+                emptyList()
+            }
+        }
         val results = coroutineScope {
-            sources.map { plugin ->
+            (listOf(async { builtin() }) + sources.map { plugin ->
                 async {
                     runCatching {
                         val json = call(plugin, "search",
@@ -240,7 +252,7 @@ class MusicRepository(context: Context) {
                         emptyList()
                     }
                 }
-            }.awaitAll()
+            }).awaitAll()
         }
         // 按音源优先序交错合并，避免第一家刷屏。
         val merged = ArrayList<MusicSong>()
@@ -373,7 +385,7 @@ class MusicRepository(context: Context) {
         store.list().isEmpty() ->
             "还没有音源：在「音源」页导入洛雪 / MusicFree 音源脚本后即可搜索播放"
         musicFreePlugins().isEmpty() && lxPlugins().isNotEmpty() ->
-            "当前只有洛雪音源（只负责取链、无搜索），请再导入一个 MusicFree 音源负责搜索"
+            "当前只有洛雪音源：搜索走内置酷我，取链走洛雪；榜单歌单需再导入 MusicFree 音源"
         else -> "已导入的音源都被禁用，请在「音源」页启用"
     }
 

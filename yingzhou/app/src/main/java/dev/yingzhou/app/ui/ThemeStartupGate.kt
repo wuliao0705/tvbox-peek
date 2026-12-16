@@ -40,8 +40,16 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
         content()
         return
     }
-    // This fixed startup surface deliberately does not collect a possibly partial appearance.
-    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2563EB),
+    // 启动面跟随日夜：读已保存模式（system 时看系统），夜间不再闪白屏；
+    // 只取模式不收集可能未恢复完的完整外观。
+    val appearance by remember(context) {
+        dev.yingzhou.app.ui.appearance.AppearanceStore.get(context)
+    }.state.collectAsState()
+    val dark = dev.yingzhou.app.ui.appearance.appearanceIsDark(
+        appearance.themeMode, androidx.compose.foundation.isSystemInDarkTheme())
+    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFFA9C7FF),
+        background = Color(0xFF0E1116), onBackground = Color(0xFFF2F3F5))
+    else lightColorScheme(primary = Color(0xFF2563EB),
         background = Color(0xFFF5F8FF), onBackground = Color(0xFF172033))) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .systemBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,

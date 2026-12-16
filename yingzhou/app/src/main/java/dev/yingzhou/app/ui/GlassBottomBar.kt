@@ -58,7 +58,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     BoxWithConstraints(modifier.fillMaxWidth()
         // 两侧挖孔/曲面屏安全区：dock 居中后仍避开 displayCutout，两侧对称留边。
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-        .padding(horizontal = 12.dp, bottom = NavLift.dp), contentAlignment = Alignment.Center) {
+        .padding(start = 12.dp, end = 12.dp, bottom = NavLift.dp), contentAlignment = Alignment.Center) {
         val scale = LocalDensity.current.fontScale
         val cell = navDockCellDp(maxWidth.value, items.size, scale).dp
         val width = cell * items.size + 8.dp

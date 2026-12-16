@@ -97,6 +97,12 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
     val toggleTheme: () -> Unit = {
         updateSettings(settings.copy(theme = InkReaderRules.toggleTheme(settings.theme, ui.daylight)))
     }
+    // 日夜一起适配：App 切到深/浅时，阅读纸色切到同预设的夜间/日间配对款；
+    // 之后在阅读内手动切明暗不被立刻覆盖，下次 App 日夜变化时再同步。
+    val appDark = dev.yingzhou.app.ui.LocalThemeDark.current
+    LaunchedEffect(appDark) {
+        if (InkReaderRules.night(settings.theme) != appDark) toggleTheme()
+    }
 
     var pendingEntry by remember { mutableStateOf<ChapterEntry?>(null) }
     var entry by remember(item.identity) { mutableStateOf(pendingEntry?.takeIf { it.matches(item) }) }

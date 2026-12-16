@@ -24,6 +24,13 @@ internal data class RecommendState(
     val playback: List<SourceSearchGroup> = emptyList(), val playbackLoading: Boolean = false,
     val playbackError: String = "", val playbackResult: SourceSearchResult? = null,
     val selectedSeason: DiscoverSeason? = null, val seasonLoading: Boolean = false,
+    // 找播放源范围：目前接口/单个站源/自由选接口/自由选站源/全部接口。
+    val sourceScope: RecommendSourceScope = RecommendSourceScope.CURRENT_INTERFACE,
+    val selectedGroupIds: Set<String> = emptySet(), val selectedSourceIds: Set<String> = emptySet(),
+    val singleSourceId: String = "", val quickOnly: Boolean = false,
+    val catalog: List<SearchSource> = emptyList(), val catalogLoading: Boolean = false,
+    val currentGroupId: String = "", val currentSourceId: String = "",
+    val playbackSearched: Int = 0, val playbackTotal: Int = 0,
 )
 
 internal class RecommendViewModel(
@@ -38,20 +45,93 @@ internal class RecommendViewModel(
     private var searchJob: Job? = null
     private var playbackResolver: SourceSearchResolver? = null
     private var playbackJob: Job? = null
+    private var catalogJob: Job? = null
     val prefs = DiscoverPreferences(AppGraph.settings.applicationContext)
+
+    init {
+        val saved = prefs.readSourceScope()
+        _state.value = _state.value.copy(
+            sourceScope = RecommendSourceScope.entries.firstOrNull { it.name == saved.scope }
+                ?: RecommendSourceScope.CURRENT_INTERFACE,
+            selectedGroupIds = saved.groupIds, selectedSourceIds = saved.sourceIds,
+            singleSourceId = saved.singleSourceId, quickOnly = saved.quickOnly)
+    }
+
+    private fun persistScope() {
+        val s = _state.value
+        prefs.writeSourceScope(DiscoverPreferences.SourceScopeSelection(
+            s.sourceScope.name, s.selectedGroupIds, s.selectedSourceIds, s.singleSourceId, s.quickOnly))
+    }
+
+    fun setSourceScope(scope: RecommendSourceScope) {
+        _state.value = _state.value.copy(sourceScope = scope); persistScope(); loadCatalog()
+    }
+    fun setSelectedGroups(ids: Set<String>) {
+        _state.value = _state.value.copy(selectedGroupIds = ids); persistScope()
+    }
+    fun setSelectedSources(ids: Set<String>) {
+        _state.value = _state.value.copy(selectedSourceIds = ids); persistScope()
+    }
+    fun setSingleSource(id: String) {
+        _state.value = _state.value.copy(singleSourceId = id); persistScope()
+    }
+    fun setQuickOnly(value: Boolean) {
+        _state.value = _state.value.copy(quickOnly = value); persistScope()
+    }
+
+    /** 接口/站源目录：进详情即预取并缓存，点找源不再现抓目录（旧版每次找源全量重抓）。 */
+    fun loadCatalog(force: Boolean = false) {
+        if (!force && (_state.value.catalog.isNotEmpty() || catalogJob?.isActive == true)) return
+        catalogJob?.cancel()
+        _state.value = _state.value.copy(catalogLoading = true)
+        catalogJob = viewModelScope.launch {
+            try {
+                val snap = currentSnapshot()
+                val captured = SourceSearchCatalog.capture(snap)
+                _state.value = _state.value.copy(catalog = captured, catalogLoading = false,
+                    currentGroupId = snap.site?.groupId ?: "local", currentSourceId = snap.sourceId)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _state.value = _state.value.copy(catalogLoading = false) }
+        }
+    }
+
+    private suspend fun currentSnapshot(): RecommendationSnapshot {
+        val repo = AppGraph.content; repo.awaitReady()
+        val site = repo.selectedSite()
+        return RecommendationSnapshot(AppGraph.library.currentSourceId(),
+            if (repo.activeKind?.name == "PYTHON" && site == null) AppGraph.settings.activeSourcePath else "",
+            site?.extend ?: AppGraph.settings.sourceExtend, repo.activeKind?.name ?: "UNSUPPORTED", site)
+    }
+
     fun load(force: Boolean = false) {
         val id = ++generation; job?.cancel()
         _state.value = _state.value.copy(loading = !force && _state.value.shelves.isEmpty(), refreshing = force, error = "")
         job = viewModelScope.launch {
             try {
-                val rows = repository.shelves(force)
+                // 先秒出磁盘缓存，再流式逐榜上屏，不等最慢榜单。
+                if (_state.value.shelves.isEmpty()) {
+                    val cached = repository.cachedShelves()
+                    if (id == generation && cached.isNotEmpty())
+                        _state.value = _state.value.copy(shelves = cached, loading = false)
+                }
+                var rows: List<DiscoverShelf> = _state.value.shelves
+                repository.shelvesStream(force).collect { streamed ->
+                    if (id != generation) return@collect
+                    // 流式累计与已有缓存合并：未回来的榜单保留缓存版，不闪空。
+                    val byKey = streamed.associateBy { it.key }
+                    val merged = (streamed + rows.filter { it.key !in byKey })
+                    rows = merged
+                    _state.value = _state.value.copy(shelves = merged, loading = false)
+                }
                 if (id == generation) _state.value = _state.value.copy(shelves = rows, loading = false, refreshing = false,
                     error = if (rows.none { it.items.isNotEmpty() }) rows.firstNotNullOfOrNull { it.error } ?: "推荐暂不可用" else "")
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (id == generation) _state.value = _state.value.copy(loading = false, refreshing = false, error = "推荐加载失败") }
+            catch (_: Exception) { if (id == generation) _state.value = _state.value.copy(loading = false, refreshing = false,
+                error = if (_state.value.shelves.none { it.items.isNotEmpty() }) "推荐加载失败" else "") }
         }
     }
     fun open(title: DiscoverTitle) {
+        loadCatalog() // 与详情资料并行预取接口目录，找源时零等待
         detailJob?.cancel(); seasonJob?.cancel(); playbackJob?.cancel()
         playbackResolver?.close(); playbackResolver = null
         _state.value = _state.value.copy(selected = title, detail = null, detailLoading = true,
@@ -116,7 +196,7 @@ internal class RecommendViewModel(
         // 不清空旧结果等新结果，避免每敲一字列表闪空、整页重排。
         _state.value = _state.value.copy(query = raw, searching = true, searchLoadingMore = false)
         searchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(250) // 防抖：连打只发最后一次
+            kotlinx.coroutines.delay(180) // 防抖：连打只发最后一次
             val shelves = _state.value.shelves
             val local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 shelves.flatMap { it.items }.filter {
@@ -159,38 +239,54 @@ internal class RecommendViewModel(
         val keyword = title.title.trim()
         if (keyword.isEmpty()) return
         playbackJob?.cancel(); playbackResolver?.close()
-        val resolver = SourceSearchResolver(sourceTimeoutMs = 9_000, batchTimeoutMs = 25_000)
+        // 快源优先排序下并发放宽到 6、单源超时收紧，慢源不拖整批。
+        val resolver = SourceSearchResolver(sourceTimeoutMs = 7_000, batchTimeoutMs = 16_000, concurrency = 6)
         playbackResolver = resolver
-        _state.value = _state.value.copy(selected = title, playbackLoading = true, playback = emptyList(), playbackError = "", playbackResult = null)
+        _state.value = _state.value.copy(selected = title, playbackLoading = true, playback = emptyList(),
+            playbackError = "", playbackResult = null, playbackSearched = 0, playbackTotal = 0)
         playbackJob = viewModelScope.launch {
             try {
-                val repo = AppGraph.content; repo.awaitReady()
-                val site = repo.selectedSite()
-                val snap = RecommendationSnapshot(AppGraph.library.currentSourceId(),
-                    if (repo.activeKind?.name == "PYTHON" && site == null) AppGraph.settings.activeSourcePath else "",
-                    site?.extend ?: AppGraph.settings.sourceExtend, repo.activeKind?.name ?: "UNSUPPORTED", site)
-                val captured = SourceSearchCatalog.capture(snap)
-                val sources = SourceSearchCatalog.select(captured, snap, PlayerSearchScope.ALL, emptySet(), false)
-                    .let(::discoverPlaybackSources)
+                // 目录优先用预取缓存；当前接口可能已切换，组别以最新快照为准重算。
+                val snap = currentSnapshot()
+                val catalog = _state.value.catalog.ifEmpty { SourceSearchCatalog.capture(snap) }
+                val st = _state.value
+                val sources = selectRecommendSources(catalog, snap.site?.groupId ?: "local", snap.sourceId,
+                    st.sourceScope, st.selectedGroupIds, st.selectedSourceIds, st.singleSourceId, st.quickOnly)
+                _state.value = _state.value.copy(catalog = catalog, playbackTotal = sources.size,
+                    currentGroupId = snap.site?.groupId ?: "local", currentSourceId = snap.sourceId)
                 if (sources.isEmpty()) {
-                    _state.value = _state.value.copy(playbackLoading = false, playbackError = "当前没有可搜索的播放接口，请先添加或启用接口")
+                    _state.value = _state.value.copy(playbackLoading = false,
+                        playbackError = when (st.sourceScope) {
+                            RecommendSourceScope.SELECTED_INTERFACES -> "还没勾选接口，点「选择」勾几个接口再找源"
+                            RecommendSourceScope.SELECTED_SOURCES -> "还没勾选站源，点「选择」勾几个站源再找源"
+                            else -> "当前范围没有可搜索的播放源，请先添加或启用接口，或换个范围"
+                        })
                     return@launch
                 }
                 val groups = linkedMapOf<String, SourceSearchGroup>()
-                for (batch in sources.chunked(SourceSearchResolver.BATCH_SIZE)) {
+                var searched = 0
+                fun publish() {
+                    // 有命中且匹配度高的组排前面，错误/空组沉底，用户先看到能播的。
+                    val sorted = groups.values.sortedWith(
+                        compareByDescending<SourceSearchGroup> { g ->
+                            g.items.maxOfOrNull { discoverTitleScore(title, it.vod) } ?: -1 }
+                            .thenByDescending { it.items.size })
+                    _state.value = _state.value.copy(playback = sorted, playbackSearched = searched)
+                }
+                for (batch in sources.chunked(12)) {
                     currentCoroutineContext().ensureActive()
-                    resolver.batch(batch, keyword, quick = false) { result ->
+                    resolver.batch(batch, keyword, quick = st.quickOnly) { result ->
                         if (playbackJob?.isActive == true && playbackResolver === resolver && _state.value.selected?.key == title.key) {
-                            groups[result.source.id] = result
-                            _state.value = _state.value.copy(playback = groups.values.toList())
+                            groups[result.source.id] = result; searched++; publish()
                         }
                     }
                     currentCoroutineContext().ensureActive()
                 }
                 val all = groups.values.flatMap { it.items }
                 val best = all.maxByOrNull { discoverTitleScore(title, it.vod) }?.takeIf { discoverTitleScore(title, it.vod) > 0 }
-                _state.value = _state.value.copy(playbackLoading = false, playback = groups.values.toList(),
-                    playbackError = if (best == null) "未找到匹配条目。可以稍后重试，或在接口管理中启用更多影视源。" else "")
+                publish()
+                _state.value = _state.value.copy(playbackLoading = false,
+                    playbackError = if (best == null) "所选范围未找到匹配条目。可以扩大范围（如全部接口）再试。" else "")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { _state.value = _state.value.copy(playbackLoading = false, playbackError = "播放源搜索失败，请检查接口后重试") }
         }

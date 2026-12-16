@@ -65,6 +65,7 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
             MusicPluginRow(repository, plugin, index, plugins.lastIndex,
                 onChanged = { plugins = store.list() }, onMessage = onMessage)
         }
+        LxPresetPicker(store, onMessage) { plugins = store.list() }
         OutlinedTextField(scriptText, { scriptText = it }, label = { Text("粘贴音源脚本") },
             minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -54,12 +54,14 @@ internal fun AppearanceScreen(nav: StudioNav) {
             Text("显示与阅读", Modifier.padding(top = 16.dp, bottom = 2.dp),
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DisplayRow("日夜模式", "${modes[mode].second} · 全局同步页面配色",
+            DisplayRow("日夜模式", "${modes[mode].second} · 主题/壁纸/阅读/底栏一起适配",
                 dev.yingzhou.app.ui.appGlyph("contrast")) {
                 StudioSwitch(modes.map { it.second }, mode) { index ->
                     save { it.copy(themeMode = modes[index].first) }
                 }
-                StudioNote("跟随系统自动切换，也可以固定为浅色或深色。")
+                StudioNote("跟随系统自动切换，也可以固定为浅色或深色。切换时主题浅/深配色、强调色、" +
+                    "液态玻璃底栏、状态栏与导航栏、阅读日夜预设同步适配；壁纸显示已关闭，" +
+                    "保留的壁纸参数夜间自动压暗加遮罩。")
             }
             DisplayRow("强调色", AppearanceState.ACCENT_OPTIONS
                 .firstOrNull { it.first == state.accent }?.second ?: "跟随主题",
