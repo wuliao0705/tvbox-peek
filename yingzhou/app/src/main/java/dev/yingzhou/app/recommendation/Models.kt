@@ -36,8 +36,38 @@ data class DiscoverDetail(
 )
 
 data class DiscoverConfig(
+    /** 影视推荐总开关（豆瓣/Bangumi 等公开榜单也受它控制）。 */
     val enabled: Boolean = true, val token: String = "",
-    val apiBase: String = "https://api.themoviedb.org",
-    val imageBase: String = "https://image.tmdb.org/t/p", val region: String = "CN",
+    val apiBase: String = TmdbEndpoints.OFFICIAL_API,
+    val imageBase: String = TmdbEndpoints.OFFICIAL_IMAGE, val region: String = "CN",
+    /** 内联播放：预告片在详情页内播放；关则交给外部应用打开。 */
     val inlinePlayer: Boolean = true,
-)
+    /** TMDB 集成开关：关则完全不调 TMDB（榜单/搜索合并/详情补齐/季集都不发请求）。 */
+    val tmdbEnabled: Boolean = true,
+    /** 推荐货架样式（样式一海报卡 / 样式二横版大图卡）。 */
+    val style: TmdbStyle = TmdbStyle.STYLE2,
+    /** 站源匹配：打开推荐详情自动按片名在所选站源范围找源；关则手动点「找源播放」。 */
+    val sourceMatch: Boolean = true,
+    /** 代理选择：官方 / Proxy 1（官方备用域名）/ Proxy 2（自填槽）/ 自定义。 */
+    val proxy: TmdbProxy = TmdbProxy.OFFICIAL,
+    val proxy2ApiBase: String = "", val proxy2ImageBase: String = "",
+    val customApiBase: String = "", val customImageBase: String = "",
+) {
+    /** 真正会发 TMDB 请求的条件：总开关 + 集成开关 + 已填 Token。 */
+    val tmdbActive: Boolean get() = enabled && tmdbEnabled && token.isNotBlank()
+
+    /** 按代理选择生效的 API 地址；槽位未填时回落到已保存 apiBase/官方，永不为空。 */
+    val effectiveApiBase: String get() = when (proxy) {
+        TmdbProxy.OFFICIAL -> apiBase.ifBlank { TmdbEndpoints.OFFICIAL_API }
+        TmdbProxy.PROXY1 -> TmdbEndpoints.PROXY1_API
+        TmdbProxy.PROXY2 -> proxy2ApiBase.ifBlank { apiBase.ifBlank { TmdbEndpoints.OFFICIAL_API } }
+        TmdbProxy.CUSTOM -> customApiBase.ifBlank { apiBase.ifBlank { TmdbEndpoints.OFFICIAL_API } }
+    }
+
+    /** 按代理选择生效的海报地址；Proxy 1 只换 API 域名，海报仍走官方图片域名。 */
+    val effectiveImageBase: String get() = when (proxy) {
+        TmdbProxy.OFFICIAL, TmdbProxy.PROXY1 -> imageBase.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE }
+        TmdbProxy.PROXY2 -> proxy2ImageBase.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE }
+        TmdbProxy.CUSTOM -> customImageBase.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE }
+    }
+}

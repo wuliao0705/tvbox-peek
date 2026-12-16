@@ -396,8 +396,13 @@ private fun StillViewerDialog(
 @Composable
 internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
     if (trailers.isEmpty()) return
-    // 预告片一律 App 内播放（豆瓣 mp4 直链走内置 ExoPlayer，YouTube 走内嵌页），
-    // 不再 ACTION_VIEW 跳外部「打开方式」。
+    // 内联播放（TMDB 设置，默认开）：预告片在详情页内播放（豆瓣 mp4 走内置
+    // ExoPlayer，YouTube 走内嵌页）；用户关掉后才 ACTION_VIEW 交外部应用，
+    // 外部打开失败仍回落内联播放，不让点击没反应。
+    val context = LocalContext.current
+    val inlinePlayer = remember(context) {
+        dev.yingzhou.app.recommendation.DiscoverPreferences(context).read().inlinePlayer
+    }
     var playing by remember(trailers) { mutableStateOf<TrailerInfo?>(null) }
     DetailSectionTitle("预告片", "play-circle")
     LazyRow(
@@ -406,7 +411,13 @@ internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
     ) {
         items(trailers, key = { it.url }) { trailer ->
             Column(
-                Modifier.width(184.dp).clickable { playing = trailer },
+                Modifier.width(184.dp).clickable {
+                    if (inlinePlayer) playing = trailer
+                    else runCatching {
+                        context.startActivity(android.content.Intent(
+                            android.content.Intent.ACTION_VIEW, android.net.Uri.parse(trailer.url)))
+                    }.onFailure { playing = trailer }
+                },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(

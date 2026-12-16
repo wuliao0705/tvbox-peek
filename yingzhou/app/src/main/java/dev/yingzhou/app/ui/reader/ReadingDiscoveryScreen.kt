@@ -37,11 +37,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.reader.BookUrlMatch
+import dev.yingzhou.app.reader.MergedSearchHit
 import dev.yingzhou.app.reader.ReadingSourceSettings
+import dev.yingzhou.app.reader.SearchHit
+import dev.yingzhou.app.reader.SearchScope
+import dev.yingzhou.app.reader.SearchScopePreferences
+import dev.yingzhou.app.reader.SearchSourceInfo
+import dev.yingzhou.app.reader.UrlSourceCandidate
+import dev.yingzhou.app.reader.extractBookUrl
+import dev.yingzhou.app.reader.matchBookUrl
+import dev.yingzhou.app.reader.mergeSearchHits
+import dev.yingzhou.app.reader.parseSourceGroups
+import dev.yingzhou.app.reader.resolveSearchScope
+import dev.yingzhou.app.reader.sanitizeSearchScope
 import dev.yingzhou.app.reader.legado.DiscoverItem
+import dev.yingzhou.app.reader.legado.LegadoStore
 import dev.yingzhou.app.reader.legado.account.ReadingActions
 import dev.yingzhou.app.ui.player.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 private data class DiscoveryPositionKey(val sourceId: String, val keyword: String, val category: String,
     val selections: Map<String, String>, val controls: Map<String, String>)
@@ -59,6 +80,22 @@ private object DiscoveryScreenMemory {
     }
 }
 
+/**
+ * 独立搜索的多源结果进程内记忆：进详情再返回不丢结果；单源范围也只活在这里，
+ * 明确关闭搜索页时清空（不持久化）。明确关闭之外的重组靠它恢复。
+ */
+private object MultiSearchMemory {
+    var keyword: String = ""
+    var hits: List<MergedSearchHit<SourceSearchResult>> = emptyList()
+    var done: Int = 0
+    var total: Int = 0
+    var failed: Int = 0
+    var matched: Int = 0
+    var singleSourceId: String? = null
+    fun clearResults() { keyword = ""; hits = emptyList(); done = 0; total = 0; failed = 0; matched = 0 }
+    fun clearAll() { clearResults(); singleSourceId = null }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSourceSettings,
@@ -67,6 +104,10 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     // 发现页里点搜索走 onOpenSearch 打开它，不再在发现页内展开搜索框。
     standaloneSearch: Boolean = false, onOpenSearch: () -> Unit = {}, onCloseSearch: () -> Unit = {}) {
     val state by vm.state.collectAsState()
+    val shelfState by dev.yingzhou.app.reader.bookshelf.ReadingShelfStore.get(
+        androidx.compose.ui.platform.LocalContext.current).state.collectAsState()
+    val shelfIds = remember(shelfState.books) { shelfState.books.map {
+        dev.yingzhou.app.reader.ShelfIdentity(it.origin.sourceId, it.vod.vodId, it.vod.vodName, it.vod.author) } }
     val source = state.selected
     val enabled = remember(state.sources, settings) { settings.enabledSources(state.sources) }
     val filters = remember(state.discover, state.classes) { discoveryFilters(state.discover, state.classes) }
@@ -93,14 +134,165 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     var query by rememberSaveable(source?.id, state.keyword) { mutableStateOf(state.keyword) }
     val focus = LocalFocusManager.current
     val busy = state.refreshing || state.loading || state.loadingMore
+    // ---- 独立搜索：范围三态 + 多源并发 + 同书合并（发现页内搜索仍走 VM 单源）----
+    val uiScope = rememberCoroutineScope()
+    val scopePrefs = remember(uiContext) { SearchScopePreferences(uiContext) }
+    var searchScope by remember {
+        mutableStateOf<SearchScope>(MultiSearchMemory.singleSourceId
+            ?.let { SearchScope.Single(it) } ?: scopePrefs.load())
+    }
+    val sourceInfos = remember(enabled) { enabled.map {
+        SearchSourceInfo(it.id, it.name, parseSourceGroups(it.groupName), it.searchable, enabled = true) } }
+    // 目录就绪后剔除失效分组并回退；单源失效恢复上次持久范围，绝不把单源写进持久化。
+    LaunchedEffect(standaloneSearch, state.loaded, sourceInfos) {
+        if (standaloneSearch && state.loaded) {
+            val sanitized = sanitizeSearchScope(searchScope, sourceInfos, catalogReady = true)
+            if (sanitized != searchScope) {
+                searchScope = if (searchScope is SearchScope.Single && sanitized is SearchScope.All) {
+                    MultiSearchMemory.singleSourceId = null; scopePrefs.load()
+                } else sanitized.also { scopePrefs.save(it) }
+            }
+        }
+    }
+    var multiKeyword by remember { mutableStateOf(if (standaloneSearch) MultiSearchMemory.keyword else "") }
+    var multiHits by remember { mutableStateOf(if (standaloneSearch) MultiSearchMemory.hits else emptyList()) }
+    var multiDone by remember { mutableIntStateOf(MultiSearchMemory.done) }
+    var multiTotal by remember { mutableIntStateOf(MultiSearchMemory.total) }
+    var multiFailed by remember { mutableIntStateOf(MultiSearchMemory.failed) }
+    var multiMatched by remember { mutableIntStateOf(MultiSearchMemory.matched) }
+    var multiRunning by remember { mutableStateOf(false) }
+    var multiJob by remember { mutableStateOf<Job?>(null) }
+    var scopeSheet by remember { mutableIntStateOf(0) } // 1=分组多选 2=单源
+    var mergedPick by remember { mutableStateOf<MergedSearchHit<SourceSearchResult>?>(null) }
+    var pasteOpen by remember { mutableStateOf(false) }
+    var pasteBusy by remember { mutableStateOf(false) }
+    var pasteMessage by remember { mutableStateOf("") }
+    var pasteAmbiguous by remember { mutableStateOf<Pair<String, BookUrlMatch.Ambiguous>?>(null) }
+    fun rememberMulti() {
+        MultiSearchMemory.keyword = multiKeyword; MultiSearchMemory.hits = multiHits
+        MultiSearchMemory.done = multiDone; MultiSearchMemory.total = multiTotal
+        MultiSearchMemory.failed = multiFailed; MultiSearchMemory.matched = multiMatched
+    }
+    fun openUrlBook(url: String, candidate: UrlSourceCandidate): Boolean {
+        val target = enabled.firstOrNull { it.id == candidate.id } ?: return false
+        pasteOpen = false; pasteAmbiguous = null; pasteMessage = ""
+        onBook(SourceSearchResult(Vod(vodId = url), target.snapshot))
+        return true
+    }
+    fun matchPastedUrl(raw: String) {
+        val url = extractBookUrl(raw)
+        if (url == null) { pasteMessage = "没识别出有效网址，请粘贴书籍详情页链接"; return }
+        pasteBusy = true; pasteMessage = ""
+        uiScope.launch {
+            try {
+                val enabledIds = enabled.mapTo(hashSetOf()) { it.id }
+                val legado = LegadoStore.records().values.map { record ->
+                    UrlSourceCandidate(record.source.id, record.source.name, record.url,
+                        runCatching { JSONObject(record.json).optString("bookUrlPattern") }.getOrDefault(""),
+                        enabled = record.source.id in enabledIds)
+                }
+                val legadoIds = legado.mapTo(hashSetOf()) { it.id }
+                val others = enabled.filter { it.id !in legadoIds }.map {
+                    UrlSourceCandidate(it.id, it.name, it.snapshot.site?.api.orEmpty(), enabled = true)
+                }
+                when (val match = matchBookUrl(url, legado + others)) {
+                    is BookUrlMatch.Matched ->
+                        if (!openUrlBook(url, match.candidate)) pasteMessage = "命中的书源已禁用或移除，请先启用它"
+                    is BookUrlMatch.Ambiguous -> pasteAmbiguous = url to match
+                    is BookUrlMatch.None -> pasteMessage = match.reason
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { pasteMessage = "反查书源失败，请重试" }
+            finally { pasteBusy = false }
+        }
+    }
+    fun runMultiSearch(word: String) {
+        multiJob?.cancel()
+        val resolved = resolveSearchScope(searchScope, sourceInfos)
+        val byId = enabled.associateBy { it.id }
+        val targets = resolved.sourceIds.mapNotNull { byId[it] }
+        multiKeyword = word; multiHits = emptyList(); multiDone = 0
+        multiTotal = targets.size; multiFailed = 0; multiMatched = resolved.matched
+        multiRunning = targets.isNotEmpty()
+        rememberMulti()
+        if (targets.isEmpty()) return
+        val collected = mutableListOf<SearchHit<SourceSearchResult>>()
+        val gate = Semaphore(6)
+        multiJob = uiScope.launch {
+            try {
+                targets.map { target -> launch {
+                    gate.withPermit {
+                        val page = try {
+                            val snapshot = if (target.snapshot.kind == "PYTHON" &&
+                                target.snapshot.pythonPath.isBlank() && target.snapshot.site != null) {
+                                target.snapshot.copy(pythonPath = withTimeoutOrNull(15_000) {
+                                    dev.yingzhou.app.AppGraph.content.subscriptions
+                                        .pythonPath(requireNotNull(target.snapshot.site))
+                                }.orEmpty())
+                            } else target.snapshot
+                            val resolver = RecommendationResolver(snapshot)
+                            try { withTimeoutOrNull(25_000) { resolver.search(word, 1) } }
+                            finally { runCatching { resolver.close() } }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { null }
+                        if (page == null) multiFailed++
+                        else {
+                            collected += page.list.filter { it.vodId.isNotBlank() }.map { vod ->
+                                SearchHit(target.id, target.name, vod.vodId, vod.vodName, vod.author,
+                                    richness = (if (vod.vodPic.isNotBlank()) 2 else 0) +
+                                        (if (vod.author.isNotBlank()) 1 else 0) +
+                                        (if (vod.vodContent.isNotBlank()) 1 else 0) +
+                                        (if (vod.latest.isNotBlank()) 1 else 0),
+                                    payload = SourceSearchResult(vod, target.snapshot))
+                            }
+                            multiHits = mergeSearchHits(collected)
+                        }
+                        multiDone++
+                        rememberMulti()
+                    }
+                } }.forEach { it.join() }
+            } finally {
+                multiRunning = false
+                rememberMulti()
+            }
+        }
+    }
     // Only an accepted search closes the box and enters history; a rejected one
     // (source not ready / not searchable / blank) keeps the query editable.
-    val submit = { if (vm.search(query)) { focus.clearFocus(); if (!standaloneSearch) searching = false
-        uiPrefs.recordSearch(query); history = uiPrefs.searchHistory } }
+    fun submit(word: String) {
+        val text = word.trim()
+        if (text.isEmpty()) return
+        // 整段就是网址（含裸域名路径）＝粘贴网址加书，不当关键词搜。
+        if (standaloneSearch && text.none { it.isWhitespace() } && '/' in text &&
+            extractBookUrl(text) != null) {
+            focus.clearFocus(); pasteOpen = true; matchPastedUrl(text); return
+        }
+        if (standaloneSearch) {
+            if (sourceInfos.none { it.usable }) return
+            focus.clearFocus(); uiPrefs.recordSearch(text); history = uiPrefs.searchHistory
+            runMultiSearch(text)
+        } else if (vm.search(text)) {
+            focus.clearFocus(); searching = false
+            uiPrefs.recordSearch(text); history = uiPrefs.searchHistory
+        }
+    }
     // 独立搜索页里清空只清词与结果、留在本页；关闭整页走 onCloseSearch（工作区负责还原发现列表）。
-    val clear = { if (!standaloneSearch) searching = false; query = ""; focus.clearFocus(); vm.clearSearch() }
+    fun clear() {
+        if (!standaloneSearch) searching = false
+        query = ""; focus.clearFocus()
+        multiJob?.cancel(); multiRunning = false
+        multiKeyword = ""; multiHits = emptyList(); multiDone = 0; multiTotal = 0
+        multiFailed = 0; multiMatched = 0
+        MultiSearchMemory.clearResults()
+        vm.clearSearch()
+    }
+    fun closeStandalone() {
+        multiJob?.cancel(); multiRunning = false
+        MultiSearchMemory.clearAll()
+        query = ""; focus.clearFocus(); onCloseSearch()
+    }
     BackHandler(enabled = (standaloneSearch || searching || state.keyword.isNotEmpty()) && !menu && !picking && !login && !tools) {
-        if (standaloneSearch) { query = ""; focus.clearFocus(); onCloseSearch() } else clear()
+        if (standaloneSearch) closeStandalone() else clear()
     }
     val revision by ReadingActions.revision.collectAsState()
     var observedRevision by remember { mutableLongStateOf(revision) }
@@ -139,7 +331,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     }
     fun choose(item: DiscoverItem, value: String?) {
         fixedFacet = null
-        if (item.url.isNotBlank() && item.id.startsWith("cat:") && (item.action.isBlank() || item.type in setOf("", "url"))) { menu = false; searching = false; focus.clearFocus(); vm.category(item.id); if (standaloneSearch) onCloseSearch() }
+        if (item.url.isNotBlank() && item.id.startsWith("cat:") && (item.action.isBlank() || item.type in setOf("", "url"))) { menu = false; searching = false; focus.clearFocus(); vm.category(item.id); if (standaloneSearch) closeStandalone() }
         else vm.discoverAction(item, value)
     }
     val showTools: () -> Unit = { tools = true }
@@ -149,7 +341,9 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         (state.hasLogin || source.id == dev.yingzhou.app.reader.legado.account.AliceSite.SOURCE)
     val fullMenu = { if (menuItems.isNotEmpty()) menu = true else tools = true }
     val isResult = state.keyword.isNotEmpty()
-    val inlineFilters = !searching && !isResult
+    // 独立搜索的多源结果激活时，结果区只显示合并条，发现列表与单源错误行让位。
+    val multiActive = standaloneSearch && multiKeyword.isNotEmpty()
+    val inlineFilters = !searching && !isResult && !multiActive
     val columnHeight = LocalConfiguration.current.screenHeightDp
     val pin = columnHeight >= 500 && LocalDensity.current.fontScale < 1.55f
     val changeFacet: (Int) -> Unit = { index ->
@@ -167,17 +361,16 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         Column {
             TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
-                    if (standaloneSearch) IconButton(onClick = { query = ""; focus.clearFocus(); onCloseSearch() }) {
+                    if (standaloneSearch) IconButton(onClick = { closeStandalone() }) {
                         Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
                     }
                 }, title = {
                 if (standaloneSearch) Text("搜索", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 else DiscoveryTitle(source?.name, true, { picking = true }, fullMenu)
             }, actions = {
-                if (standaloneSearch) TextButton(onClick = { picking = true }) {
-                    Text(source?.name ?: "选择书源", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 140.dp))
-                    Icon(dev.yingzhou.app.ui.appGlyph("expand"), null, Modifier.size(18.dp))
+                // 独立搜索的范围在搜索框下方的范围行里选，不再用顶栏单源按钮误导。
+                if (standaloneSearch) IconButton(onClick = { pasteMessage = ""; pasteOpen = true }) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("link"), "粘贴网址加书")
                 }
                 if (hasSearch && !standaloneSearch) IconButton(onOpenSearch) {
                     Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索当前书源")
@@ -194,7 +387,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                         DropdownMenuItem(text = { Text(if (displayGrid) "切换到列表" else "切换到双列书卡") },
                             enabled = gridAllowed || displayGrid, onClick = { tools = false; twoColumns = !displayGrid })
                         DropdownMenuItem(text = { Text("刷新书目") }, enabled = !busy && source != null,
-                            onClick = { tools = false; vm.retry() })
+                            onClick = { tools = false; vm.retryList() })
                         DropdownMenuItem(text = { Text("刷新发现菜单") }, enabled = !busy && source != null,
                             onClick = { tools = false; vm.refreshMenu() })
                         if (account) DropdownMenuItem(text = { Text("登录与书源设置") },
@@ -203,21 +396,36 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     }
                 }
             })
-            if (searching && hasSearch) {
+            if (searching && (hasSearch || standaloneSearch)) {
                 LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                     .heightIn(min = 52.dp).focusRequester(searchFocus), singleLine = true, shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("搜索当前书源") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { if (state.ready && query.isNotBlank()) submit() }),
-                    trailingIcon = { IconButton(submit, enabled = query.isNotBlank() && state.ready) {
+                    placeholder = { Text(if (standaloneSearch) "搜索书籍，或粘贴详情页网址" else "搜索当前书源") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (query.isNotBlank() && (standaloneSearch || state.ready)) submit(query) }),
+                    trailingIcon = { IconButton({ submit(query) },
+                        enabled = query.isNotBlank() && (standaloneSearch || state.ready)) {
                         Icon(dev.yingzhou.app.ui.appGlyph("search"), "提交搜索")
                     } })
             }
-            if (standaloneSearch && !hasSearch) {
-                Text("当前书源不支持搜索，点右上角切换书源", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (standaloneSearch) {
+                if (sourceInfos.none { it.usable }) {
+                    Text("没有启用且可搜的书源，先去书源管理导入或启用。",
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else SearchScopeRow(searchScope, sourceInfos,
+                    onAll = {
+                        searchScope = SearchScope.All
+                        MultiSearchMemory.singleSourceId = null
+                        scopePrefs.save(SearchScope.All)
+                    },
+                    onPickGroups = { scopeSheet = 1 },
+                    onPickSingle = { scopeSheet = 2 },
+                    onPasteUrl = { pasteMessage = ""; pasteOpen = true })
             }
-            if (searching && hasSearch && history.isNotEmpty()) {
+            if (searching && (hasSearch || standaloneSearch) && history.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -225,7 +433,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     Text("搜索历史", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     history.forEach { word ->
-                        SuggestionChip(onClick = { query = word; submit() }, label = { Text(word) })
+                        SuggestionChip(onClick = { query = word; submit(word) }, label = { Text(word) })
                     }
                     TextButton(onClick = { uiPrefs.searchHistory = emptyList(); history = emptyList() }) {
                         Text("清空")
@@ -241,23 +449,61 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             if (!pin) fullRow("filters") { Column { filterStrip() } }
-            if (state.keyword.isNotEmpty()) fullRow("keyword") {
+            if (multiActive) fullRow("multiKeyword") {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("“$multiKeyword” · ${multiHits.size} 本", Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (multiRunning) TextButton(onClick = { multiJob?.cancel() }) { Text("停止搜索") }
+                        TextButton(onClick = { clear() }) { Text("清空搜索") }
+                    }
+                    val progress = buildString {
+                        append(if (multiRunning) "正在搜索 $multiDone/$multiTotal 个源"
+                            else "已搜 $multiDone/$multiTotal 个源")
+                        if (multiFailed > 0) append(" · $multiFailed 个源无响应")
+                        if (multiMatched > multiTotal) append(" · 范围内共 $multiMatched 源，仅搜前 $multiTotal 个")
+                        append(" · 同书多源已合并")
+                    }
+                    Text(progress, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (multiRunning) LinearProgressIndicator(
+                        progress = { if (multiTotal > 0) multiDone.toFloat() / multiTotal else 0f },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+            } else if (state.keyword.isNotEmpty()) fullRow("keyword") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("“${state.keyword}” 的结果", Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(clear) { Text(if (standaloneSearch) "清空搜索" else "返回发现") }
+                    TextButton(onClick = { clear() }) { Text(if (standaloneSearch) "清空搜索" else "返回发现") }
                 }
             } else {
                 if (state.filters.isNotEmpty()) fullRow("sourceFilters") {
                     dev.yingzhou.app.ui.home.VideoFilterPanel(state.filters, state.selections, vm::filter, vm::clearFilters)
                 }
             }
-            if (state.loading || state.refreshing) fullRow("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            val sourceFailure = (state.keyword.isEmpty() && state.menuError.isNotBlank()) || state.catalogError.isNotBlank()
-            val showRecovery = sourceFailure || state.error.isNotBlank() || (!busy && state.books.isEmpty())
-            // Keep source errors above existing results, and append failures at the pagination cursor.
+            if (!multiActive && (state.loading || state.refreshing)) fullRow("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            // 分层错误隔离：目录/菜单/书单各一行各重试；书单层错误落在分页游标处
+            // （有书时在书单下方），其余层在书单上方，已加载书单保留不清空。
+            val errorRows = discoveryErrorRows(state)
+            val topErrorRows = errorRows.filter { it.layer != DiscoveryErrorLayer.LIST || state.books.isEmpty() }
+            val bottomListError = errorRows.firstOrNull {
+                it.layer == DiscoveryErrorLayer.LIST && state.books.isNotEmpty() }
+            val sourceFailure = errorRows.any { it.layer != DiscoveryErrorLayer.LIST }
+            val showRecovery = sourceFailure || (!busy && state.books.isEmpty())
+            fun retryLayer(layer: DiscoveryErrorLayer) {
+                when (layer) {
+                    DiscoveryErrorLayer.CATALOG -> vm.retryCatalog()
+                    DiscoveryErrorLayer.MENU -> vm.retryMenu()
+                    DiscoveryErrorLayer.LIST -> vm.retryList()
+                }
+            }
+            fun errorRow(row: DiscoveryErrorRow, key: String) = fullRow(key) {
+                DiscoveryErrorRowView(row, state, busy, ::retryLayer) { login = true }
+            }
+            if (!multiActive) topErrorRows.forEach { row -> errorRow(row, "error-${row.layer}") }
             fun recovery() = fullRow("recovery") {
                 DiscoveryRecovery(state, enabled.isEmpty(), busy, onSources,
-                    retry = vm::retry, refreshCatalog = { vm.refreshSources() },
+                    retry = vm::retry,
                     onCategory = { id ->
                         focus.clearFocus()
                         query = ""
@@ -266,20 +512,50 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     onMenu = { menu = true }, onLogin = { login = true },
                     onSearch = { if (standaloneSearch) searching = true else onOpenSearch() }, onPick = { picking = true })
             }
-            if (sourceFailure) recovery()
-            if (actionsOnly && !isResult) fullRow("actions") {
+            if (!multiActive && showRecovery) recovery()
+            if (!multiActive && actionsOnly && !isResult) {
+                fullRow("actions") {
+                    Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(facet?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("点上方操作，或用 A^Z 选择其他栏目", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                bottomListError?.let { row -> errorRow(row, "error-list-bottom") }
+            } else if (multiActive) {
+            items(multiHits, key = { "merged:${it.primary.sourceId}\u0000${it.primary.bookId}" }) { merged ->
+                val book = merged.primary.payload.vod
+                val open: () -> Unit = {
+                    if (merged.sourceCount > 1) mergedPick = merged else onBook(merged.primary.payload)
+                }
+                val onShelf = merged.hits.any { hit -> dev.yingzhou.app.reader.isOnShelf(
+                    dev.yingzhou.app.reader.ShelfIdentity(hit.sourceId, hit.bookId, hit.name, hit.author), shelfIds) }
+                val sourceLabel = if (merged.sourceCount > 1)
+                    "${merged.sourceCountLabel}：${merged.sourceNames.joinToString("、")}" else ""
+                if (displayGrid) DiscoveryBookCard(book, merged.primary.sourceName, open, onShelf, sourceLabel)
+                else DiscoveryBook(book, merged.primary.sourceName, open, onShelf, sourceLabel)
+            }
+            if (!multiRunning && multiHits.isEmpty()) fullRow("multiEmpty") {
                 Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(facet?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("点上方操作，或用 A^Z 选择其他栏目", style = MaterialTheme.typography.bodySmall,
+                    Text(if (multiTotal == 0) "当前范围没有可搜的源" else "没有搜到“$multiKeyword”",
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(if (multiTotal == 0) "换个搜索范围，或去书源管理启用更多书源。"
+                        else "已搜 $multiDone 个源" +
+                            (if (multiFailed > 0) "（$multiFailed 个无响应）" else "") +
+                            "，可换范围或换关键词再试。",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
             } else {
             items(state.books, key = { "book:${it.vodId}" }) { book ->
                 val open: () -> Unit = { vm.target(book)?.let(onBook) }
-                if (displayGrid) DiscoveryBookCard(book, source?.name.orEmpty(), open)
-                else DiscoveryBook(book, source?.name.orEmpty(), open)
+                val onShelf = dev.yingzhou.app.reader.isOnShelf(
+                    dev.yingzhou.app.reader.ShelfIdentity(source?.id.orEmpty(), book.vodId, book.vodName, book.author), shelfIds)
+                if (displayGrid) DiscoveryBookCard(book, source?.name.orEmpty(), open, onShelf)
+                else DiscoveryBook(book, source?.name.orEmpty(), open, onShelf)
             }
-            if (showRecovery && !sourceFailure) recovery()
+            bottomListError?.let { row -> errorRow(row, "error-list-bottom") }
             if (state.books.isNotEmpty() && state.listError.isEmpty()) fullRow("footer") {
                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                     if (state.hasMore) TextButton(vm::more, enabled = state.canAppendDiscovery()) { Text(if (state.loadingMore) "正在加载…" else "加载下一页") }
@@ -296,36 +572,87 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         query = ""; searching = standaloneSearch; focus.clearFocus(); picking = false; if (item.id != source?.id) onSelect(item)
     }
     if (login && source?.snapshot?.kind == "LEGADO") ReadingLoginDialog(source.id, source.name) { login = false }
+    if (scopeSheet == 1) SearchGroupPickerSheet(sourceInfos,
+        current = (searchScope as? SearchScope.Groups)?.names.orEmpty(),
+        dismiss = { scopeSheet = 0 }) { picked ->
+        scopeSheet = 0
+        MultiSearchMemory.singleSourceId = null
+        searchScope = if (picked.isEmpty()) SearchScope.All else SearchScope.Groups(picked)
+        scopePrefs.save(searchScope)
+    }
+    if (scopeSheet == 2) SearchSinglePickerSheet(sourceInfos,
+        currentId = (searchScope as? SearchScope.Single)?.sourceId,
+        dismiss = { scopeSheet = 0 }) { picked ->
+        scopeSheet = 0
+        // 单源只进进程记忆，不写持久化；关闭搜索页即恢复上次范围。
+        searchScope = SearchScope.Single(picked.id)
+        MultiSearchMemory.singleSourceId = picked.id
+    }
+    if (pasteOpen) PasteBookUrlDialog(pasteBusy, pasteMessage,
+        dismiss = { pasteOpen = false; pasteMessage = "" }) { raw -> matchPastedUrl(raw) }
+    pasteAmbiguous?.let { (url, match) ->
+        BookUrlAmbiguousSheet(match, dismiss = { pasteAmbiguous = null }) { candidate ->
+            if (!openUrlBook(url, candidate)) {
+                pasteAmbiguous = null; pasteMessage = "命中的书源已禁用或移除，请先启用它"
+            }
+        }
+    }
+    mergedPick?.let { merged ->
+        MergedHitSourceSheet(merged, dismiss = { mergedPick = null }) { result, _ ->
+            mergedPick = null; onBook(result)
+        }
+    }
 }
 
 private fun LazyGridScope.fullRow(key: String, content: @Composable () -> Unit) {
     item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 }
 
+/** 单层错误行：标明哪一层失败、只重试这一层；书单保留时明说书目是此前加载的。 */
+@Composable
+private fun DiscoveryErrorRowView(
+    row: DiscoveryErrorRow, state: ReadingHubState, busy: Boolean,
+    retryLayer: (DiscoveryErrorLayer) -> Unit, onLogin: () -> Unit,
+) {
+    val layerName = when (row.layer) {
+        DiscoveryErrorLayer.CATALOG -> "书源列表"
+        DiscoveryErrorLayer.MENU -> "分类菜单"
+        DiscoveryErrorLayer.LIST -> "书单"
+    }
+    val retained = row.layer == DiscoveryErrorLayer.LIST && state.books.isNotEmpty() && state.page == 0
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = .55f), RoundedCornerShape(12.dp))
+        .padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("$layerName：${row.message}", Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            TextButton(onClick = { retryLayer(row.layer) }, enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
+        }
+        if (retained) Text("以下为此前已加载的书目，刷新成功后更新",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+        // 登录失效类错误直接给登录入口，不让用户猜。
+        if (state.hasLogin && dev.yingzhou.app.reader.legado.account.LoginFormRules.authExpired(row.message)) {
+            TextButton(onClick = onLogin) { Text("重新登录") }
+        }
+    }
+}
+
 @Composable
 private fun DiscoveryRecovery(
     state: ReadingHubState, noSources: Boolean, busy: Boolean, onSources: () -> Unit,
-    retry: () -> Unit, refreshCatalog: () -> Unit, onCategory: (String) -> Unit,
+    retry: () -> Unit, onCategory: (String) -> Unit,
     onMenu: () -> Unit, onLogin: () -> Unit, onSearch: () -> Unit, onPick: () -> Unit,
 ) {
     val available = state.discover.isNotEmpty() || state.classes.isNotEmpty()
-    val problem = if (state.keyword.isNotBlank()) state.listError else state.menuError.ifBlank { state.error }
     val alternatives = remember(state.classes, state.category, state.keyword) {
         state.classes.filter { it.typeName.isNotBlank() && (state.keyword.isNotEmpty() || it.typeId != state.category) }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)
         .background(pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceContainerLow), RoundedCornerShape(12.dp))
         .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (state.catalogError.isNotBlank()) {
-            RecoveryMessage(state.catalogError, true, busy, refreshCatalog)
-        }
-        if (problem.isNotBlank()) {
-            RecoveryMessage(problem, true, busy, retry)
-            // 登录失效类错误直接给登录入口，不让用户猜。
-            if (state.hasLogin && dev.yingzhou.app.reader.legado.account.LoginFormRules.authExpired(problem)) {
-                TextButton(onClick = onLogin) { Text("重新登录") }
-            }
-        } else if (state.catalogError.isBlank()) {
+        // 错误文案由分层错误行承担；这里只在无错误时给空发现诊断。
+        if (discoveryErrorRows(state).isEmpty()) {
             // 空发现诊断：区分关闭发现/无菜单/只有控件/缺 ruleExplore/栏目为空，不白屏。
             val diagnosis = dev.yingzhou.app.reader.legado.DiscoveryVisibilityRules.diagnose(
                 dev.yingzhou.app.reader.legado.DiscoveryFacts(
@@ -382,13 +709,20 @@ private fun RecoveryMessage(message: String, error: Boolean, busy: Boolean, retr
 }
 
 @Composable
-private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit) {
+private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit, onShelf: Boolean = false,
+    sourceCountLabel: String = "") {
     // 双列书卡（豆瓣式）：无卡面底色，封面+标题+作者+一行事实，靠留白分层。
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = open)
         .padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ReadingCover(book.vodPic, book.vodName, Modifier.fillMaxWidth().aspectRatio(.75f), book.vodPicHeaders)
         Text(book.vodName, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (onShelf) Text("已在书架", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        // 同书多源合并条：来源数一眼可见，点开选源。
+        if (sourceCountLabel.isNotBlank()) Text(sourceCountLabel,
+            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val info = readingFacts(book, source, remember(book.contentType, book.typeName) { readingFormat(book) })
@@ -400,7 +734,8 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit) {
 }
 
 @Composable
-private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
+private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: Boolean = false,
+    sourceCountLabel: String = "") {
     // 单列榜单行（Archive 式）：左封面右文，行间细分隔线，不再套大圆角卡片。
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
@@ -411,10 +746,14 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit) {
                 Text(book.vodName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val format = remember(book.contentType, book.typeName) { readingFormat(book) }
-                val byline = listOf(book.author, format.label).filter { it.isNotBlank() }
+                val byline = listOf(if (onShelf) "已在书架" else "", book.author, format.label).filter { it.isNotBlank() }
                     .distinct().joinToString(" · ")
                 if (byline.isNotBlank()) Text(byline, style = MaterialTheme.typography.bodySmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
+                // 同书多源合并条：来源数一眼可见，点开选源。
+                if (sourceCountLabel.isNotBlank()) Text(sourceCountLabel,
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, color = c.primary, fontWeight = FontWeight.SemiBold)
                 // 标签克制：灰底小字、最多 4 个，不与作者/格式行重复。
                 val tags = readingCardTags(book).filter { it.isNotBlank() && it != format.label }
                     .distinct().take(4)

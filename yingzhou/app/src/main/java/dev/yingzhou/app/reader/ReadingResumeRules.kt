@@ -45,8 +45,10 @@ internal object ReadingResumeRules {
         return if (from == to) null else Migration(from, to)
     }
 
+    /** 试读不入架：只有已在架的书才把进度写回书架，明确加入才转正（见 TrialReadRules）。 */
     fun shouldRecordShelfProgress(kind: ContentKind, alreadyOnShelf: Boolean): Boolean =
-        kind == ContentKind.TEXT || (kind == ContentKind.IMAGES && alreadyOnShelf)
+        TrialReadRules.shouldRecordShelfProgress(
+            kind, if (alreadyOnShelf) ShelfPresence.ON_SHELF else ShelfPresence.NOT_SHELF)
 
     fun canSelect(refreshing: Boolean, renderedRequest: Int, currentRequest: Int) =
         !refreshing && renderedRequest == currentRequest

@@ -12,10 +12,24 @@ import java.security.MessageDigest
 class ReaderChapterCache(context: Context) {
     private val dir = File(context.applicationContext.filesDir, "reader_chapters").apply { mkdirs() }
 
-    private fun file(item: PlaybackItem): File {
-        val raw = item.sourceId + "\u0000" + item.vodId + "\u0000" + item.episodeToken
+    private fun file(item: PlaybackItem): File = file(item.sourceId, item.vodId, item.episodeToken)
+
+    private fun file(sourceId: String, vodId: String, episodeToken: String): File {
+        val raw = sourceId + "\u0000" + vodId + "\u0000" + episodeToken
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
         return File(dir, digest.joinToString("") { "%02x".format(it.toInt() and 255) } + ".txt")
+    }
+
+    /** 只清本书（按目录章节标识定位），不碰其他书的缓存；返回实际删除的文件数。 */
+    fun clearBook(sourceId: String, vodId: String, episodeTokens: Collection<String>): Int {
+        if (sourceId.isBlank() || vodId.isBlank()) return 0
+        var removed = 0
+        episodeTokens.filter { it.isNotBlank() }.distinct().forEach { token ->
+            val f = file(sourceId, vodId, token)
+            if (f.isFile && f.delete()) removed++
+            File(dir, f.name + ".tmp").delete()
+        }
+        return removed
     }
 
     fun has(item: PlaybackItem): Boolean = file(item).let { it.isFile && it.length() > 0 }
@@ -65,10 +79,24 @@ class ReaderChapterCache(context: Context) {
         return removed
     }
 
-    private fun prune() {
-        val files = dir.listFiles { f -> f.name.endsWith(".txt") }?.sortedByDescending { it.lastModified() } ?: return
-        files.drop(MAX_FILES).forEach { it.delete() }
+    /** 缓存管理统计：只暴露文件名哈希/大小/时间，不含书名与 token。 */
+    fun entries(): List<CacheEntry> =
+        dir.listFiles { f -> f.name.endsWith(".txt") }
+            ?.map { CacheEntry(it.name, it.length(), it.lastModified()) } ?: emptyList()
+
+    fun stats(): CacheStats = ReaderCacheRules.stats(entries())
+
+    /** 按清理计划删最旧章节，保留最近 [keepNewest] 章（且总量不超 [maxBytes]，<=0 不限）。返回删除数。 */
+    fun cleanup(keepNewest: Int, maxBytes: Long = 0L): Int {
+        var removed = 0
+        ReaderCacheRules.cleanupPlan(entries(), keepNewest, maxBytes).forEach { entry ->
+            // 只删本目录内哈希命名的缓存文件，防计划数据被篡改时越界删除。
+            if (entry.name.matches(CACHE_NAME) && File(dir, entry.name).delete()) removed++
+        }
+        return removed
     }
+
+    private fun prune() { cleanup(MAX_FILES) }
 
     companion object {
         /** A cached document is usable only if it has visible text or pages. */
@@ -82,6 +110,7 @@ class ReaderChapterCache(context: Context) {
         private const val MAX_CHARS = 2_000_000
         private const val MAX_BYTES = 8_000_000L
         private const val MAX_FILES = 600
+        private val CACHE_NAME = Regex("[0-9a-f]{64}\\.txt")
     }
 }
 

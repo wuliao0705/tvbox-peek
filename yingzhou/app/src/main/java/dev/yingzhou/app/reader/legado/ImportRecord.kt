@@ -30,6 +30,11 @@ internal data class ImportRecord private constructor(
     val type: String, val compatibility: String, val comment: String,
     val hasLogin: Boolean = false,
     val exploreEnabled: Boolean = true,
+    val exploreDeclared: Boolean = false,
+    /** Manager sort keys from the source definition; respondTime null = unmeasured. */
+    val weight: Int = 0,
+    val respondTimeMs: Int? = null,
+    val customOrder: Int = 0,
 ) {
     val host: String get() = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
     fun modified(name: String?, group: String?): ImportRecord {
@@ -65,11 +70,29 @@ internal data class ImportRecord private constructor(
                 ?: throw IllegalArgumentException("未知书源类型（bookSourceType）；支持 Archive 0文字、1音频、2图片、3下载、4视频")
             val type = ReadingMediaTypes.sourceLabel(sourceType)!!
             val compatibility = if (sourceType == "3") "$note · 下载源，文件阅读尚未适配" else note
+            fun intField(name: String): Int? = obj.get(name)?.takeIf {
+                it.isJsonPrimitive && it.asJsonPrimitive.isNumber
+            }?.let { runCatching { it.asInt }.getOrNull() }
+                ?: obj.text(name).trim().toIntOrNull()
+            // loginUi is authored as a JSON array as often as a string; a
+            // text-only check hid the login entry for array-only sources.
+            fun declared(name: String): Boolean {
+                val node = obj.get(name) ?: return false
+                return when {
+                    node.isJsonArray -> node.asJsonArray.size() > 0
+                    node.isJsonObject -> node.asJsonObject.size() > 0
+                    else -> obj.text(name).isNotBlank()
+                }
+            }
             return ImportRecord(source, json, url, group, type, compatibility, obj.text("bookSourceComment").take(1500),
-                hasLogin = listOf("loginUrl", "loginUi", "loginCheckJs").any { obj.text(it).isNotBlank() },
+                hasLogin = listOf("loginUrl", "loginUi", "loginCheckJs").any { declared(it) },
                 exploreEnabled = obj.get("enabledExplore")?.takeIf {
                     it.isJsonPrimitive && it.asJsonPrimitive.isBoolean
-                }?.asBoolean ?: true)
+                }?.asBoolean ?: true,
+                exploreDeclared = obj.text("exploreUrl").isNotBlank(),
+                weight = intField("weight") ?: 0,
+                respondTimeMs = intField("respondTime")?.takeIf { it > 0 },
+                customOrder = intField("customOrder") ?: 0)
         }
     }
 }

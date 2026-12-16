@@ -94,7 +94,7 @@ class DiscoverRepository internal constructor(
             parseNetflix(get("https://www.netflix.com/tudum/top10/data/all-weeks-global.tsv",
                 referer = "https://www.netflix.com/tudum/top10", limit = 8 * 1024 * 1024))
         },
-    ) + if (config.token.isNotBlank()) listOf(
+    ) + if (config.tmdbActive) listOf(
         Feed("tmdb-trending", "TMDB · 本周趋势", "tmdb") {
             parseTmdbList(tmdb("/3/trending/all/week"))
         },
@@ -145,7 +145,7 @@ class DiscoverRepository internal constructor(
                     .getOrElse { e -> if (e is CancellationException) throw e else emptyList<DiscoverTitle>() to false }
             }
             val tmdbResult = async {
-                if (config.token.isBlank()) emptyList<DiscoverTitle>() to false
+                if (!config.tmdbActive) emptyList<DiscoverTitle>() to false
                 else runCatching {
                     val text = tmdb("/3/search/multi", mapOf(
                         "query" to q, "include_adult" to "false", "page" to (page + 1).toString()))
@@ -175,8 +175,12 @@ class DiscoverRepository internal constructor(
         crew = title.directors.map { DiscoverPerson(it, "导演") }, error = error)
 
     suspend fun detail(title: DiscoverTitle): DiscoverDetail {
-        if (!config.enabled || config.token.isBlank()) return fallbackDetail(title,
-            error = if (!config.enabled) "推荐已停用" else "未配置 TMDB，仍可按标题检索播放")
+        if (!config.tmdbActive) return fallbackDetail(title,
+            error = when {
+                !config.enabled -> "推荐已停用"
+                !config.tmdbEnabled -> "TMDB 集成已关闭，仍可按标题检索播放"
+                else -> "未配置 TMDB，仍可按标题检索播放"
+            })
         return try {
             val match = if (title.tmdbId > 0 && title.mediaType in listOf("movie", "tv")) title else {
                 search(title.title).firstOrNull { compatible(title, it) }
@@ -215,7 +219,7 @@ class DiscoverRepository internal constructor(
 
     /** Fetch a season only when the caller opens it; no eager per-season fan-out. */
     suspend fun season(title: DiscoverTitle, number: Int): DiscoverSeason? {
-        if (!config.enabled || config.token.isBlank() || title.tmdbId <= 0 || title.mediaType != "tv" || number < 0) return null
+        if (!config.tmdbActive || title.tmdbId <= 0 || title.mediaType != "tv" || number < 0) return null
         return parseTmdbSeason(obj(tmdb("/3/tv/${title.tmdbId}/season/$number")))
     }
 
@@ -227,8 +231,8 @@ class DiscoverRepository internal constructor(
             rating(episode.get("vote_average")?.let { runCatching { it.asDouble }.getOrNull() })) })
 
     private suspend fun tmdb(path: String, params: Map<String, String> = emptyMap()): String {
-        require(config.token.isNotBlank()) { "TMDB not configured" }
-        val base = config.apiBase.toHttpUrl()
+        require(config.tmdbActive) { "TMDB not configured or disabled" }
+        val base = config.effectiveApiBase.toHttpUrl()
         require(base.isHttps && base.username.isEmpty() && base.password.isEmpty() && base.query == null && base.fragment == null)
         val url = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path)
             .addQueryParameter("language", "zh-CN")
@@ -280,7 +284,7 @@ class DiscoverRepository internal constructor(
             .header("Accept", "application/json,text/plain,*/*")
         if (referer.isNotEmpty()) request.header("Referer", referer)
         if (bearer.isNotEmpty()) {
-            val api = config.apiBase.toHttpUrl()
+            val api = config.effectiveApiBase.toHttpUrl()
             require(api.isHttps && api.username.isEmpty() && api.password.isEmpty() &&
                 api.query == null && api.fragment == null && api.host == target.host && api.port == target.port) {
                 "Credential origin mismatch"
@@ -293,9 +297,9 @@ class DiscoverRepository internal constructor(
     private fun image(path: String): String {
         if (path.isBlank() || !path.startsWith('/')) return ""
         return try {
-            val base = config.imageBase.toHttpUrl()
+            val base = config.effectiveImageBase.toHttpUrl()
             if (!base.isHttps || base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null) ""
-            else config.imageBase.trimEnd('/') + "/w780" + path
+            else config.effectiveImageBase.trimEnd('/') + "/w780" + path
         } catch (_: IllegalArgumentException) { "" }
     }
 
@@ -334,7 +338,7 @@ class DiscoverRepository internal constructor(
     }
     internal fun cacheFile(key: String): File {
         // Fingerprint config changes without writing credentials or endpoint/proxy URLs into cache.
-        val configFingerprint = listOf(config.apiBase, config.imageBase, config.region)
+        val configFingerprint = listOf(config.effectiveApiBase, config.effectiveImageBase, config.region)
             .joinToString("|").toByteArray()
         val scope = "v2|$key|" + MessageDigest.getInstance("SHA-256").digest(configFingerprint)
             .joinToString("") { "%02x".format(it) }

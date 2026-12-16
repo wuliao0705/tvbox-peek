@@ -27,19 +27,36 @@ object ReadingShelfRules {
         return clean
     }
 
+    /** 一本书的标签：分类与 vodClass 拆段去重；不拿作者/书名冒充标签。 */
+    fun bookTags(book: ShelfBook): List<String> =
+        listOf(book.vod.typeName, book.vod.vodClass)
+            .flatMap { it.split('·', '/', '／', '|', '，', ',', '、', ';', '；') }
+            .map { it.trim() }.filter { it.isNotEmpty() && it.length <= 24 }.distinct()
+
+    /** 书架现有标签及册数（数量降序、名称升序）；无标签的书不产生空标签。 */
+    fun shelfTags(books: List<ShelfBook>): List<Pair<String, Int>> {
+        val counts = linkedMapOf<String, Int>()
+        for (book in books) for (tag in bookTags(book)) counts[tag] = (counts[tag] ?: 0) + 1
+        return counts.entries.map { it.key to it.value }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+    }
+
     fun select(
         books: List<ShelfBook>, query: String = "", group: String? = null,
-        sort: ShelfSort = ShelfSort.RECENT, pinnedFirst: Boolean = true,
+        sort: ShelfSort = ShelfSort.RECENT, pinnedFirst: Boolean = true, tag: String? = null,
     ): List<ShelfBook> {
         val keyword = query.trim()
+        val wantedTag = tag?.trim().orEmpty()
         val filtered = books.filter { book ->
             (group.isNullOrBlank() || book.group == group.trim()) &&
-                (keyword.isEmpty() || listOf(book.vod.vodName, book.sourceName, book.vod.typeName,
-                    book.vod.vodRemarks, book.chapterName).any { it.contains(keyword, ignoreCase = true) })
+                (wantedTag.isEmpty() || bookTags(book).any { it.equals(wantedTag, ignoreCase = true) }) &&
+                (keyword.isEmpty() || (listOf(book.vod.vodName, book.vod.author, book.sourceName,
+                    book.vod.typeName, book.vod.vodClass, book.vod.vodRemarks, book.chapterName,
+                    book.group) + bookTags(book)).any { it.contains(keyword, ignoreCase = true) })
         }
         val order = when (sort) {
             ShelfSort.RECENT -> compareByDescending<ShelfBook> { it.lastReadAt }
-                .thenByDescending { it.createdAt }
+                .thenByDescending { it.updatedAt }.thenByDescending { it.createdAt }
             ShelfSort.ADDED -> compareByDescending<ShelfBook> { it.createdAt }
             ShelfSort.TITLE -> compareBy<ShelfBook> { it.vod.vodName.lowercase(Locale.ROOT) }
         }.thenBy { it.key }
@@ -48,6 +65,6 @@ object ReadingShelfRules {
 
     fun filterAndSort(
         books: List<ShelfBook>, query: String = "", group: String? = null,
-        sort: ShelfSort = ShelfSort.RECENT, pinnedFirst: Boolean = true,
-    ): List<ShelfBook> = select(books, query, group, sort, pinnedFirst)
+        sort: ShelfSort = ShelfSort.RECENT, pinnedFirst: Boolean = true, tag: String? = null,
+    ): List<ShelfBook> = select(books, query, group, sort, pinnedFirst, tag)
 }

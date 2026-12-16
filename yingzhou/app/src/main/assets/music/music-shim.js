@@ -102,6 +102,14 @@
         resolve: resolve, reject: reject,
         responseType: config.responseType || '', config: config,
       };
+      if (config.timeout > 0) {
+        setTimeout(function () {
+          if (YZ.httpPending[id]) {
+            delete YZ.httpPending[id];
+            reject(new Error('请求超时'));
+          }
+        }, config.timeout);
+      }
       try {
         YzNative.http(id, method, url, JSON.stringify(headers), body,
           config.responseType || '');
@@ -232,6 +240,8 @@
   };
   function toBytes(x) {
     if (x instanceof WordArray) return x._bytes;
+    if (x instanceof Uint8Array) return x;
+    if (x instanceof ArrayBuffer) return new Uint8Array(x);
     if (x && x._bytes) return x._bytes;
     return new TextEncoder().encode(String(x == null ? '' : x));
   }
@@ -423,18 +433,39 @@
         EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
         version: '2.0.0', env: 'android',
         // rawScript 须是脚本原文：星澜/杰翔等会解析自己文件头的 @name/@version。
-        currentScriptInfo: { name: pluginId, description: '', version: '', author: '', homepage: '', rawScript: script },
+        currentScriptInfo: (function () {
+          function tag(n) {
+            var m = new RegExp('@' + n + '\\s+(.+)').exec(script);
+            return m ? m[1].trim().replace(/\*\/$/, '').trim() : '';
+          }
+          return { name: tag('name') || pluginId, description: tag('description'),
+                   version: tag('version'), author: tag('author'),
+                   homepage: tag('homepage'), rawScript: script };
+        })(),
         on: function (name, handler) { if (name === 'request') record.lxHandler = handler; },
         send: function (name, data) {
           if (name === 'inited') record.lxSources = (data && data.sources) || data || {};
+          else if (name === 'updateAlert') {
+            try { YzNative.log('音源有更新提示，可在音源页重新导入最新版'); } catch (e) {}
+          }
         },
         request: function (url, options, callback) {
           if (typeof options === 'function') { callback = options; options = {}; }
           options = options || {};
+          var headers = Object.assign({}, options.headers || {});
+          var data = options.body;
+          // 洛雪协议 options.form 是表单对象，须 urlencoded 发送，
+          // 不能当 JSON（网易/酷狗类接口对 content-type 敏感）。
+          if (options.form && typeof options.form === 'object') {
+            data = qsShim.stringify(options.form);
+            if (!Object.keys(headers).some(function (k) {
+              return k.toLowerCase() === 'content-type';
+            })) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+          }
           httpRequest({
             method: options.method || 'get', url: url,
-            headers: options.headers || {}, data: options.body,
-            responseType: 'text',
+            headers: headers, data: data,
+            responseType: 'text', timeout: options.timeout || 0,
           }).then(function (resp) {
             var body = resp.data;
             try { body = JSON.parse(resp.data); } catch (e) { body = resp.data; }
@@ -459,6 +490,11 @@
               var mode = iv ? 'CBC/Pkcs7' : 'ECB/Pkcs7';
               return bufferFrom(nativeCrypto('aes-dec', toBytes(buffer), toBytes(key),
                 iv ? toBytes(iv) : null, mode));
+            },
+            rsaEncrypt: function (buffer, key) {
+              var keyBytes = typeof key === 'string'
+                ? new TextEncoder().encode(key) : toBytes(key);
+              return bufferFrom(nativeCrypto('rsa-enc', toBytes(buffer), keyBytes));
             },
             randomBytes: function (n) {
               var out = new Uint8Array(n);
@@ -534,4 +570,10 @@
   };
 
   window.__yz_unload_plugin = function (pluginId) { delete YZ.plugins[pluginId]; };
+
+  // 洛雪运行时能力（inited sources 原样 JSON）；异步 inited 到达后也能查到。
+  window.__yz_lx_sources = function (pluginId) {
+    var record = YZ.plugins[pluginId];
+    return JSON.stringify((record && record.lxSources) || {});
+  };
 })();

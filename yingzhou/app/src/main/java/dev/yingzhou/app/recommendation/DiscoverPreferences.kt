@@ -1,22 +1,160 @@
 package dev.yingzhou.app.recommendation
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
-/** Credentials stay in app-private preferences, never in public catalogue cache files. */
+/**
+ * 推荐/TMDB 配置存储。
+ * - 普通开关与代理地址存 app 私有 SharedPreferences；
+ * - Access Token 经 AndroidKeyStore AES-256-GCM 加密存 noBackup 目录
+ *   （与网盘凭据同方案、独立别名），不进备份、不回显明文、不进日志；
+ * - 旧版明文 token（prefs 里的 "token"）首次读取时自动迁移加密并删除明文。
+ */
 class DiscoverPreferences(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("discover_preferences_v1", Context.MODE_PRIVATE)
-    fun read(): DiscoverConfig = DiscoverConfig(
-        enabled = prefs.getBoolean("enabled", true), token = prefs.getString("token", "").orEmpty(),
-        apiBase = prefs.getString("apiBase", "https://api.themoviedb.org").orEmpty(),
-        imageBase = prefs.getString("imageBase", "https://image.tmdb.org/t/p").orEmpty(),
-        region = prefs.getString("region", "CN").orEmpty(), inlinePlayer = prefs.getBoolean("inlinePlayer", true),
-    )
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("discover_preferences_v1", Context.MODE_PRIVATE)
+    private val tokenFile = File(appContext.noBackupFilesDir, "tmdb/token.bin")
+
+    fun read(): DiscoverConfig {
+        val storedApi = prefs.getString("apiBase", TmdbEndpoints.OFFICIAL_API).orEmpty()
+        val storedImage = prefs.getString("imageBase", TmdbEndpoints.OFFICIAL_IMAGE).orEmpty()
+        // 旧版没有代理字段：apiBase 是非官方地址时视为自定义代理，配置不丢。
+        val proxy = if (prefs.contains("proxy")) TmdbEndpoints.proxyOf(prefs.getString("proxy", null))
+        else when (storedApi.trimEnd('/')) {
+            "", TmdbEndpoints.OFFICIAL_API -> TmdbProxy.OFFICIAL
+            TmdbEndpoints.PROXY1_API -> TmdbProxy.PROXY1
+            else -> TmdbProxy.CUSTOM
+        }
+        return DiscoverConfig(
+            enabled = prefs.getBoolean("enabled", true),
+            token = readToken(),
+            apiBase = storedApi.ifBlank { TmdbEndpoints.OFFICIAL_API },
+            imageBase = storedImage.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE },
+            region = prefs.getString("region", "CN").orEmpty().ifBlank { "CN" },
+            inlinePlayer = prefs.getBoolean("inlinePlayer", true),
+            tmdbEnabled = prefs.getBoolean("tmdbEnabled", true),
+            style = TmdbEndpoints.styleOf(prefs.getString("style", null)),
+            sourceMatch = prefs.getBoolean("sourceMatch", true),
+            proxy = proxy,
+            proxy2ApiBase = prefs.getString("proxy2ApiBase", "").orEmpty(),
+            proxy2ImageBase = prefs.getString("proxy2ImageBase", "").orEmpty(),
+            customApiBase = prefs.getString("customApiBase", "").orEmpty()
+                .ifBlank { if (proxy == TmdbProxy.CUSTOM) storedApi else "" },
+            customImageBase = prefs.getString("customImageBase", "").orEmpty()
+                .ifBlank {
+                    if (proxy == TmdbProxy.CUSTOM &&
+                        storedImage.trimEnd('/') != TmdbEndpoints.OFFICIAL_IMAGE
+                    ) storedImage else ""
+                },
+        )
+    }
+
     fun write(config: DiscoverConfig) {
-        prefs.edit().putBoolean("enabled", config.enabled).putString("token", config.token.trim())
-            .putString("apiBase", config.apiBase.trim().trimEnd('/'))
-            .putString("imageBase", config.imageBase.trim().trimEnd('/'))
-            .putString("region", config.region.trim().uppercase())
-            .putBoolean("inlinePlayer", config.inlinePlayer).apply()
+        val proxy2Api = TmdbEndpoints.normalizeBase(config.proxy2ApiBase).orEmpty()
+        val customApi = TmdbEndpoints.normalizeBase(config.customApiBase).orEmpty()
+        val proxy2Image = TmdbEndpoints.normalizeImageBase(config.proxy2ImageBase).orEmpty()
+        val customImage = TmdbEndpoints.normalizeImageBase(config.customImageBase).orEmpty()
+        // apiBase/imageBase 同步为当前代理生效地址，旧调用方与缓存指纹保持一致。
+        val synced = config.copy(
+            proxy2ApiBase = proxy2Api, proxy2ImageBase = proxy2Image,
+            customApiBase = customApi, customImageBase = customImage,
+            apiBase = when (config.proxy) {
+                TmdbProxy.OFFICIAL -> TmdbEndpoints.OFFICIAL_API
+                TmdbProxy.PROXY1 -> TmdbEndpoints.PROXY1_API
+                TmdbProxy.PROXY2 -> proxy2Api.ifBlank { TmdbEndpoints.OFFICIAL_API }
+                TmdbProxy.CUSTOM -> customApi.ifBlank { TmdbEndpoints.OFFICIAL_API }
+            },
+            imageBase = when (config.proxy) {
+                TmdbProxy.OFFICIAL, TmdbProxy.PROXY1 -> TmdbEndpoints.OFFICIAL_IMAGE
+                TmdbProxy.PROXY2 -> proxy2Image.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE }
+                TmdbProxy.CUSTOM -> customImage.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE }
+            },
+        )
+        writeToken(config.token.trim())
+        prefs.edit()
+            .putBoolean("enabled", synced.enabled)
+            .remove("token") // 明文旧键永不保留
+            .putString("apiBase", synced.apiBase)
+            .putString("imageBase", synced.imageBase)
+            .putString("region", synced.region.trim().uppercase().ifBlank { "CN" })
+            .putBoolean("inlinePlayer", synced.inlinePlayer)
+            .putBoolean("tmdbEnabled", synced.tmdbEnabled)
+            .putString("style", synced.style.name)
+            .putBoolean("sourceMatch", synced.sourceMatch)
+            .putString("proxy", synced.proxy.name)
+            .putString("proxy2ApiBase", synced.proxy2ApiBase)
+            .putString("proxy2ImageBase", synced.proxy2ImageBase)
+            .putString("customApiBase", synced.customApiBase)
+            .putString("customImageBase", synced.customImageBase)
+            .apply()
+    }
+
+    /** 是否已保存 Token（只报有无，永不回显内容）。 */
+    fun hasToken(): Boolean = readToken().isNotBlank()
+
+    /** 清除 Token（加密文件与旧明文键一并删），其余设置保留。 */
+    fun clearToken() {
+        synchronized(TOKEN_LOCK) { tokenFile.delete() }
+        prefs.edit().remove("token").apply()
+    }
+
+    private fun readToken(): String = synchronized(TOKEN_LOCK) {
+        val legacy = prefs.getString("token", "").orEmpty().trim()
+        if (legacy.isNotEmpty()) {
+            // 旧版明文迁移：加密落盘成功后立刻删明文；失败也不再回显旧值以外的副本。
+            val migrated = runCatching { writeTokenLocked(legacy); true }.getOrDefault(false)
+            if (migrated) prefs.edit().remove("token").apply()
+            return@synchronized legacy
+        }
+        if (!tokenFile.isFile) return@synchronized ""
+        runCatching {
+            val bytes = tokenFile.readBytes()
+            require(bytes.size > IV_BYTES)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE, key(),
+                GCMParameterSpec(TAG_BITS, bytes.copyOfRange(0, IV_BYTES)),
+            )
+            String(cipher.doFinal(bytes.copyOfRange(IV_BYTES, bytes.size)), Charsets.UTF_8)
+        }.getOrDefault("")
+    }
+
+    private fun writeToken(token: String) = synchronized(TOKEN_LOCK) {
+        if (token.isEmpty()) tokenFile.delete() else writeTokenLocked(token)
+    }
+
+    private fun writeTokenLocked(token: String) {
+        tokenFile.parentFile?.mkdirs()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val tmp = File(tokenFile.parentFile, "token.tmp")
+        tmp.writeBytes(cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8)))
+        check(tmp.renameTo(tokenFile) || run { tokenFile.delete(); tmp.renameTo(tokenFile) }) {
+            "TMDB Token 保存失败"
+        }
+    }
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(
+                KeyGenParameterSpec.Builder(
+                    ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).setRandomizedEncryptionRequired(true).build(),
+            )
+        }.generateKey()
     }
 
     /** 推荐找源范围选择（范围名/勾选接口/勾选站源/单选站源/仅快速），下次进详情直接沿用。 */
@@ -40,5 +178,13 @@ class DiscoverPreferences(context: Context) {
             .putStringSet("sourceScopeSources", value.sourceIds)
             .putString("sourceScopeSingle", value.singleSourceId)
             .putBoolean("sourceScopeQuick", value.quickOnly).apply()
+    }
+
+    private companion object {
+        const val ALIAS = "yingzhou.tmdb.v1"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val IV_BYTES = 12
+        const val TAG_BITS = 128
+        val TOKEN_LOCK = Any()
     }
 }

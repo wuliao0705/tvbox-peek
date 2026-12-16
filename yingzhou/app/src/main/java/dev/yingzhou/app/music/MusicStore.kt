@@ -47,11 +47,17 @@ class MusicStore(context: Context) {
         }.filter { it.id.isNotBlank() && File(dir, it.fileName).exists() }
     }
 
-    /** 导入脚本：先静态解析元信息，不可用直接拒绝并给原因。 */
+    /** 导入脚本：先人话诊断明显误导入，再静态解析元信息，不可用拒绝并给原因。 */
     @Synchronized
-    fun import(script: String, fileName: String): Result<ImportedPlugin> {
+    fun import(rawScript: String, fileName: String): Result<ImportedPlugin> {
+        val script = MusicImportCheck.normalize(rawScript)
         if (script.length > MAX_SCRIPT) {
-            return Result.failure(IllegalArgumentException("脚本超过 2MB 上限"))
+            return Result.failure(IllegalArgumentException(
+                "脚本超过 2MB 上限（当前约 ${script.length / 1024}KB），" +
+                    "请确认选的是音源 .js 而不是其他大文件"))
+        }
+        MusicImportCheck.diagnose(script)?.let {
+            return Result.failure(IllegalArgumentException(it))
         }
         // 解析/落盘任何异常都转 Result，导入入口永不崩。
         val meta = runCatching { MusicPluginParser.parse(script) }
@@ -68,8 +74,11 @@ class MusicStore(context: Context) {
             )
         }
         val id = "${meta.kind.name}:${meta.name}".lowercase()
-        val safeName = fileName.replace(Regex("""[^\w.\-]"""), "_")
+        // 文件名带 id 哈希前缀：多条预置/链接导入都叫 latest.js 时，
+        // 同名会互相覆盖脚本、删一条连带删掉另一条的脚本文件。
+        val baseName = fileName.replace(Regex("""[^\w.\-]"""), "_")
             .ifBlank { "plugin.js" }
+        val safeName = "%08x-%s".format(id.hashCode(), baseName)
         runCatching { File(dir, safeName).writeText(script) }.getOrElse {
             return Result.failure(IllegalArgumentException("音源脚本保存失败：${it.message ?: "存储不可用"}"))
         }
@@ -77,7 +86,11 @@ class MusicStore(context: Context) {
             id, meta, safeName, enabled = true,
             addedAt = System.currentTimeMillis(),
         )
-        save(listOf(plugin) + list().filterNot { it.id == id })
+        val previous = list()
+        // 同 id 重导入换了文件名时清掉旧脚本文件，不留孤儿。
+        previous.filter { it.id == id && it.fileName != safeName }
+            .forEach { runCatching { File(dir, it.fileName).delete() } }
+        save(listOf(plugin) + previous.filterNot { it.id == id })
         return Result.success(plugin)
     }
 

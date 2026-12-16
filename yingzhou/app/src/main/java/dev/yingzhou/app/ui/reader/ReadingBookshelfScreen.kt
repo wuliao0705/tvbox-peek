@@ -35,15 +35,20 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
     onBook: (ShelfBook) -> Unit, onRead: (ShelfBook) -> Unit, onSearch: () -> Unit = {}) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var group by rememberSaveable { mutableStateOf("全部") }
+    val context = LocalContext.current.applicationContext
+    val uiPrefs = remember(context) { ShelfUiPreferences(context) }
+    var group by rememberSaveable { mutableStateOf(uiPrefs.group.ifBlank { "全部" }) }
+    var tag by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
-    var grid by rememberSaveable { mutableStateOf(false) }
-    var sort by rememberSaveable { mutableIntStateOf(0) }
+    var grid by rememberSaveable { mutableStateOf(uiPrefs.grid) }
+    var sort by rememberSaveable { mutableIntStateOf(uiPrefs.sort.ordinal) }
     var managing by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var menu by remember { mutableStateOf(false) }
     var groups by remember { mutableStateOf(false) }
     var newGroup by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
     var moving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -56,19 +61,32 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         try { block() } catch (e: Exception) { message = e.message ?: "书架操作失败，请重试" }
         finally { busy = false }
     } }
+    // 布局/排序/分组跨重启保留；分组被删或标签消失时回退，不留失效筛选。
+    LaunchedEffect(grid) { uiPrefs.grid = grid }
+    LaunchedEffect(sort) { uiPrefs.sort = ShelfSort.entries[sort.coerceIn(0, 2)] }
+    LaunchedEffect(group) { uiPrefs.group = if (group == "全部") "" else group }
+    LaunchedEffect(state.loaded, state.groups) {
+        if (state.loaded && group != "全部" && group !in state.groups) group = "全部"
+    }
+    val tags = remember(state.books) { ReadingShelfRules.shelfTags(state.books) }
+    LaunchedEffect(tags) { if (tag.isNotBlank() && tags.none { it.first == tag }) tag = "" }
     // 输入不变就不重算：此前每次重组（选中态、菜单开合）都全量过滤+排序。
-    val books = remember(state.books, group, query, sort) {
-        state.books.filter { (group == "全部" || it.group == group) &&
-            (query.isBlank() || it.vod.vodName.contains(query, true) || it.sourceName.contains(query, true)) }
-            .sortedWith(compareByDescending<ShelfBook> { it.pinned }.thenComparator { a, b -> when (sort) {
-                1 -> b.createdAt.compareTo(a.createdAt); 2 -> a.vod.vodName.compareTo(b.vod.vodName)
-                else -> b.lastReadAt.compareTo(a.lastReadAt).takeIf { it != 0 } ?: b.updatedAt.compareTo(a.updatedAt)
-            } })
+    // 过滤口径统一走纯规则：分组+标签+关键词（书名/作者/书源/分类/章节）。
+    val books = remember(state.books, group, tag, query, sort) {
+        ReadingShelfRules.select(state.books, query = query,
+            group = group.takeIf { it != "全部" }, tag = tag.takeIf { it.isNotBlank() },
+            sort = ShelfSort.entries[sort.coerceIn(0, 2)])
     }
     val contentState = shelfContentState(state.loaded, books.isNotEmpty(), state.books.isNotEmpty(),
-        query.isNotBlank(), group != "全部", state.error.contains("原文件已保留"))
+        query.isNotBlank() || tag.isNotBlank(), group != "全部", state.error.contains("原文件已保留"))
     LaunchedEffect(state.books) { selected = selected.intersect(state.books.map { it.key }.toSet()) }
-    BackHandler(enabled = managing || query.isNotBlank()) { if (managing) { managing = false; selected = emptySet() } else query = "" }
+    BackHandler(enabled = managing || query.isNotBlank() || tag.isNotBlank()) {
+        when {
+            managing -> { managing = false; selected = emptySet() }
+            query.isNotBlank() -> query = ""
+            else -> tag = ""
+        }
+    }
     Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = { Text(if (managing) "已选 ${selected.size} 本" else "书架", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) },
         navigationIcon = { if (managing) IconButton(onClick = { managing = false; selected = emptySet() }) {
             Icon(dev.yingzhou.app.ui.appGlyph("close"), "退出管理")
@@ -89,6 +107,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 DropdownMenuItem(text = { Text("分组管理") }, leadingIcon = {
                     Icon(dev.yingzhou.app.ui.appGlyph("folder"), null)
                 }, onClick = { groups = true; menu = false })
+                DropdownMenuItem(text = { Text("粘贴网址加书") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph("link"), null)
+                }, onClick = { menu = false; onSearch() })
                 DropdownMenuItem(text = { Text("阅读备份与恢复") }, leadingIcon = {
                     Icon(dev.yingzhou.app.ui.appGlyph("cloud-sync"), null)
                 }, onClick = { sync = true; menu = false })
@@ -100,18 +121,32 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         if (managing) Surface(tonalElevation = 2.dp) { Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             TextButton(onClick = { selected = if (selected.size == books.size) emptySet() else books.map { it.key }.toSet() }) { Text("全选") }
             TextButton(onClick = { moving = true }, enabled = selected.isNotEmpty() && !busy) { Text("移组") }
-            TextButton(onClick = { run { store.setPinned(selected, true); managing = false; selected = emptySet() } }, enabled = selected.isNotEmpty() && !busy) { Text("置顶") }
+            val allPinned = selected.isNotEmpty() &&
+                state.books.filter { it.key in selected }.all { it.pinned }
+            TextButton(onClick = { run { store.setPinned(selected, !allPinned); managing = false; selected = emptySet() } },
+                enabled = selected.isNotEmpty() && !busy) { Text(if (allPinned) "取消置顶" else "置顶") }
             TextButton(onClick = { deleting = true }, enabled = selected.isNotEmpty() && !busy) { Text("移出", color = MaterialTheme.colorScheme.error) }
         } }
     }) { padding -> Column(Modifier.fillMaxSize().padding(padding)) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, shape = RoundedCornerShape(12.dp),
-            placeholder = { Text("筛选书架中的书") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null) }, trailingIcon = {
+            placeholder = { Text("按书名、作者、书源或标签筛选") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null) }, trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
             })
+        val groupCounts = remember(state.books) { state.books.groupingBy { it.group }.eachCount() }
         val groupLabels = remember(state.groups) { listOf("全部") + state.groups }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(groupLabels, key = { it }) { label ->
-                dev.yingzhou.app.ui.YzChip(label, selected = group == label, onClick = { group = label })
+                val count = if (label == "全部") state.books.size else groupCounts[label] ?: 0
+                dev.yingzhou.app.ui.YzChip("$label · $count", selected = group == label,
+                    onClick = { group = label })
+            }
+        }
+        // 标签筛选：来自在架书的分类，点选与分组/关键词叠加，再点取消。
+        if (tags.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(tags, key = { it.first }) { (name, count) ->
+                dev.yingzhou.app.ui.YzChip("$name · $count", selected = tag == name,
+                    onClick = { tag = if (tag == name) "" else name })
             }
         }
         if (busy || !state.loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -131,8 +166,13 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 title = "书架暂时无法读取", detail = state.error)
             ShelfContentState.SEARCH_EMPTY -> ShelfStatusPanel(Modifier.weight(1f),
                 icon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                title = "没有匹配的书籍", detail = "书名或书源中未找到“$query”。",
-                action = { TextButton(onClick = { query = "" }) { Text("清除搜索") } })
+                title = "没有匹配的书籍",
+                detail = when {
+                    query.isNotBlank() && tag.isNotBlank() -> "“$tag”标签下未找到“$query”。"
+                    tag.isNotBlank() -> "当前分组里没有“$tag”标签的书。"
+                    else -> "书名、作者或书源中未找到“$query”。"
+                },
+                action = { TextButton(onClick = { query = ""; tag = "" }) { Text("清除筛选") } })
             ShelfContentState.GROUP_EMPTY -> ShelfStatusPanel(Modifier.weight(1f),
                 icon = { Icon(dev.yingzhou.app.ui.appGlyph("book"), null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                 title = "“$group”分组还没有书", detail = "书架其他分组中的书籍与阅读进度仍保留。",
@@ -167,6 +207,10 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(book.chapterName.ifBlank { "尚未开始阅读" }, Modifier.padding(top = 2.dp),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${book.sourceName.ifBlank { "原书源" }} · ${book.group}",
+                                Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -210,13 +254,27 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
     if (moving) AlertDialog(onDismissRequest = { moving = false }, title = { Text("移动到分组") }, text = {
         Column { state.groups.forEach { name -> TextButton(onClick = { run { store.move(selected, name); selected = emptySet(); moving = false; managing = false } }) { Text(name) } } }
     }, confirmButton = { TextButton(onClick = { moving = false }) { Text("关闭") } })
-    if (groups) AlertDialog(onDismissRequest = { groups = false }, title = { Text("分组管理") }, text = { Column {
+    if (groups) AlertDialog(onDismissRequest = { groups = false; renaming = null }, title = { Text("分组管理") }, text = { Column {
         OutlinedTextField(newGroup, { newGroup = it.take(40) }, label = { Text("新分组名称") })
-        state.groups.forEach { name -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f)); if (name != "默认") TextButton(onClick = { run { store.deleteGroup(name); if (group == name) group = "全部" } }) { Text("解散") }
-        } }
+        state.groups.forEach { name ->
+            if (renaming == name) Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(renameText, { renameText = it.take(40) }, Modifier.weight(1f),
+                    label = { Text("重命名「$name」") }, singleLine = true)
+                TextButton(enabled = renameText.isNotBlank() && !busy, onClick = {
+                    val target = renameText.trim()
+                    run { store.renameGroup(name, target); if (group == name) group = target; renaming = null }
+                }) { Text("保存") }
+                TextButton(onClick = { renaming = null }) { Text("取消") }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f))
+                if (name != "默认") {
+                    TextButton(onClick = { renaming = name; renameText = name }) { Text("重命名") }
+                    TextButton(onClick = { run { store.deleteGroup(name); if (group == name) group = "全部" } }) { Text("解散") }
+                }
+            }
+        }
     } }, confirmButton = { TextButton(enabled = newGroup.isNotBlank() && !busy, onClick = { run { store.createGroup(newGroup); newGroup = "" } }) { Text("创建") } },
-        dismissButton = { TextButton(onClick = { groups = false }) { Text("完成") } })
+        dismissButton = { TextButton(onClick = { groups = false; renaming = null }) { Text("完成") } })
     if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" }, text = { Text(message) }, confirmButton = { TextButton(onClick = { message = "" }) { Text("确定") } })
 }
 

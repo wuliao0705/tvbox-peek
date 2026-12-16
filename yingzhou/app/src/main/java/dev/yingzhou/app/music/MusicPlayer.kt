@@ -41,6 +41,8 @@ data class MusicPlayerState(
     val repeatMode: MusicRepeatMode = MusicRepeatMode.SEQUENCE,
     val lyricLines: List<LyricLine> = emptyList(),
     val lyricIndex: Int = -1,
+    /** 洛雪 pic 动作兜底封面（歌曲自带封面为空时）。 */
+    val coverUrl: String = "",
     val quality: String = "",
     val error: String = "",
 ) {
@@ -59,6 +61,11 @@ class MusicPlayer(
     private var ticker: Job? = null
     private var resolveJob: Job? = null
     private var consecutiveFailures = 0
+    // 直链播不出（403/过期/格式不支持）时同曲换源重试：排除已失败 URL
+    // 重新取链，最多 2 次，仍失败才自动下一首。
+    private var streamRetries = 0
+    private var lastMediaUrl = ""
+    private val failedUrls = LinkedHashSet<String>()
 
     private val httpClient = dev.yingzhou.app.net.SharedHttp.builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
@@ -76,6 +83,8 @@ class MusicPlayer(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     consecutiveFailures = 0
+                    streamRetries = 0
+                    failedUrls.clear()
                     _state.value = _state.value.copy(
                         isLoading = false,
                         durationMs = if (player.duration > 0) player.duration else _state.value.durationMs)
@@ -84,7 +93,17 @@ class MusicPlayer(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                onFailure("播放失败：${error.errorCodeName}")
+                val state = _state.value
+                if (state.current != null && streamRetries < 2 &&
+                    lastMediaUrl.isNotBlank()) {
+                    streamRetries++
+                    failedUrls += lastMediaUrl
+                    _state.value = state.copy(
+                        error = "直链播放失败，换源重试中（$streamRetries/2）")
+                    playAtInternal(state.index)
+                } else {
+                    onFailure("播放失败：${error.errorCodeName}")
+                }
             }
         })
     }
@@ -97,16 +116,25 @@ class MusicPlayer(
     }
 
     fun playAt(index: Int) {
+        streamRetries = 0
+        failedUrls.clear()
+        playAtInternal(index)
+    }
+
+    private fun playAtInternal(index: Int) {
         val song = _state.value.queue.getOrNull(index) ?: return
         resolveJob?.cancel()
         player.stop()
         _state.value = _state.value.copy(
             index = index, isLoading = true, isPlaying = false, positionMs = 0L,
             durationMs = song.durationSec * 1000L, lyricLines = emptyList(),
-            lyricIndex = -1, quality = "", error = "")
+            lyricIndex = -1, coverUrl = "", quality = "",
+            error = if (streamRetries > 0) _state.value.error else "")
         resolveJob = scope.launch {
             try {
-                val media = repository.mediaSource(song, repository.library.preferredQuality)
+                val media = repository.mediaSource(
+                    song, repository.library.preferredQuality,
+                    excludeUrls = failedUrls.toSet())
                 if (_state.value.current?.key != song.key) return@launch
                 val okHttpFactory = OkHttpDataSource.Factory(httpClient)
                     .setUserAgent(USER_AGENT)
@@ -122,10 +150,17 @@ class MusicPlayer(
                 player.prepare()
                 player.playWhenReady = true
                 player.play()
-                _state.value = _state.value.copy(quality = media.quality)
+                lastMediaUrl = media.url
+                _state.value = _state.value.copy(quality = media.quality, error = "")
                 repository.library.recordPlayed(song)
                 startTicker()
                 launch {
+                    if (song.cover.isBlank()) {
+                        val pic = runCatching { repository.pic(song) }.getOrDefault("")
+                        if (_state.value.current?.key == song.key && pic.isNotBlank()) {
+                            _state.value = _state.value.copy(coverUrl = pic)
+                        }
+                    }
                     val lyric = runCatching { repository.lyric(song) }.getOrDefault("")
                     if (_state.value.current?.key == song.key && lyric.isNotBlank()) {
                         _state.value = _state.value.copy(lyricLines = LrcParser.parse(lyric))
@@ -210,8 +245,11 @@ class MusicPlayer(
     }
 
     fun seekTo(positionMs: Long) {
-        player.seekTo(positionMs.coerceAtLeast(0))
-        _state.value = _state.value.copy(positionMs = positionMs)
+        val target = positionMs.coerceAtLeast(0)
+        player.seekTo(target)
+        _state.value = _state.value.copy(
+            positionMs = target,
+            lyricIndex = LrcParser.indexAt(_state.value.lyricLines, target))
     }
 
     fun cycleRepeatMode() {
@@ -225,6 +263,7 @@ class MusicPlayer(
 
     fun stop() {
         resolveJob?.cancel(); ticker?.cancel()
+        streamRetries = 0; failedUrls.clear(); lastMediaUrl = ""
         player.stop(); player.clearMediaItems()
         _state.value = MusicPlayerState(repeatMode = _state.value.repeatMode)
     }

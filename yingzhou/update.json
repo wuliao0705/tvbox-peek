@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "configVersion": 22,
-  "issuedAt": 1797432219,
-  "expiresAt": 1805208219,
+  "configVersion": 24,
+  "issuedAt": 1797432967,
+  "expiresAt": 1805208967,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 0,
   "latest": {
-    "versionCode": 45,
-    "versionName": "0.16.11",
+    "versionCode": 47,
+    "versionName": "0.16.13",
     "apkUrl": "https://github.com/wuliao0705/tvbox-peek/releases/latest/download/yingzhou.apk",
     "sha256": "",
-    "notes": "洛雪音源17条预置可选+内置酷我搜索取链播放；日夜切换主题壁纸阅读底栏一起适配",
+    "notes": "修构建63两单测（截断音源误认、const重声明书名丢失）；含0.16.12阅读Archive搬迁与后续整套优化",
     "force": false
   },
-  "checksum": "90da1ea0676ace56defa9630b6d0eb816ba07eb7855e9b777d66a08869f98838"
+  "checksum": "fb3e1794bfce8430271e404accd33d1baa17984c5322f1e1022ed192501c826d"
 }

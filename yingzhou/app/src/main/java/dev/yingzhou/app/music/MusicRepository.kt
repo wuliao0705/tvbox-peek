@@ -187,6 +187,7 @@ object MusicJsonParser {
             "网易" in source || s == "wy" || "163" in s -> "wy"
             "咪咕" in source || s == "mg" || "migu" in s -> "mg"
             "百度" in source || s == "bd" -> "bd"
+            "汽水" in source || s == "qs" -> "qs"
             else -> null
         }
     }
@@ -310,48 +311,90 @@ class MusicRepository(context: Context) {
         return MusicJsonParser.sheetSongs(json, plugin.id, plugin.meta.name)
     }
 
-    /** 取播放直链：先原插件 getMediaSource，失败再试洛雪 LX 脚本兜底。 */
-    suspend fun mediaSource(song: MusicSong, preferredQuality: String): MusicMedia {
-        val quality = MusicQuality.pick(song.qualities, preferredQuality)
-            .ifBlank { preferredQuality.ifBlank { "320k" } }
+    /**
+     * 取播放直链：原 MusicFree 插件先试（逐档降音质），失败换洛雪源；
+     * 洛雪按运行时 inited 能力排序（声明支持该平台的在前），
+     * 同档先换源、全部失败再降一档重试。excludeUrls 是播放器已试过
+     * 播不出的直链（403/过期），跳过同 URL 逼出下一家/下一档。
+     * 尝试总数封顶，避免十几条音源逐个超时把用户晾住。
+     */
+    suspend fun mediaSource(
+        song: MusicSong,
+        preferredQuality: String,
+        excludeUrls: Set<String> = emptySet(),
+    ): MusicMedia {
+        val chain = MusicQuality.downgradeChain(song.qualities, preferredQuality)
         val errors = ArrayList<String>()
+        var attempts = 0
         pluginById(song.pluginId)?.takeIf { it.meta.kind == MusicPluginKind.MUSICFREE }
             ?.let { plugin ->
-                runCatching {
-                    val raw = runCatching { JSONObject(song.raw) }.getOrElse {
-                        JSONObject().put("id", song.id).put("title", song.title)
-                    }
-                    val json = call(plugin, "getMediaSource",
-                        JSONArray().put(raw).put(quality))
-                    MusicJsonParser.media(json, quality)
-                        ?: error("音源未返回播放地址")
-                }.onSuccess { return it }
-                    .onFailure { errors += "${plugin.meta.name}：${it.message ?: "取链失败"}" }
+                for (quality in chain) {
+                    if (attempts >= MAX_MEDIA_ATTEMPTS) break
+                    attempts++
+                    runCatching {
+                        val raw = runCatching { JSONObject(song.raw) }.getOrElse {
+                            JSONObject().put("id", song.id).put("title", song.title)
+                        }
+                        val json = call(plugin, "getMediaSource",
+                            JSONArray().put(raw).put(quality))
+                        val media = MusicJsonParser.media(json, quality)
+                            ?: error("音源未返回播放地址")
+                        if (media.url in excludeUrls) error("直链已失效，换源重试")
+                        media
+                    }.onSuccess { return it }
+                        .onFailure {
+                            errors += "${plugin.meta.name}($quality)：${it.message ?: "取链失败"}"
+                        }
+                }
             }
-        // 洛雪兜底
         val lxSource = MusicJsonParser.lxSourceFor(song.source)
-        if (lxSource != null) {
+        if (lxSource != null && lxPlugins().isNotEmpty()) {
+            // 先加载全部洛雪源抓 inited 能力（异步 inited 的再刷新一次），
+            // 加载失败的源记原因但不拖垮其他源。
+            val capsById = HashMap<String, Map<String, LxSourceCapability>>()
+            val loadable = ArrayList<ImportedPlugin>()
             for (plugin in lxPlugins()) {
                 runCatching {
-                    val info = JSONObject()
-                        .put("name", song.title).put("singer", song.artist)
-                        .put("source", lxSource).put("songmid", song.id)
-                        .put("albumName", song.album).put("img", song.cover)
-                        .put("interval", song.durationSec)
-                    val arg = JSONObject().put("source", lxSource)
-                        .put("action", "musicUrl")
-                        .put("info", JSONObject().put("type", quality).put("musicInfo", info))
-                    val json = call(plugin, "request", JSONArray().put(arg))
-                    MusicJsonParser.media(json, quality) ?: error("洛雪音源未返回播放地址")
-                }.onSuccess { return it }
-                    .onFailure { errors += "${plugin.meta.name}(洛雪)：${it.message ?: "取链失败"}" }
+                    ensureLoaded(plugin)
+                    capsById[plugin.id] = engine.refreshLxCaps(plugin.id)
+                    loadable += plugin
+                }.onFailure {
+                    errors += "${plugin.meta.name}(洛雪)：加载失败 ${it.message ?: ""}".trim()
+                }
+            }
+            val ordered = LxProtocol.orderPlugins(loadable, capsById, lxSource, "musicUrl")
+            for (quality in chain) {
+                for (plugin in ordered) {
+                    if (attempts >= MAX_MEDIA_ATTEMPTS) break
+                    val cap = capsById[plugin.id]?.get(lxSource)
+                    val askQuality = LxProtocol.qualityFor(cap, quality)
+                    attempts++
+                    runCatching {
+                        val arg = LxProtocol.requestArg(song, lxSource, "musicUrl", askQuality)
+                        val json = engine.call(plugin.id, "request",
+                            JSONArray().put(arg).toString(), timeoutMs = 20_000)
+                        val media = MusicJsonParser.media(json, askQuality)
+                            ?: error("洛雪音源未返回播放地址")
+                        if (media.url in excludeUrls) error("直链已失效，换源重试")
+                        media
+                    }.onSuccess { return it }
+                        .onFailure {
+                            errors += "${plugin.meta.name}(洛雪$askQuality)：${it.message ?: "取链失败"}"
+                        }
+                }
+                if (attempts >= MAX_MEDIA_ATTEMPTS) break
+            }
+            if (ordered.isNotEmpty() && capsById.values.all { it.isNotEmpty() } &&
+                capsById.values.none { lxSource in it }) {
+                errors += "已导入的洛雪音源都不声明支持 ${lxSource} 平台，可再导入一条支持该平台的音源"
             }
         }
         throw IllegalStateException(
-            errors.joinToString("；").ifBlank { "没有可用的取链音源，请在音源管理导入" })
+            errors.distinct().take(4).joinToString("；")
+                .ifBlank { "没有可用的取链音源，请在音源管理导入" })
     }
 
-    /** 歌词 LRC 文本；无歌词返回空串。 */
+    /** 歌词 LRC 文本：原插件 -> 洛雪 lyric 动作 -> 内置酷我歌词兜底。 */
     suspend fun lyric(song: MusicSong): String {
         pluginById(song.pluginId)?.takeIf { it.meta.kind == MusicPluginKind.MUSICFREE }
             ?.let { plugin ->
@@ -364,18 +407,66 @@ class MusicRepository(context: Context) {
                     if (text.isNotBlank()) return text
                 }
             }
+        val lxSource = MusicJsonParser.lxSourceFor(song.source)
+        if (lxSource != null) {
+            val capsById = HashMap<String, Map<String, LxSourceCapability>>()
+            val loadable = ArrayList<ImportedPlugin>()
+            for (plugin in lxPlugins()) {
+                runCatching {
+                    ensureLoaded(plugin)
+                    capsById[plugin.id] = engine.refreshLxCaps(plugin.id)
+                    loadable += plugin
+                }
+            }
+            for (plugin in LxProtocol.orderPlugins(loadable, capsById, lxSource, "lyric")) {
+                // 声明了 sources 且明确不含 lyric 动作的直接跳过（实测多数
+                // 洛雪源只给 musicUrl，逐个问只会白等超时）。
+                val caps = capsById[plugin.id]
+                if (!caps.isNullOrEmpty() &&
+                    caps[lxSource]?.supports("lyric") != true) continue
+                runCatching {
+                    val arg = LxProtocol.requestArg(song, lxSource, "lyric")
+                    val json = engine.call(plugin.id, "request",
+                        JSONArray().put(arg).toString(), timeoutMs = 15_000)
+                    val o = runCatching { JSONObject(json) }.getOrNull()
+                    val text = MusicJsonParser.decodeLyric(
+                        o?.optString("lyric").orEmpty()
+                            .ifBlank { MusicJsonParser.lyric(json) })
+                    if (text.isNotBlank()) return text
+                }
+            }
+            // 内置酷我歌词：只导入洛雪（无 lyric 动作）时也能同步歌词。
+            if (lxSource == "kw") {
+                runCatching {
+                    val json = kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.IO) {
+                        dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                            KuwoSearch.lyricUrl(song.id))
+                    }
+                    val text = KuwoSearch.parseLyric(json)
+                    if (text.isNotBlank()) return text
+                }
+            }
+        }
+        return ""
+    }
+
+    /** 封面兜底：歌曲自带封面为空时问洛雪 pic 动作（星海等声明支持）。 */
+    suspend fun pic(song: MusicSong): String {
+        if (song.cover.isNotBlank()) return song.cover
         val lxSource = MusicJsonParser.lxSourceFor(song.source) ?: return ""
         for (plugin in lxPlugins()) {
+            val caps = runCatching {
+                ensureLoaded(plugin)
+                engine.refreshLxCaps(plugin.id)
+            }.getOrNull() ?: continue
+            if (caps.isNotEmpty() && caps[lxSource]?.supports("pic") != true) continue
             runCatching {
-                val info = JSONObject().put("name", song.title).put("singer", song.artist)
-                    .put("source", lxSource).put("songmid", song.id)
-                val arg = JSONObject().put("source", lxSource).put("action", "lyric")
-                    .put("info", JSONObject().put("musicInfo", info))
-                val json = call(plugin, "request", JSONArray().put(arg))
-                val o = runCatching { JSONObject(json) }.getOrNull()
-                val text = o?.optString("lyric").orEmpty()
-                    .ifBlank { MusicJsonParser.lyric(json) }
-                if (text.isNotBlank()) return text
+                val arg = LxProtocol.requestArg(song, lxSource, "pic")
+                val json = engine.call(plugin.id, "request",
+                    JSONArray().put(arg).toString(), timeoutMs = 15_000)
+                val url = MusicJsonParser.media(json, "")?.url.orEmpty()
+                if (url.startsWith("http")) return url
             }
         }
         return ""
@@ -390,4 +481,9 @@ class MusicRepository(context: Context) {
     }
 
     fun destroy() = engine.destroy()
+
+    private companion object {
+        /** 单首歌取链尝试上限（换源+降档合计），防逐源超时晾住用户。 */
+        const val MAX_MEDIA_ATTEMPTS = 10
+    }
 }

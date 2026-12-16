@@ -14,9 +14,6 @@ import dev.yingzhou.app.diagnostics.AppLog
 import dev.yingzhou.app.player.*
 import dev.yingzhou.app.reader.ReaderProtocol
 import dev.yingzhou.app.reader.ReaderLeaseOwner
-import dev.yingzhou.app.ui.ErrorBlock
-import dev.yingzhou.app.ui.LoadingBlock
-import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.reader.SourceReaderScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -27,6 +24,11 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
+    val loadVod by vm.vod.collectAsStateWithLifecycle()
+    val loadGroups by vm.groups.collectAsStateWithLifecycle()
+    val loadGroup by vm.groupIndex.collectAsStateWithLifecycle()
+    val loadEpisode by vm.episodeIndex.collectAsStateWithLifecycle()
+    val loadStage by vm.loadStage.collectAsStateWithLifecycle()
     val connection = remember(context) { PlaybackConnection(context) }
     val playback by connection.service.collectAsStateWithLifecycle()
     var opened by remember(vodId, groupIndex, episodeIndex) { mutableStateOf(false) }
@@ -123,20 +125,25 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
         return
     }
     BackHandler(onBack = exit)
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = exit) { SvgIcon("arrow", "返回", Modifier.size(20.dp)) }
-            Text(if (kind == ContentKind.TEXT) "加载章节" else if (kind == ContentKind.IMAGES) "加载图集" else "加载内容",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-        }
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
-        val failure = state as? LoadState.Failure
-        if (failure != null || error != null) ErrorBlock(error ?: failure!!.message, failure?.detail.orEmpty(),
-            { vm.open(vodId, groupIndex, episodeIndex) }, Modifier.weight(1f))
-        else LoadingBlock("正在读取详情与内容…", Modifier.weight(1f))
-    }
+    // 加载前界面：海报背景 + 片名集数 + 阶段文案 + 取消/换线，不白屏干等；
+    // 失败态同遮罩给人话诊断 + 重试/一键换线。阅读类目录失败仍走上方分支。
+    val failure = state as? LoadState.Failure
+    val problem = error ?: failure?.message
+    val altLine = PlaybackLoadingRules.alternativeLines(loadGroups, loadGroup, loadEpisode).firstOrNull()
+    PlaybackLoadingOverlay(
+        title = loadVod?.vodName.orEmpty(),
+        episodeName = loadGroups.getOrNull(loadGroup)?.episodes?.getOrNull(loadEpisode)?.name.orEmpty(),
+        lineName = loadGroups.getOrNull(loadGroup)?.name.orEmpty(),
+        posterUrl = loadVod?.vodPic.orEmpty(),
+        stage = if (problem != null) null else loadStage ?: PlaybackLoadStage.DETAIL,
+        problem = problem?.let { if (failure?.detail.isNullOrBlank()) it else "$it\n${failure!!.detail}" },
+        alternativeLineName = altLine?.let { loadGroups[it].name },
+        onCancel = exit,
+        onSwitchLine = altLine?.let { alt -> { vm.switchEpisode(alt, loadEpisode) } },
+        onRetry = if (problem != null) ({
+            if (loadGroups.isNotEmpty()) vm.retryEpisode(loadGroup, loadEpisode)
+            else vm.open(vodId, groupIndex, episodeIndex)
+        }) else null,
+        modifier = Modifier.fillMaxSize(),
+    )
 }
-

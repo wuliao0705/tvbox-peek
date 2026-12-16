@@ -1,10 +1,15 @@
 package dev.yingzhou.app.ui.player
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.BatteryManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -46,7 +51,9 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     onVisibleChanged: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
     feedback: String? = null, feedbackLoading: Boolean = false,
     progressAlwaysVisible: Boolean = false, onTimer: () -> Unit = {}, onReload: () -> Unit = {},
-    onSpeed: () -> Unit = {}, onRatio: () -> Unit = {}) {
+    onSpeed: () -> Unit = {}, onRatio: () -> Unit = {},
+    loading: Boolean = false, onLines: () -> Unit = {}, onSubtitle: () -> Unit = {},
+    subtitlesOn: Boolean = false, centerOverlay: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     var visible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
@@ -63,6 +70,16 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     var seekable by remember(player) { mutableStateOf(false) }
     var seekHint by remember { mutableStateOf("") }
     var seekHintTick by remember { mutableIntStateOf(0) }
+    // 左半屏竖滑亮度 / 右半屏竖滑音量，指示条短暂显示。
+    var gestureLabel by remember { mutableStateOf("") }
+    var gestureFraction by remember { mutableFloatStateOf(0f) }
+    var gestureTick by remember { mutableIntStateOf(0) }
+    val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val activity = remember(context) {
+        var ctx: Context? = context
+        while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
+        ctx as? Activity
+    }
     var seek by remember(player, item?.identity, seekable, visible, locked) { mutableStateOf<Float?>(null) }
     val sliderInteraction = remember(player) { MutableInteractionSource() }
     val dragging by sliderInteraction.collectIsDraggedAsState()
@@ -98,6 +115,9 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     LaunchedEffect(seekHintTick) {
         if (seekHintTick > 0) { delay(700); seekHint = "" }
     }
+    LaunchedEffect(gestureTick) {
+        if (gestureTick > 0) { delay(900); gestureLabel = "" }
+    }
     DisposableEffect(player) { onDispose { runCatching { boost.end() } } }
     fun action(block: () -> Unit) { interaction++; block() }
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -129,7 +149,61 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                 },
                 onLongPress = { if (!locked) { boost.begin(hold); boosting = true; visible = false } },
                 onPress = { try { tryAwaitRelease() } finally { try { boost.end() } finally { boosting = false } } })
+        }.pointerInput(player, locked) {
+            var brightnessSide = true
+            var fraction = 0f
+            detectVerticalDragGestures(
+                onDragStart = { offset ->
+                    brightnessSide = offset.x < size.width / 2f
+                    fraction = if (brightnessSide) {
+                        val window = activity?.window?.attributes?.screenBrightness ?: -1f
+                        if (window >= 0f) window else runCatching {
+                            android.provider.Settings.System.getInt(
+                                context.contentResolver,
+                                android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+                        }.getOrDefault(.5f)
+                    } else {
+                        val max = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
+                        if (max > 0) (audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0).toFloat() / max else 0f
+                    }
+                },
+                onVerticalDrag = { change, dragAmount ->
+                    if (!locked) {
+                        change.consume()
+                        fraction = PlaybackLoadingRules.adjustFraction(
+                            fraction, dragAmount, size.height.toFloat())
+                        if (brightnessSide) {
+                            activity?.window?.let { window ->
+                                window.attributes = window.attributes.apply {
+                                    screenBrightness = fraction.coerceIn(.01f, 1f)
+                                }
+                            }
+                            gestureLabel = "亮度"
+                        } else {
+                            val max = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
+                            if (max > 0) audio?.setStreamVolume(AudioManager.STREAM_MUSIC,
+                                PlaybackLoadingRules.volumeIndex(fraction, max), 0)
+                            gestureLabel = "音量"
+                        }
+                        gestureFraction = fraction
+                        gestureTick++
+                        interaction++
+                    }
+                })
         })
+        centerOverlay()
+        if (gestureLabel.isNotBlank()) Column(
+            Modifier.align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(top = 56.dp)
+                .background(Color.Black.copy(alpha = .68f), MaterialTheme.shapes.small)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("$gestureLabel ${PlaybackLoadingRules.percentLabel(gestureFraction)}",
+                color = Color.White, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            ProgressLine(gestureFraction, Modifier.width(120.dp).height(3.dp))
+        }
         if (seekHint.isNotBlank()) Text(seekHint, color = Color.White, fontSize = 13.sp,
             modifier = Modifier.align(Alignment.Center)
                 .background(Color.Black.copy(alpha = .6f), MaterialTheme.shapes.small).padding(horizontal = 12.dp, vertical = 8.dp))
@@ -175,7 +249,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     if (feedback != null && !compactFeedback) PlaybackFeedback(feedback, feedbackLoading,
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    if (!loading) Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("previous"), "上一集", { action(onPrevious) },
                             enabled = canPrevious, iconSize = 26.dp)
                         Spacer(Modifier.width(if (fullscreen) 32.dp else 20.dp))
@@ -212,7 +286,17 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         )
                     } else Spacer(Modifier.weight(1f))
                     if (display.showTime) Text(total, color = Color.White, fontSize = 12.sp, maxLines = 1)
-                    if (!fullscreen) TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, iconSize = 26.dp)
+                    if (!fullscreen) {
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 44.dp)
+                        TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
+                            if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
+                            target = 44.dp, dimmed = !subtitlesOn)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, iconSize = 26.dp)
+                    }
                 }
                 if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.widthIn(max = 220.dp).padding(horizontal = 10.dp)) {
@@ -291,11 +375,12 @@ private fun ProgressLine(fraction: Float, modifier: Modifier) {
 @Composable
 private fun TransportIcon(
     icon: ImageVector, label: String, click: () -> Unit, modifier: Modifier = Modifier,
-    enabled: Boolean = true, iconSize: Dp = 22.dp, target: Dp = 48.dp, angle: Float = 0f
+    enabled: Boolean = true, iconSize: Dp = 22.dp, target: Dp = 48.dp, angle: Float = 0f,
+    dimmed: Boolean = false
 ) {
     IconButton(onClick = click, enabled = enabled, modifier = modifier.size(target)) {
         Icon(icon, label, Modifier.size(iconSize).rotate(angle),
-            tint = Color.White.copy(alpha = if (enabled) 1f else .36f))
+            tint = Color.White.copy(alpha = when { !enabled -> .36f; dimmed -> .45f; else -> 1f }))
     }
 }
 

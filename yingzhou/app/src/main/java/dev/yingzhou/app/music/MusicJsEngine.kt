@@ -41,6 +41,9 @@ class MusicJsEngine(context: Context) {
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Result<String>>>()
     private val seq = AtomicLong(0)
     private val loaded = ConcurrentHashMap<String, String>() // pluginId -> script hash
+    // 洛雪运行时能力（inited sources）：load 时抓一份，异步 inited 的
+    // 脚本在取链前再查一次刷新（lxSources）。
+    private val lxCaps = ConcurrentHashMap<String, Map<String, LxSourceCapability>>()
     @Volatile private var webView: WebView? = null
     @Volatile private var ready: CompletableDeferred<Unit>? = null
     // 音源脚本不可信：HTTP 桥线程与 crypto 输入都必须封顶，
@@ -113,6 +116,20 @@ class MusicJsEngine(context: Context) {
                             result = result.dropLastWhile { it == 0.toByte() }.toByteArray()
                         }
                         result
+                    }
+                    "rsa-enc" -> {
+                        // 洛雪 utils.crypto.rsaEncrypt：key 可能是 PEM 文本或 DER。
+                        val keyText = String(key ?: ByteArray(0), Charsets.UTF_8)
+                        val der = if (keyText.contains("BEGIN")) {
+                            Base64.decode(
+                                keyText.replace(Regex("-----[^-]+-----"), "")
+                                    .replace(Regex("\\s"), ""), Base64.DEFAULT)
+                        } else key ?: ByteArray(0)
+                        val publicKey = java.security.KeyFactory.getInstance("RSA")
+                            .generatePublic(java.security.spec.X509EncodedKeySpec(der))
+                        Cipher.getInstance("RSA/ECB/PKCS1Padding").apply {
+                            init(Cipher.ENCRYPT_MODE, publicKey)
+                        }.doFinal(data)
                     }
                     else -> error("未知 crypto 操作 $op")
                 }
@@ -252,6 +269,7 @@ class MusicJsEngine(context: Context) {
         ready?.completeExceptionally(IllegalStateException(reason))
         ready = null
         loaded.clear()
+        lxCaps.clear()
         pending.values.forEach {
             it.complete(Result.failure(IllegalStateException(reason)))
         }
@@ -281,11 +299,37 @@ class MusicJsEngine(context: Context) {
         val text = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
             ?: throw IllegalStateException("音源 ${plugin.meta.name} 加载失败（脚本执行出错）")
         loaded[plugin.id] = hash
+        if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
+            lxCaps[plugin.id] = LxProtocol.parseInitedSources(text)
+        }
         return text
+    }
+
+    /** 已缓存的洛雪能力（未加载/未知为空表）。 */
+    fun cachedLxCaps(pluginId: String): Map<String, LxSourceCapability> =
+        lxCaps[pluginId].orEmpty()
+
+    /**
+     * 刷新洛雪运行时能力：异步 inited（先拉远程配置再 send）的脚本
+     * load 时 sources 为空，取链前查一次垫片里的最新值。
+     */
+    suspend fun refreshLxCaps(pluginId: String): Map<String, LxSourceCapability> {
+        val cached = cachedLxCaps(pluginId)
+        if (cached.isNotEmpty()) return cached
+        val raw = runCatching {
+            eval("window.__yz_lx_sources(${JSONObject.quote(pluginId)})")
+        }.getOrNull() ?: return cached
+        val text = runCatching {
+            org.json.JSONTokener(raw).nextValue() as? String
+        }.getOrNull() ?: return cached
+        val caps = LxProtocol.parseInitedSources(text)
+        if (caps.isNotEmpty()) lxCaps[pluginId] = caps
+        return caps
     }
 
     fun unloadPlugin(pluginId: String) {
         loaded.remove(pluginId)
+        lxCaps.remove(pluginId)
         main.post {
             webView?.evaluateJavascript(
                 "window.__yz_unload_plugin(${JSONObject.quote(pluginId)})", null)

@@ -54,23 +54,47 @@ data class MusicMedia(
 )
 
 object MusicQuality {
-    /** 音质从低到高排序键。 */
+    /** 音质从低到高排序键。洛雪声明里还有 24bit/master/atmos 等拼写。 */
     private val RANK = mapOf(
         "128k" to 1, "192k" to 2, "320k" to 3,
-        "flac" to 4, "flac24bit" to 5, "hires" to 6, "dolby" to 7,
+        "flac" to 4, "flac24bit" to 5, "hires" to 6,
+        "atmos" to 7, "atmos_plus" to 8, "master" to 9, "dolby" to 7,
+        "spatial" to 7,
     )
 
-    fun rank(quality: String): Int = RANK[quality.lowercase()] ?: 0
+    /** 等价拼写归一：24bit == flac24bit（qdy 等源的声明拼写）。 */
+    fun normalize(quality: String): String = when (quality.lowercase().trim()) {
+        "24bit", "flac24", "24-bit" -> "flac24bit"
+        else -> quality.lowercase().trim()
+    }
+
+    fun rank(quality: String): Int = RANK[normalize(quality)] ?: 0
+
+    /**
+     * 取链失败的降档重试链：从选定音质开始逐档往下（如 flac -> 320k ->
+     * 192k -> 128k），只含歌曲声明过的档位（声明为空时用标准四档）。
+     */
+    fun downgradeChain(available: List<String>, preferred: String): List<String> {
+        val ladder = listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")
+        val start = pick(available, preferred).ifBlank {
+            normalize(preferred).takeIf { rank(it) > 0 } ?: "320k"
+        }
+        val declared = available.map { normalize(it) }.filter { rank(it) > 0 }.toSet()
+        val chain = ladder.filter { rank(it) <= rank(start) }
+            .filter { declared.isEmpty() || it in declared || it == start }
+            .sortedByDescending { rank(it) }
+        return chain.ifEmpty { listOf(start) }
+    }
 
     /**
      * 按用户偏好选音质：偏好存在直接用；否则选不超过偏好的最高档；
      * 都超过偏好时选最低档（省流量）。无可用返回空串。
      */
     fun pick(available: List<String>, preferred: String): String {
-        val sorted = available.map { it.lowercase() }
+        val sorted = available.map { normalize(it) }
             .filter { rank(it) > 0 }.distinct().sortedBy { rank(it) }
         if (sorted.isEmpty()) return ""
-        val pref = preferred.lowercase()
+        val pref = normalize(preferred)
         if (pref in sorted) return pref
         val prefRank = rank(pref)
         if (prefRank == 0) return sorted.last()

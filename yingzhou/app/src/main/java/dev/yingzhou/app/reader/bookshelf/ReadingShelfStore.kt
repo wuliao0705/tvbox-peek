@@ -81,6 +81,21 @@ class ReadingShelfStore internal constructor(
         }
     }
 
+    /** 详情页「编辑信息」：只改在架记录的书名/作者/简介，标识与进度不动。 */
+    suspend fun updateInfo(key: String, name: String, author: String, intro: String) {
+        val edited = dev.yingzhou.app.reader.DetailMoreMenuRules.editedInfo(name, author, intro)
+            ?: throw ReadingShelfException("书名不能为空")
+        change { before ->
+            val old = before.books.firstOrNull { it.key == key }
+                ?: throw ReadingShelfException("书籍不在书架")
+            val book = old.copy(
+                vod = old.vod.copy(vodName = edited.first, author = edited.second,
+                    vodContent = edited.third),
+                updatedAt = stamp(old))
+            before.copy(books = upsert(before.books, book)) to Unit
+        }
+    }
+
     suspend fun remove(keys: Set<String>) {
         val requested = keys.toSet()
         change { before -> before.copy(books = before.books.filterNot { it.key in requested }) to Unit }

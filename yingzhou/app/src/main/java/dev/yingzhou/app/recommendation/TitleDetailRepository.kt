@@ -50,13 +50,13 @@ class TitleDetailRepository internal constructor(
 
     /** 进程内缓存：同一片在详情/播放页反复进出不重复打豆瓣。 */
     suspend fun enrich(vod: Vod): EnrichedTitleDetail {
-        val key = "${TitleDetailRules.normalizeTitle(vod.vodName)}|${vod.vodYear}|${config.token.isNotBlank()}"
+        val key = "${TitleDetailRules.normalizeTitle(vod.vodName)}|${vod.vodYear}|${config.tmdbActive}|${config.proxy}"
         cache[key]?.let { return TitleDetailRules.merge(vod, it.first, it.second) }
         if (!config.enabled || vod.vodName.isBlank()) return TitleDetailRules.merge(vod, null, null)
         val (douban, tmdb) = coroutineScope {
             val doubanJob = async { safe { fetchDouban(vod) } }
             val tmdbJob = async {
-                if (config.token.isBlank()) null else safe { fetchTmdb(vod) }
+                if (!config.tmdbActive) null else safe { fetchTmdb(vod) }
             }
             doubanJob.await() to tmdbJob.await()
         }
@@ -139,7 +139,7 @@ class TitleDetailRepository internal constructor(
     }
 
     private suspend fun tmdb(path: String, params: Map<String, String>): String {
-        val base = config.apiBase.toHttpUrl()
+        val base = config.effectiveApiBase.toHttpUrl()
         require(base.isHttps && base.username.isEmpty() && base.password.isEmpty() &&
             base.query == null && base.fragment == null)
         val url = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path)
@@ -151,9 +151,9 @@ class TitleDetailRepository internal constructor(
     private fun image(path: String, size: String = "w780"): String {
         if (path.isBlank() || !path.startsWith('/')) return ""
         return try {
-            val base = config.imageBase.toHttpUrl()
+            val base = config.effectiveImageBase.toHttpUrl()
             if (!base.isHttps || base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null) ""
-            else config.imageBase.trimEnd('/') + "/$size" + path
+            else config.effectiveImageBase.trimEnd('/') + "/$size" + path
         } catch (_: IllegalArgumentException) { "" }
     }
 
@@ -232,7 +232,7 @@ class TitleDetailRepository internal constructor(
                 .header("Accept", "application/json,text/plain,*/*")
             if (referer.isNotEmpty()) builder.header("Referer", referer)
             if (bearer.isNotEmpty()) {
-                val api = config.apiBase.toHttpUrl()
+                val api = config.effectiveApiBase.toHttpUrl()
                 require(api.host == target.host && api.port == target.port) { "Credential origin mismatch" }
                 builder.header("Authorization", "Bearer $bearer")
             }

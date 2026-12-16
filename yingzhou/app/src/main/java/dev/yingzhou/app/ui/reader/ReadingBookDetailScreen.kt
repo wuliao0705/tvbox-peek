@@ -21,8 +21,14 @@ import androidx.compose.ui.graphics.Color
 import dev.yingzhou.app.ui.selection.SelectionPanel
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import dev.yingzhou.app.player.PlaybackItem
+import dev.yingzhou.app.reader.DetailMoreMenuRules
+import dev.yingzhou.app.reader.ReaderChapterCache
 import dev.yingzhou.app.reader.ReadingResumeRules
+import dev.yingzhou.app.reader.ShelfPresence
+import dev.yingzhou.app.reader.TrialReadRules
 import dev.yingzhou.app.reader.legado.LegadoStore
 import dev.yingzhou.app.reader.legado.SourceCapability
 import dev.yingzhou.app.reader.legado.SourceDetailSignals
@@ -68,7 +74,13 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
     var busy by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf(false) }
     val saved = shelfState.books.firstOrNull { it.origin.sourceId == target.origin.sourceId && it.vod.vodId == target.vod.vodId }
-    val book = result?.vod ?: target.vod
+    // 编辑信息落盘在书架记录上；详情数据来自源，本地覆盖让改动立刻可见。
+    var editedInfo by remember(target.key) { mutableStateOf<Triple<String, String, String>?>(null) }
+    val baseBook = result?.vod ?: target.vod
+    val book = editedInfo?.let { baseBook.copy(vodName = it.first, author = it.second, vodContent = it.third) }
+        ?: baseBook
+    // 试读语义以查书架为准：未加载完不下结论，已在架才不是试读。
+    val presence = TrialReadRules.presence(shelfState.loaded, saved != null)
     val groups = remember(book.vodPlayFrom, book.vodPlayUrl) { PlayUrlParser.parse(book.vodPlayFrom, book.vodPlayUrl) }
     val chapters = remember(groups) { groups.flatMapIndexed { group, line ->
         line.episodes.mapIndexed { index, episode -> Triple(group, index, episode) }.filter { it.third.url.isNotBlank() }
@@ -113,6 +125,18 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
     } }
     var resumePrompt by remember { mutableStateOf("") }
     var removingShelf by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    var clearingCache by remember { mutableStateOf(false) }
+    var editingInfo by remember { mutableStateOf(false) }
+    var movingGroup by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val moreState = DetailMoreMenuRules.menu(
+        bookId = book.vodId,
+        tocIsDetailPage = capabilities.tocIsDetailPage,
+        tocDeclared = dev.yingzhou.app.reader.legado.SourceDetailField.TOC_URL in capabilities.detailFields,
+        onShelf = saved != null,
+        chapterCount = chapters.size,
+    )
     fun resume() {
         val exact = readingAt
         if (exact != null) { open(exact.first, exact.second); return }
@@ -175,13 +199,59 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             IconButton(onClick = { refresh() }, enabled = !loading) {
                 Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新详情和目录")
             }
+            Box {
+                IconButton(onClick = { moreMenu = true }) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多详情操作")
+                }
+                DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (moreState.bookUrl != null) "复制书URL" else "复制书URL（无公开地址）") },
+                        leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
+                        enabled = moreState.bookUrl != null,
+                        onClick = {
+                            moreMenu = false
+                            moreState.bookUrl?.let {
+                                clipboard.setText(AnnotatedString(it)); message = "已复制书URL"
+                            }
+                        })
+                    if (moreState.tocUrlKind != DetailMoreMenuRules.TocUrl.NOT_APPLICABLE) {
+                        DropdownMenuItem(
+                            text = { Text(if (moreState.tocUrl != null) "复制目录URL" else "复制目录URL（源未提供地址）") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
+                            enabled = moreState.tocUrl != null,
+                            onClick = {
+                                moreMenu = false
+                                moreState.tocUrl?.let {
+                                    clipboard.setText(AnnotatedString(it)); message = "已复制目录URL"
+                                }
+                            })
+                    }
+                    DropdownMenuItem(
+                        text = { Text("清除本书缓存") },
+                        leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("delete"), null) },
+                        enabled = moreState.canClearCache && !busy,
+                        onClick = { moreMenu = false; clearingCache = true })
+                    DropdownMenuItem(
+                        text = { Text(if (moreState.canEditInfo) "编辑信息" else "编辑信息（加入书架后）") },
+                        leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("edit"), null) },
+                        enabled = moreState.canEditInfo && !busy,
+                        onClick = { moreMenu = false; editingInfo = true })
+                    DropdownMenuItem(
+                        text = { Text(if (moreState.canChangeGroup)
+                            "改分组 · ${saved?.group.orEmpty()}" else "改分组（加入书架后）") },
+                        leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("folder"), null) },
+                        enabled = moreState.canChangeGroup && !busy,
+                        onClick = { moreMenu = false; movingGroup = true })
+                }
+            }
         })
     }, bottomBar = {
         if (!directory) Surface(color = surface, tonalElevation = 1.dp) {
             val actions: @Composable (Modifier) -> Unit = { size ->
                 OutlinedButton(onClick = {
                     if (saved != null) removingShelf = true
-                    else if (!busy) scope.launch {
+                    // 试读转正只走这个明确加入动作（canPromote 门控书架已加载）。
+                    else if (TrialReadRules.canPromote(shelfState.loaded, saved != null, busy)) scope.launch {
                         busy = true
                         try { shelf.add(result ?: target, sourceName); message = "已加入书架" }
                         catch (e: CancellationException) { throw e }
@@ -213,6 +283,11 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             ReadingDetailHero(book, sourceName, format, capabilities)
+            if (presence == ShelfPresence.NOT_SHELF && result != null) {
+                Text("试读中 · 未加入书架，阅读不会自动入架；点「加入书架」才保存到书架",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (error.isNotBlank()) ReadingRetryNotice(error, loading) { refresh() }
             SettingsSection("目录与进度") {
                 when {
@@ -320,6 +395,84 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             }
         }) { Text("移出", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { removingShelf = false }) { Text("取消") } })
+    if (clearingCache) AlertDialog(onDismissRequest = { clearingCache = false },
+        title = { Text("清除本书缓存？") },
+        text = { Text("只清除「${book.vodName}」已缓存的章节内容，不影响书架、进度和其他书籍；下次阅读重新加载。") },
+        confirmButton = { TextButton(onClick = {
+            clearingCache = false
+            if (!busy) scope.launch {
+                busy = true
+                try {
+                    val removed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ReaderChapterCache(context).clearBook(
+                            target.origin.sourceId, book.vodId, chapters.map { it.third.url })
+                    }
+                    message = if (removed > 0) "已清除本书缓存（$removed 章）" else "本书暂无章节缓存"
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { message = "清除缓存失败，请重试" }
+                finally { busy = false }
+            }
+        }) { Text("清除", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { clearingCache = false }) { Text("取消") } })
+    if (editingInfo && saved != null) {
+        var editName by remember(saved.key, book.vodName) { mutableStateOf(book.vodName) }
+        var editAuthor by remember(saved.key, book.author) { mutableStateOf(book.author) }
+        var editIntro by remember(saved.key) {
+            mutableStateOf(editedInfo?.third ?: readingPlainText(book.vodContent)) }
+        AlertDialog(onDismissRequest = { editingInfo = false },
+            title = { Text("编辑信息") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(editName, { editName = it.take(120) },
+                        label = { Text("书名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(editAuthor, { editAuthor = it.take(80) },
+                        label = { Text("作者") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(editIntro, { editIntro = it.take(4000) },
+                        label = { Text("简介") }, minLines = 3, maxLines = 6,
+                        modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { TextButton(
+                enabled = editName.isNotBlank() && !busy,
+                onClick = {
+                    val key = saved.key
+                    editingInfo = false
+                    scope.launch {
+                        busy = true
+                        try {
+                            shelf.updateInfo(key, editName, editAuthor, editIntro)
+                            editedInfo = DetailMoreMenuRules.editedInfo(editName, editAuthor, editIntro)
+                            message = "已保存书籍信息"
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { message = "保存书籍信息失败，请重试" }
+                        finally { busy = false }
+                    }
+                }) { Text("保存") } },
+            dismissButton = { TextButton(onClick = { editingInfo = false }) { Text("取消") } })
+    }
+    if (movingGroup && saved != null) AlertDialog(onDismissRequest = { movingGroup = false },
+        title = { Text("改分组") },
+        text = {
+            Column {
+                shelfState.groups.forEach { group ->
+                    TextButton(onClick = {
+                        movingGroup = false
+                        if (group != saved.group && !busy) scope.launch {
+                            busy = true
+                            try { shelf.move(setOf(saved.key), group); message = "已移到「$group」" }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { message = "改分组失败，请重试" }
+                            finally { busy = false }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(group, Modifier.weight(1f))
+                        if (group == saved.group) Icon(dev.yingzhou.app.ui.appGlyph("check"), "当前分组")
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { movingGroup = false }) { Text("取消") } })
     if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" }, text = { Text(message) }, confirmButton = { TextButton(onClick = { message = "" }) { Text("确定") } })
 }
 

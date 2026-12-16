@@ -51,4 +51,30 @@ object KuwoSearch {
             )
         }
     }
+
+    /**
+     * 内置酷我歌词（洛雪脚本大多只声明 musicUrl、不给 lyric，
+     * 只导入洛雪时歌词靠这里兜底）。2026-12-16 实测接口可用。
+     */
+    fun lyricUrl(songId: String): String =
+        "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=" +
+            URLEncoder.encode(songId.trim(), "UTF-8")
+
+    /** data.lrclist[{time:"2.25",lineLyric}] -> LRC 文本；无歌词返回空串。 */
+    fun parseLyric(json: String): String {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return ""
+        val list = root.optJSONObject("data")?.optJSONArray("lrclist")
+            ?: return ""
+        val lines = ArrayList<String>()
+        for (i in 0 until list.length()) {
+            val o = list.optJSONObject(i) ?: continue
+            val text = o.optString("lineLyric").trim()
+            val sec = o.optString("time").toDoubleOrNull() ?: continue
+            if (text.isBlank() || sec < 0) continue
+            val totalMs = (sec * 1000).toLong()
+            lines += "[%02d:%02d.%02d]%s".format(
+                totalMs / 60_000, (totalMs / 1000) % 60, (totalMs % 1000) / 10, text)
+        }
+        return lines.joinToString("\n")
+    }
 }

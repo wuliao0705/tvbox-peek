@@ -21,7 +21,10 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
     sourceName: String = "", groups: List<String> = emptyList(), groupIndex: Int = 0,
     switchGroup: (Int) -> Unit = {}, download: () -> Unit = {}, downloading: Boolean = false,
     favorite: Boolean = false, star: () -> Unit = {}, touch: () -> Unit = {},
-    account: (() -> Unit)? = null, interaction: () -> Unit = {}) {
+    account: (() -> Unit)? = null, interaction: () -> Unit = {},
+    bookmarks: (() -> Unit)? = null, replace: (() -> Unit)? = null,
+    searchText: (() -> Unit)? = null, comfort: (() -> Unit)? = null,
+    cacheManage: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     var switchMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
@@ -62,6 +65,21 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
                         DropdownMenuItem(text = { Text("触控区域与滚屏速度") },
                             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("touch"), null) },
                             onClick = { moreMenu = false; touch() })
+                        if (bookmarks != null) DropdownMenuItem(text = { Text("书签") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("bookmark"), null) },
+                            onClick = { moreMenu = false; bookmarks() })
+                        if (searchText != null) DropdownMenuItem(text = { Text("搜索正文") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) },
+                            onClick = { moreMenu = false; searchText() })
+                        if (replace != null) DropdownMenuItem(text = { Text("替换净化") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("edit"), null) },
+                            onClick = { moreMenu = false; replace() })
+                        if (comfort != null) DropdownMenuItem(text = { Text("亮度与自动翻页") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("contrast"), null) },
+                            onClick = { moreMenu = false; comfort() })
+                        if (cacheManage != null) DropdownMenuItem(text = { Text("缓存管理") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("storage"), null) },
+                            onClick = { moreMenu = false; cacheManage() })
                         if (account != null) DropdownMenuItem(text = { Text("书源账号与登录") },
                             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("user"), null) },
                             onClick = { moreMenu = false; account() })

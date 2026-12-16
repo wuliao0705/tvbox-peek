@@ -88,6 +88,12 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     val order = PlaybackOrder.entries.firstOrNull { it.label == orderLabel }
                                     val sequential = if (order == null) autoNext else order == PlaybackOrder.SEQUENTIAL
                                     FunctionToggle("自动下一集", sequential, onAutoNext, icon = dev.yingzhou.app.ui.appGlyph("next"))
+                                    FunctionToggle("后台播放", advanced.backgroundPlay,
+                                        { onAdvanced(advanced.copy(backgroundPlay = it)) },
+                                        icon = dev.yingzhou.app.ui.appGlyph("headphones"))
+                                    FunctionToggle("失败自动换线", advanced.autoSwitchSource,
+                                        { onAdvanced(advanced.copy(autoSwitchSource = it)) },
+                                        icon = dev.yingzhou.app.ui.appGlyph("globe"))
                                     }
                                 }
                                 1 -> {

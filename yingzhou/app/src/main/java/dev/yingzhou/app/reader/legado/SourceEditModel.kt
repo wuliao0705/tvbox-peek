@@ -29,9 +29,13 @@ internal object SourceEditModel {
 
     private fun rule(tab: String, obj: String, vararg fields: Pair<String, String>) =
         fields.map { (key, label) ->
-            SourceFieldSpec(tab, "$obj.$key", label,
-                if (key in setOf("init", "preUpdateJs", "formatJs", "replaceRegex", "webJs", "sourceRegex"))
-                    SourceFieldKind.LONG_TEXT else SourceFieldKind.TEXT)
+            SourceFieldSpec(tab, "$obj.$key", label, when (key) {
+                in setOf("init", "preUpdateJs", "formatJs", "replaceRegex", "webJs",
+                    "sourceRegex", "downloadUrls", "imageDecode", "subContent", "subRegex") ->
+                    SourceFieldKind.LONG_TEXT
+                "canReName" -> SourceFieldKind.BOOLEAN
+                else -> SourceFieldKind.TEXT
+            })
         }
 
     private val listFields = arrayOf(
@@ -47,35 +51,44 @@ internal object SourceEditModel {
         SourceFieldSpec("基本", "bookSourceGroup", "分组", hint = "多个分组可用逗号分隔"),
         SourceFieldSpec("基本", "bookSourceType", "类型（0文字 1音频 2图片 3下载 4视频）", SourceFieldKind.INTEGER),
         SourceFieldSpec("基本", "bookSourceComment", "备注", SourceFieldKind.LONG_TEXT),
+        SourceFieldSpec("基本", "enabled", "启用书源 enabled", SourceFieldKind.BOOLEAN),
         SourceFieldSpec("基本", "header", "请求头 header", SourceFieldKind.LONG_TEXT, "JSON 对象或 @js: 脚本"),
         SourceFieldSpec("基本", "loginUrl", "登录地址/脚本 loginUrl", SourceFieldKind.LONG_TEXT),
         SourceFieldSpec("基本", "loginUi", "登录界面 loginUi", SourceFieldKind.LONG_TEXT, "JSON 数组"),
         SourceFieldSpec("基本", "loginCheckJs", "登录校验 loginCheckJs", SourceFieldKind.LONG_TEXT),
         SourceFieldSpec("基本", "enabledCookieJar", "启用 CookieJar", SourceFieldKind.BOOLEAN),
         SourceFieldSpec("搜索", "searchUrl", "搜索地址 searchUrl", SourceFieldKind.LONG_TEXT, "可用 {{key}} {{page}} 占位"),
-    ) + rule("搜索", "ruleSearch", *listFields) + listOf(
+    ) + rule("搜索", "ruleSearch", *listFields,
+        "checkKeyWord" to "校验关键词 checkKeyWord") + listOf(
         SourceFieldSpec("发现", "enabledExplore", "启用发现", SourceFieldKind.BOOLEAN),
         SourceFieldSpec("发现", "exploreUrl", "发现地址 exploreUrl", SourceFieldKind.LONG_TEXT),
     ) + rule("发现", "ruleExplore", *listFields) + rule("详情", "ruleBookInfo",
         "init" to "初始化 init", "name" to "书名规则", "author" to "作者规则",
         "intro" to "简介规则", "kind" to "分类/标签规则", "wordCount" to "字数规则",
-        "lastChapter" to "最新章节规则", "coverUrl" to "封面规则", "tocUrl" to "目录地址规则",
+        "lastChapter" to "最新章节规则", "updateTime" to "更新时间规则",
+        "coverUrl" to "封面规则", "tocUrl" to "目录地址规则",
+        "canReName" to "允许改名 canReName", "downloadUrls" to "下载地址 downloadUrls",
     ) + rule("目录", "ruleToc",
         // Section-contiguous order (目录脚本/目录规则/翻页): sectionsOf groups
         // by section, so interleaved sections would reorder the editor.
         "preUpdateJs" to "目录预处理 preUpdateJs", "formatJs" to "章节名格式化 formatJs",
         "chapterList" to "章节列表规则", "chapterName" to "章节名规则",
         "chapterUrl" to "章节地址规则", "isVip" to "VIP 标记规则",
+        "isPay" to "付费标记 isPay",
         "isVolume" to "卷名标记规则", "updateTime" to "更新时间规则",
         "nextTocUrl" to "下一页目录规则",
     ) + rule("正文", "ruleContent",
         // Section-contiguous order (正文规则/正文处理/翻页), as above.
-        "content" to "正文规则", "imageStyle" to "图片样式 imageStyle",
-        "payAction" to "付费动作 payAction", "webJs" to "网页脚本 webJs",
+        // Section-contiguous: 正文规则 fields first, then 正文处理, then 翻页.
+        "content" to "正文规则", "title" to "章节标题规则 title",
+        "imageStyle" to "图片样式 imageStyle", "payAction" to "付费动作 payAction",
+        "imageDecode" to "图片解码 imageDecode", "webJs" to "网页脚本 webJs",
         "sourceRegex" to "来源匹配 sourceRegex", "replaceRegex" to "净化规则 replaceRegex",
+        "subContent" to "子内容 subContent", "subRegex" to "子内容净化 subRegex",
         "nextContentUrl" to "下一页正文规则",
     ) + listOf(
         SourceFieldSpec("高级", "jsLib", "JS 库 jsLib", SourceFieldKind.LONG_TEXT),
+        SourceFieldSpec("高级", "coverDecodeJs", "封面解码 coverDecodeJs", SourceFieldKind.LONG_TEXT),
         SourceFieldSpec("高级", "bookUrlPattern", "详情地址匹配 bookUrlPattern", SourceFieldKind.LONG_TEXT),
         SourceFieldSpec("高级", "concurrentRate", "并发限制 concurrentRate", hint = "如 1000 或 10/60000"),
         SourceFieldSpec("高级", "weight", "权重 weight", SourceFieldKind.INTEGER),
@@ -115,12 +128,13 @@ internal object SourceEditModel {
             else -> "目录规则"
         }
         "正文" -> when (spec.path) {
-            "ruleContent.webJs", "ruleContent.sourceRegex", "ruleContent.replaceRegex" -> "正文处理"
+            "ruleContent.webJs", "ruleContent.sourceRegex", "ruleContent.replaceRegex",
+            "ruleContent.imageDecode", "ruleContent.subContent", "ruleContent.subRegex" -> "正文处理"
             "ruleContent.nextContentUrl" -> "翻页"
             else -> "正文规则"
         }
         else -> when (spec.path) {
-            "jsLib" -> "脚本库"
+            "jsLib", "coverDecodeJs" -> "脚本库"
             "bookUrlPattern" -> "地址匹配"
             else -> "排序与限流"
         }
@@ -245,6 +259,13 @@ internal object SourceEditModel {
             warnings += "有发现地址但缺发现书籍列表规则"
         if (values["ruleContent.content"].isNullOrBlank())
             warnings += "未填正文规则，打开章节可能无内容"
+        val rate = values["concurrentRate"].orEmpty().trim()
+        if (rate.isNotBlank() && !rate.matches(Regex("""\d+(/\d+)?""")))
+            warnings += "并发限制 concurrentRate 格式应为 1000 或 10/60000"
+        for (path in listOf("weight", "respondTime", "customOrder")) {
+            val n = values[path].orEmpty().trim().toIntOrNull()
+            if (n != null && n < 0) warnings += "「$path」为负数，排序时将排在最前/最后"
+        }
         return Validation(errors, warnings)
     }
 

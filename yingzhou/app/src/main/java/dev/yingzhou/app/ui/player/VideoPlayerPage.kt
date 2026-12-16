@@ -41,6 +41,9 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     val search by vm.search.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
     val opening by vm.recommendationOpening.collectAsStateWithLifecycle()
+    val loadStage by vm.loadStage.collectAsStateWithLifecycle()
+    val targetGroup by vm.groupIndex.collectAsStateWithLifecycle()
+    val targetEpisode by vm.episodeIndex.collectAsStateWithLifecycle()
     val item = session.item ?: initial
     val player = playback.kernel.exoPlayer()
     val prefs = remember { PlaybackUiPreferences(context) }
@@ -323,6 +326,25 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     }
     val feedbackLoading = recoveryNotice.isNotBlank() || problem == null && (resolving || session.resolvingNext || playbackState == Player.STATE_BUFFERING ||
         (!renderedFrame && !audioOnly && !advanced.audioMode && playbackState != Player.STATE_ENDED))
+    // 加载前/失败遮罩：切集取址、缓冲、出画前都盖海报+阶段文案；
+    // 失败（自动恢复已放弃）给人话诊断+重试/一键换线，全屏也不再只有一行小字。
+    val overlayStage = PlaybackLoadingRules.stage(
+        resolving = resolving, vmStage = loadStage,
+        buffering = playbackState == Player.STATE_BUFFERING,
+        renderedFrame = renderedFrame, ended = playbackState == Player.STATE_ENDED,
+        audioOnly = audioOnly || advanced.audioMode, playing = session.playing)
+    val overlayProblem = problem?.takeUnless {
+        resolving || recoveryNotice.isNotBlank() ||
+            it.startsWith("画中画") || it.startsWith("设置应用失败") }
+    val showOverlay = overlayProblem != null || overlayStage != null
+    val overlayGroup = if (resolving) targetGroup else item.groupIndex
+    val overlayEpisode = if (resolving) targetEpisode else item.episodeIndex
+    val altLine = PlaybackLoadingRules.alternativeLines(item.groups, overlayGroup, overlayEpisode).firstOrNull()
+    val retryCurrent: () -> Unit = {
+        failure = null; recoveryAttempts.remove(recoveryKey); recoveryNotice = ""
+        playback.saveProgress(); playback.beginManualSelection(); manual = true
+        vm.retryEpisode(overlayGroup, overlayEpisode)
+    }
     val resize = when (display.resizeMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
     Column(Modifier.fillMaxSize().background(Color.Transparent)
@@ -350,7 +372,35 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onFullscreen = { fullscreen = !fullscreen }, onOptions = { showFunctions = true },
                 onAddress = { showAddress = true }, onDanmaku = { updateDisplay(display.copy(showDanmaku = !display.showDanmaku)) },
                 onEpisodes = { showEpisodes = true }, onVisibleChanged = { controlsVisible = it },
-                feedback = feedback, feedbackLoading = feedbackLoading, progressAlwaysVisible = advanced.progressAlwaysVisible,
+                feedback = if (showOverlay) null else feedback, feedbackLoading = feedbackLoading,
+                loading = showOverlay,
+                centerOverlay = {
+                if (showOverlay) PlaybackLoadingOverlay(
+                    title = item.title,
+                    episodeName = item.groups.getOrNull(overlayGroup)?.episodes
+                        ?.getOrNull(overlayEpisode)?.name ?: item.episodeName,
+                    lineName = item.groups.getOrNull(overlayGroup)?.name.orEmpty(),
+                    posterUrl = item.vod.vodPic,
+                    stage = overlayStage,
+                    stageOverride = (recoveryNotice.ifBlank { torrentStatus.orEmpty() }).takeIf { it.isNotBlank() && overlayProblem == null },
+                    problem = overlayProblem,
+                    alternativeLineName = altLine?.let { item.groups[it].name },
+                    onCancel = if (resolving) ({
+                        vm.cancelResolve(); playback.endManualSelection(); manual = false
+                        recoveryNotice = ""
+                    }) else null,
+                    onSwitchLine = altLine?.let { alt -> {
+                        failure = null; recoveryAttempts.remove(recoveryKey); recoveryNotice = ""
+                        select(alt, overlayEpisode)
+                    } },
+                    onRetry = if (overlayProblem != null) retryCurrent else null,
+                    onEpisodes = if (overlayProblem != null) ({ showEpisodes = true }) else null,
+                    modifier = Modifier.fillMaxSize())
+                },
+                onLines = { showEpisodes = true },
+                onSubtitle = { updateDisplay(display.copy(showSubtitles = !display.showSubtitles)) },
+                subtitlesOn = display.showSubtitles && hasSubtitles,
+                progressAlwaysVisible = advanced.progressAlwaysVisible,
                 onTimer = { showTimer = true }, onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
                 onSpeed = { showSpeed = true }, onRatio = { updateDisplay(display.copy(resizeMode = (display.resizeMode + 1) % 3)) })
         }
@@ -367,7 +417,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                     TextButton(onClick = { playback.retryNext() }) { Text("重试下一集") }
                 }
             }
-            if (problem != null) Surface(color = MaterialTheme.colorScheme.errorContainer) {
+            // 播放失败诊断已在视频遮罩（重试/一键换线）；这里只留画中画/设置类提示。
+            if (problem != null && overlayProblem == null) Surface(color = MaterialTheme.colorScheme.errorContainer) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(problem, Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
                     TextButton(onClick = {

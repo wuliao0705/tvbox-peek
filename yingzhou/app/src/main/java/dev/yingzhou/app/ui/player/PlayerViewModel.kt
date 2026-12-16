@@ -30,6 +30,9 @@ class PlayerViewModel : ViewModel() {
     val groupIndex: StateFlow<Int> = _groupIndex.asStateFlow()
     private val _episodeIndex = MutableStateFlow(0)
     val episodeIndex: StateFlow<Int> = _episodeIndex.asStateFlow()
+    /** 加载前界面阶段（取详情/解析/换线）；缓冲阶段由播放页按播放器状态推导。 */
+    private val _loadStage = MutableStateFlow<PlaybackLoadStage?>(null)
+    val loadStage: StateFlow<PlaybackLoadStage?> = _loadStage.asStateFlow()
     private var generation = 0L
     private var resolveJob: Job? = null
     private data class EpisodeRequest(
@@ -244,6 +247,7 @@ class PlayerViewModel : ViewModel() {
         PlaybackSource.release(pendingKey)
         pendingKey = ""
         _recommendationOpening.value = true
+        _loadStage.value = PlaybackLoadStage.DETAIL
         resolveJob = viewModelScope.launch {
             try {
                 val detail = resolver.detail(vod.vodId)
@@ -272,6 +276,7 @@ class PlayerViewModel : ViewModel() {
         PlaybackSource.release(pendingKey)
         pendingKey = ""
         _search.value = _search.value.copy(opening = true, error = null)
+        _loadStage.value = PlaybackLoadStage.DETAIL
         resolveJob = viewModelScope.launch {
             try {
                 val detail = searchResolver.detail(result)
@@ -345,6 +350,7 @@ class PlayerViewModel : ViewModel() {
     }
 
     fun restore(item: PlaybackItem) {
+        _loadStage.value = null
         generation++
         resolveJob?.cancel()
         _recommendationOpening.value = false
@@ -399,6 +405,7 @@ class PlayerViewModel : ViewModel() {
         pendingKey = ""
         _groupIndex.value = groupIndex
         _episodeIndex.value = episodeIndex
+        _loadStage.value = PlaybackLoadStage.DETAIL
         _state.value = LoadState.Loading
         resolveJob = viewModelScope.launch {
             attempt(gen) {
@@ -413,6 +420,7 @@ class PlayerViewModel : ViewModel() {
                 val parsed = PlayUrlParser.parse(vod.vodPlayFrom, vod.vodPlayUrl)
                 _vod.value = vod
                 _groups.value = parsed
+                _loadStage.value = PlaybackLoadStage.RESOLVE
                 val origin = RecommendationSnapshot(source, pythonPath, sourceExtend, sourceKind, site)
                 if (groupIndex < 0 && offerDirectory(gen, vod, parsed, origin)) return@attempt
                 val target = if (groupIndex < 0) autoTarget(vod, parsed, source) else groupIndex to episodeIndex
@@ -468,6 +476,8 @@ class PlayerViewModel : ViewModel() {
         pendingKey = ""
         _groupIndex.value = groupIndex
         _episodeIndex.value = episodeIndex
+        _loadStage.value = if (prepared != null && groupIndex != prepared!!.item.groupIndex)
+            PlaybackLoadStage.SWITCH_LINE else PlaybackLoadStage.RESOLVE
         _state.value = LoadState.Loading
         resolvingSelection = selection
         resolvingGeneration = gen
@@ -486,6 +496,8 @@ class PlayerViewModel : ViewModel() {
                     var switched = false
                     for (alt in alternatives) {
                         if (gen != generation) return@attempt
+                        _loadStage.value = PlaybackLoadStage.SWITCH_LINE
+                        _groupIndex.value = alt
                         try {
                             resolve(gen, vod, groups, alt, episodeIndex, origin.sourceId, origin, force)
                             switched = true; break
@@ -519,11 +531,12 @@ class PlayerViewModel : ViewModel() {
         try { block() }
         catch (e: CancellationException) { throw e }
         catch (e: YingzhouException) {
-            if (gen == generation) _state.value = LoadState.Failure(e.message ?: "解析失败", e.detail)
+            if (gen == generation) { _loadStage.value = null
+                _state.value = LoadState.Failure(e.message ?: "解析失败", e.detail) }
         } catch (e: Exception) {
-            if (gen == generation) _state.value = LoadState.Failure(
+            if (gen == generation) { _loadStage.value = null; _state.value = LoadState.Failure(
                 "解析播放地址失败：${e.message?.take(80)?.ifBlank { null } ?: e.javaClass.simpleName}。可重试或换线路",
-                e.javaClass.simpleName)
+                e.javaClass.simpleName) }
         }
     }
 
@@ -558,6 +571,13 @@ class PlayerViewModel : ViewModel() {
         if (episode.url.isBlank()) throw YingzhouException("该集没有播放地址", "详情返回的原始选集 token 为空。")
         resolvingSelection = episodeRequest(origin, vod, groups, groupIndex, episodeIndex)
         resolvingGeneration = gen
+        // 加载遮罩要显示目标集/线路：同片解析开始就发布目标索引；
+        // 推荐/搜索打开异片时不覆盖当前片快照，失败后选集仍对当前片。
+        if (_vod.value?.vodId == vod.vodId) {
+            _groups.value = groups
+            _groupIndex.value = groupIndex; _episodeIndex.value = episodeIndex
+        }
+        if (_loadStage.value == null) _loadStage.value = PlaybackLoadStage.RESOLVE
         val traceId = dev.yingzhou.app.diagnostics.SessionDiagnostics.request()
         fun stage(title: String, detail: String = "", level: String = "INFO") =
             dev.yingzhou.app.diagnostics.SessionDiagnostics.stage(title, traceId, detail, level)
@@ -582,6 +602,7 @@ class PlayerViewModel : ViewModel() {
         _groups.value = groups
         _groupIndex.value = groupIndex
         _episodeIndex.value = episodeIndex
+        _loadStage.value = PlaybackLoadStage.STARTING
         _state.value = LoadState.Success(Resolved(PlaybackItem(vod.vodName, episode.name, data,
             sourceId, vod.vodId, groupIndex, episodeIndex, episode.url, resume, vod, groups, sourceExtend, key, pythonPath, site, sourceKind), gen, force))
     }
@@ -604,6 +625,29 @@ class PlayerViewModel : ViewModel() {
         bindPane(item.item)
     }
 
+    /**
+     * 取消正在进行的取址/解析（加载遮罩「取消」）：有已接受的当前集就回到它，
+     * 不停播、不丢选集快照；没有则回 Idle 由页面返回。
+     */
+    fun cancelResolve() {
+        generation++
+        resolveJob?.cancel()
+        resolveJob = null
+        if (pendingKey != prepared?.item?.sourceKey) PlaybackSource.release(pendingKey)
+        pendingKey = ""
+        _recommendationOpening.value = false
+        _search.value = _search.value.copy(opening = false)
+        _loadStage.value = null
+        val current = prepared
+        if (current != null) {
+            _vod.value = current.item.vod
+            _groups.value = current.item.groups
+            _groupIndex.value = current.item.groupIndex
+            _episodeIndex.value = current.item.episodeIndex
+            _state.value = LoadState.Success(current)
+        } else _state.value = LoadState.Idle
+    }
+
     /** Page disposal invalidates late resolution; accepted keys belong to service/Reader owners. */
     fun cancelPlaybackRequest() {
         generation++
@@ -613,6 +657,7 @@ class PlayerViewModel : ViewModel() {
         pendingKey = ""
         _recommendationOpening.value = false
         _search.value = _search.value.copy(opening = false)
+        _loadStage.value = null
         _state.value = LoadState.Idle
     }
 
