@@ -27,6 +27,7 @@ internal object CoverUrl {
         }
         val headers = linkedMapOf<String, String>()
         headers.putAll(headerMap(headersJson, value))
+        if (value.startsWith("data:") && !value.startsWith("data:image/", true)) value = ""
         if (!value.startsWith("data:")) {
             val at = value.indexOf("@headers:")
             if (at > 0) {

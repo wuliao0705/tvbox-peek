@@ -46,7 +46,8 @@ final class CoverUrls {
     static Parsed parse(String raw) {
         String value = clean(raw);
         Map<String, String> headers = new LinkedHashMap<>();
-        if (value.isEmpty() || value.startsWith("data:")) return new Parsed(value, headers);
+        if (value.isEmpty()) return new Parsed(value, headers);
+        if (value.startsWith("data:") && !value.toLowerCase(Locale.ROOT).startsWith("data:image/")) return new Parsed("", headers);
         Matcher m = HEADERS_SUFFIX.matcher(value);
         if (m.matches()) {
             headers.putAll(RuntimeHttp.headers(jsonOrNull(m.group(2))));
@@ -91,7 +92,7 @@ final class CoverUrls {
                 || (value.startsWith("`") && value.endsWith("`")))) {
             value = value.substring(1, value.length() - 1).trim();
         }
-        if (value.startsWith("data:")) return value.replaceAll("\\s+", "");
+        if (value.startsWith("data:")) return value.toLowerCase(Locale.ROOT).startsWith("data:image/") ? value.replaceAll("\\s+", "") : "";
         // srcset: "a.jpg 400w, b.jpg 800w" -> first candidate.
         Matcher srcset = SRCSET_CANDIDATE.matcher(value);
         if (srcset.matches()) value = srcset.group(1);
