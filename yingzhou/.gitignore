@@ -2,6 +2,8 @@ local.properties
 .gradle/
 build/
 app/build/
+archive/build/
+modules/*/build/
 *.iml
 
 # 固定签名材料永不进仓（只走 GitHub secret / 本地 fixed-signing/）

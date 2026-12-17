@@ -26,8 +26,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 56
-        versionName = "0.16.22"
+        versionCode = 57
+        versionName = "0.16.23"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         resourceConfigurations += setOf("en", "zh")
@@ -43,7 +43,7 @@ android {
     // YINGZHOU_KEYSTORE_B64 解码到 RUNNER_TEMP 并设 YINGZHOU_KEYSTORE_PATH /
     // YINGZHOU_KEYSTORE_PASSWORD（key 口令与 store 口令同值、alias 固定 yingzhou）；
     // 本地从工程外的 fixed-signing/ 读（cloud-repo 的 ../、push-staging/yingzhou 的 ../../）。
-    // 两处都没有时回退默认 debug 签名仅供本地调试；CI workflow 缺 secret 会直接失败，
+    // 两处都没有时 CI 直接失败、本地须显式 opt-in 才回退随机 debug 签名，
     // 不会静默产出随机签名包。keystore 本体与口令文件永不提交（.gitignore 已拦）。
     val localFixedDir = listOf("../fixed-signing", "../../fixed-signing")
         .map { rootProject.file(it) }
@@ -62,14 +62,26 @@ android {
     val fixedKeyPassword = System.getenv("YINGZHOU_KEY_PASSWORD")
         ?.trim()?.takeIf { it.isNotBlank() } ?: localFixedPass("KEY_PASSWORD") ?: fixedStorePassword
     val hasFixedSigning = fixedStoreFile?.isFile == true && !fixedStorePassword.isNullOrBlank()
-    // 用户 2026-12-17 令直接构造出包：CI 缺固定签名 secret 时回退默认 debug
-    // 签名出包（须卸载旧版），有 secret 时仍用固定签名覆盖装。
+    // 2026-12-17 真机教训：0.16.22 因 CI 缺 secret 回退随机 debug 签名出包，
+    // 与 0.16.18 签名不一致，用户被迫卸载前版。现硬闸：CI（GITHUB_ACTIONS）
+    // 没有固定签名材料直接停，绝不产随机签名包；先在仓 Settings→Secrets→
+    // Actions 填 YINGZHOU_KEYSTORE_B64 / YINGZHOU_KEYSTORE_PASSWORD，
+    // 并确保 workflow 含 Restore/Verify fixed signing 步骤，再触发构建。
+    // 本地无材料时仅允许显式 YINGZHOU_ALLOW_RANDOM_DEBUG=1 的调试构建回退。
+    val inCi = System.getenv("GITHUB_ACTIONS")?.equals("true", ignoreCase = true) == true
+    val allowRandomDebug = System.getenv("YINGZHOU_ALLOW_RANDOM_DEBUG") == "1"
+    if (!hasFixedSigning && (inCi || !allowRandomDebug)) {
+        throw GradleException(
+            "固定签名材料缺失，拒绝随机 debug 签名出包（会无法覆盖更新）。" +
+                "CI 请填 Secrets YINGZHOU_KEYSTORE_B64/YINGZHOU_KEYSTORE_PASSWORD；" +
+                "本地请备齐工程外 fixed-signing/，或显式设 YINGZHOU_ALLOW_RANDOM_DEBUG=1 仅作调试。")
+    }
     if (System.getenv("YINGZHOU_KEYSTORE_PATH")?.isNotBlank() == true &&
         fixedStoreFile?.isFile != true) {
         throw GradleException("YINGZHOU_KEYSTORE_PATH 指向的文件不存在，固定签名无法还原。")
     }
     // 残缺材料不静默回退随机 debug 签名：有 keystore 没口令、或有口令文件没
-    // keystore，都当场报错；只有完全没有材料时本地 debug 才回退默认签名。
+    // keystore，都当场报错；随机签名回退仅限显式 opt-in 的本地调试（见上硬闸）。
     if (!hasFixedSigning && (localFixedDir != null ||
             System.getenv("YINGZHOU_KEYSTORE_PATH")?.isNotBlank() == true ||
             System.getenv("YINGZHOU_KEYSTORE_PASSWORD")?.isNotBlank() == true)) {
@@ -164,7 +176,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.documentfile:documentfile:1.0.1")
 
-    implementation(platform("androidx.compose:compose-bom:2025.06.01"))
+    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     // 不引 material-icons-extended：图标走自绘 YingzhouGlyphs，
@@ -178,12 +190,17 @@ dependencies {
     implementation("androidx.media3:media3-datasource:1.8.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.8.1")
 
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("com.google.code.gson:gson:2.13.2")
     implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
     implementation(files("libs/libtorrent4j-arm64.aar"))
-    implementation(files("libs/rhino-1.8.0.jar"))
-    implementation(files("libs/jsoup-1.15.3.jar"))
+    // 阅读 Archive 嵌入后版本对齐：jsoup/rhino 改 Maven（与 :archive 同版，
+    // 删本地 jar）；映舟旧阅读/插件代码仍直接 import 两者，故显式声明。
+    implementation("org.jsoup:jsoup:1.16.2")
+    implementation("org.mozilla:rhino:1.8.1")
+    // 阅读 Archive 整套（GPL-3.0，见 archive/LICENSE）：阅读入口启动其
+    // io.legado.app.ui.main.MainActivity，旧阅读代码暂保留不删。
+    implementation(project(":archive"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
