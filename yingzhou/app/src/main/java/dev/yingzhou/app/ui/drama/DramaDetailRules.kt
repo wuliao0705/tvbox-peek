@@ -120,7 +120,7 @@ fun mergeKey(title: String): String = title
 // D-S18 标题清洗：去首尾标记与多余空格，空标题兜底未命名。
 fun cleanTitle(raw: String): String {
 val t = raw.replace('　', ' ').replace(Regex("\\s+"), " ").trim()
-.trim('', '[', ']', ' ')
+.trim('【', '】', '[', ']', ' ')
 return t.ifBlank { "未命名短剧"}
 }
 

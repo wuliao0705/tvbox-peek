@@ -30,7 +30,7 @@ object SniffCandidateRules {
 
     /**
      * 候选评分。accept 为请求头 Accept（WebView 发媒体请求时常带
-     * application/vnd.apple.mpegurl / video/*，是无扩展名清单的强证据）。
+     * application/vnd.apple.mpegurl 或 video 类型，是无扩展名清单的强证据）。
      */
     fun score(url: String, accept: String = ""): Int {
         val raw = url.trim()

@@ -60,7 +60,7 @@ class SourceLoginActivity : Activity() {
     private var sourceRegex = ""
     @Volatile private var evalResult = ""
     @Volatile private var matchedSourceUrl = ""
-    private var userAgent = 
+    private var userAgent = ""
     private var ownsProcess = false
     private var leaving = false
 

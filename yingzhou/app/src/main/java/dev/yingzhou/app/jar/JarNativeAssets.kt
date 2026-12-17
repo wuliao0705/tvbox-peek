@@ -5,7 +5,7 @@ import java.io.File
 import java.util.zip.ZipFile
 
 /**
- * Guard 打包 JAR（如 aiwex）把 native 库放在 assets/*.so，DexClassLoader
+ * Guard 打包 JAR（如 aiwex）把 native 库放在 assets 目录的 .so 文件，DexClassLoader
  * 的 librarySearchPath 为 null 时 System.loadLibrary 找不到，Guard 初始化
  * 即失败。提取到 codeCacheDir 私有目录（按 jar 内容名隔离）并作为搜索
  * 路径；同时提供 lib<名>.so 副本，覆盖 loadLibrary 的命名约定。
