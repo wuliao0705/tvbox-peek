@@ -142,7 +142,7 @@ public final class LegadoRuntime {
     }
     private static final class Limit extends Error { }
     private static final class BudgetFactory extends ContextFactory {
-        final RuleClock clock; final SourceGate gate;
+        final RuleClock clock;
         BudgetFactory(RuleClock clock){this.clock=clock;}
         protected Context makeContext(){Context c=super.makeContext();c.setOptimizationLevel(-1);c.setLanguageVersion(Context.VERSION_ES6);c.setClassShutter(name -> false);c.setInstructionObserverThreshold(10000);c.setMaximumInterpreterStackDepth(1000);return c;}
         protected void observeInstructionCount(Context cx,int count){if(Thread.currentThread().isInterrupted()||clock.expired(System.nanoTime()))throw new Limit();}
@@ -152,7 +152,7 @@ public final class LegadoRuntime {
     private final class Session {
         final Context cx; final ScriptableObject scope; RuleEvaluator rules;
         final JSONArray events=new JSONArray(); final Map<String,String> selection=new LinkedHashMap<>();
-        final RuleClock clock;
+        final RuleClock clock; final SourceGate gate;
         int requests=0,received=0,coverJsResolved=0,imageDecodeCount=0;long imageDecodeChars=0;boolean refresh=false,click=false,selectionDirty=false,checkingLogin=false;JSONArray renderedMenu=null;
         Object current="";String base=definition.optString("bookSourceUrl"), currentUrl=base;
         // book.setType(n) from source rules (aggregate sources switch novel/video
