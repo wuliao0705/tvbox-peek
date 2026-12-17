@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -30,7 +32,9 @@ android {
         versionName = "0.16.23"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
-        resourceConfigurations += setOf("en", "zh")
+        androidResources {
+            localeFilters += setOf("en", "zh")
+        }
 
         // Chaquopy：首版只打包真机主流 ABI，减少体积并避开已停供的 32 位解释器
         ndk {
@@ -52,7 +56,7 @@ android {
         val target = repoSigningDir.resolve(name)
         val encoded = repoSigningDir.resolve("$name.b64")
         if (!target.isFile && encoded.isFile) {
-            target.writeBytes(java.util.Base64.getMimeDecoder()
+            target.writeBytes(Base64.getMimeDecoder()
                 .decode(encoded.readText().trim()))
         }
     }
