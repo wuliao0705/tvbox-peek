@@ -87,7 +87,7 @@ class ReadingP1BatchTest {
 
     @Test fun searchContinueCursorAdvancesOnlyOnSuccess() {
         val rules = SearchContinueRules
-        var cursor = rules.SourceCursor()
+        var cursor = SearchContinueRules.SourceCursor()
         assertEquals(1, cursor.nextPage())
         // 第 1 页有新增、源声明还有下一页。
         cursor = rules.afterPage(cursor, 1, listEmpty = false, sourceHasNext = true, growth = 10)
@@ -100,10 +100,10 @@ class ReadingP1BatchTest {
         assertTrue(cursor.exhausted)
         assertNull(cursor.nextPage())
         // 空页 / 源声明无下一页立即搜完。
-        assertTrue(rules.afterPage(rules.SourceCursor(), 1, true, true, 0).exhausted)
-        assertTrue(rules.afterPage(rules.SourceCursor(), 1, false, false, 5).exhausted)
-        assertTrue(rules.canContinue(listOf(cursor, rules.SourceCursor())))
-        assertEquals(1, rules.remaining(listOf(cursor, rules.SourceCursor())))
+        assertTrue(rules.afterPage(SearchContinueRules.SourceCursor(), 1, true, true, 0).exhausted)
+        assertTrue(rules.afterPage(SearchContinueRules.SourceCursor(), 1, false, false, 5).exhausted)
+        assertTrue(rules.canContinue(listOf(cursor, SearchContinueRules.SourceCursor())))
+        assertEquals(1, rules.remaining(listOf(cursor, SearchContinueRules.SourceCursor())))
     }
 
     @Test fun shelfUpdateJudgeBaselineAndGrowth() {

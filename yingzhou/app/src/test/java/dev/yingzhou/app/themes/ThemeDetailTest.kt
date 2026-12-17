@@ -29,12 +29,6 @@ class ThemeDetailTest {
         assertTrue(!isNewerThemeVersion("1.1.0", "1.1.0"))
         assertTrue(!isNewerThemeVersion("1.0.9", "1.1.0"))
     }
-    @Test fun builtinRefreshOnlyOnNewerVersion() {
-        assertTrue(isNewerThemeVersion("1.2.0", "1.1.0"))
-        assertTrue(isNewerThemeVersion("2.0.0", "1.9.9"))
-        assertTrue(!isNewerThemeVersion("1.1.0", "1.1.0"))
-        assertTrue(!isNewerThemeVersion("1.0.9", "1.1.0"))
-    }
     @Test fun colorsEncodeDeterministicAndDecodeCapped() {
         val map = mapOf("surface" to 0xFF112233L, "primary" to 0xFF445566L)
         assertEquals(ThemeColors.encode(map), ThemeColors.encode(map.toList().reversed().toMap()))

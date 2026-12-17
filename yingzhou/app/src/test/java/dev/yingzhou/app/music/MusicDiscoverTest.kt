@@ -77,9 +77,9 @@ class MusicDiscoverTest {
             MusicRepeatMode.SEQUENCE, auto = false))
         // 随机：不重复当前首。
         assertEquals(1, MusicQueueNav.nextIndex(3, 0,
-            MusicRepeatMode.SHUFFLE, auto = false) { 0 })
+            MusicRepeatMode.SHUFFLE, auto = false, randomIndex = { 0 }))
         assertEquals(2, MusicQueueNav.nextIndex(3, 0,
-            MusicRepeatMode.SHUFFLE, auto = false) { 2 })
+            MusicRepeatMode.SHUFFLE, auto = false, randomIndex = { 2 }))
         // 上一首：首首绕到末尾。
         assertEquals(2, MusicQueueNav.previousIndex(3, 0))
         assertEquals(0, MusicQueueNav.previousIndex(3, 1))
