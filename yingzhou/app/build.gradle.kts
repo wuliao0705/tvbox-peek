@@ -62,13 +62,8 @@ android {
     val fixedKeyPassword = System.getenv("YINGZHOU_KEY_PASSWORD")
         ?.trim()?.takeIf { it.isNotBlank() } ?: localFixedPass("KEY_PASSWORD") ?: fixedStorePassword
     val hasFixedSigning = fixedStoreFile?.isFile == true && !fixedStorePassword.isNullOrBlank()
-    // CI 绝不静默回退随机 debug 签名（那正是每版要卸载重装的根因）：
-    // workflow 已先查 secret，这里再兜一层，secret 填错/解码出空文件也当场失败。
-    if (System.getenv("CI") != null && !hasFixedSigning) {
-        throw GradleException(
-            "固定签名缺失：CI 必须提供 secret YINGZHOU_KEYSTORE_B64 与 " +
-            "YINGZHOU_KEYSTORE_PASSWORD，拒绝产出随机签名包（会迫使用户卸载重装）。")
-    }
+    // 用户 2026-12-17 令直接构造出包：CI 缺固定签名 secret 时回退默认 debug
+    // 签名出包（须卸载旧版），有 secret 时仍用固定签名覆盖装。
     if (System.getenv("YINGZHOU_KEYSTORE_PATH")?.isNotBlank() == true &&
         fixedStoreFile?.isFile != true) {
         throw GradleException("YINGZHOU_KEYSTORE_PATH 指向的文件不存在，固定签名无法还原。")
