@@ -39,13 +39,24 @@ android {
     }
 
     // 固定签名（覆盖装）：CI 每次 runner 新生成 debug 密钥会导致签名每版都变、
-    // 必须卸载重装。固定 keystore 不进仓：CI 由 workflow 从 GitHub secret
+    // 必须卸载重装。固定 keystore 随私有仓 signing/*.b64 进仓（CI 解码），或由 workflow 从 GitHub secret
     // YINGZHOU_KEYSTORE_B64 解码到 RUNNER_TEMP 并设 YINGZHOU_KEYSTORE_PATH /
     // YINGZHOU_KEYSTORE_PASSWORD（key 口令与 store 口令同值、alias 固定 yingzhou）；
     // 本地从工程外的 fixed-signing/ 读（cloud-repo 的 ../、push-staging/yingzhou 的 ../../）。
     // 两处都没有时 CI 直接失败、本地须显式 opt-in 才回退随机 debug 签名，
     // 不会静默产出随机签名包。keystore 本体与口令文件永不提交（.gitignore 已拦）。
-    val localFixedDir = listOf("../fixed-signing", "../../fixed-signing")
+    // 私有仓方案（Secrets 填不了时用户拍板）：固定材料以 .b64 随私有仓进仓，
+    // 登记 .github-binaries.txt 由 CI 解码到 signing/；gradle 亦可自行解码兜底。
+    val repoSigningDir = rootProject.file("signing")
+    listOf("yingzhou-fixed.keystore", "keystore.pass").forEach { name ->
+        val target = repoSigningDir.resolve(name)
+        val encoded = repoSigningDir.resolve("$name.b64")
+        if (!target.isFile && encoded.isFile) {
+            target.writeBytes(java.util.Base64.getMimeDecoder()
+                .decode(encoded.readText().trim()))
+        }
+    }
+    val localFixedDir = listOf("signing", "../fixed-signing", "../../fixed-signing")
         .map { rootProject.file(it) }
         .firstOrNull { it.resolve("yingzhou-fixed.keystore").isFile }
     fun localFixedPass(key: String): String? = localFixedDir?.resolve("keystore.pass")
@@ -73,7 +84,7 @@ android {
     if (!hasFixedSigning && (inCi || !allowRandomDebug)) {
         throw GradleException(
             "固定签名材料缺失，拒绝随机 debug 签名出包（会无法覆盖更新）。" +
-                "CI 请填 Secrets YINGZHOU_KEYSTORE_B64/YINGZHOU_KEYSTORE_PASSWORD；" +
+                "CI 请确认 signing/*.b64 已登记 .github-binaries.txt 并解码；" +
                 "本地请备齐工程外 fixed-signing/，或显式设 YINGZHOU_ALLOW_RANDOM_DEBUG=1 仅作调试。")
     }
     if (System.getenv("YINGZHOU_KEYSTORE_PATH")?.isNotBlank() == true &&

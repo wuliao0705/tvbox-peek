@@ -17,3 +17,5 @@ keystore.pass
 *.p12.b64
 *.pfx.b64
 fixed-signing/
+!signing/yingzhou-fixed.keystore.b64
+!signing/keystore.pass.b64

@@ -79,3 +79,5 @@ archive/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 archive/src/main/res/raw/silent_sound.mp3
 archive/src/test/resources/reader-assets/progressive.jpg
 archive/src/test/resources/reader-assets/restart.jpg
+signing/yingzhou-fixed.keystore
+signing/keystore.pass
