@@ -37,9 +37,11 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
         }
         if (badges.isNotEmpty()) {
             // 窄缩略图(60dp 列表)只放一枚且限宽，避免双角标溢出被裁、盖满封面顶部。
+            // maxWidth 是 BoxWithConstraintsScope 的，进 Row 后隐式接收者冲突，先捕获。
+            val posterMaxWidth = maxWidth
             Row(Modifier.align(Alignment.TopStart).padding(6.dp).fillMaxWidth(.92f),
                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                badges.take(if (maxWidth < 90.dp) 1 else 2).forEach { badge ->
+                badges.take(if (posterMaxWidth < 90.dp) 1 else 2).forEach { badge ->
                     Text(badge, style = MaterialTheme.typography.labelSmall,
                         color = androidx.compose.ui.graphics.Color.White,
                         modifier = Modifier.weight(1f, fill = false)
