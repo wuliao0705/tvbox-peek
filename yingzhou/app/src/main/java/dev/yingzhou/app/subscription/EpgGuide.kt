@@ -90,6 +90,15 @@ class EpgGuide private constructor(
             return cal.timeInMillis - offsetMinutes * 60_000L
         }
 
+        /** XMLTV 节目单识别：<tv> 根 + channel/programme，且不是 CMS XML。 */
+        fun isXmltv(text: String): Boolean {
+            val head = text.trimStart().removePrefix("\uFEFF").trimStart()
+            if (!head.startsWith("<")) return false
+            val sample = head.take(8192).lowercase()
+            return ("<!doctype tv" in sample || "<tv " in sample || "<tv>" in sample) &&
+                ("<channel" in sample || "<programme" in head.lowercase())
+        }
+
         fun parse(xml: String): EpgGuide {
             val names = linkedMapOf<String, String>()
             val channelRegex = Regex("""<channel\s+id="([^"]+)"[^>]*>(.*?)</channel>""", RegexOption.DOT_MATCHES_ALL)

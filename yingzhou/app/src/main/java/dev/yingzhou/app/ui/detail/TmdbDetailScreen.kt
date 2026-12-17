@@ -711,7 +711,7 @@ private fun TmdbHero(
         Box(Modifier.fillMaxWidth()) {
             Box(
                 Modifier.fillMaxWidth()
-                    .height(248.dp)
+                    .height(272.dp)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -780,14 +780,14 @@ private fun TmdbHero(
 
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 176.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 196.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 val posterShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)
 
                 Box(
-                    Modifier.width(104.dp)
+                    Modifier.width(112.dp)
                         .aspectRatio(2f / 3f)
                         .shadow(4.dp, posterShape)
                         .clip(posterShape)
@@ -824,7 +824,7 @@ private fun TmdbHero(
                 }
 
                 Column(
-                    Modifier.weight(1f).padding(top = 72.dp),
+                    Modifier.weight(1f).padding(top = 80.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
@@ -937,9 +937,10 @@ private fun TmdbHero(
 private fun TmdbRatingBadge(rating: RatingInfo) {
     val source = rating.source.trim().ifBlank { "评分" }
 
+    val accent = ratingAccent(rating.source)
     Row(
         Modifier.clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer)
+            .background(accent.copy(alpha = .14f))
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -947,9 +948,9 @@ private fun TmdbRatingBadge(rating: RatingInfo) {
     ) {
         Text(
             detailRatingText(rating.score),
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = accent,
         )
 
         Column(
@@ -962,7 +963,7 @@ private fun TmdbRatingBadge(rating: RatingInfo) {
             Text(
                 if (count.isNotBlank()) "$source · $count" else "${source}评分",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

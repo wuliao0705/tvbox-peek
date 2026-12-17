@@ -168,4 +168,12 @@ class PlaybackChainRulesTest {
         assertEquals("application/x-mpegurl", PlaybackChainRules.inferFormat(hls))
         assertFalse(PlaybackChainRules.isDirectMediaUrl("data:text/html;base64,PGI+"))
     }
+
+    @Test fun xzhanApiM3u8Endpoint() {
+        val u = "https://api-user.example.com/api/media/m3u8?path=hr-ai%2Ftwitter%2Fhls%2Fabc%2Findex.m3u8"
+        assertEquals("m3u8", PlaybackChainRules.inferFormat(u))
+        assertTrue(PlaybackChainRules.isDirectMediaUrl(u))
+        assertFalse(PlaybackChainRules.looksLikeWebPage(u))
+        assertEquals(0, PlaybackChainRules.lineRank("视频", u))
+    }
 }

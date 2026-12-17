@@ -106,6 +106,18 @@ class SubscriptionCodecTest {
         assertEquals(txt, SubscriptionCodec.decode(txt.toByteArray()))
     }
 
+    @Test fun gzipXmltvDecodes() {
+        val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE tv SYSTEM \"xmltv.dtd\">\n" +
+            "<tv><channel id=\"1\"><display-name>CCTV1</display-name></channel>" +
+            "<programme start=\"20261218080000 +0800\" stop=\"20261218090000 +0800\" channel=\"1\">" +
+            "<title>新闻</title></programme></tv>"
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(out).use { it.write(xml.toByteArray()) }
+        assertEquals(xml, SubscriptionCodec.decode(out.toByteArray()))
+        assertTrue(EpgGuide.isXmltv(xml))
+        assertEquals(1, EpgGuide.parse(xml).programmeCount)
+    }
+
     @Test fun base64M3uDecodes() {
         val m3u = "#EXTM3U\n#EXTINF:-1,CCTV1\nhttps://example.com/cctv1.m3u8\n"
         val encoded = Base64.getEncoder().encodeToString(m3u.toByteArray())

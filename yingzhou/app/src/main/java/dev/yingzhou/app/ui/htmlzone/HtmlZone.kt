@@ -14,7 +14,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +57,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -80,7 +87,7 @@ data class HtmlPage(
     val id: String, val title: String, val subtitle: String,
     val asset: String = "", val file: String = "", val url: String = "",
 ) {
-    val builtin get() = asset.isNotBlank()
+    val builtin get() = asset.isNotBlank() || id.startsWith("builtin:")
 }
 
 object HtmlPages {
@@ -89,6 +96,10 @@ object HtmlPages {
         HtmlPage("builtin:youtube", "YouTube", "内置 HTML · 视频/列表", asset = "htmlzone/youtube.html"),
         HtmlPage("builtin:panlian", "盘链", "内置 HTML · 网盘资源聚合", asset = "htmlzone/panlian.html"),
         HtmlPage("builtin:pomo", "Pomo", "内置 HTML · 4K 原盘资源", asset = "htmlzone/pomo.html"),
+        // 个人发布页：17 个 HTML 入口（影视/直播/音乐/听书/漫画/网盘等）一页直达，
+        // 点卡片在 WebView 内跳转，返回键回发布页；内容由站点实时更新不打包进 App。
+        HtmlPage("builtin:tmd998", "ARCHIVE // 998", "个人发布页 · 全部 HTML 入口",
+            url = "https://tmd.920410.xyz/"),
     )
 
     private fun dir(context: Context) = File(context.filesDir, "htmlzone").apply { mkdirs() }
@@ -190,16 +201,14 @@ private fun HtmlSectionHead(title: String) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.itemGap)) {
-        Box(androidx.compose.ui.Modifier.width(4.dp).height(18.dp)
-            .androidx.compose.ui.draw.clip(
-                androidx.compose.foundation.shape.RoundedCornerShape(
-                    dev.yingzhou.app.ui.YzRadius.chip))
-            .androidx.compose.foundation.background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
+        Box(Modifier.width(4.dp).height(18.dp)
+            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+            .background(
+                Brush.verticalGradient(listOf(
                     colors.primary,
-                    androidx.compose.ui.graphics.lerp(colors.primary, colors.tertiary, .65f)))))
+                    lerp(colors.primary, colors.tertiary, .65f)))))
         Text(title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            fontWeight = FontWeight.Bold)
     }
 }
 
@@ -234,7 +243,7 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                 " · 点开管理"
         }
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) { refreshPanSummary() }
+    LaunchedEffect(Unit) { refreshPanSummary() }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -698,7 +707,7 @@ private fun HtmlViewer(
             )
             TextButton(onClick = { refresh() }) { Text("重试") }
         }
-        androidx.compose.runtime.key(rendererEpoch) {
+        key(rendererEpoch) {
         AndroidView(factory = { ctx ->
             WebView(ctx).apply {
                 webView = this
@@ -707,6 +716,10 @@ private fun HtmlViewer(
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
+                // 发布页/子站大量 window.open 与 target=_blank：不开多窗口则点击无反应，
+                // 统一在当前 WebView 打开（返回键可回），外部 scheme 仍走拦截提示。
+                settings.setSupportMultipleWindows(true)
+                settings.javaScriptCanOpenWindowsAutomatically = true
                 // 导入页与内置页同等桥能力，但不给本地文件/内容访问面。
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
@@ -730,6 +743,32 @@ private fun HtmlViewer(
                     "YingzhouHtml",
                 )
                 webChromeClient = object : WebChromeClient() {
+                    override fun onCreateWindow(
+                        view: WebView, isDialog: Boolean, isUserGesture: Boolean,
+                        resultMsg: android.os.Message,
+                    ): Boolean {
+                        val transport = resultMsg.obj as? WebView.WebViewTransport
+                            ?: return false
+                        // 临时 WebView 只接 URL 后转当前页加载并销毁，不留孤儿窗口。
+                        val popup = WebView(view.context)
+                        popup.webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                v: WebView, request: WebResourceRequest,
+                            ): Boolean {
+                                val target = request.url.toString()
+                                if (target.startsWith("http://") ||
+                                    target.startsWith("https://")) {
+                                    view.loadUrl(target)
+                                }
+                                v.post { runCatching { v.destroy() } }
+                                return true
+                            }
+                        }
+                        transport.webView = popup
+                        resultMsg.sendToTarget()
+                        return true
+                    }
+
                     override fun onProgressChanged(view: WebView, newProgress: Int) {
                         loadProgress = newProgress
                         if (newProgress >= 100) loading = false

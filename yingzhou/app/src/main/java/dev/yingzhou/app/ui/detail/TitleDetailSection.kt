@@ -242,7 +242,7 @@ internal fun TitleDetailHeader(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(if (wideStyle) 320.dp else 252.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (wideStyle) 336.dp else 272.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> DetailFallbackImage(
                         TitleDetailRules.imageCandidates(detail.backdrop, detail.poster, vod.vodPic),
@@ -292,7 +292,7 @@ internal fun TitleDetailHeader(
             val posterCandidates = TitleDetailRules.imageCandidates(
                 detail.poster, vod.vodPic, detail.backdrop)
             Box(
-                Modifier.width(116.dp).aspectRatio(2f / 3f)
+                Modifier.width(124.dp).aspectRatio(2f / 3f)
                     .shadow(14.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .border(1.dp, Color.White.copy(alpha = .22f),
@@ -319,7 +319,7 @@ internal fun TitleDetailHeader(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    vod.vodName, style = MaterialTheme.typography.headlineSmall,
+                    vod.vodName, style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 // 元信息统一清洗：占位词（未知/null/0000）不展示，年份/时长归一。
@@ -377,23 +377,34 @@ internal fun TitleDetailHeader(
     }
 }
 
+/** 评分来源品牌色：豆瓣绿、TMDB 蓝，其余金色；两边分数一眼分开不混。 */
+internal fun ratingAccent(source: String): Color = when {
+    source.contains("豆瓣") -> Color(0xFF00B51D)
+    source.contains("TMDB", true) -> Color(0xFF01B4E4)
+    else -> Color(0xFFF5A623)
+}
+
 @Composable
 private fun RatingBlock(rating: RatingInfo) {
-    // 评分徽章：胶囊底色承载分数/星级/来源，豆瓣与 TMDB 一眼分开。
-    Column(
+    // 评分徽章：来源色竖条 + 大分数 + 星级/来源人数，豆瓣与 TMDB 一眼分开。
+    val accent = ratingAccent(rating.source)
+    Row(
         Modifier.shadow(3.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
             .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+            .border(1.dp, accent.copy(alpha = .35f),
                 RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Box(Modifier.size(width = 4.dp, height = 36.dp)
+            .clip(RoundedCornerShape(999.dp)).background(accent))
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 String.format(Locale.ROOT, "%.1f", rating.score),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold, color = accent,
             )
             Column(Modifier.padding(bottom = 4.dp)) {
                 StarRow(rating.score / 2.0)
@@ -419,7 +430,7 @@ internal fun StarRow(stars: Double, modifier: Modifier = Modifier) {
             Icon(
                 appGlyph(if (index < filled) "favorite-filled" else "favorite"),
                 contentDescription = null, modifier = Modifier.size(14.dp),
-                tint = if (index < filled) MaterialTheme.colorScheme.primary
+                tint = if (index < filled) Color(0xFFF5A623)
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f),
             )
         }
@@ -469,7 +480,10 @@ internal fun DetailFallbackImage(
     var index by remember(candidates) { mutableIntStateOf(0) }
     val current = candidates.getOrNull(index) ?: return
     AsyncImage(
-        model = current, contentDescription = contentDescription,
+        model = coil.request.ImageRequest.Builder(
+            androidx.compose.ui.platform.LocalContext.current)
+            .data(current).crossfade(220).build(),
+        contentDescription = contentDescription,
         modifier = modifier, contentScale = contentScale,
         onError = { if (index < candidates.lastIndex) index++ },
     )

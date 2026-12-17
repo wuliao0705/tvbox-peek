@@ -38,7 +38,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         AdapterKind.CMS_JSON, AdapterKind.CMS_XML -> SourceKind.CMS
         AdapterKind.T4 -> SourceKind.T4
         AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT -> SourceKind.LIVE
-        AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN -> SourceKind.UNSUPPORTED
+        AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN, AdapterKind.CAT_NODE -> SourceKind.UNSUPPORTED
         null -> null
     }
     val activeKind: SourceKind? get() = when {
@@ -101,12 +101,39 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         SourceKind.LIVE -> live.search(requireSelected(), keyword, page)
         SourceKind.UNSUPPORTED -> unsupported()
     }
-    suspend fun detail(vodId: String): Vod? = when (requireSource()) {
-        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.detail(it, vodId) } ?: withContext(Dispatchers.IO) { cms.detail(vodId) }
-        SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
-        SourceKind.JAR -> jar.detail(requireSelected(), vodId)
-        SourceKind.LIVE -> live.detail(requireSelected(), vodId)
-        SourceKind.UNSUPPORTED -> unsupported()
+    // 详情短缓存：详情页刚拉过，点播放又串行重拉一遍是起播慢的大头。
+    // 3 分钟内同站源同条目直接命中；选集 token 过期风险由取址失败换线兜底。
+    private data class DetailEntry(val vod: Vod, val atMs: Long)
+    private val detailCache = object : LinkedHashMap<String, DetailEntry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DetailEntry>?) = size > 24
+    }
+
+    suspend fun detail(vodId: String): Vod? {
+        val kind = requireSource()
+        val cacheKey = listOf(
+            kind.name,
+            settings.activeSubscriptionSiteId,
+            settings.activeInterfaceId,
+            settings.activeCustomSourceId,
+            settings.activeSourcePath,
+            vodId,
+        ).joinToString("|")
+        synchronized(detailCache) {
+            detailCache[cacheKey]?.takeIf {
+                System.currentTimeMillis() - it.atMs < DETAIL_CACHE_TTL_MS
+            }?.let { return it.vod }
+        }
+        val vod = when (kind) {
+            SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.detail(it, vodId) } ?: withContext(Dispatchers.IO) { cms.detail(vodId) }
+            SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
+            SourceKind.JAR -> jar.detail(requireSelected(), vodId)
+            SourceKind.LIVE -> live.detail(requireSelected(), vodId)
+            SourceKind.UNSUPPORTED -> unsupported()
+        }
+        if (vod != null) synchronized(detailCache) {
+            detailCache[cacheKey] = DetailEntry(vod, System.currentTimeMillis())
+        }
+        return vod
     }
     suspend fun player(flag: String, id: String): PlayerData = when (requireSource()) {
         SourceKind.PYTHON -> python.player(pyPath(), pyExtend(), flag, id)
@@ -117,4 +144,8 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun pythonStatus(): String = python.ping()
+
+    private companion object {
+        const val DETAIL_CACHE_TTL_MS = 3 * 60 * 1000L
+    }
 }

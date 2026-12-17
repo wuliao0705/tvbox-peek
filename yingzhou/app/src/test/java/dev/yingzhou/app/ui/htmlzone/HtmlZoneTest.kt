@@ -25,6 +25,10 @@ class HtmlZoneTest {
         assertTrue(HtmlBridgeScript.JS.contains("extLog"))
         assertTrue(HtmlBridgeScript.JS.contains("preloadArtwork"))
         assertTrue(HtmlBridgeScript.JS.contains("cacheKey"))
+        // 发布页系（tmd.920410.xyz 及子站）靠 getViewport/fmsdk/fmviewport 判全屏。
+        assertTrue(HtmlBridgeScript.JS.contains("getViewport"))
+        assertTrue(HtmlBridgeScript.JS.contains("fmsdk"))
+        assertTrue(HtmlBridgeScript.JS.contains("fmviewport"))
     }
 
     @Test fun bridgeInjectCarriesPageIdForCacheIsolation() {
@@ -48,10 +52,13 @@ class HtmlZoneTest {
 
     @Test fun builtinPagesCoverUserZip() {
         assertEquals(
-            listOf("哔哩哔哩", "YouTube", "盘链", "Pomo"),
+            listOf("哔哩哔哩", "YouTube", "盘链", "Pomo", "ARCHIVE // 998"),
             HtmlPages.builtin.map { it.title },
         )
-        assertTrue(HtmlPages.builtin.all { it.asset.startsWith("htmlzone/") })
+        assertTrue(HtmlPages.builtin.dropLast(1).all { it.asset.startsWith("htmlzone/") })
+        val tmd = HtmlPages.builtin.last()
+        assertTrue(tmd.builtin)
+        assertEquals("https://tmd.920410.xyz/", tmd.url)
     }
 
     @Test fun episodeTokenV2KeepsResolveMetaAndHeaders() {

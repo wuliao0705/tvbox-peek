@@ -183,7 +183,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         val gen = ++epgGen
         scope.launch {
             epgLoading = true; epgFailed = false
-            val result = runCatching { repo.epg(site) }
+            val result = runCatching { repo.epg(site, prefs.customEpgUrl) }
             // 切源后旧源节目单不能套到新源频道上；失败与未声明分开说。
             if (gen == epgGen) {
                 epg = result.getOrNull()
@@ -563,7 +563,8 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             }
         }
     }
-    if (adding) AddLiveSourceDialog(onDismiss = { adding = false }, onDone = { adding = false })
+    if (adding) AddLiveSourceDialog(prefs, onDismiss = { adding = false },
+        onDone = { adding = false; current?.third?.let { loadEpg(it) } })
     confirmClear?.let { clearTab ->
         AlertDialog(onDismissRequest = { confirmClear = null },
             title = { Text(if (clearTab == LiveTab.FAVORITES) "清空直播收藏" else "清空直播历史") },
@@ -950,7 +951,7 @@ private fun ProgrammeHits(
 }
 
 @Composable
-private fun AddLiveSourceDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
+private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -962,7 +963,7 @@ private fun AddLiveSourceDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("添加直播源") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("填 M3U/TXT 直播地址，或含直播站的接口地址。导入后自动出现在直播源切换条；名称可不填，按地址自动命名。",
+                Text("填 M3U/TXT 直播地址、含直播站的接口地址，或 EPG 节目单地址（XMLTV/.xml.gz，存为备用节目单）。名称可不填，按地址自动命名。",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(name, { if (it.length <= 80) name = it },
                     label = { Text("名称（可不填）") },
@@ -995,6 +996,11 @@ private fun AddLiveSourceDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
                         val label = name.trim().ifBlank { LiveRules.hostLabel(url.trim()) }
                         AppGraph.content.subscriptions.edit("", label, url.trim())
                         onDone()
+                    } catch (e: dev.yingzhou.app.subscription.SubscriptionFailure) {
+                        if (e.code == "EPG_XMLTV") {
+                            // 节目单不是频道源：存为备用 EPG 并立即给当前源加载，不再误判加密配置。
+                            prefs.customEpgUrl = url.trim(); onDone()
+                        } else error = e.message ?: "导入失败，请检查地址"
                     } catch (e: Exception) {
                         error = e.message ?: "导入失败，请检查地址"
                     } finally { busy = false }

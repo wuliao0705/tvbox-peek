@@ -129,6 +129,9 @@ object PlaybackChainRules {
         // 咕噜等 py 源的 HLS 端点伪装成 m.php?data=…（Content-Type 甚至是 image/png，
         // 分片是 .png 里的 TS）：本身就是清单，不是网页，绝不能送解析/嗅探。
         if (isPhpHlsEndpoint(raw)) return true
+        // API 清单端点：/api/media/m3u8?path=...%2Findex.m3u8（Xzhan 实测，
+        // PeekPro 可播映舟报容器不支持，根因 inferFormat 不认无点 m3u8 段）。
+        if (inferFormat(raw) in setOf("m3u8", "mpd")) return true
         // 扩展名只看 path：?file=a.mp4 的网页不是直链。
         return mediaExt.containsMatchIn(raw.substringBefore('?').substringBefore('#'))
     }
@@ -258,15 +261,26 @@ object PlaybackChainRules {
         val query = raw.substringAfter('?', "").substringBefore('#')
         return when {
             path.endsWith(".m3u8") || "/hls/" in path || isPhpHlsEndpoint(raw) ||
+                path.split('/').any { it == "m3u8" || it == "hls" } ||
                 Regex("(?:^|&)type=m3u8(?:&|$)").containsMatchIn(query) ||
-                Regex("(?:^|&)format=hls(?:&|$)").containsMatchIn(query) -> "m3u8"
-            path.endsWith(".mpd") || Regex("(?:^|&)type=mpd(?:&|$)").containsMatchIn(query) ||
-                Regex("(?:^|&)format=dash(?:&|$)").containsMatchIn(query) -> "mpd"
+                Regex("(?:^|&)format=hls(?:&|$)").containsMatchIn(query) ||
+                queryParamEndsWith(query, "path", ".m3u8") -> "m3u8"
+            path.endsWith(".mpd") || path.split('/').any { it == "mpd" || it == "dash" } ||
+                Regex("(?:^|&)type=mpd(?:&|$)").containsMatchIn(query) ||
+                Regex("(?:^|&)format=dash(?:&|$)").containsMatchIn(query) ||
+                queryParamEndsWith(query, "path", ".mpd") -> "mpd"
             path.endsWith(".mp4") || path.endsWith(".m4v") -> "mp4"
             path.endsWith(".mkv") -> "mkv"
             path.endsWith(".webm") -> "webm"
             else -> ""
         }
+    }
+
+    /** query 指定参数解码后以某扩展名结尾（path=...%2Findex.m3u8）。 */
+    fun queryParamEndsWith(query: String, name: String, suffix: String): Boolean {
+        val v = Regex("(?:^|&)" + Regex.escape(name) + "=([^&#]*)").find(query)
+            ?.groupValues?.get(1).orEmpty()
+        return percentDecode(v).substringBefore('?').endsWith(suffix, true)
     }
 
     /** 只解 %XX，保留 +（pipe 头不是 form 编码）。非法 % 原样保留。 */

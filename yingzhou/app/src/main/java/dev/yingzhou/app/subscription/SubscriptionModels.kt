@@ -12,6 +12,7 @@ enum class AdapterKind(val supportNote: String) {
     CMS_XML("CMS XML（type=0）接口，可直接使用"),
     REMOTE_PYTHON("Python 源，可直接使用"),
     CATVOD("安卓 JAR 源（csp_），可直接使用"),
+    CAT_NODE("猫源（CatVod Node.js）：已识别并可导入，运行需内嵌 Node 运行时"),
     T4("T4 接口，可直接使用"),
     JAVASCRIPT("drpy/JS 源暂不支持：本机没有 JS 源运行器，请换用同一接口的安卓（JAR/Python/CMS）版本"),
     LIVE_M3U("直播 M3U，可直接使用"),
@@ -32,7 +33,7 @@ data class SubscriptionSite(
             SubscriptionParser.resolve(resourceBaseUrl, value) else value
     }
     val extend: String get() = when (val value = ext) { null -> ""; is String -> value; else -> value.toString() }
-    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN)
+    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN, AdapterKind.CAT_NODE)
     /** 配置/网盘 Guard 类站：没配网盘登录基本用不了，默认选站与排序靠后并标注。 */
     val needsPanConfig: Boolean get() = kind == AdapterKind.CATVOD &&
         Regex("Guard|Config|MyDrive|PanConfig|Market|Local$", RegexOption.IGNORE_CASE).containsMatchIn(api.removePrefix("csp_"))
@@ -120,7 +121,7 @@ object SubscriptionParser {
     fun digest(bytes: ByteArray, algorithm: String = "SHA-256"): String =
         MessageDigest.getInstance(algorithm).digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
     const val CAT_SOURCE_MESSAGE =
-        "这是猫源（CatVod Node.js）接口，映舟暂不支持 nodejs 源；请改用同一服务的安卓接口地址（TVBox JSON/JAR 版）导入"
+        "这是猫源（CatVod Node.js）接口，已导入保存；运行需内嵌 Node 运行时（libnode），当前包尚未内置，暂不能打开站点"
 
     /** 猫源 nodejs 的 spider/接口地址以 index.js.md5（或 index.js）结尾。 */
     fun isCatSourceUrl(url: String): Boolean {
@@ -165,7 +166,7 @@ object SubscriptionParser {
         val path = api.substringBefore('?').substringBefore(';').lowercase()
         return when {
             path.endsWith(".py") -> AdapterKind.REMOTE_PYTHON
-            isCatSourceUrl(api) -> AdapterKind.JAVASCRIPT
+            isCatSourceUrl(api) -> AdapterKind.CAT_NODE
             path.endsWith(".js") || api.contains("drpy", true) -> AdapterKind.JAVASCRIPT
             path.endsWith(".m3u") || path.endsWith(".m3u8") -> AdapterKind.LIVE_M3U
             path.endsWith(".txt") -> AdapterKind.LIVE_TXT

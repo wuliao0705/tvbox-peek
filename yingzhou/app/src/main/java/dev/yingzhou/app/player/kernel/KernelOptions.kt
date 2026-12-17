@@ -2,9 +2,16 @@ package dev.yingzhou.app.player.kernel
 
 import android.content.Context
 
-enum class BufferPreset(val title: String, val minMs: Int, val maxMs: Int, val startMs: Int) {
-    QUICK("快速起播", 5000, 15000, 500), BALANCED("均衡", 15000, 50000, 1500),
-    STABLE("弱网优先", 30000, 90000, 3000)
+enum class BufferPreset(
+    val title: String, val minMs: Int, val maxMs: Int,
+    /** 首帧门槛：攒够这么多毫秒就开播，越小起播越快（旧均衡 1500ms 是起播慢主因之一）。 */
+    val startMs: Int,
+    /** 卡顿恢复门槛：与首帧分开，恢复时多攒一点防反复卡。 */
+    val rebufferMs: Int,
+) {
+    QUICK("快速起播", 5000, 20000, 300, 800),
+    BALANCED("均衡", 10000, 50000, 700, 1500),
+    STABLE("弱网优先", 20000, 90000, 1500, 3000)
 }
 enum class DecoderMode(val title: String, val detail: String) {
     AUTO("自动选择", "优先使用系统推荐解码器，失败时尝试兼容解码器"),

@@ -21,6 +21,35 @@ object PlaybackSource {
     fun newKey(kind: String = "PYTHON"): String =
         if (kind == "JAR") "jar:playback:${UUID.randomUUID()}" else "playback-${UUID.randomUUID()}"
 
+    // 取址短缓存：只缓存无状态站源（CMS/T4/LIVE）的已还原直链，
+    // 切集切回/下一集预取命中后跳过整段解析嗅探。py/jar 的地址绑
+    // 播放槽位生命周期，缓存会拿到已回收槽位的死链，一律不缓存。
+    private data class ResolveEntry(val data: PlayerData, val atMs: Long)
+    private val resolveCache = object : LinkedHashMap<String, ResolveEntry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolveEntry>?) = size > 32
+    }
+    private const val RESOLVE_CACHE_TTL_MS = 5 * 60 * 1000L
+    private val cacheableKinds = setOf("CMS", "T4", "LIVE")
+
+    private fun resolveCacheKey(sourceId: String, kind: String, flag: String, token: String) =
+        listOf(sourceId, kind, flag, token).joinToString("|")
+
+    private fun cachedResolve(sourceId: String, kind: String, flag: String, token: String): PlayerData? {
+        if (kind !in cacheableKinds) return null
+        return synchronized(resolveCache) {
+            resolveCache[resolveCacheKey(sourceId, kind, flag, token)]
+                ?.takeIf { System.currentTimeMillis() - it.atMs < RESOLVE_CACHE_TTL_MS }?.data
+        }
+    }
+
+    private fun storeResolve(sourceId: String, kind: String, flag: String, token: String, data: PlayerData) {
+        if (kind !in cacheableKinds || data.parse != 0 || !data.url.startsWith("http")) return
+        synchronized(resolveCache) {
+            resolveCache[resolveCacheKey(sourceId, kind, flag, token)] =
+                ResolveEntry(data, System.currentTimeMillis())
+        }
+    }
+
     suspend fun resolve(sourceId: String, extend: String, flag: String, token: String, key: String,
         pythonPath: String = sourceId.removePrefix("py:").takeIf { sourceId.startsWith("py:") }.orEmpty(),
         site: dev.yingzhou.app.subscription.SubscriptionSite? = null, kind: String = "CMS", vodId: String = ""): PlayerData {
@@ -47,6 +76,7 @@ object PlaybackSource {
             AppGraph.settings.applicationContext, token)
         if (kind == "TG") return dev.yingzhou.app.telegram.TgPlayback.resolveToken(sourceId, token)
         if (pythonPath.isBlank()) {
+            cachedResolve(sourceId, kind, flag, token)?.let { return it }
             val repo = AppGraph.content
             val data = when (kind) {
                 "CMS", "LIVE" -> PlayerData(url = token, header = site?.headers.orEmpty())
@@ -56,7 +86,7 @@ object PlaybackSource {
                 "UNSUPPORTED" -> throw YingzhouException("该源类型暂不支持运行")
                 else -> throw YingzhouException("尚未配置可播放数据源")
             }
-            return finish(data, site, flag)
+            return finish(data, site, flag).also { storeResolve(sourceId, kind, flag, token, it) }
         }
         val path = pythonPath
         val bridge = AppGraph.pythonBridge
@@ -81,8 +111,10 @@ object PlaybackSource {
         url = bridge.normalizeProxyUrl(url, key)
         // Keep the existing HLS/headers relay behavior, including localProxy normalization.
         // parse!=0 的网页不能先中继成本机地址，否则 finish 会误判直链跳过解析还原。
-        if (parse == 0 && url.startsWith("http") && (url.substringBefore('?').endsWith(".m3u8", true) ||
-                PlaybackChainRules.isPhpHlsEndpoint(url) || mergedHeaders.isNotEmpty()))
+        if (parse == 0 && url.startsWith("http") &&
+                (PlaybackChainRules.inferFormat(url,
+                    dev.yingzhou.app.subscription.PlayerResultRules.format(result)) in setOf("m3u8", "mpd") ||
+                mergedHeaders.isNotEmpty()))
             url = bridge.relayUrl(url, mergedHeaders,
                 dev.yingzhou.app.subscription.PlayerResultRules.format(result))
         return finish(PlayerData(url = url, parse = parse, header = mergedHeaders,

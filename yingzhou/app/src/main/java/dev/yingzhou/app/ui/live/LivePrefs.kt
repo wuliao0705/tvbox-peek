@@ -30,6 +30,11 @@ class LivePrefs(context: Context) {
         get() = enumOf(prefs.getString(KEY_SCOPE, null), LiveSearchScope.CURRENT)
         set(value) { prefs.edit().putString(KEY_SCOPE, value.name).apply() }
 
+    /** 用户单独添加的 EPG 节目单地址：源未声明 x-tvg-url 时作备用节目单。 */
+    var customEpgUrl: String
+        get() = prefs.getString(KEY_CUSTOM_EPG, "").orEmpty()
+        set(value) { prefs.edit().putString(KEY_CUSTOM_EPG, value).apply() }
+
     var defaultSourceId: String
         get() = prefs.getString(KEY_DEFAULT_SOURCE, "").orEmpty()
         set(value) { prefs.edit().putString(KEY_DEFAULT_SOURCE, value).apply() }
@@ -52,6 +57,7 @@ class LivePrefs(context: Context) {
         const val KEY_ONLY_EPG = "only_programme"
         const val KEY_SCOPE = "search_scope"
         const val KEY_DEFAULT_SOURCE = "default_source"
+        const val KEY_CUSTOM_EPG = "custom_epg_url"
         const val KEY_STAT_PREFIX = "stat_"
     }
 }

@@ -642,7 +642,8 @@ object HtmlBridgeScript {
   config:function(){return call('config',{});},
   cache:{get:cacheGet,set:cacheSet,
     remove:function(k,ns){try{localStorage.removeItem(cacheKey(k,ns));localStorage.removeItem('yz:'+(ns||'')+':'+k);}catch(e){}return Promise.resolve(true);}},
-  ui:{setChrome:function(opt){return call('setChrome',{opt:opt||{}});},
+  ui:{setChrome:function(opt){var m=(opt&&opt.mode)||'';window.__yzChromeMode=m;return call('setChrome',{opt:opt||{}});},
+      getViewport:function(){return Promise.resolve({chromeMode:window.__yzChromeMode||'edge',width:window.innerWidth,height:window.innerHeight,devicePixelRatio:window.devicePixelRatio||1,safeArea:{top:0,bottom:0,left:0,right:0}});},
       toast:function(m){try{YingzhouHtml.toast(String(m||''));}catch(e){}return Promise.resolve(true);}},
   pan:{check:function(items){return call('panCheck',{items:items||[]});},
        play:function(p){return call('panPlay',{payload:p||{}});},
@@ -656,6 +657,8 @@ object HtmlBridgeScript {
  fm.player={play:function(v){return fm.playVod(v);}};
  window.fm=fm;window.fongmiBridge=fm;window.fongmi=fm;
  window.fongmiClient={isLeanback:false,isMobile:true,app:'yingzhou'};
+ try{window.dispatchEvent(new Event('fmsdk'));}catch(e){}
+ try{window.dispatchEvent(new CustomEvent('fmviewport',{detail:{chromeMode:'edge'}}));}catch(e){}
 })();
 """.trimIndent()
 }

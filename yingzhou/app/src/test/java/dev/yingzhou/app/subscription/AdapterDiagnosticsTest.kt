@@ -7,21 +7,19 @@ import org.junit.Test
 
 /** 诊断分类：猫源/drpy/CMS XML/未知站文案与站点隔离原因。无 JDK 环境未实际执行。 */
 class AdapterDiagnosticsTest {
-    @Test fun catSourceImportGivesClearDiagnostic() {
-        try {
-            SubscriptionParser.parse("https://example.com/cat/index.js.md5", "d41d8cd98f00b204e9800998ecf8427e")
-            fail("应抛猫源诊断")
-        } catch (e: SubscriptionFailure) {
-            assertEquals("CAT_NODEJS", e.code)
-            assertTrue(e.explanation.contains("猫源"))
-            assertTrue(e.explanation.contains("安卓接口"))
-        }
+    @Test fun catSourceImportCreatesCatNodeSite() {
+        val config = SubscriptionParser.parse(
+            "https://example.com/cat/index.js.md5", "d41d8cd98f00b204e9800998ecf8427e")
+        val site = config.sites.single()
+        assertEquals(AdapterKind.CAT_NODE, site.kind)
+        assertTrue(site.unsupportedReason.contains("猫源"))
+        assertTrue(site.unsupportedReason.contains("Node"))
     }
 
     @Test fun recognizeAndSupportNotes() {
         assertEquals(AdapterKind.CMS_XML, SubscriptionParser.recognize(0, "https://example.com/api.php"))
         assertEquals(AdapterKind.JAVASCRIPT, SubscriptionParser.recognize(3, "https://example.com/drpy2.min.js"))
-        assertEquals(AdapterKind.JAVASCRIPT, SubscriptionParser.recognize(3, "https://example.com/index.js.md5"))
+        assertEquals(AdapterKind.CAT_NODE, SubscriptionParser.recognize(3, "https://example.com/index.js.md5"))
         assertEquals(AdapterKind.UNKNOWN, SubscriptionParser.recognize(9, "https://example.com/whatever"))
         assertTrue(AdapterKind.JAVASCRIPT.supportNote.contains("暂不支持"))
         assertTrue(AdapterKind.CMS_XML.supportNote.contains("可直接使用"))

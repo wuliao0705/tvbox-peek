@@ -31,8 +31,10 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
 
     private val httpClient: OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder()
         .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("播放"))
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        // 连接池复用：同 CDN 主机切集/换线免重复 TLS 握手。
+        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .followRedirects(true)
         .build()
 
@@ -48,8 +50,15 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                     dev.yingzhou.app.player.kernel.DecoderMode.SOFTWARE -> codecs.sortedByDescending { it.softwareOnly }
                 }
             })
+        // 带宽估计持久化：上次测得的网速作本次 ABR 起点，
+        // 不再每集从保守低估重新爬码率（首帧慢、开头糊的来源之一）。
+        .setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(appContext).build())
         .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(options.buffer.minMs, options.buffer.maxMs, options.buffer.startMs, options.buffer.startMs).build())
+            .setBufferDurationsMs(options.buffer.minMs, options.buffer.maxMs,
+                options.buffer.startMs, options.buffer.rebufferMs)
+            // 按时长而非字节数判缓冲：高码率源旧口径要攒满大字节才开播。
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build())
         .build().apply {
         setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
             .setUsage(androidx.media3.common.C.USAGE_MEDIA)
@@ -82,7 +91,12 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             .setUserAgent(sourceUa?.takeIf { it.isNotBlank() } ?: USER_AGENT)
             .setDefaultRequestProperties(headers.filterKeys {
                 it.isNotBlank() && !it.equals("user-agent", true) })
-        val factory = DefaultDataSource.Factory(appContext, okHttpFactory)
+        // 分片走磁盘缓存（重进/回拖/切回命中），清单绕缓存防直播过期；
+        // 本地中继地址同样适用：中继分片 URL 稳定时命中，不稳时只是未命中。
+        val factory = DefaultDataSource.Factory(
+            appContext,
+            PlaybackDiskCache.routingFactory(appContext, okHttpFactory),
+        )
         val mediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
             .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                 .setTitle(title).setSubtitle(episode).setArtist(episode).setDisplayTitle("$title · $episode").build())

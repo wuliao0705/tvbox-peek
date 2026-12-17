@@ -1,0 +1,95 @@
+package dev.yingzhou.app.subscription
+
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.security.MessageDigest
+
+/**
+ * 猫源（CatVod Node.js / 猫爪）bundle 契约，2026-12-18 以用户给的 8 条
+ * index.js.md5 实测为准：
+ * - `index.js.md5` 正文是 32 位 hex，即同目录 `index.js` 的 MD5；
+ *   客户端下载 index.js 后先校验 MD5 再交给 Node 运行时。
+ * - index.js 是 CommonJS bundle，入口 `exports.start(config)` / `exports.stop()`，
+ *   start 后在本机起 HTTP 服务（Fastify），`GET /config` 返回站点目录，
+ *   站点 api 形如 `/spider/<key>/<type>`，动作走
+ *   `/spider/<key>/<type>/home|category|detail|search|play`（POST JSON）。
+ * - bundle 依赖 Node 内置模块（fs/http/crypto/net/stream/Buffer/process），
+ *   QuickJS/Rhino/WebView 都跑不了，必须内嵌 Node 运行时（libnode）。
+ * 本文件只做纯逻辑：地址推导、MD5 校验、目录/动作请求构造与目录解析，
+ * 不下载、不执行 bundle。
+ */
+object CatNodeSource {
+    data class Bundle(val md5Url: String, val jsUrl: String, val expectedMd5: String)
+
+    /** index.js.md5 -> index.js；index.js 原样；其它地址返回空。 */
+    fun jsUrlOf(url: String): String {
+        val clean = url.substringBefore('?').substringBefore('#')
+        return when {
+            clean.endsWith("index.js.md5", true) -> clean.removeSuffix(".md5").removeSuffix(".MD5")
+            clean.endsWith("/index.js", true) -> clean
+            else -> ""
+        }
+    }
+
+    /** 导入文本解析：md5 正文须为 32 位 hex；index.js 直链无预期 MD5。 */
+    fun bundleOf(url: String, text: String): Bundle? {
+        val js = jsUrlOf(url)
+        if (js.isBlank()) return null
+        val md5 = text.trim().lowercase()
+        val expected = if (md5.matches(Regex("[0-9a-f]{32}"))) md5 else ""
+        if (url.substringBefore('?').endsWith(".md5", true) && expected.isBlank()) return null
+        return Bundle(url, js, expected)
+    }
+
+    fun md5Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("MD5").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    /** 预期 MD5 为空（index.js 直链）时不校验；否则必须一致才可运行。 */
+    fun verify(bytes: ByteArray, expectedMd5: String): Boolean =
+        expectedMd5.isBlank() || md5Hex(bytes) == expectedMd5.lowercase()
+
+    /** 导入猫源地址时生成的单站配置：站点 api=md5 地址，spider=index.js。 */
+    fun importDocument(url: String, text: String, label: String = ""): JSONObject? {
+        val bundle = bundleOf(url, text) ?: return null
+        val name = label.ifBlank { "猫源" }
+        return JSONObject()
+            .put("spider", bundle.jsUrl)
+            .put("yzCatNodeMd5", bundle.expectedMd5)
+            .put("sites", org.json.JSONArray().put(JSONObject()
+                .put("key", "catnode")
+                .put("name", name)
+                .put("type", 3)
+                .put("api", url)
+                .put("spider", bundle.jsUrl)
+                .put("searchable", 1)
+                .put("quickSearch", 1)
+                .put("filterable", 1)))
+    }
+
+    /** 本机 Node 服务目录地址。 */
+    fun configUrl(base: String): String = base.trimEnd('/') + "/config"
+
+    /** 站点动作地址：api 为 /spider/<key>/<type> 时拼动作名。 */
+    fun actionUrl(base: String, api: String, action: String): String {
+        require(action in setOf("home", "category", "detail", "search", "play", "proxy")) { "未知猫源动作" }
+        val path = if (api.startsWith("/")) api else "/$api"
+        return base.trimEnd('/') + path.trimEnd('/') + "/" + action
+    }
+
+    fun actionBody(action: String, args: Map<String, Any?>): JSONObject {
+        val body = JSONObject()
+        args.forEach { (k, v) -> if (v != null) body.put(k, v) }
+        return body
+    }
+
+    /** /config 目录解析：兼容 {sites:[...]} 与 {data:{sites:[...]}}。 */
+    fun catalogSites(config: JSONObject): List<JSONObject> {
+        val root = config.optJSONObject("data") ?: config
+        val sites = root.optJSONArray("sites") ?: return emptyList()
+        return (0 until sites.length()).mapNotNull { sites.optJSONObject(it) }
+            .filter { it.optString("api").startsWith("/spider/") || it.optString("key").isNotBlank() }
+    }
+
+    fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+}

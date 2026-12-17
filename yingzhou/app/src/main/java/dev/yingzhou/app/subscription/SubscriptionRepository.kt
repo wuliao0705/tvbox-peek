@@ -150,8 +150,6 @@ class SubscriptionRepository(private val context: Context, private val settings:
                     ?.takeIf { SubscriptionUrls.isHttp(it) }
                     ?: throw SubscriptionFailure(stage, "INVALID_URL", "地址须为完整的HTTP(S)链接，请检查空格与拼写")
                 else url.trim()
-                if (document == null && SubscriptionParser.isCatSourceUrl(target))
-                    throw SubscriptionFailure("格式", "CAT_NODEJS", SubscriptionParser.CAT_SOURCE_MESSAGE)
                 if (all().any { it.id != id && (SubscriptionUrls.normalize(it.url) ?: it.url) == target })
                     throw SubscriptionFailure("重复", "DUPLICATE", "该地址已存在，请编辑或更新已有接口")
                 val name = checkedLabel(label)

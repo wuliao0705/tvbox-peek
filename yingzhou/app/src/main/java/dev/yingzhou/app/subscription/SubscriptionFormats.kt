@@ -8,16 +8,23 @@ import java.net.URI
 /** Pure import adapter. Never fetches a URL or executes a source while recognizing it. */
 internal object SubscriptionFormats {
     fun normalize(origin: String, text: String): JSONObject {
-        // 猫源 nodejs 地址直接导入：给明确诊断与替代，而不是当未知格式报错
-        if (SubscriptionParser.isCatSourceUrl(origin))
-            throw SubscriptionFailure("格式", "CAT_NODEJS", SubscriptionParser.CAT_SOURCE_MESSAGE)
+        // 猫源 nodejs 地址直接导入：md5 正文生成单站配置，bundle 地址存 spider
+        if (SubscriptionParser.isCatSourceUrl(origin)) {
+            return CatNodeSource.importDocument(origin, text)
+                ?: throw SubscriptionFailure("格式", "CAT_NODEJS", "猫源 index.js.md5 正文不是32位MD5，请确认链接有效")
+        }
         // 文本层封装（文件导入/已下载文本）：base64/hex/242x 先解开，解不开明确诊断
         val unwrapped = SubscriptionCodec.unwrap(text)
         val trimmed = unwrapped.trimStart().removePrefix("\uFEFF").trim()
         require(trimmed.isNotEmpty()) { "配置正文为空" }
         if (trimmed.matches(Regex("[0-9a-fA-F]{32}")) && origin.contains("md5", true))
-            throw SubscriptionFailure("格式", "CAT_NODEJS", SubscriptionParser.CAT_SOURCE_MESSAGE)
+            return CatNodeSource.importDocument(origin, trimmed)
+                ?: throw SubscriptionFailure("格式", "CAT_NODEJS", "猫源 index.js.md5 正文不是32位MD5，请确认链接有效")
         require(!trimmed.startsWith("<!doctype html", true) && !trimmed.startsWith("<html", true)) { "返回的是HTML网页" }
+        // XMLTV 是节目单不是频道流：明确识别，直播专区会存为备用 EPG，不误判加密/CMS。
+        if (EpgGuide.isXmltv(trimmed))
+            throw SubscriptionFailure("格式", "EPG_XMLTV",
+                "这是 EPG 节目单（XMLTV），不是直播频道源；已可作为节目单使用，频道请导入 M3U/TXT 直播源")
         val clean = if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith("//") || trimmed.startsWith("/*"))
             SubscriptionDocument.clean(trimmed) else trimmed
         val value = if (clean.startsWith("{") || clean.startsWith("[")) JSONTokener(clean).nextValue() else null

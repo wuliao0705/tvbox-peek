@@ -6,7 +6,7 @@ import java.nio.charset.Charset
 
 /**
  * 配置正文解码层。下载层只保留字节，这里探测常见封装：
- * 明文（UTF-8/UTF-16 BOM/声明 charset/GB18030 兜底）、base64、hex、
+ * 明文（UTF-8/UTF-16 BOM/声明 charset/GB18030 兜底）、gzip（EPG .xml.gz 等）、base64、hex、
  * TVBox 2423 AES-CBC 加密配置、2424/2425/2426 的 ** base64 封装、
  * 图片伪装（PNG/JPEG/GIF 头后尾随正文）。
  * 解码结果必须是可识别的配置（JSON/M3U/TXT/XML/py）才接受，绝不乱解；
@@ -21,6 +21,12 @@ object SubscriptionCodec {
     private const val MAX_DEPTH = 3
 
     fun decode(bytes: ByteArray, charset: String? = null): String {
+        // EPG 常用 .xml.gz：gzip 魔数先解压再走文本/封装识别，绝不误判加密配置。
+        if (isGzip(bytes)) {
+            val plain = gunzip(bytes) ?: throw SubscriptionFailure("格式", "GZIP_INVALID",
+                "正文是 gzip 压缩但解压失败或解压后过大，请检查地址")
+            return decode(plain, charset)
+        }
         val bom = when {
             bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> "UTF-8"
             bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> "UTF-16LE"
@@ -134,6 +140,24 @@ object SubscriptionCodec {
         if (compact.length < 100) return false
         return isHex(compact) || isBase64(compact)
     }
+
+    private fun isGzip(bytes: ByteArray): Boolean =
+        bytes.size >= 3 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte() &&
+            bytes[2] == 8.toByte()
+
+    /** 有界解压防压缩炸弹：EPG 实测 1.45MB→8.8MB，上限 32MiB 与 EPG 下载限一致。 */
+    private fun gunzip(bytes: ByteArray): ByteArray? = try {
+        java.util.zip.GZIPInputStream(bytes.inputStream()).use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16384)
+            while (true) {
+                val n = input.read(buffer); if (n < 0) break
+                if (out.size() + n > 32 * 1024 * 1024) return null
+                out.write(buffer, 0, n)
+            }
+            out.toByteArray()
+        }
+    } catch (_: Exception) { null }
 
     private fun isImage(bytes: ByteArray): Boolean = when {
         bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&

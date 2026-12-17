@@ -659,6 +659,33 @@ class PlayerViewModel : ViewModel() {
         _loadStage.value = PlaybackLoadStage.STARTING
         _state.value = LoadState.Success(Resolved(PlaybackItem(vod.vodName, episode.name, data,
             sourceId, vod.vodId, groupIndex, episodeIndex, episode.url, resume, vod, groups, sourceExtend, key, pythonPath, site, sourceKind), gen, force))
+        prefetchNext(sourceId, vod, groups, groupIndex, episodeIndex, origin)
+    }
+
+    /**
+     * 下一集预取（只无状态站源 CMS/T4/LIVE）：后台先把下一集取址还原
+     * 进短缓存、媒体头部进磁盘缓存，点下一集/自动连播直接起播。
+     * py/jar 取址绑播放槽位，预取会串槽，一律不碰。失败静默。
+     */
+    private fun prefetchNext(sourceId: String, vod: Vod, groups: List<PlayGroup>,
+                             groupIndex: Int, episodeIndex: Int, origin: RecommendationSnapshot) {
+        if (origin.kind !in setOf("CMS", "T4", "LIVE") || origin.pythonPath.isNotBlank()) return
+        val group = groups.getOrNull(groupIndex) ?: return
+        val nextIndex = dev.yingzhou.app.player.PlaybackChainRules.stepPlayable(
+            group.episodes.map { it.url }, episodeIndex, 1) ?: return
+        val next = group.episodes.getOrNull(nextIndex) ?: return
+        if (next.url.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val data = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                    PlaybackSource.resolve(sourceId, origin.extend, group.name, next.url,
+                        "", "", origin.site, origin.kind, vod.vodId)
+                } ?: return@launch
+                dev.yingzhou.app.player.PlaybackDiskCache.preloadHead(
+                    AppGraph.settings.applicationContext, data.url, data.header,
+                    dev.yingzhou.app.player.ExoKernel.USER_AGENT)
+            }
+        }
     }
 
     private fun resumeFor(sourceId: String, vodId: String, group: Int, episode: Int, token: String): Long {

@@ -53,7 +53,9 @@ object SniffCandidateRules {
         // 伪装 HLS 端点：m.php?data=（咕噜实证）、任意 .php?data= 清单。
         if (path.endsWith(".php") &&
             Regex("[?&]data=[^&#]+").containsMatchIn(lower)) return 70
-        if ("/hls/" in path || Regex("[?&](type=m3u8|format=hls|type=mpd|format=dash)(&|#|$)").containsMatchIn(lower)) return 65
+        if ("/hls/" in path || path.split('/').any { it == "m3u8" || it == "hls" || it == "mpd" || it == "dash" } ||
+            Regex("[?&]path=[^&#]*%2f[^&#]*\.(m3u8|mpd)(&|#|$)").containsMatchIn(lower) ||
+            Regex("[?&](type=m3u8|format=hls|type=mpd|format=dash)(&|#|$)").containsMatchIn(lower)) return 65
         if (acceptLower.startsWith("video/") || acceptLower.startsWith("audio/")) return 60
         return 0
     }
@@ -69,8 +71,12 @@ object SniffCandidateRules {
         return when {
             path.endsWith(".m3u8") || "mpegurl" in acceptLower ||
                 (path.endsWith(".php") && Regex("[?&]data=[^&#]+").containsMatchIn(lower)) ||
-                "/hls/" in path || Regex("[?&](type=m3u8|format=hls)(&|#|$)").containsMatchIn(lower) -> "m3u8"
+                "/hls/" in path || path.split('/').any { it == "m3u8" || it == "hls" } ||
+                Regex("[?&]path=[^&#]*\.m3u8(&|#|$)").containsMatchIn(lower) ||
+                Regex("[?&](type=m3u8|format=hls)(&|#|$)").containsMatchIn(lower) -> "m3u8"
             path.endsWith(".mpd") || "dash+xml" in acceptLower ||
+                path.split('/').any { it == "mpd" || it == "dash" } ||
+                Regex("[?&]path=[^&#]*\.mpd(&|#|$)").containsMatchIn(lower) ||
                 Regex("[?&](type=mpd|format=dash)(&|#|$)").containsMatchIn(lower) -> "mpd"
             else -> ""
         }
