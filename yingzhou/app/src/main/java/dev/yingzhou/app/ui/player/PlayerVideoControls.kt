@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.player
+import androidx.compose.foundation.border
 
 import android.app.Activity
 import android.content.Context
@@ -222,7 +223,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             )))
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = if (fullscreen) 10.dp else 4.dp)) {
-                Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("left"), "返回", { action(onBack) }, iconSize = 26.dp)
                     Column(Modifier.weight(1f)) {
                         if (display.showTitle) Text(item?.let { "${it.title} · ${it.episodeName}" } ?: "正在加载…", color = Color.White, fontSize = if (fullscreen) 16.sp else 14.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -254,7 +255,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         TransportIcon(if (playing) dev.yingzhou.app.ui.appGlyph("pause") else dev.yingzhou.app.ui.appGlyph("play"),
                             if (playing) "暂停" else "播放", {
                                 action { if (player.playWhenReady) player.pause() else player.play() }
-                            }, iconSize = if (fullscreen) 38.dp else 34.dp, target = 48.dp)
+                            }, iconSize = if (fullscreen) 38.dp else 34.dp, target = 64.dp, disc = true)
                         Spacer(Modifier.width(if (fullscreen) 32.dp else 20.dp))
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("next"), "下一集", { action(onNext) },
                             enabled = canNext, iconSize = 26.dp)
@@ -299,7 +300,10 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     } else Spacer(Modifier.weight(1f))
                     if (display.showTime) Text(total, color = Color.White, fontSize = 13.sp, maxLines = 1)
                 }
-                if (!fullscreen) Row(Modifier.fillMaxWidth().height(54.dp),
+                if (!fullscreen) Row(Modifier.fillMaxWidth().height(56.dp)
+                    .background(Color.Black.copy(alpha = .38f),
+                        androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.dock))
+                    .padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     // 功能键全带文字标签；弹幕顶栏已有，此处不重复占位。
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 52.dp, textLabel = "选集")
@@ -367,12 +371,12 @@ private fun PlaybackSeekBar(
             stateDescription = description
         },
         thumb = {
-            Box(Modifier.wrapContentSize().size(if (active) 24.dp else 18.dp).then(if (focused) Modifier.graphicsLayer {
+            Box(Modifier.wrapContentSize().size(if (active) 26.dp else 20.dp).then(if (focused) Modifier.graphicsLayer {
                 scaleX = 1.35f
                 scaleY = 1.35f
             } else Modifier).background(
                 Color.White.copy(alpha = if (enabled) 1f else .5f), CircleShape
-            ))
+            ).border(2.dp, Color.Black.copy(alpha = .35f), CircleShape))
         },
         track = { ProgressLine(fraction, Modifier.wrapContentHeight().height(if (active) 8.dp else 6.dp)) }
     )
@@ -389,11 +393,14 @@ private fun ProgressLine(fraction: Float, modifier: Modifier) {
 private fun TransportIcon(
     icon: ImageVector, label: String, click: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, iconSize: Dp = 22.dp, target: Dp = 48.dp, angle: Float = 0f,
-    dimmed: Boolean = false, textLabel: String? = null
+    dimmed: Boolean = false, textLabel: String? = null, disc: Boolean = false
 ) {
     val tint = Color.White.copy(alpha = when { !enabled -> .36f; dimmed -> .45f; else -> 1f })
     if (textLabel == null) {
-        IconButton(onClick = click, enabled = enabled, modifier = modifier.size(target)) {
+        IconButton(onClick = click, enabled = enabled, modifier = modifier.size(target)
+            .then(if (disc) Modifier.background(Color.Black.copy(alpha = .42f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = .35f), CircleShape)
+                else Modifier)) {
             Icon(icon, label, Modifier.size(iconSize).rotate(angle), tint = tint)
         }
     } else {
@@ -410,7 +417,7 @@ private fun TransportIcon(
 
 @Composable
 private fun PlaybackFeedback(text: String, loading: Boolean, modifier: Modifier = Modifier) {
-    Row(modifier.heightIn(min = 26.dp).background(Color.Black.copy(alpha = .68f), MaterialTheme.shapes.small)
+    Row(modifier.heightIn(min = 32.dp).background(Color.Black.copy(alpha = .68f), androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
         .padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         if (loading) {

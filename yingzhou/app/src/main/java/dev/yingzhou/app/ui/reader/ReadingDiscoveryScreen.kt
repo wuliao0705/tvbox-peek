@@ -109,16 +109,20 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     val state by vm.state.collectAsState()
     val shelfState by dev.yingzhou.app.reader.bookshelf.ReadingShelfStore.get(
         androidx.compose.ui.platform.LocalContext.current).state.collectAsState()
-    val shelfIds = remember(shelfState.books) { shelfState.books.map {
-        dev.yingzhou.app.reader.ShelfIdentity(it.origin.sourceId, it.vod.vodId, it.vod.vodName, it.vod.author) } }
+    // 在架索引随书架建一次，每卡 O(1) 查询（旧版每卡全表扫描+重算规范化，滚动掉帧）。
+    val shelfIndex = remember(shelfState.books) { dev.yingzhou.app.reader.ShelfIndex(
+        shelfState.books.map {
+            dev.yingzhou.app.reader.ShelfIdentity(it.origin.sourceId, it.vod.vodId, it.vod.vodName, it.vod.author) }) }
     val source = state.selected
     val enabled = remember(state.sources, settings) { settings.enabledSources(state.sources) }
     val filters = remember(state.discover, state.classes) { discoveryFilters(state.discover, state.classes) }
     val menuItems = remember(state.discover, state.classes) { state.discover.ifEmpty {
         state.classes.map { DiscoverItem(it.typeId, it.typeName, it.typeId) }
     } }
-    val lastUrl = remember(source?.id, state.controlValues) { mutableMapOf<Int, String>() }
-    var fixedFacet by remember(source?.id, filters, state.controlValues, state.category) { mutableStateOf<Int?>(null) }
+    // 记住每个浏览面停在哪一栏：只随源重置。旧版 controlValues 一变（切频道/开关）
+    // 就清空，浏览面切换总是跳回第一栏。
+    val lastUrl = remember(source?.id) { mutableMapOf<Int, String>() }
+    var fixedFacet by remember(source?.id, filters, state.category) { mutableStateOf<Int?>(null) }
     val active = filters.activeIndex(state.category, fixedFacet)
     val facet = filters.facets.getOrNull(active)
     val actionsOnly = facet != null && facet.entries.none { it.url.isNotBlank() }
@@ -413,6 +417,10 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 if (hasSearch && !standaloneSearch) IconButton(onOpenSearch) {
                     Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索当前书源")
                 }
+                // Archive 顶栏账号直达：有登录能力的源不用再进「更多」菜单找登录。
+                if (account && !standaloneSearch) IconButton(onClick = { login = true }) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("user"), "登录与书源设置")
+                }
                 if (filters.hasAz && !isResult && !searching) key(source?.id) {
                     AzFilter(filters.facets, active, allowFilter, changeFacet)
                 }
@@ -570,13 +578,14 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 }
                 bottomListError?.let { row -> errorRow(row, "error-list-bottom") }
             } else if (multiActive) {
-            items(multiHits, key = { "merged:${it.primary.sourceId}\u0000${it.primary.bookId}" }) { merged ->
+            items(multiHits, key = { "merged:${it.primary.sourceId}\u0000${it.primary.bookId}" },
+                contentType = { "book" }) { merged ->
                 val book = merged.primary.payload.vod
                 val open: () -> Unit = {
                     if (merged.sourceCount > 1) mergedPick = merged else onBook(merged.primary.payload)
                 }
-                val onShelf = merged.hits.any { hit -> dev.yingzhou.app.reader.isOnShelf(
-                    dev.yingzhou.app.reader.ShelfIdentity(hit.sourceId, hit.bookId, hit.name, hit.author), shelfIds) }
+                val onShelf = merged.hits.any { hit -> shelfIndex.contains(
+                    dev.yingzhou.app.reader.ShelfIdentity(hit.sourceId, hit.bookId, hit.name, hit.author)) }
                 val sourceLabel = if (merged.sourceCount > 1)
                     "${merged.sourceCountLabel}：${merged.sourceNames.joinToString("、")}" else ""
                 if (displayGrid) DiscoveryBookCard(book, merged.primary.sourceName, open, onShelf, sourceLabel)
@@ -613,12 +622,15 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 }
             }
             } else {
-            itemsIndexed(state.books, key = { _, book -> "book:${book.vodId}" }) { index, book ->
+            itemsIndexed(state.books, key = { _, book -> "book:${book.vodId}" },
+                contentType = { _, _ -> "book" }) { index, book ->
                 val open: () -> Unit = { vm.target(book)?.let(onBook) }
-                val onShelf = dev.yingzhou.app.reader.isOnShelf(
-                    dev.yingzhou.app.reader.ShelfIdentity(source?.id.orEmpty(), book.vodId, book.vodName, book.author), shelfIds)
+                val onShelf = shelfIndex.contains(
+                    dev.yingzhou.app.reader.ShelfIdentity(source?.id.orEmpty(), book.vodId, book.vodName, book.author))
                 if (displayGrid) DiscoveryBookCard(book, source?.name.orEmpty(), open, onShelf)
-                else DiscoveryBook(book, source?.name.orEmpty(), open, onShelf, rank = index)
+                // 序号徽章只属于榜单/分类浏览；搜索结果不是排名，不标号。
+                else DiscoveryBook(book, source?.name.orEmpty(), open, onShelf,
+                    rank = if (state.keyword.isEmpty()) index else -1)
             }
             bottomListError?.let { row -> errorRow(row, "error-list-bottom") }
             if (state.books.isNotEmpty() && state.listError.isEmpty()) fullRow("footer") {
@@ -854,7 +866,8 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
                     val tags = readingCardTags(book)
                         .filter { it.isNotBlank() && it != format.label && it !in metaParts }
                         .distinct().take(4)
-                    if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                    // 标签行不横滚：卡内横滚与列表纵滚抢手势，超宽直接裁掉。
+                    if (tags.isNotEmpty()) Row(Modifier.clip(RoundedCornerShape(6.dp)),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         tags.forEach { tag ->
                             Surface(shape = RoundedCornerShape(6.dp), color = c.surfaceContainerHigh) {

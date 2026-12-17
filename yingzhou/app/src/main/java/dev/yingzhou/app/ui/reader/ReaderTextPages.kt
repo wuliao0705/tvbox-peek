@@ -42,7 +42,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlin.math.floor
 
-private data class MeasuredPage(val range: TextPage, val layout: TextLayoutResult)
+/** One rendered paragraph segment of a page: [start]/[length] are display offsets. */
+private data class SegmentLayout(val start: Int, val length: Int,
+    val layout: TextLayoutResult?, val top: Int)
+
+private data class MeasuredPage(val range: TextPage, val segments: List<SegmentLayout>)
 
 /** Use complete measured visual lines; preserve whitespace and original UTF-16 offsets verbatim. */
 private fun indented(text: String, indentSp: Float): AnnotatedString {
@@ -62,11 +66,21 @@ private fun indented(text: String, indentSp: Float): AnnotatedString {
 
 /**
  * [height] is the settled page height (viewport minus the folio row while shown).
- * Paragraph rendering differs from raw text layout: LF boundaries paint a spacer and
- * blank segments paint nothing, although layout measured them as full lines. A fixed
- * reserve therefore underfilled blank-line chapters (lower half empty) and overflowed
- * spacer-heavy ones. Iterate the exact correction for the candidate page until its
- * rendered height fills [height] (first page also carries the chapter heading).
+ *
+ * Root cause of the half-empty page (真机图一: 10 行止于「盟主：」, 只填 59%):
+ * measuring the whole page with [indented] ParagraphStyle ranges makes Compose
+ * separate each styled paragraph as if newlines surrounded it, so every LF
+ * boundary gains ~2 phantom blank lines in the measured layout. Rendering is
+ * paragraph-by-paragraph, where those phantom lines never paint. The old
+ * correction formula only accounted for logical blank segments and spacers, so
+ * the estimated height was inflated by 2 lines per boundary and pagination
+ * stopped believing the page was full.
+ *
+ * Fix: a candidate's rendered height is measured exactly the way it renders —
+ * sum of per-paragraph layouts plus spacers — and the correction iteration is
+ * fed that exact height until it fills [height] (first page also carries the
+ * chapter heading). Whole-page layout is now only a window to propose line
+ * boundaries, never a height oracle.
  */
 private suspend fun measurePages(text: String, width: Int, height: Int, style: TextStyle,
     measurer: TextMeasurer, linePx: Float, headingPx: Int, indentSp: Float = 0f,
@@ -87,33 +101,76 @@ private suspend fun measurePages(text: String, width: Int, height: Int, style: T
         val line = TextPagination.measuredLine(lineBottoms, available)
         return TextPagination.page(text, start, start + lineEnds[line]) to lineBottoms[line]
     }
+    // Paragraph heights are exact-render measurements; cache by absolute source
+    // range so correction iterations only re-measure the partial head/tail segment.
+    val segmentHeights = HashMap<Long, Int>()
+    fun segmentHeight(absStart: Int, segment: String): Int {
+        val key = (absStart.toLong() shl 32) or (absStart + segment.length).toLong()
+        return segmentHeights.getOrPut(key) {
+            measurer.measure(indented(segment, indentSp), style = style,
+                constraints = Constraints(maxWidth = width), overflow = TextOverflow.Clip).size.height
+        }
+    }
+    /** Exact rendered body height of [candidate], mirroring the render Column 1:1. */
+    fun renderedBodyPx(candidate: TextPage): Int {
+        val segments = TextPagination.displayText(text, candidate).split('\n')
+        var total = 0
+        var offset = 0
+        segments.forEachIndexed { i, segment ->
+            if (segment.isNotBlank()) total += segmentHeight(candidate.start + offset, segment)
+            if (i < segments.lastIndex) total += spacerPx
+            offset += segment.length + 1
+        }
+        return total
+    }
+    fun segmentLayouts(range: TextPage): List<SegmentLayout> {
+        val segments = TextPagination.displayText(text, range).split('\n')
+        val layouts = ArrayList<SegmentLayout>(segments.size)
+        var top = 0
+        var offset = 0
+        segments.forEachIndexed { i, segment ->
+            val layout = if (segment.isBlank()) null else measurer.measure(
+                indented(segment, indentSp), style = style,
+                constraints = Constraints(maxWidth = width), overflow = TextOverflow.Clip)
+            layouts += SegmentLayout(offset, segment.length, layout, top)
+            top += (layout?.size?.height ?: 0) + if (i < segments.lastIndex) spacerPx else 0
+            offset += segment.length + 1
+        }
+        return layouts
+    }
     val result = ArrayList<MeasuredPage>()
     var start = 0
     while (start < text.length) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         // Header is outside the chapter string. Only the first page has less room.
         val heading = if (start == 0) headingPx else 0
-        var correction = 0
+        val budget = (height - heading).coerceAtLeast(1)
+        var available = budget
+        var lo: Int? = null
+        var hi: Int? = null
+        var previousEnd = -1
         val candidates = ArrayList<TextPagination.MeasuredCandidate>()
         while (true) {
-            val available = TextPagination.pageTextBudgetPx(height, 0, false, heading, correction)
-            val (candidate, bottom) = measureWindow(start, available)
-            val renderedCorrection = if (spacerPx > 0) TextPagination.renderedCorrectionPx(
-                TextPagination.displayText(text, candidate), linePx, spacerPx) else 0
-            val renderedPx = kotlin.math.round(bottom).toInt() + renderedCorrection + heading
-            candidates += TextPagination.MeasuredCandidate(candidate, renderedPx)
-            // Correction is discrete and may oscillate; chooseCandidate below keeps
-            // the fullest fitting iterate instead of blindly taking the last one.
-            // Step by the actual deficit (not just this round's correction) so a
-            // spacer/blank-heavy page converges to a full page instead of
-            // stopping half-empty after a few discrete jumps.
-            if (spacerPx <= 0 || candidate.end >= text.length || candidates.size >= 8) break
-            correction = nextPageCorrectionPx(correction, renderedPx, height, linePx) ?: break
+            val (candidate, _) = measureWindow(start, available)
+            val bodyPx = renderedBodyPx(candidate)
+            candidates += TextPagination.MeasuredCandidate(candidate, heading + bodyPx)
+            // chooseCandidate below keeps the fullest fitting iterate. The budget
+            // step is secant+bracket (see TextPagination.nextBudgetPx): stepping
+            // by the raw deficit oscillates to a one-line page when indent=0 and
+            // paragraph spacing >= line spacing (rendered >= 2x layout), and a
+            // repeated candidate must not stop the iteration while it still
+            // overflows or underfills by more than a line.
+            if (candidate.end >= text.length || candidates.size >= 16) break
+            if (bodyPx <= budget) lo = maxOf(lo ?: available, available)
+            else hi = minOf(hi ?: available, available)
+            val next = TextPagination.nextBudgetPx(available, bodyPx, budget, lo, hi,
+                linePx, candidate.end == previousEnd) ?: break
+            previousEnd = candidate.end
+            if (next == available) break
+            available = next
         }
         val range = TextPagination.chooseCandidate(candidates, height)
-        val exact = measurer.measure(indented(TextPagination.displayText(text, range), indentSp), style = style,
-            constraints = Constraints(maxWidth = width), overflow = TextOverflow.Clip)
-        result += MeasuredPage(range, exact)
+        result += MeasuredPage(range, segmentLayouts(range))
         start = range.end
         // Leave composition responsive for unusually large chapters. Cancellation is never swallowed.
         yield()
@@ -192,8 +249,8 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
         // by source offset, so the reading position survives every reflow.
         var measured by remember(text) { mutableStateOf<List<MeasuredPage>?>(null) }
         LaunchedEffect(text, width, height, style, density, headingPx, settings.indent, settings.paragraphSpacing) {
-            val spacerPx = if (settings.paragraphSpacing > 0f)
-                with(density) { (settings.paragraphSpacing * settings.size).dp.roundToPx() } else 0
+            val spacerPx = with(density) {
+                (settings.paragraphSpacing * settings.size).dp.roundToPx() }
             measured = measurePages(text, width, height, style, measurer, linePx, headingPx,
                 indentSp = settings.size * settings.indent, spacerPx = spacerPx)
         }
@@ -212,9 +269,15 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
             val ranges = remember { measured.map { it.range } }
             val initialPage = remember { TextPagination.pageAt(ranges, anchor) }
             fun lineOffset(index: Int, offset: Int): Int {
-                val layout = measured[index].layout
-                val line = layout.getLineForOffset((offset - ranges[index].start).coerceIn(0, layout.layoutInput.text.length))
-                return (if (index == 0 && line > 0) headingPx else 0) + layout.getLineTop(line).toInt().coerceAtLeast(0)
+                val rel = (offset - ranges[index].start).coerceAtLeast(0)
+                val segment = measured[index].segments.lastOrNull { rel >= it.start }
+                    ?: measured[index].segments.first()
+                val layout = segment.layout
+                val y = if (layout == null) segment.top else segment.top +
+                    layout.getLineTop(layout.getLineForOffset(
+                        (rel - segment.start).coerceIn(0, layout.layoutInput.text.length)))
+                        .toInt().coerceAtLeast(0)
+                return (if (index == 0) headingPx else 0) + y
             }
             val pager = rememberPagerState(initialPage = initialPage, pageCount = { measured.size })
             val list = rememberLazyListState(initialPage, remember { lineOffset(initialPage, anchor) })
@@ -253,8 +316,14 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
                     if (!first && paged) anchor = page.range.start
                     if (!first && !paged) {
                         val y = (scroll - if (index == 0) headingPx else 0).coerceAtLeast(0)
-                        val line = page.layout.getLineForVerticalPosition(y.toFloat())
-                        anchor = (page.range.start + page.layout.getLineStart(line)).coerceIn(page.range.start, page.range.end)
+                        val segment = page.segments.lastOrNull { it.layout != null && y >= it.top }
+                            ?: page.segments.firstOrNull { it.layout != null }
+                        anchor = segment?.layout?.let { layout ->
+                            val line = layout.getLineForVerticalPosition(
+                                (y - segment.top).coerceAtLeast(0).toFloat())
+                            (page.range.start + segment.start + layout.getLineStart(line))
+                                .coerceIn(page.range.start, page.range.end)
+                        } ?: page.range.start
                     }
                     first = false
                     onOffset(anchor)
@@ -289,20 +358,15 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
             val render: @Composable (Int) -> Unit = { index ->
                 if (index == 0 && headingPx > 0) InkChapterHeading(title, heading, dark)
                 val body = TextPagination.displayText(text, ranges[index])
-                if (settings.paragraphSpacing <= 0f) {
-                    BasicText(indented(body, settings.size * settings.indent), style = style.copy(color = color),
-                        modifier = Modifier.fillMaxWidth(), overflow = TextOverflow.Clip)
-                } else {
-                    val paragraphs = remember(body) { body.split('\n') }
-                    Column(Modifier.fillMaxWidth()) {
-                        paragraphs.forEachIndexed { i, paragraph ->
-                            if (paragraph.isNotBlank()) BasicText(
-                                indented(paragraph, settings.size * settings.indent),
-                                style = style.copy(color = color), modifier = Modifier.fillMaxWidth(),
-                                overflow = TextOverflow.Clip)
-                            if (i < paragraphs.lastIndex) Spacer(Modifier.height(
-                                (settings.paragraphSpacing * settings.size).dp))
-                        }
+                val paragraphs = remember(body) { body.split('\n') }
+                Column(Modifier.fillMaxWidth()) {
+                    paragraphs.forEachIndexed { i, paragraph ->
+                        if (paragraph.isNotBlank()) BasicText(
+                            indented(paragraph, settings.size * settings.indent),
+                            style = style.copy(color = color), modifier = Modifier.fillMaxWidth(),
+                            overflow = TextOverflow.Clip)
+                        if (i < paragraphs.lastIndex) Spacer(Modifier.height(
+                            (settings.paragraphSpacing * settings.size).dp))
                     }
                 }
             }

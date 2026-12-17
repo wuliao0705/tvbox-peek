@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.home
+import androidx.compose.ui.draw.shadow
 
 // 作者：无聊
 import androidx.compose.foundation.background
@@ -42,7 +43,7 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
     val displayName = vod.vodName.trim().ifBlank { "未知片名" }
     val remark = vod.vodRemarks.trim().ifBlank { vod.subtitle.trim() }
     if (spec.cardStyle == "list") {
-        val listShape = RoundedCornerShape(8.dp)
+        val listShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)
         val listOutline = if (spec.borderWidthDp > 0f) {
             Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .34f), listShape)
         } else {
@@ -73,7 +74,7 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
                 .clickable(role = Role.Button, onClick = onClick),
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(when (spec.cardStyle) { "landscape" -> 16f / 9f; "square" -> 1f; else -> 2f / 3f })
-                .clip(shape).then(outline)) {
+                .shadow(6.dp, shape).clip(shape).then(outline)) {
                 HomeCardImage(vod, Modifier.fillMaxSize())
                 val badges = HomeRules.posterBadges(vod, limit = 2)
                 val strip = (badges + listOf(remark).filter { it.isNotBlank() && it !in badges })
@@ -83,11 +84,11 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
                     style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow.None),
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.78f)
-                        .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .58f))
+                        .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .58f))
                         .padding(horizontal = 6.dp, vertical = 2.dp))
             }
-            Text(displayName, Modifier.fillMaxWidth().padding(top = 6.dp), style = title,
-                color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(displayName, Modifier.fillMaxWidth().padding(top = 8.dp), style = title,
+                color = colors.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

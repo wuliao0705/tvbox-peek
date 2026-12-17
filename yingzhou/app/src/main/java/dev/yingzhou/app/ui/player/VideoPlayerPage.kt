@@ -411,20 +411,20 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         }
         if (!fullscreen) {
             torrentStatus?.let { status ->
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text(status, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .7f)) {
+                    Text(status, Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
                         style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (session.nextError != null) Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), verticalAlignment = Alignment.CenterVertically) {
                     Text("下一集：${session.nextError}", Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
                     TextButton(onClick = { playback.retryNext() }) { Text("重试下一集") }
                 }
             }
             // 播放失败诊断已在视频遮罩（重试/一键换线）；这里只留画中画/设置类提示。
             if (problem != null && overlayProblem == null) Surface(color = MaterialTheme.colorScheme.errorContainer) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), verticalAlignment = Alignment.CenterVertically) {
                     Text(problem, Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
                     TextButton(onClick = {
                         failure = null; recoveryAttempts.remove(recoveryKey); recoveryNotice = "" 

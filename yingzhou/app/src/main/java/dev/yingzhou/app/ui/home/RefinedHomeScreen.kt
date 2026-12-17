@@ -14,6 +14,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -111,6 +114,13 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     }
     HomeThemeScope(layout) {
     val d = layout.detail
+    // 沉浸式氛围层：主题色从状态栏后方晕染到 Hero 区，向下溶入页面底色；
+    // 只做背景不拦截触摸，胶囊行/Hero 排版与滚动逻辑不变。
+    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxWidth().height(420.dp).background(Brush.verticalGradient(
+        0f to MaterialTheme.colorScheme.primary.copy(alpha = .20f),
+        .45f to MaterialTheme.colorScheme.primary.copy(alpha = .08f),
+        1f to Color.Transparent)))
     val columns = if (d.active && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 &&
         layout.cardStyle !in setOf("list", "landscape")) d.n("wideColumns").roundToInt() else layout.effectiveColumns
     LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
@@ -181,7 +191,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty() && blockShown("featured"))
             item(key = "featured-header", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("为你精选", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    Box(Modifier.size(width = 4.dp, height = 18.dp).clip(RoundedCornerShape(YzRadius.chip))
+                        .background(yzAccentBrush(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)))
+                    Spacer(Modifier.width(8.dp))
+                    Text("为你精选", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
                     Text("${content.size} 部", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -189,10 +202,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             }
         val state = if (mode == HomeViewModel.Mode.CATEGORY) page else home
         when (state) {
-            is LoadState.Idle, is LoadState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载片目…") }
-            is LoadState.Failure -> item(span = { GridItemSpan(maxLineSpan) }) { ErrorBlock(state.message, state.detail, { if (!preview) vm.refreshCurrent() }) }
+            is LoadState.Idle, is LoadState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载片目…", Modifier.height(240.dp)) }
+            is LoadState.Failure -> item(span = { GridItemSpan(maxLineSpan) }) { ErrorBlock(state.message, state.detail, { if (!preview) vm.refreshCurrent() }, Modifier.heightIn(min = 240.dp)) }
             is LoadState.Success<*> -> {
-                if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyBlock("暂时没有片目", "切换分类、调整筛选或刷新当前站点。") }
+                if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyBlock("暂时没有片目", "切换分类、调整筛选或刷新当前站点。", modifier = Modifier.height(240.dp)) }
                 itemsIndexed(content, key = { index, vod -> "vod:$index:${vod.vodId.ifBlank { vod.vodName }.take(96)}" },
                     span = { index, _ -> GridItemSpan(if (layout.cardStyle == "magazine" && index % 6 == 0) maxLineSpan else 1) },
                     contentType = { _, _ -> "poster" }) { index, vod ->
@@ -200,10 +213,12 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         StudioCard(vod, layout, layout.cardStyle == "magazine" && index % 6 == 0, Modifier) { onOpenDetail(vod) }
                     } else VodCard(vod, { onOpenDetail(vod) })
                 }
-                if (more) item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载下一页…") }
+                if (more) item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载下一页…", Modifier.height(72.dp)) }
                 if (pagingError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(YzRadius.card))
+                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = .55f))
+                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
@@ -214,10 +229,12 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 }
                 if (mode == HomeViewModel.Mode.CATEGORY && !hasMore && content.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("已显示 ${content.size} 部", Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
+    }
     }
     }
 }

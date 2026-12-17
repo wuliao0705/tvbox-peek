@@ -107,6 +107,39 @@ public class EngineLongTailRuntimeTest {
         assertNull(ConcurrentRate.parse(""));
         assertNull(ConcurrentRate.parse("abc"));
         assertNull(ConcurrentRate.parse("0"));
+        // 288 源长尾单位形态："1200ms"（爱丽丝全站）旧解析失败=不限流。
+        ConcurrentRate withUnit = ConcurrentRate.parse("1200ms");
+        assertNotNull(withUnit);
+        assertEquals(0, withUnit.reserve(10_000));
+        assertEquals(1200, withUnit.reserve(10_000));
+        ConcurrentRate seconds = ConcurrentRate.parse("2/60s");
+        assertNotNull(seconds);
+        assertEquals(0, seconds.reserve(0));
+        assertEquals(0, seconds.reserve(1000));
+        assertEquals(59_000, seconds.reserve(1000));
+    }
+
+    @Test public void imageDecodeIdentityKeepsOriginalWithoutFetch() throws Exception {
+        // 起点限免/七猫四合一 imageDecode="result"：恒等脚本不抓图、不内嵌，
+        // 原图地址原样保留（旧路径逐图抓字节转 data URI）。
+        JSONObject src = source(2, new JSONObject()
+            .put("content", ".page img@src")
+            .put("imageDecode", "result"));
+        Map<String, String> pages = new HashMap<>();
+        pages.put(BASE + "/book/1", "<h1>漫画</h1><div class=ch><a href='/c/1'>第1话</a></div>");
+        pages.put(BASE + "/c/1", "<div class=page><img src='/img/1.jpg'></div>");
+        List<String> requested = new ArrayList<>();
+        LegadoRuntime r = new LegadoRuntime("decode-identity", src.toString(),
+            new RuntimeState.Memory(), req -> {
+                requested.add(req.url);
+                return new RuntimeHttp.Response(req.url, 200,
+                    pages.getOrDefault(req.url, ""), Collections.emptyMap());
+            });
+        JSONObject result = content(r, BASE + "/book/1",
+            chapterTokens(r, BASE + "/book/1").get(0));
+        assertTrue(result.getString("url"),
+            result.getString("url").contains("/img/1.jpg"));
+        assertFalse(requested.toString(), requested.contains(BASE + "/img/1.jpg"));
     }
 
     @Test public void concurrentRateThrottlesRealRequests() throws Exception {
@@ -121,6 +154,26 @@ public class EngineLongTailRuntimeTest {
         long elapsedMs = (System.nanoTime() - started) / 1_000_000;
         // 第二次调用的请求被节流到距上次 ≥150ms（留调度余量断言 ≥120）。
         assertTrue("elapsed=" + elapsedMs, elapsedMs >= 120);
+    }
+
+    @Test public void srcVariableBoundToCurrentContent() throws Exception {
+        // Archive JS 变量 src=当前内容；51漫画目录脚本 java.getString(rule, src)
+        // 缺绑定时 ReferenceError 整目录失败。
+        JSONObject src = source(0, new JSONObject().put("content", "#c@text"));
+        src.getJSONObject("ruleToc").put("chapterList",
+            "<js>java.getString('.ch@html', src) ? "
+                + "JSON.stringify([{t:'第1章',u:'/c/1'}]) : '[]'</js>\n$[*]");
+        src.getJSONObject("ruleToc").put("chapterName", "$.t");
+        src.getJSONObject("ruleToc").put("chapterUrl", "$.u");
+        Map<String, String> pages = new HashMap<>();
+        pages.put(BASE + "/book/1",
+            "<h1>书</h1><div class=ch><a href='/c/1'>第1章</a></div>");
+        pages.put(BASE + "/c/1", "<div id=c>正文内容足够长的一段文字。</div>");
+        LegadoRuntime r = runtime("src-binding", src, pages, Collections.emptyMap());
+        List<String> tokens = chapterTokens(r, BASE + "/book/1");
+        assertEquals(1, tokens.size());
+        assertEquals("novel", content(r, BASE + "/book/1", tokens.get(0))
+            .getString("contentType"));
     }
 
     @Test public void aggregateChaptersJudgedPerChapter() throws Exception {

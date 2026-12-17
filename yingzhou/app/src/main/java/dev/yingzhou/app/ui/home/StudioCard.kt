@@ -202,7 +202,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
             scaleX = pressScale
             scaleY = pressScale
         }
-        .shadow(d.n("cardShadowDp").dp,shape)
+        .shadow(maxOf(d.n("cardShadowDp"), 3f).dp,shape)
         .clip(shape)
         .background(fill)
         .then(border)
@@ -219,12 +219,12 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
         val stripBrush = remember(backing) {
             Brush.verticalGradient(
                 0f to Color.Transparent,
-                .30f to backing.copy(alpha = .39f),
-                .68f to backing.copy(alpha = .69f),
-                1f to backing.copy(alpha = .84f),
+                .26f to backing.copy(alpha = .48f),
+                .64f to backing.copy(alpha = .78f),
+                1f to backing.copy(alpha = .92f),
             )
         }
-        val strip = if (overlay) Modifier.background(stripBrush).padding(top=20.dp) else Modifier
+        val strip = if (overlay) Modifier.background(stripBrush).padding(top=30.dp) else Modifier
         val horizontalPad = when {
             overlay -> maxOf(pad, 8.dp)
             list -> maxOf(pad, 8.dp)
@@ -265,6 +265,9 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
                 title = copy.title,
                 modifier = Modifier.fillMaxSize(),
             )
+            // 非 overlay 卡也给海报底一层轻晕染，网格里不显平。
+            if (!overlay && !list) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                .72f to Color.Transparent, 1f to Color.Black.copy(alpha = .16f))))
             if (overlay) Box(Modifier.align(Alignment.BottomStart)) { info() }
             if (remark.isNotBlank() && badge != "none" && badge != "below" &&
                 !(overlay && badge == "bottom")) {

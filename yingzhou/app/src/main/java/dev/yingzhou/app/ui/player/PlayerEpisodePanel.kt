@@ -142,9 +142,9 @@ fun PlayerEpisodePanel(
     val range = EpisodeLayoutRules.segmentRange(episodes.size, segment)
     val segmentEpisodes = if (range.isEmpty()) emptyList() else episodes.subList(range.first, range.last + 1)
     val rows = EpisodeLayoutRules.useRows(segmentEpisodes.map { it.name })
-    Column(modifier.fillMaxSize().background(dev.yingzhou.app.ui.medialist.mediaReadingColor())) {
+    Column(modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -192,7 +192,7 @@ fun PlayerEpisodePanel(
             val episode = episodes[0]
             Box(
                 Modifier.fillMaxWidth().weight(1f)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                 contentAlignment = Alignment.TopStart,
             ) {
                 EpisodeCell(
@@ -211,7 +211,7 @@ fun PlayerEpisodePanel(
             }
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f), state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 itemsIndexed(
@@ -236,7 +236,7 @@ fun PlayerEpisodePanel(
             }
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f), state = gridState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val chunked = segmentEpisodes.chunked(EpisodeLayoutRules.GRID_COLUMNS)
@@ -271,7 +271,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
     LaunchedEffect(segment) { state.scrollToItem(segment.coerceIn(0, segments - 1)) }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(segments, key = { it }) { index ->
@@ -319,7 +319,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
     }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         itemsIndexed(groups, key = { index, _ -> index }) { index, group ->
@@ -369,19 +369,19 @@ internal fun EpisodeCell(
     modifier: Modifier = Modifier, enabled: Boolean = true,
     // 选中/不可播标记文案：播放页默认「正在播放/暂无地址」；详情页传「续播/不可播」，
     // 详情页不显示播放地址信息、也不冒充正在播放。
-    selectedTag: String? = "正在播放", disabledTag: String = "暂无地址",
+    selectedTag: String? = "正在播放", disabledTag: String = "不可播",
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick, enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
         color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
         contentColor = when {
             selected -> colors.onPrimary
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.height(36.dp).semantics {
+        modifier = modifier.height(40.dp).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()
@@ -405,12 +405,12 @@ internal fun EpisodeCell(
 internal fun EpisodeRow(
     index: Int, name: String, selected: Boolean, onClick: () -> Unit,
     modifier: Modifier = Modifier, enabled: Boolean = true,
-    selectedTag: String? = "播放中", disabledTag: String = "暂无地址",
+    selectedTag: String? = "播放中", disabledTag: String = "不可播",
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick, enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
         color = if (selected) {
             colors.primaryContainer
         } else {
@@ -493,10 +493,10 @@ internal fun EpisodeChip(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = Modifier.height(32.dp).widthIn(min = 44.dp, max = 168.dp).semantics {
+        modifier = Modifier.height(36.dp).widthIn(min = 48.dp, max = 168.dp).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
-                if (selected) "，正在播放" else if (!enabled) "，暂无地址" else ""
+                if (selected) "，正在播放" else if (!enabled) "，不可播" else ""
         },
     ) {
         Box(

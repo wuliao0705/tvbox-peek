@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -24,7 +27,11 @@ import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.diagnostics.AppLog
 
-/** Product settings; development runtime/source-parameter page is intentionally no longer an entry. */
+/**
+ * 设置首屏只放六大分类（内容/播放/外观/工具/数据/关于）+ 搜索：
+ * 每个功能只归一个分类、只出现一次，不再常用入口与列表重复堆叠；
+ * 点分类进二级页，系统返回先回分类总览。分类目录见 SettingsCatalog。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsHubScreen(onInterfaces: () -> Unit,
@@ -39,8 +46,8 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val orderStore = remember { SettingsOrderStore(context) }
     var order by remember { mutableStateOf(orderStore.read()) }
     var editingOrder by remember { mutableStateOf(false) }
-    // 区块开关共 8 行，默认折叠成一行摘要，设置页不用滑过整屏开关才到底。
-    var zonesExpanded by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     val zoneStore = remember { dev.yingzhou.app.convenience.ZoneVisibilityStore(context) }
     var zoneTick by remember { mutableIntStateOf(0) }
     fun zoneVisible(zone: String) = zoneTick.let { zoneStore.visible(zone) }
@@ -54,192 +61,278 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
         }
         zoneStore.setVisible(key, shown); zoneTick++
     }
+    val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { !blockVisible(it) } +
+        listOf(dev.yingzhou.app.convenience.Zones.TELEGRAM,
+            dev.yingzhou.app.convenience.Zones.CLOUD_PAN).count { !zoneVisible(it) }
+    val liveSources = interfaces.configs.sumOf { config ->
+        config.sites.count {
+            it.kind == dev.yingzhou.app.subscription.AdapterKind.LIVE_M3U ||
+                it.kind == dev.yingzhou.app.subscription.AdapterKind.LIVE_TXT
+        }
+    }
+    fun openEntry(key: String) {
+        when (key) {
+            "interfaces" -> onInterfaces(); "live" -> onLive(); "cloudpan" -> onCloudPan()
+            "telegram" -> onTelegram(); "music" -> onMusic(); "html" -> onHtml()
+            "blocks" -> onBlocks(); "player" -> onPlaybackSettings()
+            "appearance" -> onHomeTheme(); "plugins" -> onPlugins()
+            "convenience" -> onConvenience(); "logs" -> onLogs()
+            // 页内区块（TMDB/区块开关/缓存/备份/更新）跳到所属分类页查看。
+            else -> { selected = SettingsCatalog.ENTRIES.firstOrNull { it.key == key }?.category
+                query = "" }
+        }
+    }
+    BackHandler(enabled = selected != null) { selected = null }
+    val current = selected?.let { SettingsCatalog.category(it) }
     Scaffold(containerColor = Color.Transparent, topBar = {
-        dev.yingzhou.app.ui.YzPageHeader("设置", "来源、播放、外观与数据",
-            Modifier.statusBarsPadding()) {
-            TextButton(onClick = { editingOrder = !editingOrder },
-                modifier = Modifier.heightIn(min = 48.dp)) {
-                dev.yingzhou.app.ui.SvgIcon(if (editingOrder) "check" else "sort", null,
-                    Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (editingOrder) "完成" else "排序")
-            }
+        // 统一沉浸页头：氛围光晕由根层 PageAppearanceSurface 提供，
+        // 这里不再自绘一层渐变；动作胶囊与各专区子页共用 ZoneHeaderPill。
+        dev.yingzhou.app.ui.YzPageHeader(
+            current?.title ?: "设置",
+            current?.subtitle ?: "六大分类 · 搜索直达，不再一堆功能摊开",
+            Modifier.statusBarsPadding(),
+            eyebrow = if (current != null) "设置" else "") {
+            dev.yingzhou.app.ui.appearance.ZoneHeaderPill(
+                label = if (current != null) "返回" else if (editingOrder) "完成" else "排序",
+                icon = if (current != null) "arrow" else if (editingOrder) "check" else "sort",
+                onClick = { if (current != null) selected = null else editingOrder = !editingOrder })
         }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp,
-                bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp,
+                bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (editingOrder) {
-                item(key = "order-editor") {
-                    SettingsSection("我的界面排序", description = "上下移动区块，顺序立即保存") {
-                        order.forEachIndexed { index, key ->
-                            if (index > 0) SettingsDivider()
-                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                SettingsRowText(SettingsOrder.label(key), "", Modifier.weight(1f))
-                                IconButton(onClick = {
-                                    order = SettingsOrder.move(order, key, -1); orderStore.write(order)
-                                }, enabled = index > 0, modifier = Modifier.size(48.dp)) {
-                                    dev.yingzhou.app.ui.SvgIcon("up", "上移${SettingsOrder.label(key)}", Modifier.size(22.dp))
-                                }
-                                IconButton(onClick = {
-                                    order = SettingsOrder.move(order, key, 1); orderStore.write(order)
-                                }, enabled = index < order.lastIndex, modifier = Modifier.size(48.dp)) {
-                                    dev.yingzhou.app.ui.SvgIcon("down", "下移${SettingsOrder.label(key)}", Modifier.size(22.dp))
+            if (current == null) {
+                item(key = "search") {
+                    OutlinedTextField(value = query, onValueChange = { query = it },
+                        placeholder = { Text("搜索设置，如 弹幕、备份、主题、网盘") },
+                        leadingIcon = { dev.yingzhou.app.ui.SvgIcon("search", null,
+                            Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
+                        trailingIcon = if (query.isNotBlank()) ({
+                            IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
+                                dev.yingzhou.app.ui.SvgIcon("close", "清空搜索", Modifier.size(18.dp))
+                            }
+                        }) else null,
+                        singleLine = true, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
+                        modifier = Modifier.fillMaxWidth())
+                }
+                if (query.isNotBlank()) {
+                    val results = SettingsCatalog.search(query)
+                    item(key = "search-results") {
+                        if (results.isEmpty()) {
+                            SettingsSection("没找到") {
+                                Text("换个词试试，如「接口」「歌词」「缓存」；或清空搜索按分类找。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+                            }
+                        } else {
+                            SettingsSection("搜索结果", description = "点一项直接打开，所属分类标在说明里") {
+                                results.forEachIndexed { index, entry ->
+                                    if (index > 0) SettingsDivider()
+                                    SettingsNavigationRow(entry.title,
+                                        "${SettingsCatalog.category(entry.category)?.title} · ${entry.subtitle}",
+                                        onClick = { openEntry(entry.key) }, icon = entry.icon)
                                 }
                             }
                         }
                     }
-                }
-            }
-            item(key = "quick-entries") {
-                // 常用入口先行：两列网格，区块被隐藏时格子变「已隐藏·点开恢复」不消失。
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("常用", style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        QuickEntry("接口管理", "${interfaces.configs.size} 个配置", "interfaces",
-                            Modifier.weight(1f), onInterfaces)
-                        val liveSources = interfaces.configs.sumOf { config ->
-                            config.sites.count {
-                                it.kind == dev.yingzhou.app.subscription.AdapterKind.LIVE_M3U ||
-                                    it.kind == dev.yingzhou.app.subscription.AdapterKind.LIVE_TXT
+                } else if (editingOrder) {
+                    item(key = "order-editor") {
+                        SettingsSection("分类排序", description = "上下移动分类，顺序立即保存") {
+                            order.forEachIndexed { index, key ->
+                                if (index > 0) SettingsDivider()
+                                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    SettingsRowText(SettingsOrder.label(key),
+                                        SettingsCatalog.category(key)?.subtitle ?: "", Modifier.weight(1f))
+                                    IconButton(onClick = {
+                                        order = SettingsOrder.move(order, key, -1); orderStore.write(order)
+                                    }, enabled = index > 0, modifier = Modifier.size(48.dp)) {
+                                        dev.yingzhou.app.ui.SvgIcon("up", "上移${SettingsOrder.label(key)}", Modifier.size(22.dp))
+                                    }
+                                    IconButton(onClick = {
+                                        order = SettingsOrder.move(order, key, 1); orderStore.write(order)
+                                    }, enabled = index < order.lastIndex, modifier = Modifier.size(48.dp)) {
+                                        dev.yingzhou.app.ui.SvgIcon("down", "下移${SettingsOrder.label(key)}", Modifier.size(22.dp))
+                                    }
+                                }
                             }
                         }
-                        QuickEntry("直播", when {
-                            !blockVisible("live") -> "已隐藏 · 点开恢复"
-                            liveSources > 0 -> "$liveSources 个直播源 · 节目单"
-                            else -> "还没有直播源 · 点开添加"
-                        }, "live", Modifier.weight(1f), onLive)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        QuickEntry("音乐", if (blockVisible("music")) "榜单 · 歌单 · 歌词" else "已隐藏 · 点开恢复",
-                            "headphones", Modifier.weight(1f), onMusic)
-                        QuickEntry("HTML", if (blockVisible("html")) "自定义页 · 网盘" else "已隐藏 · 点开恢复",
-                            "globe", Modifier.weight(1f), onHtml)
+                } else {
+                    items(order.chunked(2), key = { it.joinToString("-") }) { rowKeys ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            rowKeys.forEach { key ->
+                                val category = SettingsCatalog.category(key) ?: return@forEach
+                                CategoryTile(category, status = when (key) {
+                                    "content" -> if (interfaces.configs.isEmpty()) "还没有接口配置"
+                                        else "${interfaces.configs.size} 个接口配置"
+                                    "appearance" -> if (hiddenZones == 0) "全部区块显示中"
+                                        else "已隐藏 $hiddenZones 个区块"
+                                    "about" -> "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME
+                                    else -> "${SettingsCatalog.entriesIn(key).size} 项"
+                                }, modifier = Modifier.weight(1f),
+                                    onClick = { selected = key })
+                            }
+                            if (rowKeys.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    item(key = "version") {
+                        Text("映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME +
+                            " · 找不到的功能用上方搜索",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
-            }
-            items(order, key = { it }) { section ->
-                when (section) {
-                    "content" -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SettingsSection("内容与来源") {
+            } else when (current.key) {
+                "content" -> item(key = "cat-content") {
+                    SettingsSection("内容与来源", description = "隐藏的区块入口仍在这里，点开即可恢复使用") {
                         SettingsNavigationRow("接口管理",
                             if (interfaces.configs.isEmpty()) "添加地址或导入文件"
                             else "${interfaces.configs.size} 个配置 · 管理站点", onInterfaces, icon = "interfaces")
-                        if (blockVisible("live")) {
-                            SettingsDivider()
-                            SettingsNavigationRow("直播专区", "直播源 · 分组 · 节目单 · 收藏与最近", onLive, icon = "live")
-                        }
-                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.CLOUD_PAN)) {
-                            SettingsDivider()
-                            SettingsNavigationRow("网盘一键登录", "夸克/UC/百度/115 等十家 · 登录状态、测试与凭据分发", onCloudPan, icon = "cloud-sync")
-                        }
-                        if (zoneVisible(dev.yingzhou.app.convenience.Zones.TELEGRAM)) {
-                            SettingsDivider()
-                            SettingsNavigationRow("TG 频道", "公开频道免登录 · 粘贴链接刷视频直接播", onTelegram, icon = "send")
-                        }
-                        if (blockVisible("music")) {
-                            SettingsDivider()
-                            SettingsNavigationRow("音乐专区", "搜索 · 榜单 · 歌单 · 歌词 · 洛雪/MusicFree 音源", onMusic, icon = "headphones")
-                        }
-                        if (blockVisible("html")) {
-                            SettingsDivider()
-                            SettingsNavigationRow("HTML 专区", "自定义页面 · fm 桥 · 网盘登录播放", onHtml, icon = "globe")
-                        }
+                        SettingsDivider()
+                        SettingsNavigationRow("直播专区",
+                            (if (liveSources > 0) "$liveSources 个直播源 · " else "") +
+                                "分组 · 节目单 · 收藏与最近" +
+                                if (blockVisible("live")) "" else " · 已隐藏",
+                            onLive, icon = "live")
+                        SettingsDivider()
+                        SettingsNavigationRow("网盘一键登录",
+                            "夸克/UC/百度/115 等十家 · 登录状态、测试与凭据分发" +
+                                if (zoneVisible(dev.yingzhou.app.convenience.Zones.CLOUD_PAN)) "" else " · 已隐藏",
+                            onCloudPan, icon = "cloud-sync")
+                        SettingsDivider()
+                        SettingsNavigationRow("TG 频道",
+                            "公开频道免登录 · 粘贴链接刷视频直接播" +
+                                if (zoneVisible(dev.yingzhou.app.convenience.Zones.TELEGRAM)) "" else " · 已隐藏",
+                            onTelegram, icon = "send")
+                        SettingsDivider()
+                        SettingsNavigationRow("音乐专区",
+                            "搜索 · 榜单 · 歌单 · 歌词 · 洛雪/MusicFree 音源" +
+                                if (blockVisible("music")) "" else " · 已隐藏",
+                            onMusic, icon = "headphones")
+                        SettingsDivider()
+                        SettingsNavigationRow("HTML 专区",
+                            "自定义页面 · fm 桥 · 网盘登录播放" +
+                                if (blockVisible("html")) "" else " · 已隐藏",
+                            onHtml, icon = "globe")
                         SettingsDivider()
                         SettingsNavigationRow("更多区块", "音乐音源 · 弹幕聚合", onBlocks, icon = "layers")
                     }
-                    SettingsSection("播放") {
-                        SettingsNavigationRow("播放器设置", "解码、缓冲、去广告、自动换源与后台播放", onPlaybackSettings, icon = "equalizer")
-                    }
-                    TmdbSettingsSection()
-                    SettingsSection("个性化与工具") {
-                        SettingsNavigationRow("外观个性化", "主题、首页布局、区块显隐、底栏与字号", onHomeTheme, icon = "palette")
-                        SettingsDivider()
-                        SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流", onPlugins, icon = "plug")
-                        SettingsDivider()
-                        SettingsNavigationRow("便捷功能", "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件", onConvenience, icon = "touch")
-                    }
-                    }
-                    "logs" -> SettingsSection("诊断") {
-                        SettingsSwitchRow("日志记录",
-                            if (recording) "已开启 · 自动隐藏凭据"
-                            else "已关闭 · 记录请求与播放错误",
-                            checked = recording, onCheckedChange = AppLog::setEnabled, icon = "logs")
-                        SettingsDivider()
-                        SettingsNavigationRow("日志查看", "筛选、导出或清空记录", onLogs, icon = "list")
-                    }
-                    "cache" -> AppCacheSection()
-                    "backup" -> BackupSection()
-                    "update" -> AboutUpdateSection(onLogs)
                 }
-            }
-            item(key = "zones") {
-                val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { !blockVisible(it) } +
-                    listOf(dev.yingzhou.app.convenience.Zones.TELEGRAM,
-                        dev.yingzhou.app.convenience.Zones.CLOUD_PAN).count { !zoneVisible(it) }
-                SettingsSection("区块显示与启用",
-                    description = "关掉的区块从底栏隐藏，数据保留；首页与设置常驻，防把自己锁在外面") {
-                    SettingsNavigationRow(
-                        if (zonesExpanded) "收起区块开关" else "展开区块开关",
-                        if (hiddenZones == 0) "全部区块显示中"
-                        else "已隐藏 $hiddenZones 个区块 · 点开恢复",
-                        onClick = { zonesExpanded = !zonesExpanded }, icon = "layers")
-                    if (zonesExpanded) {
-                    SettingsDivider()
-                    dev.yingzhou.app.ui.NavTabs.HIDEABLE.forEachIndexed { index, key ->
-                        if (index > 0) SettingsDivider()
-                        SettingsSwitchRow(
-                            dev.yingzhou.app.ui.NavTabs.LABELS[key] ?: key,
-                            (dev.yingzhou.app.ui.NavTabs.DESCRIPTIONS[key] ?: "") +
-                                if (blockVisible(key)) " · 显示中" else " · 已隐藏",
-                            checked = blockVisible(key),
-                            onCheckedChange = { shown -> toggleBlock(key, shown) },
-                            icon = dev.yingzhou.app.ui.NavTabs.ICONS[key])
+                "playback" -> {
+                    item(key = "cat-playback") {
+                        SettingsSection("播放") {
+                            SettingsNavigationRow("播放器设置",
+                                "解码、缓冲、去广告、自动换源与后台播放",
+                                onPlaybackSettings, icon = "equalizer")
+                        }
                     }
-                    listOf(
-                        dev.yingzhou.app.convenience.Zones.TELEGRAM to ("TG 频道" to "send"),
-                        dev.yingzhou.app.convenience.Zones.CLOUD_PAN to ("网盘一键登录" to "cloud-sync"),
-                    ).forEach { (zone, labelIcon) ->
-                        SettingsDivider()
-                        SettingsSwitchRow(labelIcon.first,
-                            if (zoneVisible(zone)) "入口显示中" else "入口已隐藏",
-                            checked = zoneVisible(zone),
-                            onCheckedChange = { shown ->
-                                zoneStore.setVisible(zone, shown); zoneTick++
-                            },
-                            icon = labelIcon.second)
+                    item(key = "cat-tmdb") { TmdbSettingsSection() }
+                }
+                "appearance" -> {
+                    item(key = "cat-appearance") {
+                        SettingsSection("外观") {
+                            SettingsNavigationRow("外观个性化",
+                                "主题、首页布局、底栏与字号", onHomeTheme, icon = "palette")
+                        }
                     }
+                    item(key = "cat-zones") {
+                        SettingsSection("区块显示与启用",
+                            description = "关掉的区块从底栏隐藏，数据保留；首页与设置常驻，防把自己锁在外面") {
+                            dev.yingzhou.app.ui.NavTabs.HIDEABLE.forEachIndexed { index, key ->
+                                if (index > 0) SettingsDivider()
+                                SettingsSwitchRow(
+                                    dev.yingzhou.app.ui.NavTabs.LABELS[key] ?: key,
+                                    (dev.yingzhou.app.ui.NavTabs.DESCRIPTIONS[key] ?: "") +
+                                        if (blockVisible(key)) " · 显示中" else " · 已隐藏",
+                                    checked = blockVisible(key),
+                                    onCheckedChange = { shown -> toggleBlock(key, shown) },
+                                    icon = dev.yingzhou.app.ui.NavTabs.ICONS[key])
+                            }
+                            listOf(
+                                dev.yingzhou.app.convenience.Zones.TELEGRAM to ("TG 频道" to "send"),
+                                dev.yingzhou.app.convenience.Zones.CLOUD_PAN to ("网盘一键登录" to "cloud-sync"),
+                            ).forEach { (zone, labelIcon) ->
+                                SettingsDivider()
+                                SettingsSwitchRow(labelIcon.first,
+                                    if (zoneVisible(zone)) "入口显示中" else "入口已隐藏",
+                                    checked = zoneVisible(zone),
+                                    onCheckedChange = { shown ->
+                                        zoneStore.setVisible(zone, shown); zoneTick++
+                                    },
+                                    icon = labelIcon.second)
+                            }
+                        }
                     }
                 }
-            }
-            item(key = "version") {
-                Text("映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                "tools" -> item(key = "cat-tools") {
+                    SettingsSection("工具与插件") {
+                        SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流",
+                            onPlugins, icon = "plug")
+                        SettingsDivider()
+                        SettingsNavigationRow("便捷功能",
+                            "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件",
+                            onConvenience, icon = "touch")
+                    }
+                }
+                "data" -> {
+                    item(key = "cat-cache") { AppCacheSection() }
+                    item(key = "cat-backup") { BackupSection() }
+                }
+                else -> {
+                    item(key = "cat-update") { AboutUpdateSection(onLogs) }
+                    item(key = "cat-logs") {
+                        SettingsSection("诊断") {
+                            SettingsSwitchRow("日志记录",
+                                if (recording) "已开启 · 自动隐藏凭据"
+                                else "已关闭 · 记录请求与播放错误",
+                                checked = recording, onCheckedChange = AppLog::setEnabled, icon = "logs")
+                            SettingsDivider()
+                            SettingsNavigationRow("日志查看", "筛选、导出或清空记录", onLogs, icon = "list")
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+/** 分类磁贴：玻璃渐变 + 图标托 + 一行实时状态，首屏一屏看完六类。 */
 @Composable
-private fun QuickEntry(title: String, subtitle: String, icon: String,
+private fun CategoryTile(category: SettingsCategory, status: String,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)
+    Column(modifier.clip(shape)
+        .background(Brush.verticalGradient(listOf(
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = .34f),
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .92f),
+        )))
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), shape)
         .clickable(onClick = onClick)
-        .heightIn(min = 76.dp).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        dev.yingzhou.app.ui.SvgIcon(icon, null, Modifier.size(22.dp),
-            tint = MaterialTheme.colorScheme.primary)
-        Text(title, style = MaterialTheme.typography.titleSmall,
+        .heightIn(min = 138.dp).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f))
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .22f),
+                RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control)),
+            contentAlignment = Alignment.Center) {
+            dev.yingzhou.app.ui.SvgIcon(category.icon, null, Modifier.size(23.dp),
+                tint = MaterialTheme.colorScheme.primary)
+        }
+        Text(category.title, style = MaterialTheme.typography.titleMedium,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(category.subtitle, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
+        Text(status, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

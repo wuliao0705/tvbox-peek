@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.home
+import androidx.compose.ui.draw.shadow
 
 // 作者：无聊
 import androidx.compose.foundation.background
@@ -54,8 +55,8 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier.heightIn(min = 48.dp).clip(shape)
-            .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
-            .border(.5.dp, c.outlineVariant.copy(alpha = .6f), shape)
+            .background(pageAppearanceColor(true, c.surface).copy(alpha = .74f))
+            .border(1.dp, c.outlineVariant.copy(alpha = .45f), shape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "当前站源：$displaySite，点击切换站源" }
             .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
@@ -86,8 +87,8 @@ fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Box(
         modifier.size(48.dp).clip(CircleShape)
-            .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
-            .border(.5.dp, c.outlineVariant.copy(alpha = .6f), CircleShape)
+            .background(pageAppearanceColor(true, c.surface).copy(alpha = .74f))
+            .border(1.dp, c.outlineVariant.copy(alpha = .45f), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "搜索" },
         contentAlignment = Alignment.Center,
@@ -116,7 +117,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
         }
     }
     val active = CarouselWindow.index(pager.currentPage, count)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.hero)
     val scope = rememberCoroutineScope()
     Column {
         HorizontalPager(
@@ -139,9 +140,9 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = .10f),
                     .34f to Color.Transparent,
-                    .68f to c.background.copy(alpha = .22f),
-                    .88f to c.background.copy(alpha = .88f),
-                    1f to c.background,
+                    .68f to c.background.copy(alpha = .18f),
+                    .88f to c.background.copy(alpha = .72f),
+                    1f to c.background.copy(alpha = .92f),
                 )))
                 // 矮轮播(主题可调至140dp)收信息层：<260dp 藏简介、<190dp 标题单行，
                 // 否则标题+简介+按钮约190dp 溢出裁切并盖满封面。
@@ -174,7 +175,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(onClick = { onOpen(vod) }, shape = RoundedCornerShape(10.dp),
+                        Button(onClick = { onOpen(vod) }, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip), modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                             SvgIcon("play", null, Modifier.size(18.dp), tint = c.onPrimary)
                             Spacer(Modifier.width(6.dp))
@@ -228,12 +229,15 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
 fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() -> Unit)?) {
     val c = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(section.title.ifBlank { "精选" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(width = 4.dp, height = 18.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                .background(dev.yingzhou.app.ui.yzAccentBrush(c.primary, c.tertiary)))
+            Text(section.title.ifBlank { "精选" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
-            if (onOpenAll != null) TextButton(onClick = onOpenAll,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+            if (onOpenAll != null) TextButton(onClick = onOpenAll, modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                 Text("全部", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                 SvgIcon("chevron", null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
             }
@@ -257,19 +261,19 @@ private fun HomeRailCard(vod: Vod, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).background(c.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).shadow(6.dp, shape).clip(shape).background(c.surfaceVariant)) {
             if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), displayName.take(4))
             else AsyncImage(vod.vodPic, displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             val badges = HomeRules.posterBadges(vod, limit = 2)
             if (badges.isNotEmpty()) Text(badges.joinToString("  "), color = Color.White, fontSize = 11.sp,
                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.82f)
-                    .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .58f))
+                    .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .58f))
                     .padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Text(displayName, style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium, color = c.onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val meta = listOf(vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
             color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

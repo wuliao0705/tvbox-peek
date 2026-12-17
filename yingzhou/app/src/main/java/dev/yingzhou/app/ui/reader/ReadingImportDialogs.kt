@@ -56,7 +56,9 @@ internal fun ReadingImportInput(kind: ReadingImportKind, history: List<String>, 
             value.length > IMPORT_BYTES -> IMPORT_LIMIT
             else -> ""
         }
-        text = if (error.isBlank()) value else ""
+        // 超限只报错并禁用确认，不清空已粘贴内容（旧版一超限整段消失，
+        // 用户连删减修正的机会都没有，只能重粘）。
+        text = value
     }
     ReadingPaperDialog(kind.label, dismiss, "预览书源", text.isNotBlank() && error.isBlank(), { submit(text) }) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -100,7 +102,14 @@ internal fun ReadingImportSelection(data: ReadingImportPreview, dismiss: () -> U
     confirm: (Set<String>, String, Boolean) -> Unit) {
     val batch = data.batch
     val ids = remember(data) { batch.rows.map { it.source.id }.toSet() }
-    var selected by remember(data) { mutableStateOf(ids - data.existing.keys) }
+    // 已有同址源：规则有变化的默认勾选更新（旧版默认不勾，重导入等于没更新，
+    // 用户体感「更新了还是老样子」）；无变化的默认不勾，避免无谓覆盖本地编辑。
+    val changedIds = remember(data) { batch.rows.filter { row ->
+        val old = data.existing[row.source.id]
+        old != null && old.snapshot.extend.substringBefore('|') !=
+            row.source.snapshot.extend.substringBefore('|')
+    }.map { it.source.id }.toSet() }
+    var selected by remember(data) { mutableStateOf(ids - data.existing.keys + changedIds) }
     var keep by remember { mutableStateOf(true) }
     var group by remember { mutableStateOf("") }
     var groupOpen by remember { mutableStateOf(false) }
@@ -120,7 +129,7 @@ internal fun ReadingImportSelection(data: ReadingImportPreview, dismiss: () -> U
                 if (groupOpen || group.isNotEmpty()) OutlinedTextField(group, { group = it.take(100) }, Modifier.fillMaxWidth(),
                     label = { Text("分组（留空随导入源）") }, singleLine = true, shape = RoundedCornerShape(18.dp))
                 val note = buildList {
-                    if (hasUpdates) add("勾选已有项将更新规则。保留原名指沿用本地名称。")
+                    if (hasUpdates) add("标「有更新」的已有项已默认勾选，确认后更新规则；「无变化」默认不勾。保留原名指沿用本地名称。")
                     if (batch.duplicates > 0) add("${batch.duplicates} 项同址重复，以最后一项为准。")
                     if (batch.unsupported > 0) add("已跳过 ${batch.unsupported} 个非文字及漫画书源。")
                     add("仅解析基础规则，不运行书源中的 JS。")
@@ -143,7 +152,8 @@ internal fun ReadingImportSelection(data: ReadingImportPreview, dismiss: () -> U
                             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         Text(row.compatibility, style = MaterialTheme.typography.labelSmall, color = colors.primary)
                     }
-                    if (id in data.existing) Text("已有", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    if (id in changedIds) Text("有更新", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    else if (id in data.existing) Text("已有·无变化", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     TextButton(onClick = { view = row }) { Text("查看") }
                 }
             }

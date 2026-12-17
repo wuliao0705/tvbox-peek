@@ -13,10 +13,15 @@ import org.junit.Test
 class EngineLongTailTest {
 
     @Test fun customButtonBooleanFormProducesButton() {
-        val buttons = SourceCapability.customButtons("""{"customButton":true}""")
-        assertEquals(1, buttons.size)
-        assertEquals("书源功能", buttons[0].first)
-        assertEquals("customButton()", buttons[0].second)
+        // 纯布尔旗标不出幽灵按钮：288 源 9 个 customButton:true 全无名字/click/
+        // 脚本定义（真按钮在 loginUi），旧逻辑造的「书源功能」点按必失败。
+        assertTrue(SourceCapability.customButtons("""{"customButton":true}""").isEmpty())
+        assertTrue(SourceCapability.customButtons(
+            """{"customButton":true,"eventListener":true}""").isEmpty())
+        // jsLib 定义了约定函数时布尔形态照常出按钮。
+        val defined = SourceCapability.customButtons(
+            """{"customButton":true,"jsLib":"function customButton(){java.toast('x')}"}""")
+        assertEquals(listOf("书源功能" to "customButton()"), defined)
         // 命名与 click 可由定义字段给出。
         val named = SourceCapability.customButtons(
             """{"customButton":"true","customButtonName":"书评","customButtonClick":"openReview()"}""")
@@ -52,6 +57,37 @@ class EngineLongTailTest {
         assertFalse(SourceCapability.checkVerdict("斗破苍穹",
             listOf("热门推荐一", "热门推荐二")).ok)
         assertFalse(SourceCapability.checkVerdict("斗破苍穹", emptyList()).ok)
+    }
+
+    @Test fun checkKeyWordDecoratedFormsJudgeByBareKey() {
+        // 288 源长尾装饰形态：判定用裸词，搜索原串不变。
+        assertEquals("我的", SourceCapability.checkMatchKey("我的@番茄"))
+        assertEquals("我在精神病院学斩神",
+            SourceCapability.checkMatchKey("我在精神病院学斩神@番茄小说"))
+        assertEquals("测试页面", SourceCapability.checkMatchKey("#测试页面"))
+        assertEquals("系统炸了", SourceCapability.checkMatchKey("+3系统炸了"))
+        assertEquals("作者", SourceCapability.checkMatchKey("作者："))
+        assertTrue(SourceCapability.checkVerdict("我在精神病院学斩神@番茄小说",
+            listOf("我在精神病院学斩神")).ok)
+        assertTrue(SourceCapability.checkVerdict("我的@番茄",
+            listOf("我的26岁女房客")).ok)
+        // 裸词也不命中仍判未通过，不放水。
+        assertFalse(SourceCapability.checkVerdict("斗破苍穹@番茄",
+            listOf("热门推荐")).ok)
+    }
+
+    @Test fun checkKeyWordDirectSpecNotTruncatedOrSearched() {
+        val spec = "https://api.example.com/article/view?id=34980384," +
+            """{"js":"book?result:'https://www.example.com/opus/123'"}"""
+        assertEquals(spec, SourceCapability.directCheckSpec("--$spec"))
+        assertEquals("https://51acgs.example/comic/11778",
+            SourceCapability.directCheckSpec("++https://51acgs.example/comic/11778"))
+        assertEquals(null, SourceCapability.directCheckSpec("斗破苍穹"))
+        assertEquals(null, SourceCapability.directCheckSpec("++不是地址"))
+        // 直达 spec 超 64 字不截断（哔哩哔哩 --spec 约 150 字）。
+        val declared = SourceCapability.checkKeyWord(
+            """{"ruleSearch":{"checkKeyWord":"--${spec.replace("\"", "\\\"")}"}}""")
+        assertEquals("--$spec", declared)
     }
 
     @Test fun downloadDeclarationBeatsMediaExtension() {

@@ -480,10 +480,34 @@ object HtmlPlayback {
                     subtitle = payload.subtitle,
                 )
             }
-            HtmlRestoreRules.Kind.PAN_SHARE -> throw YingzhouException(
-                "这是网盘分享链接，不能直接播放",
-                "先在 HTML 专区点「网盘登录」登录对应网盘并转存，或配置 AList 后走网盘播放。",
-            )
+            HtmlRestoreRules.Kind.PAN_SHARE -> {
+                // 夸克已登录时直连转存取链（与 fm.pan.play 同路），
+                // 不再登录了还报不能播；多文件需选集时引导走网盘播放选文件。
+                val store = CloudPanStore(context)
+                val share = CloudPanLinkParser.parse(cleanUrl)
+                if (share?.provider == CloudPanProvider.QUARK &&
+                    store.isConfigured(CloudPanProvider.QUARK)) {
+                    when (val result = CloudPanResolver.resolve(cleanUrl, store)) {
+                        is CloudPanResolver.Result.Playable -> PlayerData(
+                            url = result.payload.url,
+                            header = PlaybackChainRules.normalizeHeaders(
+                                result.payload.url, headers + result.payload.headers),
+                            format = PlaybackChainRules.inferFormat(
+                                result.payload.url, ep.format),
+                            subtitle = result.payload.subtitle,
+                        )
+                        is CloudPanResolver.Result.FileList -> throw YingzhouException(
+                            "夸克分享里有 ${result.files.size} 个文件，需先选文件",
+                            "在 HTML 页点该资源的「播放」走网盘选文件，或只分享单个视频文件。",
+                        )
+                    }
+                } else {
+                    throw YingzhouException(
+                        "这是网盘分享链接，不能直接播放",
+                        "先在 HTML 专区点「网盘登录」登录对应网盘，或配置 AList 后走网盘播放。",
+                    )
+                }
+            }
             HtmlRestoreRules.Kind.MAGNET -> throw YingzhouException(
                 "这是磁力链接，HTML 播放不直接起播",
                 "请到推送播放里用磁力模式选文件播放。",
@@ -757,6 +781,14 @@ internal class HtmlBridge(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                // 播放类失败原生明示原因：页面 toast 在 WebView 底部，
+                // 此前被根底栏挡住，用户只知道播不了、不知道为什么。
+                if (method == "panPlay" || method == "play" || method == "vod") {
+                    val message = e.message ?: "播放失败"
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    }
+                }
                 reply(
                     id, false,
                     JSONObject().put("message", e.message ?: "操作失败").toString(),

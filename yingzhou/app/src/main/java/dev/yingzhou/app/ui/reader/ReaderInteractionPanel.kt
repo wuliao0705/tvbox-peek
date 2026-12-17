@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.reader.ReaderUpgradeRules
 
 /**
- * 章节互动面板：本章说 / 作家说 / 本书记评论 / 讨论圈，热度·时间排序，写章评入口。
+ * 章节互动面板：按源能力显隐本章说/书籍讨论/段评页签，点开进书源面板。
  * 真实数据来自书源富文本 actions（段评/章评图标）；书源未提供时明确提示，不编造评论。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -26,8 +26,13 @@ internal fun ReaderInteractionSheet(
     val support = remember(actions, detailHtml) { ReaderUpgradeRules.reviewSupport(actions, detailHtml) }
     val rows = remember(actions, detailHtml) { readingBookActions(actions, detailHtml) }
     var tab by remember { mutableIntStateOf(0) }
-    var sortHot by remember { mutableStateOf(true) }
-    val tabs = listOf("本章说", "作家说", "本书记评论", "讨论圈")
+    // 页签只列源真实支持的层级（见 interactionTabs）：作家说/讨论圈没有
+    // 独立数据，不摆假页签；排序在书源面板内，这里不放无效的热度/时间钮。
+    val tabs = remember(support, rows) {
+        interactionTabs(support.book, support.chapter, support.paragraph,
+            rows.map { it.reviewKind() }.toSet())
+    }
+    val selected = tab.coerceIn(0, tabs.lastIndex)
     ModalBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(.82f).verticalScroll(rememberScrollState())
@@ -36,16 +41,15 @@ internal fun ReaderInteractionSheet(
             Text(chapter, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+            ScrollableTabRow(selectedTabIndex = selected, edgePadding = 0.dp) {
                 tabs.forEachIndexed { index, label ->
-                    Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) })
+                    Tab(selected = selected == index, onClick = { tab = index }, text = { Text(label) })
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = sortHot, onClick = { sortHot = true }, label = { Text("热度") })
-                Spacer(Modifier.width(8.dp))
-                FilterChip(selected = !sortHot, onClick = { sortHot = false }, label = { Text("时间") })
-                Spacer(Modifier.weight(1f))
+                Text("评论列表在书源面板内打开，排序与发表都在面板里完成",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(sourceName.ifBlank { "当前书源" }, style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -62,19 +66,22 @@ internal fun ReaderInteractionSheet(
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            // Source panels (e.g. 番茄 fq3Tap) contain 本章说/书籍讨论/作家说 tabs
+            // Source panels (e.g. 番茄 fq3Tap) contain 本章说/书籍讨论 tabs
             // internally, so a chapter action also serves the book tab here.
-            val tabRows = when (tab) {
-                2 -> rows.filter { it.reviewKind() == "book" }
+            // 其余层级严格按 kind 取行：段评气泡不冒充本章说按钮。
+            val kind = tabs[selected].second
+            val tabRows = when (kind) {
+                "book" -> rows.filter { it.reviewKind() == "book" }
                     .ifEmpty { rows.filter { it.reviewKind() == "chapter" } }
-                0, 3 -> rows.filter { it.reviewKind() == "chapter" }
-                    .ifEmpty { rows.filter { it.reviewKind() != null } }
-                else -> rows.filter { it.reviewKind() != null }
-            }.ifEmpty { if (support.any) rows else emptyList() }
-            val supported = tabRows.isNotEmpty() || when (tab) {
-                0, 3 -> support.chapter
-                2 -> support.book
-                else -> support.any
+                // 段评气泡一章几十个、标题全同，面板里只留一个入口；
+                // 具体段落的段评从正文气泡点开，上下文才对。
+                "paragraph" -> rows.filter { it.reviewKind() == "paragraph" }.take(1)
+                else -> rows.filter { it.reviewKind() == kind }
+            }
+            val supported = tabRows.isNotEmpty() || when (kind) {
+                "book" -> support.book
+                "paragraph" -> support.paragraph
+                else -> support.chapter
             }
             if (!supported) {
                 Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceVariant,
@@ -83,7 +90,7 @@ internal fun ReaderInteractionSheet(
                         Icon(dev.yingzhou.app.ui.appGlyph("danmaku"), null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
-                        Text("当前书源未提供${tabs[tab]}数据", style = MaterialTheme.typography.titleMedium)
+                        Text("当前书源未提供${tabs[selected].first}数据", style = MaterialTheme.typography.titleMedium)
                         Text("换支持段评/书评的书源（如番茄共读）后，正文段落旁会出现段评图标，点开即可看神评、回复与点赞。这里不编造评论。",
                             Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -94,7 +101,11 @@ internal fun ReaderInteractionSheet(
                     if (tabRows.isEmpty()) {
                         Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.fillMaxWidth()) {
-                            Text("该书源提供互动数据：正文段落旁的段评图标可打开本段神评；章末互动卡片也可直接点开。",
+                            Text(when (kind) {
+                                "paragraph" -> "该书源支持段评：正文段落旁的段评气泡可打开本段神评；本章暂未解析到气泡入口，可刷新章节后重试。"
+                                "book" -> "该书源支持书籍讨论：入口在书籍详情的书籍讨论行，或章末互动卡片内。"
+                                else -> "该书源支持本章说：章末互动卡片可直接点开；本章暂未解析到卡片入口，可刷新章节后重试。"
+                            },
                                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -127,7 +138,8 @@ internal fun ReadingReviewSection(score: String, doubanScore: String,
     hasDiscussionEntry: Boolean) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("书评", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(if (capabilities.bookReview) "书评" else "阅读互动",
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (score.isNotBlank()) Text("评分 $score", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
             if (doubanScore.isNotBlank()) Text("  豆瓣 $doubanScore", style = MaterialTheme.typography.labelLarge,

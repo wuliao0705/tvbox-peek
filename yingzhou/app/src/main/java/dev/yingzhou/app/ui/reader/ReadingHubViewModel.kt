@@ -239,10 +239,19 @@ class ReadingHubViewModel : ViewModel() {
         }
     }
 
+    private var configured = false
     fun configure(settings: ReadingSourceSettings) {
-        if (settings == this.settings) return
+        if (settings == this.settings && configured) return
+        val catalogChanged = !configured || settings.disabled != this.settings.disabled ||
+            settings.order != this.settings.order
         this.settings = settings
-        refreshSources(preferredSourceId = settings.selectedId.takeIf { it.isNotBlank() })
+        configured = true
+        // selectedId-only change is the echo of the user's own source pick
+        // (chooseSource already called select()); refreshing here re-ran the
+        // catalog and re-selected the same source, queueing a second menu
+        // load behind the first on the per-source gate.
+        if (catalogChanged)
+            refreshSources(preferredSourceId = settings.selectedId.takeIf { it.isNotBlank() })
     }
 
     private suspend fun catalog() = withContext(Dispatchers.IO) {

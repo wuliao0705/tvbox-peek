@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.appearance.yzGlassCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,20 +87,15 @@ private fun StudioHub(nav: StudioNav) {
         listOf(Zones.TELEGRAM, Zones.CLOUD_PAN).count { !zoneVisible(it) }
     StudioFrame(nav, remember { SnackbarHostState() }, hub = true) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp).padding(bottom = 32.dp),
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
+            .padding(top = 12.dp,
+                bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("个性化设置", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                Text("主题、首页布局、区块显隐与显示方式，改动立即生效",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             AppearancePreviewCard(state)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("区块显示与启用", style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     Text(if (hiddenCount == 0) "全部区块显示中 · 首页与设置常驻"
                         else "已隐藏 $hiddenCount 项 · 首页与设置常驻，防锁死",
                         style = MaterialTheme.typography.bodySmall,
@@ -113,7 +109,7 @@ private fun StudioHub(nav: StudioNav) {
                 }) { Text("全部恢复") }
             }
             StudioPanel {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)) {
                     NavTabs.HIDEABLE.forEachIndexed { index, key ->
                         if (index > 0) HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
@@ -140,7 +136,7 @@ private fun StudioHub(nav: StudioNav) {
                 }
             }
             Text("外观与布局", style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StudioEntryCard("主题库", "浏览、套用与管理主题", studioIcons[0],
                     Modifier.weight(1f)) { nav.select(0) }
@@ -170,7 +166,7 @@ private fun AppearancePreviewCard(state: AppearanceState) {
     val visible = NavTabs.visible(state.hiddenNav)
     val tabIcons = mapOf("home" to "home", "settings" to "settings") + NavTabs.ICONS
     StudioPanel {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(dev.yingzhou.app.ui.YzSpace.page), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("当前外观", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
@@ -179,8 +175,8 @@ private fun AppearancePreviewCard(state: AppearanceState) {
                 PreviewChip(if (state.glassEnabled) "液态玻璃" else "实色底栏")
                 PreviewChip("字号 ${(state.fontScale * 100).roundToInt()}%")
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .background(colors.surfaceVariant.copy(alpha = .45f))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.dock))
+                .background(colors.surfaceContainerHigh.copy(alpha = .55f))
                 .padding(horizontal = 6.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 visible.forEach { key ->
@@ -205,11 +201,7 @@ private fun AppearancePreviewCard(state: AppearanceState) {
 
 @Composable
 private fun PreviewChip(label: String) {
-    Text(label, Modifier.clip(RoundedCornerShape(999.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
-        .padding(horizontal = 8.dp, vertical = 3.dp),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    dev.yingzhou.app.ui.YzChip(label, selected = false)
 }
 
 @Composable
@@ -238,10 +230,9 @@ private fun BlockSwitchRow(icon: ImageVector, title: String, summary: String,
 private fun StudioEntryCard(title: String, subtitle: String, icon: ImageVector,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.clip(RoundedCornerShape(16.dp))
-        .background(colors.surfaceContainerLow)
+    Column(modifier.yzGlassCard()
         .clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 92.dp).padding(14.dp),
+        .heightIn(min = 92.dp).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(22.dp), tint = colors.primary)
@@ -256,7 +247,10 @@ private fun StudioEntryCard(title: String, subtitle: String, icon: ImageVector,
     }
 }
 
-/** App navigation owns the solid root surface; this frame stays transparent. */
+/**
+ * 外观页框：页头与全 App 同一 ZoneSubHeader（强调线+眉题+大标题+返回胶囊），
+ * 内容限宽 720 居中；氛围背景由根层提供，本框保持透明。
+ */
 @Composable
 internal fun StudioFrame(
     nav: StudioNav,
@@ -267,25 +261,26 @@ internal fun StudioFrame(
     content: @Composable () -> Unit,
 ) {
     BackHandler(enabled = busy) { /* Let the current file operation finish. */ }
-    val colors = MaterialTheme.colorScheme
     Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snack) },
         topBar = {
-            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
-                WindowInsetsSides.Top + WindowInsetsSides.Horizontal)), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(min = 56.dp)
-                    .padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = nav.back, enabled = !busy) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+                        title = if (hub) "外观个性化"
+                            else studioPages.getOrElse(nav.page) { "外观个性化" },
+                        subtitle = if (hub) "主题、首页布局、区块显隐与显示方式，改动立即生效" else "",
+                        eyebrow = if (hub) "设置" else "外观个性化",
+                        onBack = if (busy) null else nav.back,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (busy) CircularProgressIndicator(
+                                Modifier.size(20.dp), strokeWidth = 2.dp)
+                            actions()
+                        }
                     }
-                    Text(if (hub) "外观个性化" else studioPages.getOrElse(nav.page) { "外观个性化" },
-                        Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurface, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    actions()
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                else HorizontalDivider(color = colors.outlineVariant.copy(alpha = .4f))
             }
         }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),

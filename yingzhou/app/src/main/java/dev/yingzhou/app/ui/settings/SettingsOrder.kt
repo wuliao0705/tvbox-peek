@@ -3,14 +3,19 @@ package dev.yingzhou.app.ui.settings
 import android.content.Context
 
 /**
- * 「我的/设置」界面区块排序：用户可上下移动区块，顺序持久化。
- * 纯逻辑 normalize/move 可单测；未知区块丢弃、缺失区块补到末尾。
+ * 设置六大分类排序：用户可上下移动分类，顺序持久化。
+ * 纯逻辑 normalize/move 可单测；旧版区块 key 迁移到所属分类，
+ * 未知 key 丢弃、缺失分类补到末尾。
  */
 object SettingsOrder {
-    val DEFAULT = listOf("content", "logs", "cache", "backup", "update")
+    val DEFAULT = listOf("content", "playback", "appearance", "tools", "data", "about")
+
+    /** 旧版首屏区块 -> 新分类（logs/update 归关于，cache/backup 归数据）。 */
+    private val LEGACY = mapOf(
+        "logs" to "about", "update" to "about", "cache" to "data", "backup" to "data")
 
     fun normalize(saved: List<String>): List<String> {
-        val known = saved.filter { it in DEFAULT }.distinct()
+        val known = saved.map { LEGACY[it] ?: it }.filter { it in DEFAULT }.distinct()
         return known + DEFAULT.filter { it !in known }
     }
 
@@ -24,10 +29,8 @@ object SettingsOrder {
         return list
     }
 
-    fun label(key: String): String = when (key) {
-        "content" -> "内容与播放"; "logs" -> "日志"; "cache" -> "缓存"
-        "backup" -> "数据备份"; "update" -> "更新与关于"; else -> key
-    }
+    fun label(key: String): String =
+        SettingsCatalog.category(key)?.title ?: key
 }
 
 class SettingsOrderStore(context: Context) {

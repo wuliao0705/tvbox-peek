@@ -113,7 +113,7 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
     val dim = d.n("heroDim")
     val titleSize = d.n("heroTitleSp") * spec.fontScale
     val metaSize = d.n("heroMetaSp") * spec.fontScale
-    val textPadding = if (mode == "immersive") 18.dp else 11.dp
+    val textPadding = if (mode == "immersive") 20.dp else 14.dp
     val minimumTextHeight = with(LocalDensity.current) {
         (titleSize * 1.28f * 2f + metaSize * 1.28f).sp.toDp() +
             textPadding * 2 + 12.dp
@@ -122,9 +122,9 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
         Brush.verticalGradient(
             0f to Color.Transparent,
             (if (mode == "immersive") .15f else .34f) to Color.Transparent,
-            .65f to shade.copy(alpha = dim * .42f),
-            .84f to shade.copy(alpha = dim * .78f),
-            1f to shade.copy(alpha = dim),
+            .62f to shade.copy(alpha = dim * .48f),
+            .82f to shade.copy(alpha = dim * .82f),
+            1f to shade.copy(alpha = (dim * 1.08f).coerceAtMost(1f)),
         )
     }
 
@@ -148,7 +148,7 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
             if (layered || mode == "immersive") Box(Modifier.fillMaxWidth().height(height).clip(curve)) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                 if (items[active].vodPic.isNotBlank()) {
-                    AsyncImage(items[active].vodPic, null, Modifier.fillMaxSize().blur(18.dp).alpha(.54f), contentScale = ContentScale.Crop)
+                    AsyncImage(items[active].vodPic, null, Modifier.fillMaxSize().blur(24.dp).alpha(.66f), contentScale = ContentScale.Crop)
                 }
                 Box(Modifier.fillMaxSize().background(shade.copy(.28f)))
             }
@@ -199,6 +199,10 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                         modifier = pic,
                     )
                     if (!split) Box(Modifier.fillMaxSize().background(gradient))
+                    // 顶部压暗：海报延展感 + 指示/胶囊区与图面分层。
+                    if (!split) Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(64.dp)
+                        .background(Brush.verticalGradient(
+                            shade.copy(alpha = dim * .34f), Color.Transparent)))
                     val block = if (split) Alignment.CenterEnd else Alignment.BottomStart
                     Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(textPadding),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {

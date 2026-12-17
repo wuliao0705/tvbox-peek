@@ -109,11 +109,12 @@ fun LogScreen(onBack: () -> Unit) {
         }) { Text("清空") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
 
-    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-        title = { Text("日志") }, navigationIcon = {
-            IconButton(onClick = onBack) { SvgIcon("arrow", "返回设置") }
-        }, actions = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
+        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+            title = "日志", subtitle = "记录开关与日志查看导出",
+            eyebrow = "设置", onBack = onBack) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = {
                 if (!paused) frozen = liveRows
                 paused = !paused
@@ -149,17 +150,20 @@ fun LogScreen(onBack: () -> Unit) {
                 Spacer(Modifier.width(4.dp))
                 Text("清空", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
             }
-        }) }) { padding ->
+
+            }
+        }
+    }) { padding ->
         // 整页单 LazyColumn：统计/诊断/筛选都随列表滚动，不再固定占大半屏、
         // 下面滑不动（2026-12-16 真机反馈）。
         LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "stats") {
             // 统计头：总量/错误/警告/请求/占用，一眼看健康度；开关与记录级别同卡。
-            Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f),
+            Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .92f),
                 modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -180,8 +184,7 @@ fun LogScreen(onBack: () -> Unit) {
                         Text("记录级别", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LogLevel.entries.forEach { level ->
-                            FilterChip(recordLevel == level, { AppLog.setMinLevel(level) },
-                                label = { Text("${level.label}+") }, enabled = enabled)
+                            dev.yingzhou.app.ui.YzChip("${level.label}+", selected = recordLevel == level, onClick = { AppLog.setMinLevel(level) }, enabled = enabled)
                         }
                     }
                 }
@@ -192,7 +195,7 @@ fun LogScreen(onBack: () -> Unit) {
             var diagExpanded by rememberSaveable { mutableStateOf(false) }
             if (rows.isNotEmpty()) Surface(onClick = { diagExpanded = !diagExpanded },shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SvgIcon("info", null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -212,7 +215,7 @@ fun LogScreen(onBack: () -> Unit) {
                 onlyRequests = false; slowOnly = false
             }, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                Row(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(report.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
@@ -236,23 +239,22 @@ fun LogScreen(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LogLevel.entries.forEach { level ->
                     val count = rows.count { it.levelEnum().rank >= level.rank }
-                    FilterChip(minLevel == level, { minLevelName = level.name },
-                        label = { Text("${level.label}+ $count") })
+                    dev.yingzhou.app.ui.YzChip("${level.label}+ $count", selected = minLevel == level, onClick = { minLevelName = level.name })
                 }
-                FilterChip(onlyRequests, { onlyRequests = !onlyRequests }, label = { Text("仅请求") })
-                FilterChip(slowOnly, { slowOnly = !slowOnly }, label = { Text("仅慢 ≥1s") })
+                dev.yingzhou.app.ui.YzChip("仅请求", selected = onlyRequests, onClick = { onlyRequests = !onlyRequests })
+                dev.yingzhou.app.ui.YzChip("仅慢 ≥1s", selected = slowOnly, onClick = { slowOnly = !slowOnly })
             }
             }
             // 类别筛选（多选，空=全部）。
             item(key = "categories") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(categories.isEmpty(), { categories = emptySet() }, label = { Text("全部类别") })
+                dev.yingzhou.app.ui.YzChip("全部类别", selected = categories.isEmpty(), onClick = { categories = emptySet() })
                 presentCategories.forEach { category ->
                     val count = rows.count { it.category == category }
-                    FilterChip(category in categories, {
+                    dev.yingzhou.app.ui.YzChip("$category $count", selected = category in categories, onClick = {
                         categories = if (category in categories) categories - category else categories + category
-                    }, label = { Text("$category $count") })
+                    })
                 }
             }
             }
@@ -310,7 +312,7 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
         },
         modifier = Modifier.fillMaxWidth().then(
             if (hasDetail) Modifier.clickable { expanded = !expanded } else Modifier)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {

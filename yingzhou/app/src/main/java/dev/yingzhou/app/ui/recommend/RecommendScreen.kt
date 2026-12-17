@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -173,11 +174,12 @@ internal fun RecommendScreen(
                     .padding(padding),
                 state = list,
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = 112.dp,
+                    start = dev.yingzhou.app.ui.YzSpace.page,
+                    end = dev.yingzhou.app.ui.YzSpace.page,
+                    top = 4.dp,
+                    bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current,
                 ),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.sectionGap - 6.dp),
             ) {
                 item(key = "search") {
                     Row(
@@ -218,7 +220,7 @@ internal fun RecommendScreen(
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
                             keyboardOptions = KeyboardOptions(
                                 imeAction = ImeAction.Search,
                             ),
@@ -226,11 +228,11 @@ internal fun RecommendScreen(
                                 onSearch = { vm.submitSearch() },
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                                    alpha = .45f,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                    alpha = .62f,
                                 ),
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                                    alpha = .45f,
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                    alpha = .78f,
                                 ),
                                 unfocusedBorderColor = Color.Transparent,
                                 focusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
@@ -239,7 +241,8 @@ internal fun RecommendScreen(
                         Button(
                             onClick = { vm.submitSearch() },
                             enabled = query.isNotBlank() && !state.searching,
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
+                            modifier = Modifier.heightIn(min = 56.dp),
                         ) {
                             Text(if (state.searching) "搜索中" else "搜索")
                         }
@@ -274,7 +277,7 @@ internal fun RecommendScreen(
                                 .fillMaxWidth()
                                 .padding(top = 10.dp),
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .72f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                         ) {
                             Row(
                                 Modifier
@@ -406,10 +409,15 @@ internal fun RecommendScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                Box(Modifier.size(width = 4.dp, height = 18.dp)
+                                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                                    .background(dev.yingzhou.app.ui.yzAccentBrush(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.tertiary)))
                                 Text(
                                     shelf.title.ifBlank { "未命名货架" },
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
@@ -436,8 +444,8 @@ internal fun RecommendScreen(
                                     Modifier
                                         .fillMaxWidth()
                                         .padding(top = 12.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f))
+                                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
                                         .padding(horizontal = 12.dp, vertical = 12.dp)
                                         .heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -466,7 +474,7 @@ internal fun RecommendScreen(
 
                             LazyRow(
                                 Modifier.padding(top = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
                             ) {
                                 items(
                                     items = shelf.items,
@@ -553,9 +561,10 @@ private fun HeroCard(
     Box(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 216.dp)
-            .height(216.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 256.dp)
+            .height(256.dp)
+            .shadow(12.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.hero))
+            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.hero))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(
                 role = Role.Button,
@@ -586,24 +595,25 @@ private fun HeroCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.Black.copy(.78f),
-                        ),
+                        0f to Color.Black.copy(alpha = .26f),
+                        .34f to Color.Transparent,
+                        .62f to Color.Transparent,
+                        .84f to Color.Black.copy(alpha = .58f),
+                        1f to Color.Black.copy(alpha = .88f),
                     ),
                 ),
         )
         Column(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(
                 label,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 color = Color.White,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -653,6 +663,7 @@ private fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .shadow(6.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                 .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
@@ -746,8 +757,9 @@ private fun WideTitleCard(
     val label = title.title.ifBlank { "未命名影视" }
     Box(
         Modifier
-            .width(228.dp)
+            .width(244.dp)
             .aspectRatio(16f / 9f)
+            .shadow(8.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
             .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(
@@ -779,10 +791,10 @@ private fun WideTitleCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.Black.copy(.74f),
-                        ),
+                        0f to Color.Black.copy(alpha = .18f),
+                        .38f to Color.Transparent,
+                        .78f to Color.Black.copy(alpha = .52f),
+                        1f to Color.Black.copy(alpha = .84f),
                     ),
                 ),
         )
@@ -991,6 +1003,9 @@ private fun RecommendDetailScreen(
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent),
                 title = {
                     Text(
                         title.title.ifBlank { "影视详情" },
@@ -1017,13 +1032,16 @@ private fun RecommendDetailScreen(
                 .fillMaxSize()
                 .padding(padding),
             state = detailList,
-            contentPadding = PaddingValues(bottom = 104.dp),
+            contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
         ) {
             item(key = "detail-header") {
+              // 海报/标题上浮压住头图下缘（与站源详情同一排版），不再头图与海报上下堆叠留白。
+              Box(Modifier.fillMaxWidth()) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(240.dp)
+                        .height(264.dp)
+                        .align(Alignment.TopStart)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     val image = detail?.title?.let {
@@ -1054,7 +1072,7 @@ private fun RecommendDetailScreen(
                                 Brush.verticalGradient(
                                     listOf(
                                         Color.Transparent,
-                                        MaterialTheme.colorScheme.surface.copy(alpha = .97f),
+                                        MaterialTheme.colorScheme.surface.copy(alpha = .55f),
                                     ),
                                 ),
                             ),
@@ -1063,8 +1081,10 @@ private fun RecommendDetailScreen(
 
                 Row(
                     Modifier
+                        .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(start = dev.yingzhou.app.ui.YzSpace.page,
+                            end = dev.yingzhou.app.ui.YzSpace.page, top = 208.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     PosterCard(
@@ -1114,9 +1134,10 @@ private fun RecommendDetailScreen(
                         )
                         Button(
                             onClick = if (searching) onCancel else onFind,
+                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp),
+                                .heightIn(min = 52.dp),
                         ) {
                             Text(if (searching) "停止找源" else "按所选范围找源播放")
                         }
@@ -1129,7 +1150,7 @@ private fun RecommendDetailScreen(
                         }
                     }
                 }
-
+              }
                 if (loading) {
                     LinearProgressIndicator(
                         Modifier

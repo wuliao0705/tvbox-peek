@@ -29,19 +29,14 @@ class TextPaginationTest {
         assertEquals(12, visible[1].start) // source UTF-16 offset survives skipped blanks.
     }
 
-    @Test fun renderedCorrectionAccountsBlankCollapseAndParagraphSpacers() {
-        // Blank-line chapter: layout measured blank segments as full lines (36px) but
-        // the renderer paints only spacers (10px) there, so rendered < measured and the
-        // budget must grow (negative correction) or the lower half of the page is blank.
+    @Test fun segmentStatsCountsBlankSegmentsAndBoundaries() {
+        // Blank-line chapter: blank segments paint nothing in the renderer, only
+        // spacers; pagination measures paragraphs exactly instead of estimating.
         val blankHeavy = "第一段\n\n第二段\n\n第三段"
         assertEquals(TextPagination.SegmentStats(5, 2), TextPagination.segmentStats(blankHeavy))
-        assertEquals(4 * 10 - 2 * 36, TextPagination.renderedCorrectionPx(blankHeavy, 36f, 10))
-        // Single-newline short paragraphs: spacers dominate, budget must shrink.
+        // Single-newline short paragraphs: every boundary is a spacer.
         val spacerHeavy = "甲\n乙\n丙\n丁"
         assertEquals(TextPagination.SegmentStats(4, 0), TextPagination.segmentStats(spacerHeavy))
-        assertEquals(3 * 10, TextPagination.renderedCorrectionPx(spacerHeavy, 36f, 10))
-        // No paragraph spacing: rendering is the measured layout verbatim.
-        assertEquals(0, TextPagination.renderedCorrectionPx(blankHeavy, 36f, 0))
         assertEquals(TextPagination.SegmentStats(0, 0), TextPagination.segmentStats(""))
     }
 
@@ -67,6 +62,66 @@ class TextPaginationTest {
             listOf(cand(30, 2600), cand(10, 2200)), 2000))
         assertEquals(1, TextPagination.measuredLine(floatArrayOf(40f, 80f, 120f), 100))
         assertEquals(0, TextPagination.measuredLine(floatArrayOf(400f, 800f), 100))
+    }
+
+    /**
+     * Density sweep of the budget iteration: body(avail) is stepwise in whole
+     * paragraph units, layoutUnit/renderUnit encode the typesetting density
+     * (phantom dialogue ~0.25, indent=0 + paragraph spacing >= line spacing
+     * >= 2, where the old deficit step oscillated to a one-line page).
+     */
+    @Test fun budgetIterationFillsPageAtAnyDensity() {
+        val line = 40f
+        val budget = 1600
+        // layoutUnit to renderUnit per paragraph unit.
+        val densities = listOf(
+            160 to 40,   // dialogue, blank-line separated, phantom lines, no spacer
+            125 to 45,   // dialogue, default typesetting
+            165 to 200,  // indent=0, default paragraph spacing (density > 1)
+            40 to 80,    // indent=0, paragraph spacing == line spacing (density 2)
+            40 to 120,   // indent=0, paragraph spacing 2, line spacing 1 (density 3)
+            40 to 40,    // long paragraphs, no boundaries in play
+        )
+        for ((layoutUnit, renderUnit) in densities) {
+            var avail = budget
+            var lo: Int? = null
+            var hi: Int? = null
+            var previousUnits = -1
+            val candidates = ArrayList<TextPagination.MeasuredCandidate>()
+            while (candidates.size < 16) {
+                val units = maxOf(1, avail / layoutUnit)
+                val body = units * renderUnit
+                candidates += TextPagination.MeasuredCandidate(TextPage(0, units), body)
+                if (body <= budget) lo = maxOf(lo ?: avail, avail)
+                else hi = minOf(hi ?: avail, avail)
+                val next = TextPagination.nextBudgetPx(avail, body, budget, lo, hi,
+                    line, units == previousUnits) ?: break
+                previousUnits = units
+                if (next == avail) break
+                avail = next
+            }
+            val chosen = TextPagination.chooseCandidate(candidates, budget)
+            val chosenBody = candidates.first { it.range == chosen }.renderedPx
+            assertTrue("density $layoutUnit/$renderUnit rounds=${candidates.size}",
+                candidates.size <= 16)
+            assertTrue("density $layoutUnit/$renderUnit overflow body=$chosenBody",
+                chosenBody <= budget)
+            // Full within one paragraph unit of granularity, never a stub page.
+            assertTrue("density $layoutUnit/$renderUnit underfill body=$chosenBody",
+                chosenBody >= budget - renderUnit)
+        }
+    }
+
+    @Test fun budgetIterationStopsOnlyOnFittingUnderfill() {
+        // Underfill within one line: converged.
+        assertEquals(null, TextPagination.nextBudgetPx(1600, 1570, 1600, 1600, null, 40f, false))
+        // Slight overflow: must keep iterating, else chooseCandidate falls back
+        // to a far emptier fitting candidate.
+        assertTrue(TextPagination.nextBudgetPx(4670, 1640, 1600, 1600, 4670, 40f, false) != null)
+        // Bracket narrowed to one line: best fitting candidate already known.
+        assertEquals(null, TextPagination.nextBudgetPx(1620, 1700, 1600, 1600, 1630, 40f, false))
+        // A single line taller than the page: inherent, stop.
+        assertEquals(null, TextPagination.nextBudgetPx(30, 90, 60, null, 30, 40f, false))
     }
 
     @Test fun splittingNeverDropsSurrogatePairAndLegacyResumeUsesSourceOffsets() {

@@ -81,6 +81,31 @@ class MusicCoverLyricTest {
             MusicCover.matchKuwoCover(songs, "没有这首", "周杰伦"))
     }
 
+    @Test fun kuwoPicAndLyricUrls() {
+        // MVPIC 死链不认；封面走 rid_pic，歌词走 http 接口。
+        val songs = KuwoSearch.parse(
+            """{"abslist":[{"MUSICRID":"MUSIC_6672344","NAME":"多幸运",
+            "ARTIST":"韩安旭","ALBUM":"多幸运","DURATION":"249",
+            "MVPIC":"324/57/97/262935670.jpg"}]}""")
+        assertEquals("", songs[0].cover)
+        assertTrue(KuwoSearch.picUrl("6672344")
+            .contains("artistpicserver.kuwo.cn"))
+        assertEquals(
+            "http://img1.kwcdn.kuwo.cn/star/albumcover/500/a.jpg",
+            KuwoSearch.parsePicUrl(
+                "http://img1.kwcdn.kuwo.cn/star/albumcover/500/a.jpg\n"))
+        // 酷我图床不升 https（证书不匹配）。
+        assertEquals(
+            listOf("http://img1.kwcdn.kuwo.cn/star/albumcover/500/a.jpg"),
+            MusicCover.candidates(
+                "http://img1.kwcdn.kuwo.cn/star/albumcover/500/a.jpg"))
+        assertTrue(KuwoSearch.lyricUrl("6672344")
+            .startsWith("http://m.kuwo.cn/"))
+        assertTrue(KuwoSearch.parseLyric(
+            """{"data":{"lrclist":[{"time":"11.79","lineLyric":"多幸运"}]}}""")
+            .contains("多幸运"))
+    }
+
     @Test fun lyricFullKeepsTranslation() {
         val mf = MusicJsonParser.lyricFull(
             """{"rawLrc":"[00:01.00]hello","translation":"[00:01.00]你好"}""")

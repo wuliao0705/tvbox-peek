@@ -109,21 +109,13 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             icon = "compass",
         )
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("样式", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = config.style == TmdbStyle.STYLE1,
-                    onClick = { config = config.copy(style = TmdbStyle.STYLE1) },
-                    label = { Text("样式一 · 海报卡") },
-                )
-                FilterChip(
-                    selected = config.style == TmdbStyle.STYLE2,
-                    onClick = { config = config.copy(style = TmdbStyle.STYLE2) },
-                    label = { Text("样式二 · 横版大图") },
-                )
+                dev.yingzhou.app.ui.YzChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { config = config.copy(style = TmdbStyle.STYLE1) })
+                dev.yingzhou.app.ui.YzChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { config = config.copy(style = TmdbStyle.STYLE2) })
             }
 
             Text("Access Token", style = MaterialTheme.typography.titleSmall)
@@ -178,26 +170,10 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             Text("代理", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = config.proxy == TmdbProxy.OFFICIAL,
-                    onClick = { config = config.copy(proxy = TmdbProxy.OFFICIAL) },
-                    label = { Text("官方") },
-                )
-                FilterChip(
-                    selected = config.proxy == TmdbProxy.PROXY1,
-                    onClick = { config = config.copy(proxy = TmdbProxy.PROXY1) },
-                    label = { Text("Proxy 1") },
-                )
-                FilterChip(
-                    selected = config.proxy == TmdbProxy.PROXY2,
-                    onClick = { config = config.copy(proxy = TmdbProxy.PROXY2) },
-                    label = { Text("Proxy 2") },
-                )
-                FilterChip(
-                    selected = config.proxy == TmdbProxy.CUSTOM,
-                    onClick = { config = config.copy(proxy = TmdbProxy.CUSTOM) },
-                    label = { Text("自定义") },
-                )
+                dev.yingzhou.app.ui.YzChip("官方", selected = config.proxy == TmdbProxy.OFFICIAL, onClick = { config = config.copy(proxy = TmdbProxy.OFFICIAL) })
+                dev.yingzhou.app.ui.YzChip("Proxy 1", selected = config.proxy == TmdbProxy.PROXY1, onClick = { config = config.copy(proxy = TmdbProxy.PROXY1) })
+                dev.yingzhou.app.ui.YzChip("Proxy 2", selected = config.proxy == TmdbProxy.PROXY2, onClick = { config = config.copy(proxy = TmdbProxy.PROXY2) })
+                dev.yingzhou.app.ui.YzChip("自定义", selected = config.proxy == TmdbProxy.CUSTOM, onClick = { config = config.copy(proxy = TmdbProxy.CUSTOM) })
             }
             Text(
                 when (config.proxy) {

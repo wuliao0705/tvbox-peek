@@ -149,13 +149,17 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
             }
         }
     }
-    val facet = filters.facets.getOrNull(index) ?: return
+    // remember/LaunchedEffect 不能放在条件 return 之后：facets 由空变非空时
+    // 槽位错位，标签行滚动状态会串到别的组合上。
+    val facet = filters.facets.getOrNull(index)
     val tags = rememberLazyListState()
     LaunchedEffect(facet, active) {
-        val target = facet.entries.indexOfFirst { it.id == active }.coerceAtLeast(0)
+        val current = facet ?: return@LaunchedEffect
+        val target = current.entries.indexOfFirst { it.id == active }.coerceAtLeast(0)
         if (tags.layoutInfo.visibleItemsInfo.none { it.index == target && it.offset >= 0 &&
                 it.offset + it.size <= tags.layoutInfo.viewportEndOffset }) tags.scrollToItem(target)
     }
+    if (facet == null) return
     LazyRow(Modifier.fillMaxWidth(), state = tags,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

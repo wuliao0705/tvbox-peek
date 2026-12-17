@@ -1,0 +1,98 @@
+package dev.yingzhou.app.ui.search
+
+import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.ui.player.SearchSource
+import dev.yingzhou.app.ui.player.SourceSearchGroup
+import dev.yingzhou.app.ui.player.SourceSearchResult
+import java.util.Locale
+
+/**
+ * 搜索纯逻辑：评分/元信息拼装、历史建议、来源计数、结果筛选。
+ * 全部只用真实字段，缺失即隐藏，绝不编造热门词或评分。
+ */
+
+/** 豆瓣分优先于站内分；0 / 空 / 非数字 / 超出 0–10 一律视为无评分。 */
+internal fun searchScoreLabel(vod: Vod): String? {
+    val douban = parseSearchScore(vod.vodDoubanScore)
+    if (douban != null) return "豆瓣 " + formatSearchScore(douban)
+    val score = parseSearchScore(vod.vodScore) ?: return null
+    return "评分 " + formatSearchScore(score)
+}
+
+internal fun parseSearchScore(raw: String): Double? {
+    val value = raw.trim().toDoubleOrNull() ?: return null
+    return value.takeIf { it > 0.0 && it <= 10.0 }
+}
+
+private fun formatSearchScore(value: Double): String =
+    String.format(Locale.US, "%.1f", value)
+
+/** 年份 · 地区 · 类型 · 更新备注：空字段跳过，重复段去重，备注过长截断防撑卡。 */
+internal fun searchMetaLine(vod: Vod): String = listOf(
+    vod.vodYear.trim(),
+    vod.vodArea.trim(),
+    vod.typeName.trim(),
+    vod.vodRemarks.trim().take(24),
+).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+
+/** 卡片来源标注：接口名 · 站源名，同名去重；全空返回空串由 UI 隐藏。 */
+internal fun searchSourceLabel(source: SearchSource): String =
+    listOf(source.groupName.trim(), source.name.trim())
+        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+
+/**
+ * 输入建议只来自本机搜索历史（真实数据）：包含匹配、排除与当前输入完全相同的词。
+ * 打字不发任何请求，点选建议才提交搜索。
+ */
+internal fun searchHistorySuggestions(
+    history: List<String>,
+    keyword: String,
+    limit: Int = 6,
+): List<String> {
+    val query = keyword.trim()
+    if (query.isEmpty() || limit <= 0) return emptyList()
+    return history.filter { word ->
+        val value = word.trim()
+        value.isNotEmpty() &&
+            !value.equals(query, ignoreCase = true) &&
+            value.contains(query, ignoreCase = true)
+    }.distinctBy { it.trim().lowercase() }.take(limit)
+}
+
+/** 可搜索来源数 to 其中支持快速搜索数，均为目录真实计数。 */
+internal fun searchSourceCounts(sources: List<SearchSource>): Pair<Int, Int> {
+    val searchable = sources.filter { it.searchable }
+    return searchable.size to searchable.count { it.quickSearch }
+}
+
+/** 目录刷新后剔除已失效的已选来源 id，避免提交时范围被静默过滤成空。 */
+internal fun pruneSelectedSources(selected: Set<String>, sources: List<SearchSource>): Set<String> {
+    if (selected.isEmpty()) return selected
+    val ids = sources.mapTo(HashSet()) { it.id }
+    val pruned = selected.filterTo(LinkedHashSet()) { it in ids }
+    return if (pruned.size == selected.size) selected else pruned
+}
+
+/**
+ * 本地筛选：来源名/接口名命中则整组保留，片名命中只留命中条目。
+ * 筛选词非空时不展示空组，避免一屏只有组头没有结果。
+ */
+internal fun visibleSearchGroups(
+    groups: List<SourceSearchGroup>,
+    filter: String,
+): List<Pair<SourceSearchGroup, List<SourceSearchResult>>> {
+    val query = filter.trim()
+    return groups.mapNotNull { group ->
+        val source = group.source
+        val sourceMatches = query.isEmpty() ||
+            source.name.contains(query, ignoreCase = true) ||
+            source.groupName.contains(query, ignoreCase = true)
+        val visible = if (sourceMatches) group.items
+            else group.items.filter { it.vod.vodName.contains(query, ignoreCase = true) }
+        when {
+            query.isNotEmpty() && visible.isEmpty() -> null
+            !sourceMatches && visible.isEmpty() -> null
+            else -> group to visible
+        }
+    }
+}

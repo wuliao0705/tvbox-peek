@@ -41,7 +41,7 @@ internal fun HomeFineTune(section: LayoutSection, spec: HomeLayoutSpec, change: 
                     TextButton({ set(null) }, enabled = d.has(k)) { Text("重置") }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    f.choices.forEach { value -> FilterChip(text == value, { set(value) }, label = { Text(captions[value] ?: value) }) }
+                    f.choices.forEach { value -> dev.yingzhou.app.ui.YzChip(captions[value] ?: value, selected = text == value, onClick = { set(value) }) }
                 }
             }
             else -> {

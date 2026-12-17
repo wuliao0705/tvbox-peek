@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.appearance.yzGlassCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,11 +23,9 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun StudioPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-        color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
-        contentColor = colors.onSurface,
-        content = content)
+    // 与全 App 玻璃卡同一配方（渐变+发丝描边），不再是实色 Surface。
+    Box(modifier.fillMaxWidth()
+        .yzGlassCard(), content = { content() })
 }
 
 @Composable
@@ -65,30 +64,12 @@ internal fun StudioNote(value: String) {
     Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** A single recessed track instead of separate chips. Keep full-size hit areas. */
+/** 分段选择：全 App 同一 YzSegmented（玻璃轨道+选中胶囊），触摸目标不缩水。 */
 @Composable
 internal fun StudioSwitch(
     labels: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant.copy(alpha = .38f))
-        .padding(4.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-        labels.forEachIndexed { index, label ->
-            val checked = selected == index
-            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                .selectable(checked, role = Role.RadioButton, onClick = { onSelect(index) })
-                .semantics { stateDescription = if (checked) "已选中" else "未选中" }
-                .padding(vertical = 4.dp),
-                contentAlignment = Alignment.Center) {
-                Box(Modifier.matchParentSize().background(if (checked) colors.surface else Color.Transparent,
-                    RoundedCornerShape(8.dp)))
-                Text(label, Modifier.padding(horizontal = 4.dp, vertical = 7.dp), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (checked) colors.onSurface else colors.onSurfaceVariant,
-                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium)
-            }
-        }
-    }
+    dev.yingzhou.app.ui.YzSegmented(labels, selected, onSelect, modifier.fillMaxWidth())
 }
 
 @Composable

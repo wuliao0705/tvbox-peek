@@ -186,9 +186,9 @@ private fun LayoutOption(title: String, icon: ImageVector, chosen: Boolean, deta
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)
     val ink = if (chosen) colors.onPrimaryContainer else colors.onSurface
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.surfaceVariant.copy(alpha = .55f) else Color.Transparent)
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.surfaceContainerHigh.copy(alpha = .55f) else Color.Transparent)
         .selectable(selected = chosen, role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp)
-        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (chosen) colors.primary else colors.onSurfaceVariant)

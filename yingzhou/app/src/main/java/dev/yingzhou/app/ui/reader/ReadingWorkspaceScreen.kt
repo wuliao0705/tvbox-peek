@@ -46,19 +46,25 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val navigationStyle = dev.yingzhou.app.ui.LocalThemeNavigation.current
     val barClearance = dev.yingzhou.app.ui.bottomBarClearance()
     LaunchedEffect(revision, ruleVersion) {
-        // enabled 双轨统一：源 JSON 的 enabled:false 是真相，同步镜像进 prefs
-        // disabled 集，现有发现/搜索/换源过滤随即生效（导入即停用，不再默认启用）。
+        // enabled 双轨双向对账：源 JSON 的 enabled 是真相，prefs disabled 镜像它。
+        // 旧版只同步关不同步开：源曾停用后重导入启用版/编辑器改回 true，
+        // 发现页过滤只认 prefs，源依然消失。非 Legado 源的 prefs 停用不受影响。
         runCatching {
             val records = LegadoStore.records().values
-            val declaredOff = records.filter { !it.enabled }.map { it.source.id }
-            if (declaredOff.isNotEmpty()) sources.setEnabled(declaredOff, false)
-            // 旧 prefs 停用迁移进 JSON：任一侧说停用即停用，导出不再丢状态；
-            // 之后开关双写保持一致，此迁移自然收敛为空操作。
+            val disabledNow = sources.state.value.disabled
             if (!legacyEnabledMigrated) {
+                // 旧 prefs 停用先迁移进 JSON（任一侧说停用即停用），迁移后
+                // revision 变化再走双向对账，避免把旧停用误同步成启用。
                 legacyEnabledMigrated = true
-                val legacyOff = records.filter { it.enabled && it.source.id in settings.disabled }
+                val legacyOff = records.filter { it.enabled && it.source.id in disabledNow }
                     .map { it.source.id }
                 if (legacyOff.isNotEmpty()) LegadoStore.setEnabled(legacyOff, false)
+            } else {
+                val declaredOff = records.filter { !it.enabled }.map { it.source.id }
+                val declaredOn = records.filter { it.enabled && it.source.id in disabledNow }
+                    .map { it.source.id }
+                if (declaredOff.isNotEmpty()) sources.setEnabled(declaredOff, false)
+                if (declaredOn.isNotEmpty()) sources.setEnabled(declaredOn, true)
             }
         }
         vm.refreshSources()

@@ -23,7 +23,7 @@ internal fun PlayerRecommendationGrid(
     Column(modifier.fillMaxWidth()) {
         if (opening) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("正在打开推荐…", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            Text("正在打开推荐…", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall)
         }
         if (state.loading && state.items.isEmpty()) {
@@ -43,12 +43,12 @@ internal fun PlayerRecommendationGrid(
                 }
             }
         } else {
-            if (state.error != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.error != null) Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), verticalAlignment = Alignment.CenterVertically) {
                 Text(state.error, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = if (state.hasMore) onLoadMore else onRetry) { Text("重试") }
             }
             LazyVerticalGrid(columns = GridCells.Adaptive(104.dp), modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 if (state.categoryName.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("${state.categoryName} · 第 ${state.page.coerceAtLeast(1)} 页" +

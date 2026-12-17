@@ -128,4 +128,32 @@ assertTrue(CloudPanFile("a.opus", "/a.opus").isAudio)
 assertTrue(CloudPanFile("a.sup", "/a.sup").isSubtitle)
 assertEquals(CloudPanProvider.QUARK, CloudPanProvider.fromHost("pan.quark.cn."))
 }
+
+@Test
+fun `夸克分享列表解析与选文件路径往返`() {
+val list = org.json.JSONArray(
+"""[{"fid":"f1","file_name":"蜘蛛侠.mkv","size":123,"dir":false,"share_fid_token":"tok|en="},
+{"fid":"d1","file_name":"合集","size":0,"dir":true,"share_fid_token":"dt"},
+{"fid":"","file_name":"坏条目"}]""")
+val files = QuarkShareClient.parseShareList(list, "0")
+assertEquals(2, files.size)
+assertEquals("蜘蛛侠.mkv", files[0].name)
+assertTrue(files[1].isDir)
+val picked = QuarkShareClient.decodePath(files[0].toCloudPanFile().path)!!
+assertEquals("f1", picked.fid)
+assertEquals("tok|en=", picked.shareFidToken)
+assertEquals("0", picked.pdirFid)
+assertEquals(false, picked.isDir)
+assertEquals(null, QuarkShareClient.decodePath("/夸克/蜘蛛侠.mkv"))
+}
+
+@Test
+fun `夸克错误诊断分类`() {
+assertEquals(CloudPanDiagnosis.NEED_EXTRACT_CODE,
+QuarkShareClient.diagnose(31001, "passcode error").diagnosis)
+assertEquals(CloudPanDiagnosis.SHARE_EXPIRED,
+QuarkShareClient.diagnose(41006, "分享已失效").diagnosis)
+assertEquals(CloudPanDiagnosis.CONFIG_INVALID,
+QuarkShareClient.diagnose(11001, "请先登录").diagnosis)
+}
 }

@@ -54,13 +54,11 @@ fun BlocksHubScreen(onBack: () -> Unit) {
     var expandedKey by remember { mutableStateOf(visibleKeys.firstOrNull()) }
 
     Scaffold(containerColor = Color.Transparent, topBar = {
-        TopAppBar(title = { Text("更多区块") },
-            navigationIcon = { IconButton(onClick = onBack) {
-                dev.yingzhou.app.ui.SvgIcon("arrow", "返回", Modifier.size(22.dp)) } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
+        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+            title = "更多区块", subtitle = "音乐音源 · 弹幕聚合", eyebrow = "设置", onBack = onBack)
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (message.isNotBlank()) item {
                 Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -120,30 +118,10 @@ private fun BlockCard(
     }
 }
 
-/** 紧凑分段页签：等宽分段，标签短字不挤压；只显示选中面板。 */
+/** 紧凑分段页签：全 App 同一 YzSegmented（玻璃轨道+选中胶囊）。 */
 @Composable
 private fun BlockSegmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Surface(shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f),
-        modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            labels.forEachIndexed { index, label ->
-                val isSelected = index == selected
-                Surface(onClick = { onSelect(index) }, shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                        else Color.Transparent,
-                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)) {
-                    Text(label, style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        textAlign = TextAlign.Center, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp))
-                }
-            }
-        }
-    }
+    dev.yingzhou.app.ui.YzSegmented(labels, selected, onSelect, Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -393,7 +371,7 @@ internal fun DanmakuPresetPicker(
                         Surface(onClick = { selectedBase = preset.base },
                             shape = RoundedCornerShape(10.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
+                                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
                             contentColor = if (isSelected)
                                 MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurface,

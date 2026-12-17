@@ -35,7 +35,7 @@ internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () 
     StudioPanel {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant),
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control)).background(colors.surfaceContainerHigh.copy(alpha = .55f)),
                 contentAlignment = Alignment.Center) {
                 if (current != null) CoverArt(current)
                 else Icon(dev.yingzhou.app.ui.appGlyph("image"), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -104,7 +104,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
         "magazine" -> "杂志编排"
         else -> "${theme.home.effectiveColumns} 列海报"
     }
-    Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = pageAppearanceColor(true, colors.surface),
+    Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = colors.surfaceContainerLow.copy(alpha = .92f),
         border = if (active) BorderStroke(1.dp, colors.primary) else null) {
         Column(Modifier.fillMaxWidth().semantics { selected = active }
             .clickable(enabled, onClickLabel = "预览主题", role = Role.Button, onClick = preview)) {
@@ -140,7 +140,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(theme.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,

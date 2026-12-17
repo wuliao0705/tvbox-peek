@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -74,14 +75,15 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
             val side = if (flat) 0.dp else ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)
             val active = posters[CarouselWindow.index(pager.currentPage, posters.size)]
             Box(Modifier.fillMaxWidth().height(height + 22.dp)) {
-                // Poster colour is clipped to the hero; no whole-page image overlay.
-                if (layered) {
+                // 沉浸式：所有模式都铺当前海报模糊氛围底（裁在 Hero 内，不罩全页），
+                // 海报色晕染到 Hero 边缘，切换时氛围随当前页走。
+                run {
                     val backdrop = active.vodBackdrop.ifBlank { active.vodPic }
                     if (backdrop.isNotBlank()) AsyncImage(model = backdrop, contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(16.dp).graphicsLayer { alpha = .48f })
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                         Color(0xFF15181B).copy(alpha = .04f), Color(0xFF15181B).copy(alpha = .28f),
-                        Color(0xFF15181B).copy(alpha = .55f)))))
+                        Color(0xFF15181B).copy(alpha = .62f)))))
                 }
                 HorizontalPager(state = pager, contentPadding = PaddingValues(start = side, end = side),
                     pageSize = PageSize.Fixed(cardWidth), pageSpacing = if (layered) (-26).dp else 10.dp,
@@ -96,7 +98,7 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                             scaleX = if (layered) 1f - distance * .10f else 1f
                             scaleY = if (layered) 1f - distance * .18f else 1f
                             transformOrigin = TransformOrigin(.5f, 1f)
-                        }.clip(shape)
+                        }.shadow(10.dp, shape).clip(shape)
                         .then(if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, Color.White.copy(alpha = .4f), shape) else Modifier)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .semantics { contentDescription = "查看影片：$displayName" }
@@ -104,12 +106,15 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                         if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), displayName.take(4))
                         else AsyncImage(model = vod.vodPic, contentDescription = displayName,
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent,
-                            .64f to Color.Transparent, 1f to Color(0xFF080E10).copy(alpha = .68f))))
-                        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = (15f * spec.fontScale).sp, lineHeight = (19f * spec.fontScale).sp),
-                                fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // 电影式渐变：顶压暗保氛围、底多段加深托标题。
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = .22f), .30f to Color.Transparent,
+                            .58f to Color.Transparent, .82f to Color(0xFF080E10).copy(alpha = .52f),
+                            1f to Color(0xFF080E10).copy(alpha = .86f))))
+                        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = (19f * spec.fontScale).sp, lineHeight = (24f * spec.fontScale).sp),
+                                fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (vod.vodRemarks.isNotBlank()) Text(vod.vodRemarks, color = Color.White.copy(alpha = .88f),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = (11f * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -121,7 +126,7 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                             contentDescription =
                                 "第${CarouselWindow.index(pager.currentPage, posters.size) + 1}张，共${posters.size}张"
                         }
-                        .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .45f))
+                        .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .55f))
                         .padding(horizontal = 8.dp, vertical = 1.dp),
                     color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.labelSmall)
             }

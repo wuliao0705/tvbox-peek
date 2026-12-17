@@ -19,6 +19,17 @@ import org.json.JSONObject
 
 @Composable
 internal fun ReadingLoginDialog(sourceId: String, name: String, dismiss: () -> Unit) {
+    // 登录态保存续跑：表单登录/清会话/爱丽丝同步只改了账号存储，详情与
+    // 章节还停在游客态。会话在本弹窗内变过就记脏，关闭时发一次
+    // contentRefresh，详情/阅读器据此重拉（网页登录已由宿主即时发，不重复）。
+    var sessionDirty by remember(sourceId) { mutableStateOf(false) }
+    val close = {
+        if (sessionDirty) {
+            sessionDirty = false
+            ReadingActions.requestContentRefresh(sourceId)
+        }
+        dismiss()
+    }
     key(sourceId) {
         // Same gate as the chapter path: SOURCE alone is not enough, the current
         // definition must still declare the Alice auth hooks. Otherwise the
@@ -33,17 +44,17 @@ internal fun ReadingLoginDialog(sourceId: String, name: String, dismiss: () -> U
             catch (_: Exception) { false }
         }
         when (aliceAvailable) {
-            true -> AliceLoginDialog(name, dismiss)
-            false -> LoginContent(sourceId, name, dismiss)
-            null -> AlertDialog(onDismissRequest = dismiss, title = { Text("账号与书源设置") },
+            true -> AliceLoginDialog(name, close) { sessionDirty = true }
+            false -> LoginContent(sourceId, name, close) { sessionDirty = true }
+            null -> AlertDialog(onDismissRequest = close, title = { Text("账号与书源设置") },
                 text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
-                confirmButton = { TextButton(dismiss) { Text("完成") } })
+                confirmButton = { TextButton(close) { Text("完成") } })
         }
     }
 }
 
 @Composable
-private fun AliceLoginDialog(name: String, dismiss: () -> Unit) {
+private fun AliceLoginDialog(name: String, dismiss: () -> Unit, onSessionChanged: () -> Unit) {
     val request by AliceSite.pending.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf("unknown") }
@@ -52,6 +63,9 @@ private fun AliceLoginDialog(name: String, dismiss: () -> Unit) {
     fun report(result: AliceSite.SiteResult, cleared: Boolean) {
         state = result.state
         ReadingAccountStore.invalidate(AliceSite.SOURCE)
+        // 登录成功/清会话成功都改变了正文可见范围，关闭弹窗时续跑刷新；
+        // 此前只有清会话发 changed，登录成功后章节/详情仍是游客态。
+        if (result.state == "member" || (cleared && result.state == "guest")) onSessionChanged()
         if (cleared && result.state == "guest") ReadingActions.changed(AliceSite.SOURCE)
         message = when {
             cleared && result.state == "guest" -> "官网登录与本书源会话已清除"
@@ -107,7 +121,7 @@ private fun AliceLoginDialog(name: String, dismiss: () -> Unit) {
 }
 
 @Composable
-private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
+private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, onSessionChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var home by remember { mutableStateOf<String?>(null) }
     var loadForm by remember { mutableIntStateOf(0) }
@@ -179,7 +193,12 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
     suspend fun execute(script: String) {
         val result = persist()
         if (script.startsWith("https://", true) || script.startsWith("http://", true)) openPage(script)
-        else ReadingActions.execute(sourceId, script, mapOf("result" to result))
+        else {
+            ReadingActions.execute(sourceId, script, mapOf("result" to result))
+            // 登录/验证类脚本成功后会话可能已变（Cookie 由运行时落盘），
+            // 关闭弹窗时让详情/章节按新登录态重拉，不停在游客目录。
+            onSessionChanged()
+        }
     }
     LaunchedEffect(loadForm) {
         busy = true
@@ -211,7 +230,19 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
         delay(if (entry.first.type in setOf("text", "password")) 600 else 0)
         if (!busy && entry == draftAction && entry.first.action.isNotBlank()) run { execute(entry.first.action) }
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("账号与书源设置") }, text = {
+    // 未点「保存表单」就关闭：先把已输入的表单落盘再关，不静默丢输入
+    // （下次打开自动回填）；保存失败也照常关闭，不把用户困在弹窗里。
+    fun finish() {
+        if (busy || edits.isEmpty()) { dismiss(); return }
+        busy = true
+        scope.launch {
+            try { persist() } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { }
+            finally { busy = false }
+            dismiss()
+        }
+    }
+    AlertDialog(onDismissRequest = ::finish, title = { Text("账号与书源设置") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(when (hasSession) {
@@ -257,6 +288,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
             if (loginScript) OutlinedButton(onClick = { run {
                 val current = persist()
                 ReadingActions.loginEntry(sourceId, mapOf("result" to current))
+                onSessionChanged()
             } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("执行书源登录") }
             if (hasSession == true) TextButton(onClick = { run {
                 if (sourceId == AliceSite.SOURCE) {
@@ -270,11 +302,11 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit) {
                 hasSession = false
                 edits = emptyMap()
                 values = widgets.filter { it.type in setOf("text", "password", "select", "toggle") }.associate { it.title to it.initial }
-                message = "本书源会话已清除"; ReadingActions.changed(sourceId)
+                message = "本书源会话已清除"; ReadingActions.changed(sourceId); onSessionChanged()
             } }, enabled = !busy) { Text("清除本书源会话", color = MaterialTheme.colorScheme.error) }
             if (home == null && !canLoad && widgets.isEmpty() && loginUrl.isEmpty() && !loginScript && !busy) Text("此书源未声明登录或账号设置。")
         }
-    }, confirmButton = { TextButton(dismiss) { Text("完成") } })
+    }, confirmButton = { TextButton(::finish) { Text("完成") } })
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("清除本源已保存表单？") },

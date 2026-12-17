@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,6 +63,146 @@ import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.recommendation.TrailerInfo
 import dev.yingzhou.app.ui.appGlyph
 import java.util.Locale
+
+/**
+ * 详情页纯逻辑（豆瓣/TMDB 共用，单测覆盖）：
+ * 站点字段常带「未知/null/0000」占位、评分可能多来源重复或无效，
+ * 展示前统一清洗，避免把占位当资料、把豆瓣分与 TMDB 分混成一个。
+ */
+internal fun cleanDetailMeta(raw: String): String {
+    val value = raw.trim()
+    return when {
+        value.isBlank() -> ""
+        value.equals("null", ignoreCase = true) -> ""
+        value.equals("N/A", ignoreCase = true) -> ""
+        value in listOf("未知", "暂无", "暂无资料", "-", "--", "无") -> ""
+        else -> value
+    }
+}
+
+private val detailDatePattern =
+    Regex("""^((?:18|19|20)\d{2})(?:[-/.]\d{1,2}[-/.]\d{1,2}|年)?$""")
+
+private val detailMinutesPattern =
+    Regex("""(?i)^(\d{1,4})\s*(?:分钟|分|min|mins|minute|minutes|m)$""")
+
+internal fun detailYearLabel(raw: String): String {
+    val value = cleanDetailMeta(raw)
+    if (value == "0" || value == "0000" || value == "0000-00-00") return ""
+    return detailDatePattern.matchEntire(value)?.groupValues?.getOrNull(1) ?: value
+}
+
+internal fun detailMinutesLabel(minutes: Int): String {
+    if (minutes <= 0) return ""
+    val hours = minutes / 60
+    val remainder = minutes % 60
+    return when {
+        hours == 0 -> "$minutes 分钟"
+        remainder == 0 -> "$hours 小时"
+        else -> "$hours 小时 $remainder 分钟"
+    }
+}
+
+internal fun detailDurationLabel(raw: String): String {
+    val value = cleanDetailMeta(raw)
+    if (value == "0" || value == "00:00" || value == "00:00:00") return ""
+    val minutes = detailMinutesPattern.matchEntire(value)
+        ?.groupValues?.getOrNull(1)?.toIntOrNull()
+    // 无单位的站源时长可能以秒或分钟保存，保留原始标注不猜。
+    return if (minutes != null) detailMinutesLabel(minutes) else value
+}
+
+internal fun isValidDetailRating(score: Double): Boolean =
+    !score.isNaN() && score > 0.0 && score <= 10.0
+
+/**
+ * 双评分徽章数据：只留有效分，同一来源只留一条（优先评分人数多的一条，
+ * 人数相同留先到的一条），来源顺序保持首次出现顺序。
+ * 豆瓣与 TMDB 各自成徽章、各自标注，绝不合并成一个分数。
+ */
+internal fun detailRatingBadges(ratings: List<RatingInfo>): List<RatingInfo> {
+    val bySource = linkedMapOf<String, RatingInfo>()
+    for (rating in ratings) {
+        if (!isValidDetailRating(rating.score)) continue
+        val source = rating.source.trim().ifBlank { "评分" }
+        val normalized = rating.copy(source = source, count = rating.count.coerceAtLeast(0))
+        val key = source.lowercase(Locale.ROOT)
+        val existing = bySource[key]
+        if (existing == null || normalized.count > existing.count) {
+            bySource[key] = normalized
+        }
+    }
+    return bySource.values.toList()
+}
+
+/** 元信息行：年份只留年、时长归一、类型去重去占位，空段不占位。 */
+internal fun detailMetaLine(
+    year: String, area: String, genres: List<String>, duration: String, lang: String,
+): String {
+    val genreText = genres.map { cleanDetailMeta(it) }
+        .filter { it.isNotBlank() }.distinct().joinToString(" / ")
+    return listOf(
+        detailYearLabel(year), cleanDetailMeta(area), genreText,
+        detailDurationLabel(duration), cleanDetailMeta(lang),
+    ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+}
+
+/**
+ * 演职清洗合并：同 TMDB 人物 id 合并角色；无 id 按姓名+角色去重
+ * （同名不同角色不误并）。照片优先保留非空的一张。
+ * 全员保留（含无 personId 的豆瓣/站点演员），点击入口由调用方统一给。
+ */
+internal fun cleanDetailCast(raw: List<CastMember>): List<CastMember> =
+    raw.map { person ->
+        person.copy(
+            name = person.name.trim(),
+            role = cleanDetailMeta(person.role),
+            photo = person.photo.trim(),
+        )
+    }.filter {
+        it.name.isNotBlank() && !it.name.equals("null", ignoreCase = true) &&
+            it.name != "未知" && it.name != "暂无"
+    }.groupBy {
+        if (it.personId > 0) "id:${it.personId}" else "name:${it.name}\u0000${it.role}"
+    }.map { (_, entries) ->
+        entries.first().copy(
+            role = entries.map { it.role }.filter { it.isNotBlank() }
+                .distinct().joinToString(" / "),
+            photo = entries.firstOrNull { it.photo.isNotBlank() }?.photo.orEmpty(),
+            personId = entries.maxOf { it.personId },
+        )
+    }
+
+/** 导演并入演职横滑（已在演员表中的不重复加），保证导演也可点进人物页。 */
+internal fun castWithDirectors(
+    cast: List<CastMember>, directors: List<String>,
+): List<CastMember> {
+    val cleaned = cleanDetailCast(cast)
+    val known = cleaned.map { it.name }.toSet()
+    val extra = directors.map { it.trim() }
+        .filter { it.isNotBlank() && it !in known }
+        .distinct()
+        .map { CastMember(it, role = "导演") }
+    return extra + cleaned
+}
+
+internal fun detailRatingText(score: Double): String =
+    String.format(Locale.ROOT, "%.1f", score)
+
+internal fun detailRatingCountLabel(count: Int): String = when {
+    count >= 10_000 -> String.format(Locale.ROOT, "%.1f万人评", count / 10_000.0)
+    count > 0 -> "$count 人评"
+    else -> ""
+}
+
+/** 相关推荐评分来源标注：provider 机器名转人读名，未知来源不编造。 */
+internal fun detailProviderLabel(provider: String): String =
+    when (provider.trim().lowercase(Locale.ROOT)) {
+        "tmdb" -> "TMDB"
+        "douban" -> "豆瓣"
+        "bangumi" -> "Bangumi"
+        else -> ""
+    }
 
 /**
  * 豆瓣样式详情信息区：大图头图 + 海报标题 + 评分 + 简介 + 演员/剧照/预告/短评。
@@ -99,7 +242,7 @@ internal fun TitleDetailHeader(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(if (wideStyle) 264.dp else 208.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (wideStyle) 320.dp else 252.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> DetailFallbackImage(
                         TitleDetailRules.imageCandidates(detail.backdrop, detail.poster, vod.vodPic),
@@ -123,30 +266,43 @@ internal fun TitleDetailHeader(
                 }
                 Box(
                     Modifier.fillMaxSize().background(
+                        // 电影式多段渐变：顶压暗托返回钮，中段透出剧照，
+                        // 底部完全溶入页面底色（与 TMDB 页同口径），
+                        // 标题压在渐变下沿时日间/夜间都可读，不悬在亮图上。
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = .42f),
-                            .28f to Color.Black.copy(alpha = .12f),
-                            .5f to Color.Transparent,
+                            0f to Color.Black.copy(alpha = .48f),
+                            .26f to Color.Black.copy(alpha = .14f),
+                            .52f to Color.Transparent,
+                            .78f to surface.copy(alpha = .52f),
+                            .92f to surface.copy(alpha = .86f),
                             1f to surface,
                         )
                     )
                 )
                 overlay()
             }
-            Spacer(Modifier.height(58.dp))
+            Spacer(Modifier.height(64.dp))
         }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
+            val posterCandidates = TitleDetailRules.imageCandidates(
+                detail.poster, vod.vodPic, detail.backdrop)
             Box(
-                Modifier.width(104.dp).aspectRatio(2f / 3f)
-                    .shadow(4.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                Modifier.width(116.dp).aspectRatio(2f / 3f)
+                    .shadow(14.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                    .border(1.dp, Color.White.copy(alpha = .22f),
+                        RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { showPoster = true },
+                    // 无海报时不可点（旧版点开是空白查看器）；有海报带无障碍标签。
+                    .then(if (posterCandidates.isNotEmpty()) Modifier.clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = "查看海报",
+                    ) { showPoster = true } else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -154,7 +310,7 @@ internal fun TitleDetailHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DetailFallbackImage(
-                    TitleDetailRules.imageCandidates(detail.poster, vod.vodPic, detail.backdrop),
+                    posterCandidates,
                     "${vod.vodName}海报", Modifier.fillMaxSize(),
                 )
             }
@@ -163,26 +319,27 @@ internal fun TitleDetailHeader(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    vod.vodName, style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    vod.vodName, style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                val meta = listOf(
-                    detail.year, detail.area,
-                    detail.genres.joinToString(" / "), detail.duration, vod.vodLang,
-                ).filter { it.isNotBlank() }.joinToString(" · ")
+                // 元信息统一清洗：占位词（未知/null/0000）不展示，年份/时长归一。
+                val meta = detailMetaLine(
+                    detail.year, detail.area, detail.genres, detail.duration, vod.vodLang)
                 if (meta.isNotBlank()) Text(
                     meta, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (detail.directors.isNotEmpty()) Text(
-                    "导演：${detail.directors.joinToString(" / ")}",
+                val directors = detail.directors.map { cleanDetailMeta(it) }
+                    .filter { it.isNotBlank() }.distinct()
+                if (directors.isNotEmpty()) Text(
+                    "导演：${directors.joinToString(" / ")}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (vod.vodRemarks.isNotBlank()) Text(
-                    vod.vodRemarks, style = MaterialTheme.typography.labelMedium,
+                if (cleanDetailMeta(vod.vodRemarks).isNotBlank()) Text(
+                    vod.vodRemarks.trim(), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -194,15 +351,25 @@ internal fun TitleDetailHeader(
             }
         }
     }
-    if (detail.ratings.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            detail.ratings.forEach { rating -> RatingBlock(rating) }
+    // 双评分：豆瓣/TMDB 各自成徽章并标注来源与人数，不合并、不混淆；
+    // 无效分（0/超10/NaN）与同源重复在 detailRatingBadges 已过滤。
+    val badges = detailRatingBadges(detail.ratings)
+    if (badges.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items(badges, key = { it.source.lowercase(Locale.ROOT) }) { rating ->
+                    RatingBlock(rating)
+                }
+            }
             if (detail.matchedSources.isNotEmpty()) Text(
                 "资料来源：${detail.matchedSources.joinToString(" / ")}",
+                Modifier.padding(
+                    start = dev.yingzhou.app.ui.YzSpace.page,
+                    end = dev.yingzhou.app.ui.YzSpace.page, top = 8.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -214,9 +381,12 @@ internal fun TitleDetailHeader(
 private fun RatingBlock(rating: RatingInfo) {
     // 评分徽章：胶囊底色承载分数/星级/来源，豆瓣与 TMDB 一眼分开。
     Column(
-        Modifier.clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.shadow(3.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+                RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -228,9 +398,12 @@ private fun RatingBlock(rating: RatingInfo) {
             Column(Modifier.padding(bottom = 4.dp)) {
                 StarRow(rating.score / 2.0)
                 Text(
-                    rating.source + if (rating.count > 0) " · ${formatCount(rating.count)}人评" else "评分",
+                    // 来源必标注：「豆瓣 · 12.3万人评」/「TMDB评分」，不出现无主分数。
+                    if (rating.count > 0) "${rating.source} · ${formatCount(rating.count)}人评"
+                    else "${rating.source}评分",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -262,14 +435,24 @@ private fun formatCount(count: Int): String = when {
 internal fun DetailSectionTitle(
     title: String, glyph: String? = null, compact: Boolean = false,
 ) {
-    // 豆瓣式分区标题：纯文字层级，不带彩色图标。compact 供选集区收紧占高。
-    Text(
-        title,
+    // 豆瓣式分区标题：accent 竖条 + 大标题层级。compact 供选集区收紧占高。
+    Row(
         Modifier.fillMaxWidth().padding(
-            start = 16.dp, end = 16.dp,
-            top = if (compact) 14.dp else 24.dp, bottom = if (compact) 6.dp else 12.dp),
-        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-    )
+            start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page,
+            top = if (compact) 14.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 4.dp, bottom = if (compact) 6.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(width = 4.dp, height = 18.dp)
+            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+            .background(dev.yingzhou.app.ui.yzAccentBrush(
+                MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
@@ -300,9 +483,9 @@ internal fun DetailFallbackImage(
 internal fun DetailEmptySection(title: String, hint: String, glyph: String? = null) {
     DetailSectionTitle(title, glyph)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
+        Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
+            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .5f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -324,6 +507,7 @@ internal fun plainOverview(raw: String): String = raw
     .replace(Regex("<[^>]+>"), "")
     .replace("&nbsp;", " ").replace("&amp;", "&")
     .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+    .replace("&#39;", "'").replace("&apos;", "'").replace("&hellip;", "…")
     .lines().map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
 
 @Composable
@@ -336,18 +520,31 @@ internal fun DetailOverviewSection(
         return
     }
     var expanded by remember(overview) { mutableStateOf(false) }
+    // 按折叠态实际排版判定溢出（旧版按字数>110：窄屏/大字体下不足110字
+    // 也会截断且无展开入口，全文看不到）。与 TMDB 页 TmdbExpandableText 同口径。
+    var overflowed by remember(overview) { mutableStateOf(false) }
     DetailSectionTitle("简介", "book")
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
         Text(
             overview.trim(), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * 1.25f),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = .82f),
             maxLines = if (expanded) Int.MAX_VALUE else 4,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!expanded && overflowed != result.hasVisualOverflow)
+                    overflowed = result.hasVisualOverflow
+            },
         )
-        if (overview.length > 110) TextButton(onClick = { expanded = !expanded }) {
+        if (expanded || overflowed) TextButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.heightIn(min = 48.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp),
+        ) {
             Text(if (expanded) "收起" else "展开全部")
+            Spacer(Modifier.width(4.dp))
             Icon(
-                appGlyph("expand"), contentDescription = null, Modifier.size(16.dp),
+                appGlyph("expand"), contentDescription = null,
+                Modifier.size(16.dp).rotate(if (expanded) 180f else 0f),
             )
         }
     }
@@ -359,26 +556,33 @@ internal fun DetailCastSection(
     showEmpty: Boolean = false, emptyHint: String = "",
     onPerson: ((CastMember) -> Unit)? = null,
 ) {
-    if (cast.isEmpty()) {
+    // 清洗合并后再判空：全是占位名时显示空态而不是一排「未知」。
+    val people = remember(cast) { cleanDetailCast(cast) }
+    if (people.isEmpty()) {
         if (showEmpty) DetailEmptySection(title, emptyHint.ifBlank { "暂无$title。" }, "user")
         return
     }
     DetailSectionTitle(title, "user")
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(cast, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { _, person ->
+        itemsIndexed(people, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { _, person ->
             Column(
-                Modifier.width(68.dp)
-                    // 全部演员可点：TMDB 人物进介绍+相关作品，豆瓣/站点演员进演员页搜其作品。
-                    .then(if (onPerson != null)
-                        Modifier.clickable { onPerson(person) } else Modifier),
+                Modifier.width(80.dp)
+                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small))
+                    // 全员可点（含无 personId 的豆瓣/站点演员）：进人物页，
+                    // 有 TMDB id 显示介绍+相关作品，无 id 诚实说明并给站源搜作品入口。
+                    .then(if (onPerson != null) Modifier.clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = "查看${person.name}的介绍与作品",
+                    ) { onPerson(person) } else Modifier)
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(
-                    Modifier.size(56.dp).clip(CircleShape)
+                    Modifier.size(64.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -390,7 +594,7 @@ internal fun DetailCastSection(
                 }
                 Text(
                     person.name, style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (person.role.isNotBlank()) Text(
                     person.role, style = MaterialTheme.typography.labelSmall,
@@ -413,13 +617,14 @@ internal fun DetailStillsSection(
     var viewing by remember(stills) { mutableIntStateOf(-1) }
     DetailSectionTitle("剧照", "image")
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(stills, key = { index, still -> index.toString() + "|" + still.thumb }) { index, still ->
             Box(
                 Modifier.width(160.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .shadow(4.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { viewing = index },
                 contentAlignment = Alignment.Center,
@@ -493,7 +698,7 @@ internal fun DetailTrailersSection(
     var playing by remember(trailers) { mutableStateOf<TrailerInfo?>(null) }
     DetailSectionTitle("预告片", "play-circle")
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(trailers, key = { index, it -> "$index:${it.url}" }) { _, trailer ->
@@ -634,7 +839,7 @@ private fun TrailerPlayerDialog(trailer: TrailerInfo, onDismiss: () -> Unit) {
             }
             if (trailer.source.isNotBlank()) Text(
                 "来源：${trailer.source}",
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                 color = Color.White.copy(alpha = .7f),
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -701,7 +906,7 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
             androidx.compose.material3.CircularProgressIndicator(color = Color.White)
         error?.let { message ->
             Column(
-                Modifier.padding(16.dp).background(Color.Black.copy(alpha = .65f), RoundedCornerShape(8.dp))
+                Modifier.padding(dev.yingzhou.app.ui.YzSpace.page).background(Color.Black.copy(alpha = .65f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -715,12 +920,16 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
 }
 
 @Composable
-internal fun DetailCommentsSection(detail: EnrichedTitleDetail, showEmpty: Boolean = false) {
+internal fun DetailCommentsSection(
+    detail: EnrichedTitleDetail, showEmpty: Boolean = false, emptyHint: String = "",
+) {
     val comments = detail.comments
     if (comments.isEmpty() && detail.reviews.isEmpty()) {
-        // 评论页签专用空态：点开不能白屏，说明来源与下一步。
+        // 评论空态：点开不能白屏，说明来源与下一步（调用方可按四态给文案）。
         if (showEmpty) DetailEmptySection(
-            "评论", "暂无短评/长评。匹配到豆瓣条目后，这里会显示热门短评与长评。", "danmaku")
+            "评论",
+            emptyHint.ifBlank { "暂无短评/长评。匹配到豆瓣条目后，这里会显示热门短评与长评。" },
+            "danmaku")
         return
     }
     val context = LocalContext.current
@@ -729,8 +938,11 @@ internal fun DetailCommentsSection(detail: EnrichedTitleDetail, showEmpty: Boole
             "短评 · 共 ${formatCount(detail.commentTotal)} 条" else "短评 · ${comments.size} 条"
         DetailSectionTitle(totalLabel, "danmaku")
         // 分段展开：先 8 条，每次 +10，避免 40 条一次铺满详情页。
-        var shown by remember(comments) { mutableIntStateOf(8) }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        // 按条目 id 记展开量：补齐刷新换了 list 实例不重置，换片不串台。
+        var shown by androidx.compose.runtime.saveable.rememberSaveable(detail.doubanId) {
+            mutableIntStateOf(8)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
             comments.take(shown).forEachIndexed { index, comment ->
                 CommentRow(comment)
                 if (index < minOf(shown, comments.size) - 1) HorizontalDivider(
@@ -758,9 +970,11 @@ internal fun DetailCommentsSection(detail: EnrichedTitleDetail, showEmpty: Boole
     }
     if (detail.reviews.isNotEmpty()) {
         DetailSectionTitle("长评 · ${detail.reviews.size} 篇", "book")
-        var shownReviews by remember(detail.reviews) { mutableIntStateOf(3) }
+        var shownReviews by androidx.compose.runtime.saveable.rememberSaveable(detail.doubanId) {
+            mutableIntStateOf(3)
+        }
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             detail.reviews.take(shownReviews).forEach { review ->
@@ -882,7 +1096,7 @@ internal fun DetailRelatedSection(
     }
     DetailSectionTitle("相关推荐", "film")
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(detail.related, key = { index, it -> "$index:${it.key}" }) { _, title ->
@@ -895,7 +1109,10 @@ internal fun DetailRelatedSection(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(title.title.take(2), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    DetailFallbackImage(listOf(title.poster), title.title, Modifier.fillMaxSize())
+                    // 海报死链回退横版图，不留整块灰图。
+                    DetailFallbackImage(
+                        TitleDetailRules.imageCandidates(title.poster, title.backdrop),
+                        title.title, Modifier.fillMaxSize())
                 }
                 Text(
                     title.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
@@ -904,10 +1121,16 @@ internal fun DetailRelatedSection(
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (title.year.isNotBlank()) Text(
-                        title.year, style = MaterialTheme.typography.labelSmall,
+                        detailYearLabel(title.year), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (title.rating.isNotBlank())
+                    if (title.rating.isNotBlank()) {
+                        // 评分带来源（相关推荐来自 TMDB），不与豆瓣分混淆。
+                        val provider = detailProviderLabel(title.provider)
+                        if (provider.isNotBlank()) Text(
+                            provider, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         dev.yingzhou.app.ui.YzRating(title.rating)
+                    }
                 }
             }
         }
@@ -924,7 +1147,10 @@ internal fun TitleDetailSections(
     onPerson: ((CastMember) -> Unit)? = null, includeComments: Boolean = true,
 ) {
     DetailOverviewSection(detail.overview)
-    DetailCastSection(detail.cast, onPerson = onPerson)
+    // 导演并入演职横滑，全员可点进人物页（介绍/相关作品或站源搜作品）。
+    DetailCastSection(
+        castWithDirectors(detail.cast, detail.directors),
+        title = "演职人员", onPerson = onPerson)
     DetailStillsSection(detail.stills)
     DetailTrailersSection(detail.trailers)
     if (includeComments) DetailCommentsSection(detail)

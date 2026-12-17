@@ -85,7 +85,7 @@ class ReadingResumeRulesTest {
     }
 
     @Test fun loadingAndPriorDirectoryRequestsCannotSelectOldChapters() {
-        assertFalse(ReadingResumeRules.canSelect(true, 1, 1))
+        assertTrue(ReadingResumeRules.canSelect(true, 1, 1)) // 刷新中点已显示章节不被吞
         assertFalse(ReadingResumeRules.canSelect(false, 1, 2))
         assertTrue(ReadingResumeRules.canSelect(false, 2, 2))
     }

@@ -103,21 +103,19 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = { Text(if (isRoot) "源" else "设置") },
-                navigationIcon = {
-                    if (!isRoot) IconButton(onClick = onBack) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("arrow"), contentDescription = "返回")
-                    }
-                },
-            )
+            dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+                title = if (isRoot) "源" else "设置",
+                subtitle = "接口与站点",
+                eyebrow = "设置",
+                onBack = if (isRoot) null else onBack)
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
@@ -291,14 +289,10 @@ private fun Bullet(text: String) {
 
 @Composable
 internal fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+    dev.yingzhou.app.ui.appearance.ZoneGlassCard {
+        Column(Modifier.padding(dev.yingzhou.app.ui.YzSpace.page)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(12.dp))
             content()
         }
@@ -314,15 +308,9 @@ internal fun SourceRow(
     onUse: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-    ) {
+    dev.yingzhou.app.ui.appearance.ZoneGlassCard {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {

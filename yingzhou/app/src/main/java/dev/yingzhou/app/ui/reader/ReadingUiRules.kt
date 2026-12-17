@@ -146,14 +146,3 @@ internal fun readingCardMetaLine(book: Vod): String {
         .filter { it.isNotBlank() }.distinct().joinToString(" · ")
 }
 
-/**
- * 分页修正迭代的下一步：渲染高度与页预算差超过一行时，按差值调整修正量
- * （欠填减小修正放宽预算、溢出增大修正收紧预算）；已贴合返回 null 停迭代。
- * 旧版只把修正设为本轮渲染修正，离散跳变时 4 轮内可能仍欠填半屏。
- */
-internal fun nextPageCorrectionPx(correctionPx: Int, renderedPx: Int,
-                                  budgetPx: Int, linePx: Float): Int? {
-    val deficit = budgetPx - renderedPx
-    if (kotlin.math.abs(deficit) <= linePx) return null
-    return correctionPx - deficit
-}

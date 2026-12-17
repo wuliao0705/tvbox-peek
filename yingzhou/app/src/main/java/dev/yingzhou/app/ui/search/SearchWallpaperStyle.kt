@@ -2,28 +2,33 @@ package dev.yingzhou.app.ui.search
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import dev.yingzhou.app.ui.medialist.MediaQuery
-import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
-import dev.yingzhou.app.ui.medialist.mediaReadingColor
 
-/** Wallpaper display is disabled app-wide: search always uses its solid
- * reading surface, standalone and embedded alike. Parameters are retained
- * only so existing call sites keep compiling. */
+/** 壁纸已全 App 关闭，沉浸氛围层（主题渐变+光晕）是页面底：搜索页不再铺实色
+ * 阅读面盖住氛围层，面板改半透明玻璃（surface .78），文字仍与 onSurface 成对可读。
+ * 参数保留只为旧调用点兼容。 */
 internal fun searchUsesWallpaper(wallpaperThrough: Boolean, wallpaperActive: Boolean): Boolean = false
 
 @Composable
-internal fun searchPageColor(wallpaperThrough: Boolean): Color =
-    if (searchUsesWallpaper(wallpaperThrough, LocalWallpaperActive.current)) Color.Transparent else mediaReadingColor()
+internal fun searchPageColor(wallpaperThrough: Boolean): Color = Color.Transparent
 
-/** A single local backing for text/controls; never apply this to a whole search page. */
+/**
+ * 玻璃面板色：透出氛围光晕又托得住正文；整页底色一律透明。
+ * 透度走设计系统日夜令牌（夜间背景深、面板更实才可读），按当前配色明度判日夜，
+ * 跟随 App 内主题而非系统开关。
+ */
 @Composable
-internal fun searchPanelColor(wallpaperThrough: Boolean): Color =
-    if (searchUsesWallpaper(wallpaperThrough, LocalWallpaperActive.current))
-        pageAppearanceColor(dense = true, surface = MaterialTheme.colorScheme.surface)
-    else mediaReadingColor()
+internal fun searchPanelColor(wallpaperThrough: Boolean): Color {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val alpha = if (dark) dev.yingzhou.app.ui.YzAlpha.glassDark
+        else dev.yingzhou.app.ui.YzAlpha.glassLight
+    return colors.surfaceContainerLow.copy(alpha = alpha)
+}
 
 /** Keep the shared input's IME/actions/semantics, replacing only its search-local fill. */
 @Composable

@@ -19,6 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.YzRadius
+import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.appearance.ZoneGlassCard
 
 // 作者：无聊
 // 音乐专区音源管理：洛雪 / MusicFree 脚本粘贴、文件、链接导入；
@@ -97,7 +100,7 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("音源管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("音源管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text("MusicFree 音源负责搜索/榜单/歌单/歌词/取链；洛雪音源只负责取链兜底。" +
             "只导入自己备好的脚本，只播公开免费内容。",
             style = MaterialTheme.typography.bodySmall,
@@ -172,10 +175,8 @@ private fun MusicPluginRow(
 ) {
     val store = repository.store
     var showVariables by remember(plugin.id) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    ZoneGlassCard {
+        Column(Modifier.padding(YzSpace.page), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(plugin.meta.name.ifBlank { plugin.fileName },

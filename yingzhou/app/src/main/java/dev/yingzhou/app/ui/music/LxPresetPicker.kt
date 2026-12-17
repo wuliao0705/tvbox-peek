@@ -117,9 +117,9 @@ fun LxPresetPicker(
                     pair.forEach { preset ->
                         val isSelected = preset.slug == selected?.slug
                         Surface(onClick = { selectedSlug = preset.slug },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
+                                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
                             contentColor = if (isSelected)
                                 MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurface,

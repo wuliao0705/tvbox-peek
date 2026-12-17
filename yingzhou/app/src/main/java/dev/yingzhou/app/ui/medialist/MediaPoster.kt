@@ -22,7 +22,7 @@ import coil.compose.AsyncImage
 @Composable
 internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
     badges: List<String> = emptyList()) {
-    BoxWithConstraints(modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
+    BoxWithConstraints(modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs))
         .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         Text(title.take(2), style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -46,7 +46,7 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
                         color = androidx.compose.ui.graphics.Color.White,
                         modifier = Modifier.weight(1f, fill = false)
                             .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .55f),
-                                RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
+                                RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.badge)).padding(horizontal = 5.dp, vertical = 2.dp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

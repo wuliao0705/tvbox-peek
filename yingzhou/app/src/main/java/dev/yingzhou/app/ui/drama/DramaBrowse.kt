@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -83,18 +84,54 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
         catalog.category(id)
         if (id.isEmpty()) scope.launch { browsing.categories.scrollToItem(0) }
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().padding(horizontal = 12.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (shelf) "追剧" else "剧场", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-            Spacer(Modifier.width(8.dp))
-            Row(Modifier.weight(1f).clickable(onClick = onSites).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(site.record.name.substringAfterLast('·').ifBlank { "短剧源" }, Modifier.weight(1f, false), color = Pearl,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择短剧源", Modifier.size(18.dp), tint = Pearl)
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()
+        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
+                // 与全 App 页头同源：强调线 + 眉题 + 大标题（短剧页签在下方，
+                // 标题收一档 headlineMedium，不与分类页签抢层级）。
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.width(20.dp).height(4.dp)
+                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                        .background(dev.yingzhou.app.ui.yzAccentBrush(Spark, Color(0xffff6b8a))))
+                    Text("短剧专区", style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold, color = Spark, maxLines = 1)
+                }
+                Text(if (shelf) "追剧" else "剧场",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.padding(top = 4.dp))
             }
+            Row(Modifier.weight(1f, false).heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                .background(Color.White.copy(alpha = .07f))
+                .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                .clickable(onClick = onSites)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(site.record.name.substringAfterLast('·').ifBlank { "短剧源" },
+                    Modifier.weight(1f, false), color = Pearl,
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择短剧源", Modifier.size(16.dp), tint = Pearl)
+            }
+            Spacer(Modifier.weight(1f))
             if (!shelf) {
-                IconButton(catalog::refresh, enabled = !data.busy) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新剧场") }
-                IconButton({ onSearch(!search) }) {
+                IconButton(catalog::refresh, enabled = !data.busy,
+                    modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color.White.copy(alpha = .07f))
+                        .border(1.dp, Color.White.copy(alpha = .10f),
+                            androidx.compose.foundation.shape.CircleShape)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新剧场") }
+                IconButton({ onSearch(!search) },
+                    modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color.White.copy(alpha = .07f))
+                        .border(1.dp, Color.White.copy(alpha = .10f),
+                            androidx.compose.foundation.shape.CircleShape)) {
                     if (search) Icon(dev.yingzhou.app.ui.appGlyph("close"), "收起搜索") else Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索剧名")
                 }
             }
@@ -148,9 +185,9 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
         val (posterRatio, cellDp) = DramaRules.posterLayout(
             styleClass?.styleType.orEmpty(), styleClass?.ratio ?: 0f)
         LazyVerticalGrid(GridCells.Adaptive(cellDp.dp), state = grid, modifier = Modifier.fillMaxWidth().weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
             // 底栏避让由 DramaWorkspace 的 contentInset(=bottomBarClearance) 给足，这里再留 28dp，末行标题不贴 dock 阴影。
-            contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)) {
+            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)) {
             if (panel) item(span = { GridItemSpan(maxLineSpan) }) {
                 VideoFilterPanel(data.filters, data.picks, catalog::filter) { catalog.category(data.category) }
             }
@@ -166,14 +203,8 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 when {
-                    loading -> Row(Modifier.fillMaxWidth().padding(16.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Spark, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (cards.isEmpty()) "正在加载剧目…" else "正在加载更多…", color = Pearl,
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
+                    loading -> dev.yingzhou.app.ui.appearance.ZoneLoadingRow(
+                        if (cards.isEmpty()) "正在加载剧目…" else "正在加载更多…")
                     shelf && saved?.isFailure == true -> DramaNotice("读取追剧记录失败", "请稍后再试。", "重新读取", { attempt++ })
                     shelf && cards.isEmpty() -> DramaNotice(if (favorites) "还没有收藏" else "还没有观看记录",
                         if (favorites) "播放时点「追剧」，就能在这里找到它。" else "看过的短剧会按最近观看时间排列。", "去剧场", explore)
@@ -194,25 +225,28 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
 // This is an item in a lazy grid. The grid alone owns vertical scrolling.
 @Composable
 private fun DramaNotice(title: String, note: String, label: String, action: () -> Unit, sites: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(36.dp), tint = Spark)
-        Text(title, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(note, Modifier.padding(top = 4.dp, bottom = 16.dp), color = Pearl, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-        Button(action, Modifier.heightIn(min = 48.dp)) { Text(label) }
-        if (sites != null) TextButton(sites, Modifier.heightIn(min = 48.dp)) { Text("切换短剧源") }
-    }
+    // 与全 App 同一空/错状态（深色舞台 scheme 下自动适配）。
+    dev.yingzhou.app.ui.appearance.ZoneEmptyState(
+        title = title, hint = note,
+        icon = dev.yingzhou.app.ui.appGlyph("film"),
+        actionLabel = label, onAction = action,
+        secondaryLabel = if (sites != null) "切换短剧源" else "",
+        onSecondary = sites)
 }
 
 @Composable
 private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
     Box(Modifier.padding(vertical = 2.dp).heightIn(min = 48.dp)
-        .clip(RoundedCornerShape(999.dp)).clickable(onClick = choose),
+        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip)).clickable(onClick = choose),
         contentAlignment = Alignment.Center) {
-      Box(Modifier.clip(RoundedCornerShape(999.dp))
-        .background(if (active) Spark else Slate)
-        .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 40.dp)
-        .padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+      Box(Modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+        .background(if (active) Brush.horizontalGradient(listOf(Spark, Color(0xffff6b8a)))
+            else Brush.horizontalGradient(listOf(
+                Color.White.copy(alpha = .08f), Color.White.copy(alpha = .05f))))
+        .border(1.dp, if (active) Color.Transparent else Color.White.copy(alpha = .10f),
+            RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+        .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 42.dp)
+        .padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
         Text(name, color = if (active) Color(0xff33110c) else Pearl,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
@@ -223,8 +257,10 @@ private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
 
 @Composable
 private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)).clickable(onClick = open)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)).background(Slate)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+            .background(Slate)
+            .border(1.dp, Color.White.copy(alpha = .09f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))) {
             Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
             if (card.vodPic.isNotBlank()) {
                 val context = LocalContext.current
@@ -235,6 +271,10 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                             onError = { if (attempt == 0) attempt = 1 })
                     }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
+            // 底部渐变幕：集数药丸压在暗部上，海报下沿不生硬切断。
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.42f)
+                .background(Brush.verticalGradient(listOf(
+                    Color.Transparent, Color.Black.copy(alpha = .55f)))))
             if (rank != null) Text(rank.toString(), Modifier.align(Alignment.TopStart).padding(6.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (rank <= 3) Spark else Color.Black.copy(.62f))
@@ -244,12 +284,14 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
             // 集数只做左下紧凑药丸（高约20dp、宽≤72%）：横卡双列封面高仅约92dp，
             // 旧整宽渐变条(top22+bottom8+字高≈50dp)遮掉过半封面。
             if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks,
-                Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.72f)
-                    .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(.62f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp), maxLines = 1,
+                Modifier.align(Alignment.BottomStart).padding(7.dp).fillMaxWidth(.72f)
+                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip)).background(Color.Black.copy(.55f))
+                    .border(1.dp, Color.White.copy(alpha = .16f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                    .padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = Color.White)
         }
-        Text(card.vodName, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, color = Color.White,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(card.vodName, Modifier.padding(start = 2.dp, end = 2.dp, top = 9.dp),
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
+            color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -117,6 +117,13 @@ open class GlobalSearchViewModel : ViewModel() {
                 if (request == catalogGeneration) {
                     anchor = snapshot
                     engine.attachSearchCatalog(snapshot, sources)
+                    // 目录换代后剔除已失效的已选来源：旧 id 留着会在提交时被
+                    // 引擎静默过滤，指定来源范围可能被过滤成空还看不出原因。
+                    val pruned = dev.yingzhou.app.ui.search.pruneSelectedSources(
+                        _form.value.selected, sources)
+                    if (pruned != _form.value.selected) {
+                        _form.value = _form.value.copy(selected = pruned)
+                    }
                     catalogReady = true
                 }
             } catch (e: CancellationException) { throw e }
@@ -172,15 +179,18 @@ open class GlobalSearchViewModel : ViewModel() {
         return true
     }
 
-    fun search(word: String, scope: PlayerSearchScope, selected: Set<String>, quick: Boolean) {
+    /** 返回是否真正交给引擎；目录未就绪等失败不再静默吞掉，调用方可据此提示。 */
+    fun search(word: String, scope: PlayerSearchScope, selected: Set<String>, quick: Boolean): Boolean {
         updateForm(PlayerSearchFormState(word, scope, selected, quick))
-        submitSearch()
+        return submitSearch()
     }
-    fun search() = search(query.value, form.value.scope, form.value.selected, form.value.quick)
+    fun search(): Boolean = search(query.value, form.value.scope, form.value.selected, form.value.quick)
     fun retrySearch() {
         val request = submitted ?: return
         // 显式重试始终沿用上次已提交的条件，不受短时间重复提交保护影响。
+        lastSubmissionNanos = null
         engine.searchSources(request.keyword, request.scope, request.selected, request.quick, force = true)
+        _showResults.value = true
     }
 
     fun cancelSearch() = engine.cancelSearch().also {

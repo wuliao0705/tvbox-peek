@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,6 +98,12 @@ fun SearchScreen(
 
     BackHandler(onBack = back)
 
+    // 输入建议只来自本机历史（真实数据，不编造热门）：打字只做本地匹配，
+    // 不发任何请求；点选一条才提交搜索。
+    val suggestions = remember(recent, currentKeyword) {
+        dev.yingzhou.app.ui.search.searchHistorySuggestions(recent, currentKeyword)
+    }
+
     val catalogNotice = catalogError ?: if (ready && sources.isEmpty()) {
         "来源列表暂时为空，可尝试刷新来源。"
     } else {
@@ -110,18 +117,35 @@ fun SearchScreen(
             .background(searchPageColor(wallpaperThrough = true))
             .navigationBarsPadding()
             .imePadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(key = "search-form", contentType = "search-form-panel") {
                 // 搜索区收进一张面板：关键词/范围/快速开关同组，不再整宽平铺。
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                Column(Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
                     .background(searchPanelColor(wallpaperThrough = true))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
                     .padding(vertical = 8.dp)) {
                     Text("搜什么",
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
                             .semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    // 副题只报目录真实计数；打字不发请求，点「搜索」才搜，防卡死。
+                    val (searchableCount, quickCount) = remember(sources) {
+                        dev.yingzhou.app.ui.search.searchSourceCounts(sources)
+                    }
+                    Text(
+                        when {
+                            catalogLoading -> "正在准备搜索来源…"
+                            searchableCount > 0 ->
+                                "$searchableCount 个可搜索来源 · $quickCount 个快速源 · 点搜索才开始"
+                            else -> "来源就绪后即可搜索 · 点搜索才开始"
+                        },
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
                     PlayerSearchForm(sources, form, vm::updateForm,
                         onSubmit = { submit(vm.form.value.keyword) },
@@ -150,7 +174,7 @@ fun SearchScreen(
                 catalogNotice?.let { error ->
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
                         .background(searchPanelColor(wallpaperThrough = true))
                         .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -172,19 +196,68 @@ fun SearchScreen(
                 }
             }
 
+            if (suggestions.isNotEmpty()) item(
+                key = "search-suggestions",
+                contentType = "search-suggestions-panel",
+            ) {
+                Column(Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                    .background(searchPanelColor(wallpaperThrough = true))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.border), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                    .padding(vertical = 8.dp)) {
+                    Text("历史建议",
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    suggestions.forEach { word ->
+                        key(word) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(enabled = historyEnabled, role = Role.Button,
+                                    onClickLabel = "搜索历史建议",
+                                    onClick = { submit(word) })
+                                .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(
+                                    dev.yingzhou.app.ui.appGlyph("history"),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(dev.yingzhou.app.ui.YzIcon.inline),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(word, Modifier.weight(1f), maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (historyEnabled) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                            .copy(alpha = dev.yingzhou.app.ui.YzAlpha.disabled)
+                                    })
+                                Icon(
+                                    dev.yingzhou.app.ui.appGlyph("search"),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(dev.yingzhou.app.ui.YzIcon.inline),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (recent.isEmpty()) item(
                 key = "search-tips",
                 contentType = "search-help-panel",
             ) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                Column(Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
                     .background(searchPanelColor(wallpaperThrough = true)).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("怎么搜更准",
                         Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                    Text("输入片名或演员名；先用「当前接口」，找不到再切「全部来源」。" +
-                        "结果页可按来源筛选、点开先进详情选集。",
+                    Text("输入片名、演员或导演名；先用「当前接口」，找不到再切「全部来源」。" +
+                        "结果页可按来源筛选、点开先进详情选集。搜过之后，这里会按历史给出建议。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -195,7 +268,7 @@ fun SearchScreen(
                     key = "search-history",
                     contentType = "search-history-panel",
                 ) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    Column(Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
                         .background(searchPanelColor(wallpaperThrough = true)).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +362,7 @@ private fun SearchHistoryChip(
     onRemove: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip)
 
     val container = if (isSelected) {
         colors.secondaryContainer

@@ -224,20 +224,29 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     }
     fun openEditor(row: SearchSource) = task { editing = row to LegadoStore.read(row.id) }
     fun testSource(row: SearchSource) = task {
+        val started = System.currentTimeMillis()
         // No searchUrl: validate discovery instead of failing a search test.
-        if (!row.searchable) {
+        val (ok, summary, kind) = if (!row.searchable) {
             val home = TvBoxJson.home(withTimeout(65_000) { BookRules.explore(row.id) })
-            val ok = home.classes.isNotEmpty() || home.list.isNotEmpty()
-            validateNotes = validateNotes + (row.id to dev.yingzhou.app.reader.validateSubtitle(ok,
-                "发现 ${home.classes.size} 分类 · ${home.list.size} 本" + if (ok) "" else "，检查发现地址与列表规则或先登录"))
-            message = "「${row.name}」发现测试完成：${home.classes.size} 个分类、${home.list.size} 本书目" +
-                if (!ok) "，请检查发现地址与列表规则（或先登录）" else ""
-            return@task
+            val found = home.classes.isNotEmpty() || home.list.isNotEmpty()
+            Triple(found, "发现 ${home.classes.size} 分类 · ${home.list.size} 本" +
+                if (found) "" else "，检查发现地址与列表规则或先登录", "explore")
+        } else {
+            // Archive 校验口径：用定义里的 checkKeyWord 搜索并判结果。
+            val verdict = withTimeout(65_000) { BookRules.checkSource(row.id) }
+            Triple(verdict.ok, verdict.summary, "search")
         }
-        // Archive 校验口径：用定义里的 checkKeyWord 搜索并判结果。
-        val verdict = withTimeout(65_000) { BookRules.checkSource(row.id) }
-        validateNotes = validateNotes + (row.id to dev.yingzhou.app.reader.validateSubtitle(verdict.ok, verdict.summary))
-        message = "「${row.name}」校验${if (verdict.ok) "通过" else "未通过"}：${verdict.summary}"
+        val respondMs = (System.currentTimeMillis() - started).toInt().coerceAtLeast(1)
+        validateNotes = validateNotes + (row.id to dev.yingzhou.app.reader.validateSubtitle(ok,
+            "$summary · ${respondMs}ms"))
+        // 单源校验与批量校验同口径落盘：重启后行内仍有结论、失败筛选能命中。
+        // 旧版只写内存 validateNotes，退出管理页再进结论就没了。
+        val result = dev.yingzhou.app.reader.legado.SourceBatchCheck.Result(
+            row.id, ok, summary, respondMs, System.currentTimeMillis(), kind)
+        checkResults = dev.yingzhou.app.reader.legado.SourceBatchCheck
+            .mergeResults(checkResults, listOf(result))
+        withContext(Dispatchers.IO) { checkStore.save(checkResults) }
+        message = "「${row.name}」校验${if (ok) "通过" else "未通过"}：$summary"
     }
     fun toggleExplore(row: SearchSource, turnOn: Boolean) = task {
         val obj = org.json.JSONObject(LegadoStore.read(row.id))
@@ -372,7 +381,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                         statusFilter = SourceStatusFilter.ALL }) { Text("清除筛选") }
                 }
             }
-            itemsIndexed(shown, key = { _, row -> row.id }) { index, row ->
+            itemsIndexed(shown, key = { _, row -> row.id }, contentType = { _, _ -> "source" }) { index, row ->
                 val enabled = effectiveEnabled(row)
                 SourcePaperRow(
                     row = row, record = records[row.id], enabled = enabled, active = !busy, validateNote = validateNotes[row.id].orEmpty(),
@@ -658,7 +667,15 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     localOf(row)?.let { AppGraph.content.local.remove(it.id) }
                 }
                 preferences.forget(rows.map { it.id })
-                selected = selected - rows.map { it.id }.toSet()
+                // 校验结论随源一起清：否则「校验失败 N」永远含已删源，
+                // 重启后从落盘结果里又冒出来。
+                val gone = rows.map { it.id }.toSet()
+                if (checkResults.keys.any { it in gone }) {
+                    checkResults = checkResults - gone
+                    withContext(Dispatchers.IO) { checkStore.save(checkResults) }
+                }
+                validateNotes = validateNotes - gone
+                selected = selected - gone
                 deleting = emptyList()
                 vm.refreshSources()
                 message = "已删除 ${rows.size} 个书源"

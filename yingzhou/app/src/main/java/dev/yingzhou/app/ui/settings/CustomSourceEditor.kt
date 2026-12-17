@@ -51,8 +51,8 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
             Column(Modifier.fillMaxWidth().heightIn(max = 510.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (record == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !isHttp, onClick = { kind = LocalSourceKind.PYTHON; uri = null }, label = { Text("本地 py/js") }, enabled = !busy)
-                    FilterChip(selected = isHttp, onClick = { kind = LocalSourceKind.HTTP; uri = null }, label = { Text("单 HTTP 站源") }, enabled = !busy)
+                    dev.yingzhou.app.ui.YzChip("本地 py/js", selected = !isHttp, onClick = { kind = LocalSourceKind.PYTHON; uri = null }, enabled = !busy)
+                    dev.yingzhou.app.ui.YzChip("单 HTTP 站源", selected = isHttp, onClick = { kind = LocalSourceKind.HTTP; uri = null }, enabled = !busy)
                 }
                 if (!isHttp) {
                     OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
@@ -69,7 +69,7 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
                         visualTransformation = PasswordVisualTransformation(), enabled = !busy)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("自动", "JSON CMS", "T4").forEachIndexed { index, title ->
-                            FilterChip(selected = httpType == index, onClick = { httpType = index }, label = { Text(title) }, enabled = !busy)
+                            dev.yingzhou.app.ui.YzChip(title, selected = httpType == index, onClick = { httpType = index }, enabled = !busy)
                         }
                     }
                     if (httpType == 0) Text("自动：地址带 t4 或 type=4 使用 T4，其余 JSON CMS；可手动指定。", style = MaterialTheme.typography.bodySmall)

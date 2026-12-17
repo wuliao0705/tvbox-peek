@@ -72,7 +72,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         }
     }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
-            contentPadding = PaddingValues(bottom = 16.dp)) {
+            contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
             item {
                 MediaQuery(query, { vm.subscriptionQuery.value = it }, "搜索接口名称或域名",
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

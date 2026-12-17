@@ -73,7 +73,6 @@ import dev.yingzhou.app.recommendation.StillImage
 import dev.yingzhou.app.recommendation.TitleDetailRepository
 import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.recommendation.TmdbEpisodeInfo
-import dev.yingzhou.app.recommendation.TmdbPersonDetail
 import dev.yingzhou.app.recommendation.TmdbSeasonInfo
 import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.player.PosterViewerDialog
@@ -100,6 +99,8 @@ internal fun TmdbDetailOverlay(
     onSearchTitle: (String) -> Unit,
     onBack: () -> Unit,
     onTmdbConfigSaved: () -> Unit = {},
+    /** 未匹配态「重新匹配」：由详情页重新跑资料补齐，不在本页另起请求。 */
+    onRetryMatch: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
 
@@ -110,7 +111,8 @@ internal fun TmdbDetailOverlay(
         TitleDetailRepository(context.applicationContext)
     }
 
-    var person by remember(detail.tmdbId) {
+    // 按条目+TMDB id 记人物层：换片（尤其同为未匹配 tmdbId=0）不串台。
+    var person by remember(vod.vodId, detail.tmdbId) {
         mutableStateOf<CastMember?>(null)
     }
     var showTmdbSettings by rememberSaveable(vod.vodId) {
@@ -190,7 +192,7 @@ internal fun TmdbDetailOverlay(
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(bottom = 32.dp),
+                contentPadding = PaddingValues(bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             ) {
                 item(key = "hero", contentType = "tmdb-hero") {
                     TmdbHero(vod, detail, onBack)
@@ -199,7 +201,7 @@ internal fun TmdbDetailOverlay(
                 item(key = "actions", contentType = "tmdb-actions") {
                     Column(
                         Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Button(
@@ -307,6 +309,12 @@ internal fun TmdbDetailOverlay(
                             onOpenSettings = {
                                 showTmdbSettings = true
                             },
+                            onRetryMatch = onRetryMatch,
+                            onSearchSame = {
+                                if (searchName.isNotBlank()) {
+                                    onSearchTitle(searchName)
+                                }
+                            },
                         )
                     }
                 }
@@ -335,6 +343,7 @@ internal fun TmdbDetailOverlay(
                         TmdbSeasonsSection(
                             panel = seasonPanel,
                             backdrop = detail.backdrop,
+                            titleKey = "${vod.vodId}:${detail.tmdbId}",
                         )
                     } else {
                         val hint = when {
@@ -414,6 +423,15 @@ internal fun TmdbDetailOverlay(
                     )
                 }
 
+                item(key = "comments", contentType = "tmdb-comments") {
+                    // 评论区（豆瓣短评/长评）：TMDB 页此前整区缺失。
+                    DetailCommentsSection(
+                        detail,
+                        showEmpty = true,
+                        emptyHint = "暂无短评/长评。匹配到豆瓣条目后，这里会显示热门短评与长评。",
+                    )
+                }
+
                 item(key = "related", contentType = "tmdb-related") {
                     DetailRelatedSection(
                         relatedDetail,
@@ -459,15 +477,18 @@ internal fun TmdbDetailOverlay(
                 }
             }
 
+            // 统一人物入口（与详情页/播放页同一 PersonDetailOverlay）：
+            // 有 TMDB id 显示介绍+相关作品+相册；无 id（豆瓣/站点演员）
+            // 也能进，诚实说明并给站源搜作品入口，不再点了没反应。
+            // 旧版内嵌 TmdbPersonOverlay 与之重复且没有相关作品区，已删除。
             person?.let { member ->
-                if (member.personId > 0) {
-                    key(member.personId) {
-                        TmdbPersonOverlay(
-                            repository = repository,
-                            member = member,
-                            onBack = { person = null },
-                        )
-                    }
+                key(member.personId, member.name, member.role) {
+                    PersonDetailOverlay(
+                        member = member,
+                        currentTitle = title,
+                        onSearchTitle = onSearchTitle,
+                        onBack = { person = null },
+                    )
                 }
             }
         }
@@ -478,13 +499,17 @@ internal fun TmdbDetailOverlay(
 private fun TmdbMatchState(
     state: TitleDetailRules.TmdbEntryState,
     onOpenSettings: () -> Unit,
+    onRetryMatch: () -> Unit = {},
+    onSearchSame: () -> Unit = {},
 ) {
     val loading = state == TitleDetailRules.TmdbEntryState.LOADING
 
     Column(
         Modifier.fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(
+                start = dev.yingzhou.app.ui.YzSpace.page,
+                end = dev.yingzhou.app.ui.YzSpace.page, top = 16.dp)
+            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
             .background(
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
             )
@@ -551,75 +576,42 @@ private fun TmdbMatchState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        // 未匹配（含补齐失败降级）给明确下一步，不只留一句说明：
+        // 重新匹配走详情页既有补齐链路，搜同名换一条站源条目再试。
+        if (state == TitleDetailRules.TmdbEntryState.NOT_MATCHED) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onRetryMatch,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
+                ) {
+                    Icon(
+                        appGlyph("refresh"),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("重新匹配", fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(
+                    onClick = onSearchSame,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Icon(
+                        appGlyph("search"),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("搜同名")
+                }
+            }
+        }
     }
-}
-
-private val tmdbDatePattern =
-    Regex("""^((?:18|19|20)\d{2})(?:[-/.]\d{1,2}[-/.]\d{1,2}|年)?$""")
-
-private val tmdbMinutesPattern =
-    Regex("""(?i)^(\d{1,4})\s*(?:分钟|分|min|mins|minute|minutes|m)$""")
-
-private fun cleanMeta(raw: String): String {
-    val value = raw.trim()
-    return when {
-        value.isBlank() -> ""
-        value.equals("null", ignoreCase = true) -> ""
-        value.equals("N/A", ignoreCase = true) -> ""
-        value in listOf("未知", "暂无", "暂无资料", "-", "--", "无") -> ""
-        else -> value
-    }
-}
-
-private fun displayYear(raw: String): String {
-    val value = cleanMeta(raw)
-    if (value == "0" || value == "0000" || value == "0000-00-00") {
-        return ""
-    }
-    return tmdbDatePattern.matchEntire(value)
-        ?.groupValues?.getOrNull(1)
-        ?: value
-}
-
-private fun displayMinutes(minutes: Int): String {
-    if (minutes <= 0) return ""
-    val hours = minutes / 60
-    val remainder = minutes % 60
-
-    return when {
-        hours == 0 -> "$minutes 分钟"
-        remainder == 0 -> "$hours 小时"
-        else -> "$hours 小时 $remainder 分钟"
-    }
-}
-
-private fun displayDuration(raw: String): String {
-    val value = cleanMeta(raw)
-    if (value == "0" || value == "00:00" || value == "00:00:00") {
-        return ""
-    }
-
-    val minutes = tmdbMinutesPattern.matchEntire(value)
-        ?.groupValues?.getOrNull(1)?.toIntOrNull()
-
-    // 无单位的站源时长可能以秒或分钟保存，保留原始标注。
-    return if (minutes != null) displayMinutes(minutes) else value
-}
-
-private fun validRating(score: Double): Boolean =
-    score > 0.0 && score <= 10.0
-
-private fun ratingText(score: Double): String =
-    String.format(Locale.ROOT, "%.1f", score)
-
-private fun ratingCount(count: Int): String = when {
-    count >= 10_000 -> String.format(
-        Locale.ROOT,
-        "%.1f万人评",
-        count / 10_000.0,
-    )
-    count > 0 -> "$count 人评"
-    else -> ""
 }
 
 @Composable
@@ -675,11 +667,10 @@ private fun TmdbHero(
     val hasBackdrop = detail.backdrop.isNotBlank() ||
         vod.vodBackdrop.isNotBlank()
 
-    val rating = remember(detail.ratings) {
-        val valid = detail.ratings.filter { validRating(it.score) }
-        valid.firstOrNull {
-            it.source.trim().equals("TMDB", ignoreCase = true)
-        } ?: valid.firstOrNull()
+    // 双评分全展示：豆瓣与 TMDB 各自成徽章标注来源（旧版只取一个，
+    // 豆瓣分在 TMDB 页被吞，用户无从对照两边口径）。
+    val ratingBadges = remember(detail.ratings) {
+        detailRatingBadges(detail.ratings)
     }
 
     val meta = remember(
@@ -689,17 +680,17 @@ private fun TmdbHero(
         vod.vodLang,
     ) {
         listOf(
-            displayYear(detail.year),
-            displayDuration(detail.duration),
-            cleanMeta(detail.area),
-            cleanMeta(vod.vodLang),
+            detailYearLabel(detail.year),
+            detailDurationLabel(detail.duration),
+            cleanDetailMeta(detail.area),
+            cleanDetailMeta(vod.vodLang),
         ).filter { it.isNotBlank() }
             .distinct()
             .joinToString(" · ")
     }
 
     val genres = remember(detail.genres) {
-        detail.genres.map { cleanMeta(it) }
+        detail.genres.map { cleanDetailMeta(it) }
             .filter { it.isNotBlank() }
             .distinct()
     }
@@ -793,7 +784,7 @@ private fun TmdbHero(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                val posterShape = RoundedCornerShape(12.dp)
+                val posterShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)
 
                 Box(
                     Modifier.width(104.dp)
@@ -871,11 +862,21 @@ private fun TmdbHero(
 
         Column(
             Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (rating != null) {
-                TmdbRatingBadge(rating)
+            if (ratingBadges.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(
+                        ratingBadges,
+                        key = { it.source.lowercase(Locale.ROOT) },
+                        contentType = { "rating-badge" },
+                    ) { badge ->
+                        TmdbRatingBadge(badge)
+                    }
+                }
             } else {
                 Text(
                     "暂无评分",
@@ -945,7 +946,7 @@ private fun TmdbRatingBadge(rating: RatingInfo) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            ratingText(rating.score),
+            detailRatingText(rating.score),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -956,10 +957,10 @@ private fun TmdbRatingBadge(rating: RatingInfo) {
         ) {
             StarRow(rating.score / 2.0)
 
-            val count = ratingCount(rating.count)
+            val count = detailRatingCountLabel(rating.count)
 
             Text(
-                if (count.isNotBlank()) "$source · $count" else source,
+                if (count.isNotBlank()) "$source · $count" else "${source}评分",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 maxLines = 1,
@@ -1052,7 +1053,7 @@ private fun TmdbExpandableText(
     }
 
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
     ) {
         Text(
             text,
@@ -1164,7 +1165,7 @@ private fun cleanEpisodes(
                     it.runtime > 0
                 }?.runtime ?: 0,
                 voteAverage = entries.firstOrNull {
-                    validRating(it.voteAverage)
+                    isValidDetailRating(it.voteAverage)
                 }?.voteAverage ?: 0.0,
             )
         }
@@ -1329,17 +1330,19 @@ private fun rememberSeasonPanel(
 private fun TmdbSeasonsSection(
     panel: SeasonPanel,
     backdrop: String,
+    titleKey: String,
 ) {
     val seasons = panel.seasons
     val season = panel.season
     val number = season.seasonNumber
     val episodes = panel.episodes
 
-    var descending by rememberSaveable {
+    // 按条目记状态：换片不继承上一部的正倒序/打开中的集详情弹窗（串台）。
+    var descending by rememberSaveable(titleKey) {
         mutableStateOf(false)
     }
 
-    var viewingEpisode by remember(number) {
+    var viewingEpisode by remember(titleKey, number) {
         mutableStateOf<TmdbEpisodeInfo?>(null)
     }
 
@@ -1349,7 +1352,7 @@ private fun TmdbSeasonsSection(
     }
 
     val heading = seasonDisplayName(season)
-    val year = displayYear(season.airDate)
+    val year = detailYearLabel(season.airDate)
     val seasonHeading = if (year.isNotBlank()) {
         "$heading · $year"
     } else {
@@ -1382,7 +1385,7 @@ private fun TmdbSeasonsSection(
 
         LazyRow(
             state = rowState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(
@@ -1418,7 +1421,7 @@ private fun TmdbSeasonsSection(
                                 panel.onSelect(item.seasonNumber)
                             },
                         )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1480,7 +1483,7 @@ private fun TmdbSeasonsSection(
         else -> {
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val countText = if (
@@ -1528,7 +1531,7 @@ private fun TmdbSeasonsSection(
             key(number, descending) {
                 LazyRow(
                     contentPadding = PaddingValues(
-                        horizontal = 16.dp,
+                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
                         vertical = 4.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1570,7 +1573,7 @@ private fun TmdbSectionRetry(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f),
@@ -1603,7 +1606,7 @@ private fun TmdbEpisodeSkeleton() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp),
+            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1619,7 +1622,7 @@ private fun TmdbEpisodeSkeleton() {
         }
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             userScrollEnabled = false,
         ) {
@@ -1629,7 +1632,7 @@ private fun TmdbEpisodeSkeleton() {
                 contentType = { "episode-skeleton" },
             ) {
                 Column(
-                    Modifier.width(224.dp),
+                    Modifier.width(176.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
@@ -1681,12 +1684,12 @@ private fun TmdbEpisodeCard(
     val overview = remember(episode.overview) {
         plainOverview(episode.overview)
     }
-    val airDate = cleanMeta(episode.airDate)
+    val airDate = cleanDetailMeta(episode.airDate)
         .takeUnless { it == "0000-00-00" }
         .orEmpty()
 
     Column(
-        Modifier.width(224.dp)
+        Modifier.width(176.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(
                 role = Role.Button,
@@ -1722,12 +1725,13 @@ private fun TmdbEpisodeCard(
             )
         }
 
+        // 紧凑选集卡：简介只露 2 行，全文点开集详情看，不占屏。
         Text(
             overview.ifBlank { "暂无本集简介" },
             modifier = Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -1789,15 +1793,15 @@ private fun TmdbEpisodeArtwork(
 
         if (episode.runtime > 0) {
             TmdbArtworkBadge(
-                text = displayMinutes(episode.runtime),
+                text = detailMinutesLabel(episode.runtime),
                 modifier = Modifier.align(Alignment.BottomStart)
                     .padding(8.dp),
             )
         }
 
-        if (validRating(episode.voteAverage)) {
+        if (isValidDetailRating(episode.voteAverage)) {
             TmdbArtworkBadge(
-                text = "${ratingText(episode.voteAverage)} 分",
+                text = "${detailRatingText(episode.voteAverage)} 分",
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(8.dp),
             )
@@ -1833,7 +1837,7 @@ private fun TmdbEpisodeDialog(
     val overview = remember(episode.overview) {
         plainOverview(episode.overview)
     }
-    val airDate = cleanMeta(episode.airDate)
+    val airDate = cleanDetailMeta(episode.airDate)
         .takeUnless { it == "0000-00-00" }
         .orEmpty()
 
@@ -1923,32 +1927,8 @@ private fun personIdentity(person: CastMember): String {
     }
 }
 
-private fun cleanPeople(raw: List<CastMember>): List<CastMember> {
-    return raw.map { person ->
-        person.copy(
-            name = person.name.trim(),
-            role = cleanMeta(person.role),
-            photo = person.photo.trim(),
-        )
-    }.filter {
-        it.name.isNotBlank() &&
-            !it.name.equals("null", ignoreCase = true) &&
-            it.name != "未知" &&
-            it.name != "暂无"
-    }.groupBy { personIdentity(it) }
-        .map { (_, entries) ->
-            val first = entries.first()
-            first.copy(
-                role = entries.map { it.role }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .joinToString(" / "),
-                photo = entries.firstOrNull {
-                    it.photo.isNotBlank()
-                }?.photo.orEmpty(),
-            )
-        }
-}
+private fun cleanPeople(raw: List<CastMember>): List<CastMember> =
+    cleanDetailCast(raw)
 
 @Composable
 private fun TmdbPeopleSection(
@@ -1965,7 +1945,7 @@ private fun TmdbPeopleSection(
     DetailSectionTitle(title, "user")
 
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(
@@ -1973,22 +1953,16 @@ private fun TmdbPeopleSection(
             key = { personIdentity(it) },
             contentType = { "tmdb-person" },
         ) { member ->
-            val clickable = member.personId > 0
-
             Column(
                 Modifier.width(88.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small))
                     .semantics(mergeDescendants = true) {}
-                    .then(
-                        if (clickable) {
-                            Modifier.clickable(
-                                role = Role.Button,
-                                onClickLabel = "查看${member.name}的资料",
-                                onClick = { onPerson(member) },
-                            )
-                        } else {
-                            Modifier
-                        },
+                    // 全员可点：无 personId 也进人物页（诚实说明+搜作品），
+                    // 旧版无 id 直接不可点，用户点了没反应。
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "查看${member.name}的介绍与作品",
+                        onClick = { onPerson(member) },
                     )
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2093,415 +2067,11 @@ private fun cleanRelated(detail: EnrichedTitleDetail): List<DiscoverTitle> {
         val score = TitleDetailRules.parseScore(item.rating)
         item.copy(
             title = title,
-            year = displayYear(item.year),
+            year = detailYearLabel(item.year),
             poster = item.poster.trim().ifBlank {
                 item.backdrop.trim()
             },
-            rating = score?.let { ratingText(it) }.orEmpty(),
+            rating = score?.let { detailRatingText(it) }.orEmpty(),
         )
     }.distinctBy { relatedIdentity(it) }
-}
-
-/** 人物资料、别名、简介和相册。 */
-@Composable
-private fun TmdbPersonOverlay(
-    repository: TitleDetailRepository,
-    member: CastMember,
-    onBack: () -> Unit,
-) {
-    BackHandler(onBack = onBack)
-
-    var person by remember(repository, member.personId) {
-        mutableStateOf<TmdbPersonDetail?>(null)
-    }
-    var failed by remember(repository, member.personId) {
-        mutableStateOf(false)
-    }
-    var retry by remember(repository, member.personId) {
-        mutableIntStateOf(0)
-    }
-
-    LaunchedEffect(repository, member.personId, retry) {
-        person = null
-        failed = false
-
-        if (member.personId <= 0) {
-            failed = true
-            return@LaunchedEffect
-        }
-
-        try {
-            val loaded = repository.tmdbPerson(member.personId)
-            if (!isActive) return@LaunchedEffect
-
-            if (loaded == null || loaded.id != member.personId) {
-                failed = true
-            } else {
-                person = loaded
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isActive) failed = true
-        }
-    }
-
-    val loaded = person
-    val displayName = loaded?.name?.trim().orEmpty()
-        .ifBlank { member.name.trim() }
-        .ifBlank { "人物资料" }
-
-    val aliases = remember(loaded?.alsoKnownAs, displayName) {
-        loaded?.alsoKnownAs.orEmpty()
-            .map { it.trim() }
-            .filter {
-                it.isNotEmpty() &&
-                    !it.equals(displayName, ignoreCase = true)
-            }
-            .distinctBy { it.lowercase(Locale.ROOT) }
-    }
-
-    val photos = remember(loaded?.photos) {
-        loaded?.photos.orEmpty()
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-    }
-
-    val biography = remember(loaded?.biography) {
-        plainOverview(loaded?.biography.orEmpty())
-    }
-
-    Surface(
-        Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        LazyColumn(
-            Modifier.fillMaxSize().navigationBarsPadding(),
-            contentPadding = PaddingValues(bottom = 32.dp),
-        ) {
-            item(
-                key = "person-hero",
-                contentType = "person-hero",
-            ) {
-                val candidates = TitleDetailRules.imageCandidates(
-                    loaded?.profile.orEmpty(),
-                    member.photo,
-                )
-
-                Column(Modifier.fillMaxWidth()) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .height(264.dp)
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            displayName.take(1),
-                            style = MaterialTheme.typography.displayMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        if (candidates.isNotEmpty()) {
-                            DetailFallbackImage(
-                                candidates,
-                                "$displayName 照片",
-                                Modifier.fillMaxSize(),
-                            )
-                        }
-
-                        Box(
-                            Modifier.fillMaxSize().background(
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = .42f),
-                                    .48f to Color.Transparent,
-                                    1f to MaterialTheme.colorScheme.surface,
-                                ),
-                            ),
-                        )
-
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.align(Alignment.TopStart)
-                                .statusBarsPadding()
-                                .padding(8.dp)
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = .45f)),
-                        ) {
-                            Icon(
-                                appGlyph("arrow"),
-                                contentDescription = "返回 TMDB 详情",
-                                tint = Color.White,
-                            )
-                        }
-                    }
-
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            displayName,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-
-                        if (member.role.isNotBlank()) {
-                            Text(
-                                member.role,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            when {
-                failed -> {
-                    item(
-                        key = "person-failed",
-                        contentType = "person-state",
-                    ) {
-                        TmdbSectionRetry(
-                            message = "人物资料加载失败",
-                            action = "重试",
-                            onRetry = { retry++ },
-                        )
-                    }
-                }
-
-                loaded == null -> {
-                    item(
-                        key = "person-loading",
-                        contentType = "person-state",
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    8.dp,
-                                ),
-                            ) {
-                                CircularProgressIndicator(
-                                    Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
-
-                                Text(
-                                    "正在加载人物资料…",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
-                            }
-
-                            repeat(3) { index ->
-                                Box(
-                                    Modifier.fillMaxWidth(
-                                        if (index == 2) .6f else .85f,
-                                    )
-                                        .height(16.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            MaterialTheme.colorScheme
-                                                .surfaceVariant,
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    item(
-                        key = "person-fields",
-                        contentType = "person-fields",
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .padding(
-                                    horizontal = 16.dp,
-                                    vertical = 12.dp,
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            PersonField("领域", loaded.knownForDepartment)
-                            PersonField("性别", loaded.genderLabel)
-                            PersonField("出生日期", loaded.birthday)
-                            PersonField("逝世日期", loaded.deathday)
-                            PersonField("出生地", loaded.placeOfBirth)
-                        }
-                    }
-
-                    if (aliases.isNotEmpty()) {
-                        item(
-                            key = "person-alias",
-                            contentType = "person-alias",
-                        ) {
-                            DetailSectionTitle("别名", "user")
-
-                            LazyRow(
-                                contentPadding = PaddingValues(
-                                    horizontal = 16.dp,
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    8.dp,
-                                ),
-                            ) {
-                                items(
-                                    items = aliases,
-                                    key = { it },
-                                    contentType = { "person-alias-chip" },
-                                ) { alias ->
-                                    Text(
-                                        alias,
-                                        Modifier.widthIn(max = 240.dp)
-                                            .clip(
-                                                RoundedCornerShape(999.dp),
-                                            )
-                                            .background(
-                                                MaterialTheme.colorScheme
-                                                    .surfaceVariant
-                                                    .copy(alpha = .6f),
-                                            )
-                                            .padding(
-                                                horizontal = 12.dp,
-                                                vertical = 8.dp,
-                                            ),
-                                        style = MaterialTheme.typography
-                                            .bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (biography.isNotBlank()) {
-                        item(
-                            key = "person-bio",
-                            contentType = "person-bio",
-                        ) {
-                            DetailSectionTitle("简介", "book")
-                            TmdbExpandableText(
-                                text = biography,
-                                collapsedLines = 6,
-                            )
-                        }
-                    }
-
-                    if (photos.isNotEmpty()) {
-                        item(
-                            key = "person-photos",
-                            contentType = "person-photos",
-                        ) {
-                            DetailSectionTitle("相册", "image")
-
-                            LazyRow(
-                                contentPadding = PaddingValues(
-                                    horizontal = 16.dp,
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    12.dp,
-                                ),
-                            ) {
-                                items(
-                                    items = photos,
-                                    key = { it },
-                                    contentType = { "person-photo" },
-                                ) { photo ->
-                                    Box(
-                                        Modifier.width(120.dp)
-                                            .aspectRatio(2f / 3f)
-                                            .clip(
-                                                RoundedCornerShape(12.dp),
-                                            )
-                                            .background(
-                                                MaterialTheme.colorScheme
-                                                    .surfaceVariant,
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            displayName.take(1),
-                                            style = MaterialTheme.typography
-                                                .titleMedium,
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant,
-                                        )
-
-                                        DetailFallbackImage(
-                                            listOf(photo),
-                                            "$displayName 相册照片",
-                                            Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (biography.isBlank() &&
-                        aliases.isEmpty() &&
-                        photos.isEmpty() &&
-                        listOf(
-                            loaded.knownForDepartment,
-                            loaded.genderLabel,
-                            loaded.birthday,
-                            loaded.deathday,
-                            loaded.placeOfBirth,
-                        ).all { cleanMeta(it).isBlank() }
-                    ) {
-                        item(
-                            key = "person-empty",
-                            contentType = "person-state",
-                        ) {
-                            DetailEmptySection(
-                                "人物资料",
-                                "TMDB 暂未提供更多人物资料。",
-                                "user",
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PersonField(label: String, value: String) {
-    val displayValue = cleanMeta(value)
-    if (displayValue.isBlank() || displayValue == "0000-00-00") return
-
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            label,
-            Modifier.width(80.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Text(
-            displayValue,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
 }

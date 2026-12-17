@@ -11,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -94,7 +96,9 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         Box(Modifier.fillMaxSize().background(Stage)) {
             if (!poster?.vodPic.isNullOrBlank()) {
                 AsyncImage(poster?.vodPic, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .68f)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+                    Color.Black.copy(alpha = .42f), Color.Black.copy(alpha = .72f),
+                    Color.Black.copy(alpha = .90f)))))
             }
             DramaBlank(!bindFailed, if (bindFailed) "播放器连接失败" else if (session.card != null) "正在重新连接" else "正在准备播放器",
                 "重新连接后继续观看", "重新连接", { bindFailed = false }, secondary = onSites)
@@ -201,7 +205,9 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
     }) {
         if (item == null) {
             AsyncImage(model = vod.vodPic, contentDescription = vod.vodName, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .40f)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+                Color.Black.copy(alpha = .18f), Color.Transparent,
+                Color.Black.copy(alpha = .46f)))))
         } else {
             val player = service.kernel.exoPlayer()
             var buffering by remember(item.sourceKey) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
@@ -212,7 +218,14 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
                 player.addListener(listener); onDispose { player.removeListener(listener) }
             }
             KernelVideoSurface(service.kernel, Modifier.fillMaxSize())
-            if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = Color.White, strokeWidth = 2.dp)
+            if (buffering) Box(Modifier.align(Alignment.Center).size(72.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(Color.Black.copy(alpha = .36f))
+                .border(1.dp, Color.White.copy(alpha = .16f),
+                    androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(32.dp), color = Spark, strokeWidth = 2.dp)
+            }
             if (dramaDanmakuVisible(comments, item.data.danmaku.isNotBlank())) key(item.identity) {
                 val messages by produceState<List<DanmakuComment>>(emptyList(), item.sourceKey) {
                     try { value = DanmakuRepository.load(item.data.danmaku, item.data.header) }

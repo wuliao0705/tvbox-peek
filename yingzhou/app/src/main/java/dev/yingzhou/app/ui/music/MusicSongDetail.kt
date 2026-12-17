@@ -152,7 +152,7 @@ fun MusicSongDetailScreen(
                 // 封面/歌词分段切换：当前面高亮，点另一面真切换
                 // （同时关队列，免得切了却被队列盖住看不见）。
                 Row(
-                    Modifier.clip(RoundedCornerShape(999.dp))
+                    Modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
                         .background(MaterialTheme.colorScheme
                             .surfaceContainerLow)
                         .padding(3.dp),
@@ -170,7 +170,7 @@ fun MusicSongDetailScreen(
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
                                 .background(if (selected) MaterialTheme
                                     .colorScheme.primaryContainer
                                     else Color.Transparent)
@@ -289,7 +289,7 @@ fun MusicSongDetailScreen(
                         Surface(
                             Modifier.fillMaxWidth()
                                 .clickable { showLyrics = true },
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                             color = MaterialTheme.colorScheme
                                 .surfaceContainerLow.copy(alpha = 0.85f),
                         ) {
@@ -583,7 +583,7 @@ private fun PlayerFunction(
     val tint = if (active) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        modifier.clip(RoundedCornerShape(14.dp))
+        modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
             .background(if (active) MaterialTheme.colorScheme
                 .primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
             .clickable { onClick() }
@@ -693,7 +693,7 @@ private fun LyricSettingsPanel(
 ) {
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
@@ -891,7 +891,7 @@ private fun LyricPage(
                 } else {
                     Column(
                         Modifier.fillMaxWidth().alpha(lineAlpha)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
                             .background(if (active) MaterialTheme.colorScheme
                                 .primaryContainer.copy(alpha = 0.45f)
                                 else Color.Transparent)

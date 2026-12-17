@@ -162,8 +162,8 @@ fun SelectionPanel(
                             val last = directory.addressAt(part.last, reversed)
                             val label = if (searching) "结果 ${part.first + 1}–${part.last + 1}"
                                 else "${first.episode + 1}–${last.episode + 1}"
-                            FilterChip(selected = index == safePage, onClick = { page = index; keyboard.clearFocus() },
-                                modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp), border = null, label = { Text(label) })
+                            dev.yingzhou.app.ui.YzChip(label, selected = index == safePage,
+                                onClick = { page = index; keyboard.clearFocus() })
                         }
                     }
                     var sizeMenu by remember { mutableStateOf(false) }

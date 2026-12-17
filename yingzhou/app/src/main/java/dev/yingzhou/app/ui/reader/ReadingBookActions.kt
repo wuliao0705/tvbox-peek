@@ -13,7 +13,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.jsoup.Jsoup
 
-internal data class BookAction(val title: String, val script: String)
 internal fun readingBookActions(raw: String, html: String): List<BookAction> {
     val items = ArrayList<BookAction>()
     runCatching {
@@ -51,54 +50,28 @@ internal fun readingBookActions(raw: String, html: String): List<BookAction> {
         takeKind("paragraph", 12) + takeKind(null, 50)
 }
 
-/** Declared "mode" inside an action's base64 context token, if any. */
-private fun BookAction.declaredMode(): String? {
-    val token = Regex("[A-Za-z0-9_\\-]{24,}").find(script)?.value ?: return null
-    val decoded = runCatching {
-        String(java.util.Base64.getUrlDecoder().decode(token + "=".repeat((4 - token.length % 4) % 4)),
-            Charsets.UTF_8)
-    }.getOrNull() ?: return null
-    return Regex("\"mode\"\\s*:\\s*\"(book|chapter|paragraph)\"")
-        .find(decoded)?.groupValues?.get(1)
-}
-
-/** Book-discussion (书籍评论) action: explicit label or declared book mode in its context. */
-internal fun BookAction.isBookDiscussion(): Boolean {
-    // No bare 讨论: the untitled-action placeholder 查看讨论 must not turn
-    // every paragraph bubble / chapter card into a book discussion.
-    val label = title.lowercase()
-    if (listOf("书籍讨论", "书籍评论", "本书记评论", "书评", "评论与回复", "讨论区")
-            .any { it in label }) return true
-    return declaredMode() == "book"
-}
-
-/** Declared review kind of an action: book / chapter / paragraph, or null. */
-internal fun BookAction.reviewKind(): String? {
-    // The script's declared mode is what actually opens; labels are only a
-    // fallback for sources that do not encode a context token. Label
-    // classification is the single SourceCapability contract, shared with
-    // definition keys and detail-signal capability detection.
-    declaredMode()?.let { return it }
-    return dev.yingzhou.app.reader.legado.SourceCapability.reviewKindOfLabel(title)
-        ?: if (isBookDiscussion()) "book" else null
-}
-
 /** Launch one source action (book discussion etc.) with book context. */
 @Composable
 internal fun rememberBookActionLauncher(target: SourceSearchResult): (BookAction) -> Unit {
     val dark = LocalThemeDark.current
     val scope = rememberCoroutineScope()
-    return remember(target, dark, scope) {
+    // 评论面板打开要跑源脚本（番茄首开还要注册游客设备），连点会并发跑两遍
+    // 同一脚本、面板叠两层；同一入口在途时忽略后续点按，结束才放行。
+    val inFlight = remember(target.key) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    return remember(target, dark, scope, inFlight) {
         { row: BookAction ->
-            scope.launch {
+            if (inFlight.compareAndSet(false, true)) scope.launch {
                 try {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         dev.yingzhou.app.reader.legado.account.ReadingAccountStore.put(target.origin.sourceId, "__ui_dark", dark.toString())
                     }
-                    ReadingActions.launch(target.origin.sourceId, row.script, mapOf("baseUrl" to target.vod.vodId,
+                    // execute 而非 launch：等源脚本跑完/面板打开才放行连点门控，
+                    // launch 是即发即忘，门控会在面板出现前就失效。
+                    ReadingActions.execute(target.origin.sourceId, row.script, mapOf("baseUrl" to target.vod.vodId,
                         "book" to mapOf("bookUrl" to target.vod.vodId, "name" to target.vod.vodName)))
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { ReadingActions.message("书籍讨论暂未打开，请重试或检查书源账号") }
+                finally { inFlight.set(false) }
             }
         }
     }
@@ -110,18 +83,12 @@ internal fun ReadingBookActions(target: SourceSearchResult, excludeScripts: Set<
     isVideo: Boolean = false) {
     if (target.origin.kind != "LEGADO") return
     val rows = remember(target.vod.actions, target.vod.detailHtml, excludeScripts, capabilities, isVideo) {
-        readingBookActions(target.vod.actions, target.vod.detailHtml)
-            .filter { it.script !in excludeScripts }
-            // 评论类动作按源能力门控：源不支持的那类（或视频条目）不出现在
-            // 详情「书友互动」里；非评论动作（源自定义入口）照常显示。
-            .filter { row ->
-                when (row.reviewKind()) {
-                    null -> true
-                    "book" -> !isVideo && capabilities?.bookReview != false
-                    "paragraph" -> !isVideo && capabilities?.paragraphReview != false
-                    else -> !isVideo && capabilities?.chapterReview != false
-                }
-            }
+        // 详情页只放书籍层入口：章评/段评归阅读器内，不在详情成排出现
+        // （见 detailVisibleActions）；非评论动作照常显示。
+        detailVisibleActions(
+            readingBookActions(target.vod.actions, target.vod.detailHtml)
+                .filter { it.script !in excludeScripts },
+            capabilities?.bookReview, isVideo)
     }
     if (rows.isEmpty()) return
     val launch = rememberBookActionLauncher(target)

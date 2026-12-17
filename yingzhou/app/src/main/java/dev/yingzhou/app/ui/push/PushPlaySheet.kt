@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.push.*
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.YzChip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,9 +140,8 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PushMode.entries.forEach { mode ->
-                    FilterChip(selected = state.mode == mode, onClick = { vm.mode(mode); pasteError = "" },
-                        enabled = !state.busy, label = { Text(mode.label) },
-                        modifier = Modifier.heightIn(min = 48.dp))
+                    YzChip(mode.label, selected = state.mode == mode,
+                        onClick = { vm.mode(mode); pasteError = "" }, enabled = !state.busy)
                 }
             }
             Text(when (state.mode) {
@@ -241,12 +241,12 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             PushSection("接口用途") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = state.interfaceAction == InterfaceAction.MEDIA_JSON,
+                    YzChip("读取媒体 JSON", selected = state.interfaceAction == InterfaceAction.MEDIA_JSON,
                         onClick = { vm.interfaceAction(InterfaceAction.MEDIA_JSON); pasteError = "" },
-                        label = { Text("读取媒体 JSON") }, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp))
-                    FilterChip(selected = importing,
+                        enabled = !state.busy)
+                    YzChip("导入配置", selected = importing,
                         onClick = { vm.interfaceAction(InterfaceAction.IMPORT_CONFIG); pasteError = "" },
-                        label = { Text("导入配置") }, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp))
+                        enabled = !state.busy)
                 }
                 Text(if (importing) "将打开接口管理并填入此地址，继续确认导入。"
                     else "支持 playerContent 媒体 JSON；订阅配置请切换至“导入配置”。",

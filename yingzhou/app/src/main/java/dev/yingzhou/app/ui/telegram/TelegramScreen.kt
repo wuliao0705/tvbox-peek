@@ -152,7 +152,7 @@ fun TelegramScreen(onBack: () -> Unit) {
 @Composable
 private fun ChannelRow(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Surface(onClick = onOpen, shape = RoundedCornerShape(12.dp),
+    Surface(onClick = onOpen, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small),
         color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -342,7 +342,7 @@ private fun TgChannelDetail(
 private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
-    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp),
+    Surface(onClick = onClick, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small),
         color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(c.surfaceVariant),
@@ -383,7 +383,7 @@ private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Badge(text: String) {
     Text(text, style = MaterialTheme.typography.labelSmall, color = Color.White,
-        modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(6.dp))
+        modifier = Modifier.background(Color.Black.copy(alpha = dev.yingzhou.app.ui.YzAlpha.scrim), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs))
             .padding(horizontal = 6.dp, vertical = 2.dp), maxLines = 1)
 }
 
@@ -536,7 +536,7 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                             post.overBotLimit -> "这条超过 Bot API 20MB 上限，请在 Telegram 里看"
                             else -> "这条是${post.kind.label}，暂不支持在映舟打开"
                         }
-                    }, shape = RoundedCornerShape(10.dp),
+                    }, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small),
                         color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {

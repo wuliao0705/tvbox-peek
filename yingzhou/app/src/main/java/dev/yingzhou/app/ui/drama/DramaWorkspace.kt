@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -92,7 +94,13 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(dev.yingzhou.app.ui.appearance.LocalWallpaperActive provides false) {
             Surface(Modifier.fillMaxSize(), color = Stage, contentColor = Color.White) {
+                // 全屏氛围底：与全 App 同一沉浸层（主题渐变+双光晕+底部暗角），
+                // 只是底色/光色换短剧舞台的 Stage/Spark，播放/剧场/追剧共用。
                 Box(Modifier.fillMaxSize()) {
+                    dev.yingzhou.app.ui.YzImmersiveBackdrop(
+                        base = Stage, glow = Spark,
+                        secondaryGlow = Color(0xffff6b8a), dark = true,
+                        modifier = Modifier.fillMaxSize())
                     val contentInset = if (playing) 0.dp else dev.yingzhou.app.ui.bottomBarClearance()
                     Box(Modifier.fillMaxSize().padding(bottom = contentInset)) {
                         when {
@@ -116,23 +124,32 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
             }
             if (sources) ModalBottomSheet(onDismissRequest = { sources = false }, containerColor = Slate) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                    contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, bottom = 24.dp)) {
                     item {
-                        Text("短剧来源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                        Text("短剧来源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("内置精选开箱即看；通用 py 短剧源也可导入，只导入你信任的脚本。专区使用独立来源，首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
                             color = Pearl, style = MaterialTheme.typography.bodyMedium)
                     }
                     items(catalog.sites, key = { it.key }) { candidate ->
-                        Row(Modifier.fillMaxWidth().clickable {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                            .background(if (candidate == site) Spark.copy(alpha = .13f)
+                                else Color.White.copy(alpha = .05f))
+                            .border(1.dp, if (candidate == site) Spark.copy(alpha = .45f)
+                                else Color.White.copy(alpha = .08f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                            .clickable {
                             sources = false
                             if (candidate != site) {
                                 tab = 0
                                 catalog.select(candidate)
                             }
-                        }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                        }.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(20.dp), tint = Pearl)
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
+                                .background(Color.White.copy(alpha = .07f)),
+                                contentAlignment = Alignment.Center) {
+                                Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(20.dp),
+                                    tint = if (candidate == site) Spark else Pearl)
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(candidate.record.name, style = MaterialTheme.typography.bodyLarge,
@@ -144,13 +161,11 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                             if (candidate == site) Icon(dev.yingzhou.app.ui.appGlyph("check"), "使用中",
                                 Modifier.size(20.dp), tint = Spark)
                         }
-                        HorizontalDivider(Modifier.padding(start = 52.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
                     }
                     item {
                         if (catalog.note.isNotEmpty()) Text(catalog.note, Modifier.padding(vertical = 10.dp), color = Pearl)
                         Button({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 52.dp),
-                            enabled = !catalog.importing, shape = RoundedCornerShape(16.dp)) {
+                            enabled = !catalog.importing, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
                             Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(if (catalog.importing) "导入中…" else "导入本地 PY")
@@ -165,18 +180,15 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
 @Composable
 internal fun DramaBlank(busy: Boolean, title: String, note: String, label: String, action: () -> Unit,
     secondary: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (busy) CircularProgressIndicator(Modifier.size(32.dp), color = Spark, strokeWidth = 2.dp)
-        else Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(40.dp), tint = Pearl)
-        Text(title, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
-        if (!busy) {
-            Text(note, Modifier.padding(top = 8.dp, bottom = 24.dp), color = Pearl,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Button(action, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) { Text(label) }
-            if (secondary != null) TextButton(secondary) { Text("切换短剧源") }
-        }
+    // 与全 App 同一空/载状态（深色舞台 scheme 下自动适配），不再自绘光晕圆。
+    Box(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.Center) {
+        dev.yingzhou.app.ui.appearance.ZoneEmptyState(
+            title = title, hint = if (busy) "" else note,
+            icon = dev.yingzhou.app.ui.appGlyph("film"),
+            busy = busy, actionLabel = label, onAction = action,
+            secondaryLabel = if (secondary != null) "切换短剧源" else "",
+            onSecondary = secondary)
     }
 }
 
@@ -184,18 +196,19 @@ internal fun DramaBlank(busy: Boolean, title: String, note: String, label: Strin
 @Composable
 private fun DramaRecommendationEmpty(catalog: DramaCatalog, site: DramaSite, clean: Boolean,
     onClean: (Boolean) -> Unit, onSites: () -> Unit, onSearch: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Stage)) {
+    Box(Modifier.fillMaxSize()) {
         val list = catalog.feed
-        Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (list.busy) CircularProgressIndicator(Modifier.size(32.dp), color = Spark, strokeWidth = 2.dp)
-            else Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(40.dp), tint = Pearl)
-            Text(if (list.busy) "正在挑选短剧" else if (list.error.isNotBlank()) "推荐加载失败" else "暂时没有推荐",
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-            if (!list.busy) {
-                Text(list.error.ifBlank { "可以切换短剧源，或前往剧场挑选分类。" }, color = Pearl, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                TextButton(catalog::refreshFeed) { Text("重新加载") }
-            }
+        Box(Modifier.align(Alignment.Center)) {
+            dev.yingzhou.app.ui.appearance.ZoneEmptyState(
+                title = if (list.busy) "正在挑选短剧"
+                    else if (list.error.isNotBlank()) "推荐加载失败" else "暂时没有推荐",
+                hint = if (list.busy) ""
+                    else list.error.ifBlank { "可以切换短剧源，或前往剧场挑选分类。" },
+                icon = dev.yingzhou.app.ui.appGlyph("film"),
+                busy = list.busy,
+                error = !list.busy && list.error.isNotBlank(),
+                actionLabel = if (list.busy) "" else "重新加载",
+                onAction = { catalog.refreshFeed() })
         }
         DramaRecommendationTopBar(siteName = site.record.name, onRefresh = { catalog.refreshFeed() },
             onSites = onSites, onSearch = onSearch, onClean = onClean, clean = clean)

@@ -59,7 +59,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.yingzhou.app.cloudpan.CloudPanLoginMetaStore
 import dev.yingzhou.app.cloudpan.CloudPanStore
 import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.YzIconButton
 import dev.yingzhou.app.ui.YzPageHeader
+import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.appearance.ZoneGlassCard
+import dev.yingzhou.app.ui.appearance.ZoneHeaderPill
 import java.io.File
 import java.util.UUID
 import org.json.JSONArray
@@ -175,6 +179,26 @@ object HtmlPages {
             if (target.path.startsWith(root.path + File.separator)) target.readText() else null
         }.getOrNull()
         else -> null
+    }
+}
+
+/** 区块头：与主页 YzSectionHeader 同层级（渐变锚点条+titleMedium 粗体），
+ *  页边距已由列表 contentPadding 给，不重复垫。 */
+@Composable
+private fun HtmlSectionHead(title: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.itemGap)) {
+        Box(androidx.compose.ui.Modifier.width(4.dp).height(18.dp)
+            .androidx.compose.ui.draw.clip(
+                androidx.compose.foundation.shape.RoundedCornerShape(
+                    dev.yingzhou.app.ui.YzRadius.chip))
+            .androidx.compose.foundation.background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
+                    colors.primary,
+                    androidx.compose.ui.graphics.lerp(colors.primary, colors.tertiary, .65f)))))
+        Text(title, style = MaterialTheme.typography.titleMedium,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     }
 }
 
@@ -294,25 +318,27 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                 YzPageHeader(
                     "HTML 专区", "WebHome 页面 · 原生播放与搜索",
                     Modifier.statusBarsPadding(),
+                    eyebrow = "专区",
                 ) {
-                    TextButton(onClick = { picker.launch(arrayOf("text/html", "text/*", "*/*")) }) {
-                        SvgIcon("plus", null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("导入文件")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ZoneHeaderPill("导入文件", "add") {
+                            picker.launch(arrayOf("text/html", "text/*", "*/*"))
+                        }
+                        ZoneHeaderPill("添加链接", "link") { showUrl = true }
                     }
-                    TextButton(onClick = { showUrl = true }) { Text("添加链接") }
                 }
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp,
-                        bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+                    contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 16.dp,
+                        bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item(key = "pan-login") {
                         // 网盘登录入口：走已有网盘登录界面/凭据（与设置里同一套）。
-                        Card(Modifier.fillMaxWidth().clickable { requestPanLogin("") }) {
+                        ZoneGlassCard(onClick = { requestPanLogin("") }) {
                             Row(
-                                Modifier.padding(16.dp),
+                                Modifier.padding(YzSpace.page),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SvgIcon("folder", null, Modifier.size(26.dp))
@@ -337,13 +363,12 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                         }
                     }
                     item(key = "builtin-head") {
-                        Text("内置页面 · ${HtmlPages.builtin.size}", style = MaterialTheme.typography.titleSmall,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        HtmlSectionHead("内置页面 · ${HtmlPages.builtin.size}")
                     }
                     items(HtmlPages.builtin, key = { it.id }) { item ->
-                        Card(Modifier.fillMaxWidth().clickable { open = item }) {
+                        ZoneGlassCard(onClick = { open = item }) {
                             Row(
-                                Modifier.padding(16.dp),
+                                Modifier.padding(YzSpace.page),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SvgIcon("globe", null, Modifier.size(26.dp))
@@ -363,13 +388,12 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                         }
                     }
                     item(key = "imported-head") {
-                        Text("我的导入 · ${imported.size}", style = MaterialTheme.typography.titleSmall,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        HtmlSectionHead("我的导入 · ${imported.size}")
                     }
                     if (imported.isEmpty()) {
                         item(key = "imported-empty") {
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp),
+                            ZoneGlassCard {
+                                Column(Modifier.padding(YzSpace.page),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("还没有导入的页面",
                                         style = MaterialTheme.typography.titleMedium)
@@ -392,8 +416,8 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                         }
                     } else {
                         items(imported, key = { it.id }) { item ->
-                            Card(Modifier.fillMaxWidth().clickable { open = item }) {
-                                Row(Modifier.padding(16.dp),
+                            ZoneGlassCard(onClick = { open = item }) {
+                                Row(Modifier.padding(YzSpace.page),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     SvgIcon("globe", null, Modifier.size(26.dp))
                                     Spacer(Modifier.width(14.dp))
@@ -448,7 +472,11 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
             // 覆盖层打开已有网盘登录界面：底下页面不销毁，登录完回来状态还在。
             // type 非空时定位到具体网盘并直达其登录对话框，不让用户在列表里找。
             BackHandler { panLoginType = null; refreshPanSummary() }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Surface(
+                Modifier.fillMaxSize()
+                    .padding(bottom = dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+                color = MaterialTheme.colorScheme.background,
+            ) {
                 dev.yingzhou.app.ui.settings.CloudPanScreen(
                     onBack = {
                         panLoginType = null
@@ -624,7 +652,12 @@ private fun HtmlViewer(
         val wv = webView
         if (wv != null && wv.canGoBack()) wv.goBack() else close()
     }
-    Column(Modifier.fillMaxSize()) {
+    // 根底栏是悬浮 overlay：查看器不留 clearance 时 WebView 底部
+    // （播放按钮/页面 toast/失败原因）被底栏挡住点不到也看不见。
+    Column(
+        Modifier.fillMaxSize()
+            .padding(bottom = dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+    ) {
         if (slimChrome) {
             // fm.ui.setChrome(edge/immersive)：收起标题栏但保留出口，不把用户困在页面里。
             Row(
@@ -632,22 +665,20 @@ private fun HtmlViewer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { onPanLogin("") }) { Text("网盘登录") }
-                IconButton(onClick = { refresh() }) {
-                    SvgIcon("refresh", "刷新", Modifier.size(20.dp))
-                }
-                IconButton(onClick = { close() }) {
-                    SvgIcon("close", "关闭", Modifier.size(20.dp))
-                }
+                ZoneHeaderPill("网盘登录", "folder") { onPanLogin("") }
+                Spacer(Modifier.width(8.dp))
+                YzIconButton("refresh", "刷新", onClick = { refresh() })
+                Spacer(Modifier.width(8.dp))
+                YzIconButton("close", "关闭", onClick = { close() })
             }
         } else {
-            YzPageHeader(page.title, page.subtitle, Modifier.statusBarsPadding()) {
-                TextButton(onClick = { onPanLogin("") }) { Text("网盘登录") }
-                IconButton(onClick = { refresh() }) {
-                    SvgIcon("refresh", "刷新", Modifier.size(20.dp))
-                }
-                IconButton(onClick = { close() }) {
-                    SvgIcon("close", "关闭", Modifier.size(20.dp))
+            YzPageHeader(page.title, page.subtitle, Modifier.statusBarsPadding(),
+                eyebrow = "HTML 专区") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    ZoneHeaderPill("网盘登录", "folder") { onPanLogin("") }
+                    YzIconButton("refresh", "刷新", onClick = { refresh() })
+                    YzIconButton("close", "关闭", onClick = { close() })
                 }
             }
         }
@@ -657,7 +688,7 @@ private fun HtmlViewer(
             else LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         if (failed.isNotBlank()) Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(

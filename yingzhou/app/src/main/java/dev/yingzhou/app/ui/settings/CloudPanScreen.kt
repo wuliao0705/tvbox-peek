@@ -104,16 +104,13 @@ fun CloudPanScreen(onBack: () -> Unit, focusProvider: CloudPanProvider? = null,
     }
 
     Scaffold(containerColor = Color.Transparent,
-        topBar = { TopAppBar(title = { Text("网盘一键登录", style = MaterialTheme.typography.titleLarge) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            navigationIcon = {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    SvgIcon("arrow", "返回设置", Modifier.size(22.dp))
-                }
-            }) }) { padding ->
+        topBar = {
+            dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+                title = "网盘一键登录", subtitle = "夸克/UC/百度/115 等十家登录状态", eyebrow = "设置", onBack = onBack)
+        }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp).padding(top = 16.dp,
-                bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page).padding(top = 14.dp,
+                bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // 概览卡
             Surface(color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true,
@@ -308,8 +305,7 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
                 if (spec.methods.size > 1) {
                     Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         spec.methods.forEach { m ->
-                            FilterChip(selected = method == m, onClick = { method = m },
-                                label = { Text(m.label) })
+                            dev.yingzhou.app.ui.YzChip(m.label, selected = method == m, onClick = { method = m })
                         }
                     }
                 }

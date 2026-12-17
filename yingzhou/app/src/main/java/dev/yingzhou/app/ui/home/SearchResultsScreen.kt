@@ -21,17 +21,20 @@ fun SearchResultsScreen(
     onOpenSourceResult: ((SourceSearchResult) -> Unit)? = null,
 ) {
     val state by vm.state.collectAsState()
+    // back 同时承担「改关键词」：表单状态留在 VM 里，回去即回填。
     val back = { vm.leaveResults(); onBack() }
     BackHandler(onBack = back)
+    // 顶栏只做导航，关键词大标题在正文头部，避免同一词出现两次。
     Scaffold(containerColor = Color.Transparent, topBar = {
-        MediaTopBar(state.keyword.ifBlank { "搜索结果" }, back) {
-            MediaAction(dev.yingzhou.app.ui.appGlyph("edit"), "修改关键词", onClick = back)
+        MediaTopBar("搜索结果", back) {
+            MediaAction(dev.yingzhou.app.ui.appGlyph("edit"), "修改关键词和来源", onClick = back)
         }
     }) { padding ->
         SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourceMore,
             vm::cancelSearch, onOpen = { result ->
                 if (onOpenSourceResult != null) onOpenSourceResult(result) else onOpenDetail(result.vod)
-            }, onRetry = vm::retrySearch, modifier = Modifier.fillMaxSize().padding(padding), wallpaperThrough = true)
+            }, onRetry = vm::retrySearch, modifier = Modifier.fillMaxSize().padding(padding),
+            onEdit = back, wallpaperThrough = true)
     }
 }
 

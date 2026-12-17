@@ -124,13 +124,11 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
     }
 
     Scaffold(containerColor = Color.Transparent, topBar = {
-        TopAppBar(title = { Text("主题制作") },
-            navigationIcon = { IconButton(onClick = onBack) {
-                dev.yingzhou.app.ui.SvgIcon("arrow", "返回", Modifier.size(22.dp)) } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
+        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+            title = "主题制作", subtitle = "配色、保存应用与导入导出", eyebrow = "设置", onBack = onBack)
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item { ThemePreview(draft, darkEdit) }
             if (message.isNotBlank()) item {
                 Text(message, style = MaterialTheme.typography.bodyMedium,
@@ -312,8 +310,7 @@ private fun ChipRow(label: String, options: List<Pair<String, String>>, selected
         Text(label, style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, text) ->
-                FilterChip(selected = selected == value, onClick = { onSelect(value) },
-                    label = { Text(text) })
+                dev.yingzhou.app.ui.YzChip(text, selected = selected == value, onClick = { onSelect(value) })
             }
         }
     }

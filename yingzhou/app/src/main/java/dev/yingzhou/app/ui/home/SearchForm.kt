@@ -95,7 +95,7 @@ internal fun PlayerSearchForm(
         Column(modifier.fillMaxWidth().background(searchPageColor(wallpaperThrough = false))
             .navigationBarsPadding()
             .imePadding()) {
-            Text("指定搜索来源", Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            Text("指定搜索来源", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp)
                 .semantics { heading() },
                 style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
 
@@ -108,7 +108,7 @@ internal fun PlayerSearchForm(
 
             SearchSourcePicker(sources, form.selected, form.quick,
                 onChange = { onChange(form.copy(selected = it)) }, onDone = { picker = false },
-                modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
+                modifier = Modifier.weight(1f).padding(horizontal = dev.yingzhou.app.ui.YzSpace.page))
         }
         return
     }
@@ -124,8 +124,8 @@ internal fun PlayerSearchForm(
         SearchQuery(form.keyword, { value ->
             val keyword = boundedSearchKeyword(value)
             if (keyword != form.keyword) onChange(form.copy(keyword = keyword))
-        }, "输入关键词",
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        }, "片名 / 演员 / 导演",
+            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
             onSubmit = {
                 if (canSubmit) {
                     dismissInput()
@@ -151,7 +151,7 @@ internal fun PlayerSearchForm(
 
         // Inputs and scope controls are siblings: their local tints never overlap.
         Column(Modifier.fillMaxWidth().background(searchPanelColor(wallpaperThrough))) {
-            Box(Modifier.padding(horizontal = 16.dp)) {
+            Box(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
                 MediaTabs(scopeTitles, form.scope.ordinal) { index ->
                     val value = PlayerSearchScope.entries[index]
                     if (value != form.scope) onChange(form.copy(scope = value))
@@ -159,13 +159,20 @@ internal fun PlayerSearchForm(
                 }
             }
 
+            // 计数只算真正可搜索的来源，与引擎实际队列一致，不拿目录总数充数。
+            val (searchableCount, quickCount) = remember(sources) {
+                dev.yingzhou.app.ui.search.searchSourceCounts(sources)
+            }
             Text(when (form.scope) {
                     PlayerSearchScope.CURRENT -> "只搜当前站源，出结果最快"
-                    PlayerSearchScope.SELECTED -> "只搜你勾选的来源"
+                    PlayerSearchScope.SELECTED ->
+                        if (selectedCount > 0) "只搜你勾选的 $selectedCount 个来源"
+                        else "只搜你勾选的来源"
                     PlayerSearchScope.INTERFACE -> "搜当前接口的全部站点"
-                    PlayerSearchScope.ALL -> "搜全部 ${sources.size} 个来源，最全也最慢"
-                } + if (form.quick) " · 仅快速源" else "",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    PlayerSearchScope.ALL ->
+                        "搜全部 $searchableCount 个可搜索来源，最全也最慢"
+                } + if (form.quick) " · 仅快速源（$quickCount 个）" else "",
+                Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
 
@@ -192,18 +199,21 @@ internal fun PlayerSearchForm(
                                 Color.Transparent
                             }
                         )
-                        .toggleable(form.quick, role = Role.Checkbox,
+                        // 目录未就绪时与搜索按钮同禁，避免改了选项却提交不了还看不出状态。
+                        .toggleable(form.quick, enabled = enabled, role = Role.Checkbox,
                             onValueChange = { onChange(form.copy(quick = it)) }),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(form.quick, null, Modifier.padding(horizontal = 12.dp))
+                    Checkbox(form.quick, null, Modifier.padding(horizontal = 12.dp),
+                        enabled = enabled)
                     Text("仅支持快速搜索的来源",
                         modifier = Modifier.padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (form.quick) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        color = when {
+                            !enabled -> MaterialTheme.colorScheme.onSurface
+                                .copy(alpha = dev.yingzhou.app.ui.YzAlpha.disabled)
+                            form.quick -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         })
                 }
                 if (form.scope == PlayerSearchScope.SELECTED) {

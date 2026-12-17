@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
@@ -56,7 +57,7 @@ fun PlayerInfoPane(
         person = null; pane = "info"; tab = 2
         onSearch(title, PlayerSearchScope.ALL, emptySet(), false)
     }
-    Surface(modifier, color = dev.yingzhou.app.ui.medialist.mediaReadingColor(), contentColor = MaterialTheme.colorScheme.onSurface) {
+    Surface(modifier, color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
         val currentPerson = person
         if (currentPerson != null) {
             dev.yingzhou.app.ui.detail.PersonDetailOverlay(
@@ -100,7 +101,7 @@ fun PlayerInfoPane(
                     onRetryRecommendations, onOpenRecommendation, Modifier.weight(1f), onLoadMoreRecommendations)
                 else if (tab == 3) androidx.compose.foundation.lazy.LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = 24.dp)) {
+                    contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
                     item(key = "comments") {
                         dev.yingzhou.app.ui.detail.DetailCommentsSection(detail, showEmpty = true)
                     }
@@ -121,8 +122,12 @@ private fun PaneTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.widthIn(min = 56.dp).heightIn(min = 48.dp)
         .selectable(selected, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, Modifier.padding(horizontal = 12.dp, vertical = 14.dp), style = MaterialTheme.typography.titleSmall,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        if (selected) Spacer(Modifier.align(Alignment.BottomCenter).width(24.dp).height(2.dp)
-            .background(MaterialTheme.colorScheme.primary))
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                else androidx.compose.ui.text.font.FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (selected) Spacer(Modifier.align(Alignment.BottomCenter).width(26.dp).height(3.5.dp)
+            .background(dev.yingzhou.app.ui.yzAccentBrush(
+                MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary),
+                androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip)))
     }
 }

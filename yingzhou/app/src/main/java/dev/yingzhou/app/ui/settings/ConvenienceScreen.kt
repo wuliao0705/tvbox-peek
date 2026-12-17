@@ -47,13 +47,11 @@ fun ConvenienceScreen(
 ) {
     var message by remember { mutableStateOf("") }
     Scaffold(containerColor = Color.Transparent, topBar = {
-        TopAppBar(title = { Text("便捷功能") },
-            navigationIcon = { IconButton(onClick = onBack) {
-                dev.yingzhou.app.ui.SvgIcon("arrow", "返回", Modifier.size(22.dp)) } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
+        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+            title = "便捷功能", subtitle = "区块编辑 · 快捷导入 · 弹幕API · 文件管理", eyebrow = "设置", onBack = onBack)
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (message.isNotBlank()) item {
                 Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
@@ -87,8 +85,7 @@ private fun SectionEditSection(onMessage: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SectionCatalogs.PAGES.forEach { (key, label) ->
-                    FilterChip(selected = page == key, onClick = { page = key },
-                        label = { Text(label) })
+                    dev.yingzhou.app.ui.YzChip(label, selected = page == key, onClick = { page = key })
                 }
             }
             if (rows.isEmpty()) Text("这一页还没有出现过板块，先去该页逛一圈再回来编辑。",

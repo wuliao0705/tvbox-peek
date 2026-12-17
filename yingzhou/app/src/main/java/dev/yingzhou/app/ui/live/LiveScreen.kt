@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.live
+import androidx.compose.foundation.border
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -313,8 +314,10 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         Column(Modifier.fillMaxSize().padding(padding)
             .padding(bottom = dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
             if (sources.isEmpty()) {
-                EmptyBlock("还没有直播源", "添加 M3U/TXT 直播地址，或导入含直播站的接口后回到这里。")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                // 空态只占剩余空间，按钮行不再被 fillMaxSize 挤出屏外。
+                EmptyBlock("还没有直播源", "添加 M3U/TXT 直播地址，或导入含直播站的接口后回到这里。",
+                    modifier = Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.Center) {
                     Button(onClick = { adding = true }) { Text("添加直播源") }
                     Spacer(Modifier.width(12.dp))
                     OutlinedButton(onClick = onManageInterfaces) { Text("去接口管理") }
@@ -322,10 +325,16 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                 return@Column
             }
             // 当前源与规模：一行元信息，不叠头卡（标题已在顶栏）。
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)
+                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .62f))
+                .border(1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f),
+                    RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(7.dp).clip(CircleShape)
+                Box(Modifier.size(8.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.error))
                 Text("${current?.third?.name.orEmpty()} · ${sources.size} 个源 · " +
                     "${shownGroups.size} 个分组 · $total 频道" +
@@ -341,7 +350,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             }
             // 源切换条（多源才出现，单源不占行）；默认源带标记。
             if (sources.size > 1) LazyRow(Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sources, key = { it.third.id }) { (label, _, site) ->
                     val selected = site.id == current?.third?.id
@@ -368,7 +377,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                 MediaQuery(query, { query = it },
                     if (tab == LiveTab.ALL && searchScope == LiveSearchScope.PROGRAMME)
                         "搜索节目名（如：新闻联播）" else "搜索频道",
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp))
             }
             // 排序/筛选摘要 chip：默认折叠，挂在分组行尾（搜时挂范围行尾），
             // 不再独占一行把频道往下推；摘要如实带当前排序与已开的筛选。
@@ -387,7 +396,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             // 当前源全表 / 全部源并行 / 节目单节目名。
             if (tab == LiveTab.ALL && query.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     LiveSearchScope.entries.forEach { item ->
@@ -411,7 +420,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             }
             if (tab == LiveTab.ALL && query.isBlank()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (shownGroups.isNotEmpty()) {
@@ -432,7 +441,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             // 展开的排序/合并/只看节目单工具条（频道页签；偏好持久化）。
             if (tab == LiveTab.ALL && showSort) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     LiveSort.entries.forEach { item ->
@@ -459,7 +468,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             // 收藏/最近的清空入口（只清直播源的记录，不动影视收藏历史）。
             if ((tab == LiveTab.FAVORITES && favorites.isNotEmpty()) ||
                 (tab == LiveTab.RECENT && recent.isNotEmpty())) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                     horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { confirmClear = tab }, modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.textButtonColors(
@@ -577,7 +586,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                     .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ownedRow.row.alternatives.forEachIndexed { index, vod ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
                             .clickable {
                                 linesOf = null
                                 ownedRow.owner?.let { onPlay(it, vod) }
@@ -589,7 +598,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                             Column(Modifier.weight(1f)) {
                                 Text("线路 ${index + 1} · ${vod.typeName.ifBlank { "直播" }}",
                                     style = MaterialTheme.typography.bodyMedium)
-                                Text(LiveRules.hostLabel(vod.vodId),
+                                Text(vod.vodRemarks.ifBlank { vod.typeName.ifBlank { "直播线路" } },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -685,9 +694,9 @@ private fun ChannelList(
         }
         LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
             state = gridState,
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
+            verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
             items(rows, key = keyOf) { owned ->
                 ChannelCard(owned, epg, nowMillis, showOwner,
                     favorite = isFavorite(owned.owner, owned.row.vod),
@@ -718,7 +727,7 @@ private fun ChannelList(
                 }
         }
         LazyColumn(Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(rows, key = keyOf) { owned ->
                 ChannelRowItem(owned, epg, nowMillis, showOwner,
@@ -747,7 +756,7 @@ private fun ChannelList(
 @Composable
 private fun ChannelLogo(vod: Vod, size: androidx.compose.ui.unit.Dp) {
     val c = MaterialTheme.colorScheme
-    Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(c.surfaceContainerHigh),
+    Box(Modifier.size(size).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control)).background(c.surfaceContainerHigh.copy(alpha = .7f)),
         contentAlignment = Alignment.Center) {
         if (vod.vodPic.isNotBlank()) coil.compose.AsyncImage(vod.vodPic, vod.vodName,
             Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
@@ -795,14 +804,18 @@ private fun ChannelCard(
     val vod = owned.row.vod
     val c = MaterialTheme.colorScheme
     Surface(onClick = onPlay, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
+        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface,
+        tonalElevation = 1.dp, shadowElevation = 4.dp) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ChannelLogo(vod, 36.dp)
+                ChannelLogo(vod, 40.dp)
+                Spacer(Modifier.width(8.dp))
+                // LIVE 角标：直播频道身份一眼可辨（源本身即直播流，非状态造假）。
+                Text("LIVE", style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold, color = Color.White,
+                    modifier = Modifier.clip(RoundedCornerShape(5.dp))
+                        .background(c.error).padding(horizontal = 5.dp, vertical = 2.dp))
                 Spacer(Modifier.weight(1f))
-                if (owned.row.lines > 1) {
-                    dev.yingzhou.app.ui.YzChip("${owned.row.lines} 线路", selected = false, onClick = onLines)
-                }
                 dev.yingzhou.app.ui.YzIconButton(
                     if (favorite) "favorite-filled" else "favorite",
                     if (favorite) "取消收藏" else "收藏频道", onToggleFavorite,
@@ -825,6 +838,9 @@ private fun ChannelCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (owned.row.lines > 1) {
+                    dev.yingzhou.app.ui.YzChip("${owned.row.lines} 线路", selected = false, onClick = onLines)
+                }
                 dev.yingzhou.app.ui.YzIconButton("calendar", "节目单", onProgramme)
             }
             NowNextText(epg, vod, nowMillis)
@@ -849,7 +865,8 @@ private fun ChannelRowItem(
     val vod = owned.row.vod
     val c = MaterialTheme.colorScheme
     Surface(onClick = onPlay, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
+        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface,
+        tonalElevation = 1.dp, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -903,11 +920,11 @@ private fun ProgrammeHits(
         return
     }
     val fmt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(hits, key = { it.first + it.second.startMillis + it.second.title }) { (channel, item) ->
             val live = nowMillis in item.startMillis until item.stopMillis
-            Surface(shape = RoundedCornerShape(12.dp),
+            Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                 color = pageAppearanceColor(true,
                     MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

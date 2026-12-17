@@ -35,6 +35,7 @@ import dev.yingzhou.app.reader.legado.SourceCapability
 import dev.yingzhou.app.reader.legado.SourceDetailSignals
 import dev.yingzhou.app.reader.ReaderProgressStore
 import dev.yingzhou.app.reader.ReaderTocCache
+import dev.yingzhou.app.reader.DetailLoadState
 import dev.yingzhou.app.reader.DetailTocStateRules
 import dev.yingzhou.app.reader.legado.BookRules
 import dev.yingzhou.app.subscription.TvBoxJson
@@ -82,6 +83,29 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
             retry++
         }
     }
+    // 登录态保存续跑：网页登录保存/书源 refreshBookInfo 等发 contentRefresh，
+    // 详情+目录按新登录态重拉，不停在游客目录（此前只有阅读器章节监听，
+    // 从详情登录后目录不更新，用户以为登录没生效）。加载中收到先挂起，
+    // 本轮结束再补刷一次，不被 refresh() 的 loading 门控吞掉。
+    val contentRefresh by dev.yingzhou.app.reader.legado.account.ReadingActions.contentRefresh.collectAsState()
+    var handledContentRefresh by remember(target.key) {
+        mutableLongStateOf(dev.yingzhou.app.reader.legado.account.ReadingActions.contentRefresh.value)
+    }
+    var lastAutoRefreshAt by remember(target.key) { mutableLongStateOf(0L) }
+    LaunchedEffect(contentRefresh, loading, target.key) {
+        if (target.origin.kind == "LEGADO" && contentRefresh > handledContentRefresh &&
+            dev.yingzhou.app.reader.legado.account.ReadingActions.contentRefreshSource == target.origin.sourceId &&
+            !loading) {
+            handledContentRefresh = contentRefresh
+            // 源在详情脚本里自发 refreshBookInfo 会形成刷新环；用户登录
+            // 驱动的刷新间隔远大于此，10 秒内重复信号直接丢弃。
+            val now = System.currentTimeMillis()
+            if (now - lastAutoRefreshAt > 10_000) {
+                lastAutoRefreshAt = now
+                refresh()
+            }
+        }
+    }
     var directory by remember(target.key) { mutableStateOf(false) }
     // 详情/目录双状态机：目录独立加载/失败/重试，不连坐详情。
     var tocError by remember(target.key) { mutableStateOf("") }
@@ -118,13 +142,13 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
     val capabilities = remember(sourceDefinition, book.actions, book.detailHtml) {
         SourceCapability.parse(sourceDefinition, SourceDetailSignals(book.actions, book.detailHtml))
     }
-    val refreshing by rememberUpdatedState(loading)
     val currentRequest by rememberUpdatedState(retry)
     val readingAt = remember(target.key, saved?.chapterToken, saved?.groupIndex, chapters) {
         ReadingResumeRules.locate(target.origin.kind, book.vodId, saved?.chapterToken.orEmpty(),
             saved?.groupIndex ?: 0, chapters.map { Triple(it.first, it.second, it.third.url) })
     }
-    val open: (Int, Int) -> Unit = { group, chapter -> if (!refreshing) result?.let { current ->
+    // 点章不被 loading 吞：目录已显示（缓存/列表）就能进正文，刷新在后台继续。
+    val open: (Int, Int) -> Unit = { group, chapter -> (result ?: target).let { current ->
         val previous = saved
         val episode = groups.getOrNull(group)?.episodes?.getOrNull(chapter)
         if (previous != null && episode != null && current.origin.kind in setOf("LEGADO", "PYTHON")) {
@@ -167,9 +191,15 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
         val first = chapters.firstOrNull { it.third.url.isNotBlank() }
         if (first != null) open(first.first, first.second) else message = "当前书籍没有可用章节，可刷新目录后重试。"
     }
-    BackHandler { if (directory) directory = false else onBack() }
+    // 目录为空时 directory 标志不生效：此前续读提示点「打开目录」而目录
+    // 为空，会出现详情页没底栏、标题不对、按一次返回无反应的假死状态。
+    val showDirectory = directory && chapters.isNotEmpty()
+    LaunchedEffect(directory, chapters.isEmpty(), loading, tocLoading) {
+        if (directory && chapters.isEmpty() && !loading && !tocLoading) directory = false
+    }
+    BackHandler { if (showDirectory) directory = false else onBack() }
     LaunchedEffect(target.key, retry) {
-        loading = true; error = ""; tocError = ""
+        loading = true; error = ""; tocError = ""; hasCachedToc = false
         val generation = retry
         var resolver: RecommendationResolver? = null
         try {
@@ -198,40 +228,56 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
                 loading = false
                 kotlinx.coroutines.awaitCancellation()
             } else if (origin.kind == "LEGADO") {
-                // 详情段：只跑 ruleBookInfo，目录挂不连坐详情。
-                val info = withTimeout(45_000) {
-                    TvBoxJson.list(BookRules.call(origin.sourceId, "detailInfo", target.vod.vodId))
-                        .firstOrNull() } ?: error("该推荐条目暂无可播放详情")
-                currentCoroutineContext().ensureActive()
-                if (!DetailTocStateRules.accept(generation, retry)) return@LaunchedEffect
-                val merged = info.withListing(target.vod).let { vod ->
-                    if (vod.vodPlayUrl.isBlank() && cached != null)
-                        vod.copy(vodPlayFrom = cached.playFrom, vodPlayUrl = cached.playUrl) else vod }
-                result = SourceSearchResult(merged, origin)
-                loading = false
-                // 目录段：独立状态机，失败只在目录区提示重试，详情保留。
+                // 单次 detail（详情+目录一次跑完）：旧版 detailInfo 后再 toc，
+                // 同一详情页抓两遍、jsLib/loginCheck 初始化两遍，还串行占同源锁，
+                // 番茄这类重源体感就是详情转圈半天。失败才降级只取详情，
+                // 目录错误留在目录区重试，不连坐详情。
                 tocLoading = true
                 try {
-                    val toc = withTimeout(45_000) {
-                        TvBoxJson.list(BookRules.call(origin.sourceId, "toc", target.vod.vodId))
-                            .firstOrNull() } ?: error("目录为空")
+                    val full = withTimeout(60_000) {
+                        TvBoxJson.list(BookRules.call(origin.sourceId, "detail", target.vod.vodId))
+                            .firstOrNull() } ?: error("该推荐条目暂无可播放详情")
                     currentCoroutineContext().ensureActive()
                     if (DetailTocStateRules.accept(generation, retry)) {
-                        result = SourceSearchResult(toc.withListing(target.vod), origin)
+                        result = SourceSearchResult(full.withListing(target.vod), origin)
                         tocError = ""
-                        withContext(Dispatchers.IO) {
-                            tocCache.write(origin.sourceId, target.vod.vodId,
-                                toc.vodPlayFrom, toc.vodPlayUrl) }
-                        hasCachedToc = toc.vodPlayUrl.isNotBlank()
+                        if (full.vodPlayUrl.isNotBlank()) {
+                            withContext(Dispatchers.IO) {
+                                tocCache.write(origin.sourceId, target.vod.vodId,
+                                    full.vodPlayFrom, full.vodPlayUrl) }
+                            hasCachedToc = true
+                        }
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
-                    tocError = readingDetailMessage(e)
+                    if (!DetailTocStateRules.accept(generation, retry)) return@LaunchedEffect
+                    val detailFailure = e
+                    try {
+                        val info = withTimeout(45_000) {
+                            TvBoxJson.list(BookRules.call(origin.sourceId, "detailInfo", target.vod.vodId))
+                                .firstOrNull() } ?: throw detailFailure
+                        currentCoroutineContext().ensureActive()
+                        if (DetailTocStateRules.accept(generation, retry)) {
+                            val merged = info.withListing(target.vod).let { vod ->
+                                if (vod.vodPlayUrl.isBlank() && cached != null)
+                                    vod.copy(vodPlayFrom = cached.playFrom, vodPlayUrl = cached.playUrl) else vod }
+                            result = SourceSearchResult(merged, origin)
+                            tocError = readingDetailMessage(detailFailure)
+                        }
+                    } catch (e2: CancellationException) { throw e2 }
+                    catch (e2: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (result == null) error = readingDetailMessage(e2)
+                        else tocError = readingDetailMessage(e2)
+                    }
                 } finally { tocLoading = false }
+                loading = false
             } else {
                 resolver = RecommendationResolver(origin)
-                val detail = resolver.detail(target.vod.vodId)
+                // 与 Legado 分支同界：Python/HTTP 源卡死不能让详情无限转圈、
+                // 刷新钮永久禁用；超时走下方统一提示，已有目录保留。
+                val detail = withTimeout(60_000) { resolver.detail(target.vod.vodId) }
                 currentCoroutineContext().ensureActive()
                 if (DetailTocStateRules.accept(generation, retry)) {
                     result = SourceSearchResult(detail.withListing(target.vod), origin)
@@ -257,10 +303,18 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
             resolver?.close()
         }
     }
-    LaunchedEffect(result, autoRead, shelfState.loaded, loading, error) {
+    LaunchedEffect(result, autoRead, shelfState.loaded, loading, error, chapters, tocError) {
         if (autoRead && !loading && shelfState.loaded) {
-            onResumeConsumed()
-            if (error.isEmpty() && result != null && chapters.isNotEmpty() && saved?.chapterToken?.isNotBlank() == true) resume()
+            when {
+                // 目录还没拿到（游客态失败/为空）：保留续读意图，用户登录或
+                // 刷新后目录一到就自动进章，不在失败那一刻把意图吞掉。
+                chapters.isEmpty() && saved?.chapterToken?.isNotBlank() == true -> Unit
+                else -> {
+                    onResumeConsumed()
+                    if (error.isEmpty() && result != null && chapters.isNotEmpty() &&
+                        saved?.chapterToken?.isNotBlank() == true) resume()
+                }
+            }
         }
     }
     val surface = pageAppearanceColor(true, MaterialTheme.colorScheme.surface)
@@ -268,9 +322,9 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
     val readLabel = (if ((saved?.lastReadAt ?: 0L) > 0) "继续" else "开始") + format.verb
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = surface), title = {
-            Text(if (directory) format.directory else "作品详情", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (showDirectory) format.directory else "作品详情", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }, navigationIcon = {
-            IconButton(onClick = { if (directory) directory = false else onBack() }) {
+            IconButton(onClick = { if (showDirectory) directory = false else onBack() }) {
                 Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回")
             }
         }, actions = {
@@ -334,7 +388,7 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
             }
         })
     }, bottomBar = {
-        if (!directory) Surface(color = surface, tonalElevation = 1.dp) {
+        if (!showDirectory) Surface(color = surface, tonalElevation = 1.dp) {
             val actions: @Composable (Modifier) -> Unit = { size ->
                 OutlinedButton(onClick = {
                     if (saved != null) removingShelf = true
@@ -350,7 +404,7 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
                     Text(if (saved != null) "已在书架 · 移出" else if (busy) "正在保存" else "加入书架")
                 }
                 Button(onClick = { resume() }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
-                    enabled = !loading && result != null && chapters.isNotEmpty() && shelfState.loaded) { Text(readLabel) }
+                    enabled = chapters.isNotEmpty() && shelfState.loaded) { Text(readLabel) }
             }
             val bar = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
             if (stackButtons) Column(bar, verticalArrangement = Arrangement.spacedBy(6.dp)) { actions(Modifier.fillMaxWidth()) }
@@ -358,7 +412,7 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
         }
     }) { padding -> Column(Modifier.fillMaxSize().padding(padding)) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (directory && result != null && chapters.isNotEmpty()) {
+        if (showDirectory) {
             if (error.isNotEmpty()) ReadingRetryNotice(error, loading) { refresh() }
             val request = renderedRequest
             SelectionPanel(groups, readingAt?.first ?: 0, readingAt?.second ?: 0,
@@ -378,23 +432,32 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
             }
             if (error.isNotBlank()) ReadingRetryNotice(error, loading) { refresh() }
             SettingsSection("目录与进度") {
-                when {
-                    tocLoading && chapters.isEmpty() -> Text("正在获取目录…", Modifier.padding(16.dp))
-                    tocError.isNotBlank() && chapters.isEmpty() -> Column(Modifier.padding(16.dp)) {
+                // 目录状态只认 DetailTocStateRules 一份判定：加载中（含非
+                // Legado/本地分支 tocLoading 未置位时）不闪「暂无可用内容」，
+                // 目录失败独立重试、不连坐详情。
+                val tocState = DetailTocStateRules.tocState(
+                    loading = tocLoading || loading, chapterCount = chapters.size,
+                    error = tocError, hasCachedToc = hasCachedToc && chapters.isNotEmpty())
+                when (tocState) {
+                    DetailLoadState.READY -> TextButton(onClick = { directory = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("${format.directory} · ${chapters.size} ${format.unit}", Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge)
+                        dev.yingzhou.app.ui.SvgIcon("chevron", null)
+                    }
+                    DetailLoadState.LOADING, DetailLoadState.NOT_LOADED ->
+                        Text("正在获取目录…", Modifier.padding(16.dp))
+                    DetailLoadState.ERROR -> Column(Modifier.padding(16.dp)) {
                         Text("目录加载失败，详情不受影响", style = MaterialTheme.typography.bodyMedium)
                         Text(tocError, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { refresh() }, enabled = !loading && !tocLoading) {
                             Text("重试目录") }
                     }
-                    result != null && chapters.isNotEmpty() -> TextButton(onClick = { directory = true },
-                        enabled = !loading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text("${format.directory} · ${chapters.size} ${format.unit}", Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge)
-                        dev.yingzhou.app.ui.SvgIcon("chevron", null)
-                    }
-                    error.isEmpty() -> TextButton(onClick = { refresh() }, enabled = !loading) { Text("暂无可用内容，刷新目录") }
-                    else -> Text("已保留书架和阅读进度", Modifier.padding(16.dp))
+                    DetailLoadState.EMPTY ->
+                        if (error.isEmpty()) TextButton(onClick = { refresh() }, enabled = !loading) {
+                            Text("暂无可用章节，刷新目录") }
+                        else Text("已保留书架和阅读进度", Modifier.padding(16.dp))
                 }
                 if (tocError.isNotBlank() && chapters.isNotEmpty()) Text(
                     "目录刷新失败，正在显示已保存目录；点右上角刷新可重试",
@@ -452,18 +515,23 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
                     }
                 }
             }
-            // 书评区按源能力显示：定义或详情明确提供书评信号（如番茄）的源才出现，
-            // 不支持的源整块隐藏，不占位、不说明；视频条目（聚合源）不套书评。
-            if (capabilities.bookReview && format.label != "视频") {
-                SettingsSection("书评与讨论") {
+            // 评论区按源能力显示：任一层级（书评/章评/段评）有明确信号才出现，
+            // 有什么显示什么；全不支持整块隐藏；视频条目（聚合源）不套评论。
+            if (capabilities.anyReview && format.label != "视频" && !capabilities.download) {
+                SettingsSection(if (capabilities.bookReview) "书评与讨论" else "阅读互动") {
                     ReadingReviewSection(book.vodScore, book.vodDoubanScore, capabilities,
                         hasDiscussionEntry = discussionRows.isNotEmpty())
                 }
             }
             // 源自定义按钮（customButton）：Archive 按能力显示，点按才执行源脚本；
             // 此前只被能力判定读取、从不渲染，书评按钮指向不存在的入口。
-            val customButtons = remember(sourceDefinition) {
+            val customButtons = remember(sourceDefinition, capabilities, format.label, discussionRows) {
                 dev.yingzhou.app.reader.legado.SourceCapability.customButtons(sourceDefinition)
+                    .filter { (name, _) -> customButtonVisible(name,
+                        capabilities.bookReview, capabilities.chapterReview,
+                        capabilities.paragraphReview,
+                        isVideoOrDownload = format.label == "视频" || capabilities.download,
+                        hasDiscussionEntry = discussionRows.isNotEmpty()) }
             }
             if (customButtons.isNotEmpty() && target.origin.kind == "LEGADO") {
                 val launchCustom = rememberBookActionLauncher(result ?: target)
@@ -510,7 +578,11 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
     if (account) ReadingLoginDialog(target.origin.sourceId, sourceName.ifBlank { "当前书源" }) { account = false }
     if (resumePrompt.isNotBlank()) {
         AlertDialog(onDismissRequest = { resumePrompt = "" }, title = { Text("续读位置已变化") }, text = { Text(resumePrompt) },
-            confirmButton = { TextButton(onClick = { resumePrompt = ""; directory = true }) { Text("打开目录") } },
+            confirmButton = { TextButton(onClick = {
+                resumePrompt = ""
+                if (chapters.isNotEmpty()) directory = true
+                else { message = "目录尚未加载，正在重新获取"; refresh() }
+            }) { Text(if (chapters.isNotEmpty()) "打开目录" else "刷新目录") } },
             dismissButton = { TextButton(onClick = { resumePrompt = "" }) { Text("稍后") } })
     }
     if (removingShelf) AlertDialog(onDismissRequest = { removingShelf = false },

@@ -20,16 +20,13 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
     var options by remember { mutableStateOf(store.read()) }
     fun update(value: KernelOptions) { options = value; store.write(value) }
     Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        topBar = { TopAppBar(title = { Text("播放器设置", style = MaterialTheme.typography.titleLarge) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            navigationIcon = {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    SvgIcon("arrow", "返回设置", Modifier.size(22.dp))
-                }
-            }) }) { padding ->
+        topBar = {
+            dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+                title = "播放器设置", subtitle = "解码、缓冲、去广告、自动换源与后台播放", eyebrow = "设置", onBack = onBack)
+        }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp).padding(top = 16.dp,
-                bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page).padding(top = 14.dp,
+                bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Surface(color = MaterialTheme.colorScheme.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

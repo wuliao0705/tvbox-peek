@@ -49,13 +49,11 @@ fun PluginManagerScreen(onBack: () -> Unit) {
     }
 
     Scaffold(containerColor = Color.Transparent, topBar = {
-        TopAppBar(title = { Text("插件") },
-            navigationIcon = { IconButton(onClick = onBack) {
-                dev.yingzhou.app.ui.SvgIcon("arrow", "返回", Modifier.size(22.dp)) } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
+        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+            title = "插件", subtitle = "安装启用更新 · 沙箱运行", eyebrow = "设置", onBack = onBack)
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 SettingsSection("安装插件", description = "粘贴单 JSON 插件，或填 https 插件包地址（.yzp/JSON）。脚本在沙箱运行，只描述取流。") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,9 +133,7 @@ private fun PluginRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = plugin.enabled,
-                    onClick = { store.setEnabled(m.id, !plugin.enabled); onChanged() },
-                    label = { Text(if (plugin.enabled) "已启用" else "已禁用") })
+                dev.yingzhou.app.ui.YzChip(if (plugin.enabled) "已启用" else "已禁用", selected = plugin.enabled, onClick = { store.setEnabled(m.id, !plugin.enabled); onChanged() })
                 OutlinedButton(onClick = {
                     if (m.updateUrl.isBlank()) { onMessage("${m.name} 未声明更新地址"); return@OutlinedButton }
                     scope.launch {

@@ -118,7 +118,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
     }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
             .onGloballyPositioned { listTop = it.positionInRoot().y },
-            state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
+            state = listState, contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     MediaQuery(query, { query = it }, "搜索名称、标识或文件名")
