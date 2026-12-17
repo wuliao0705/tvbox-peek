@@ -39,6 +39,8 @@ internal object DramaRules {
         val bytes = file.readBytes()
         val text = decodeScript(bytes)
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        // D-S14：解密/破解特征脚本不准入，短剧只合法公开源。
+        if (DramaDetailRules.isDecryptScript(text.take(65536))) return null
         // 标记源优先：先认内置/红果/黄果标记，认不出再走通用准入。
         val kind = adapter(text, digest) ?: if (isGenericScript(text)) GENERIC else return null
         kind to digest

@@ -2,9 +2,11 @@ package dev.yingzhou.app.ui.home
 
 // 作者：无聊
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import org.json.JSONObject
 
 /** Presentation only. Category ids, filter values, paging and sources never enter this schema. */
+@Immutable
 data class HomeLayoutSpec(
     val schemaVersion: Int = 2,
     val id: String = "layered-default",
@@ -26,6 +28,53 @@ data class HomeLayoutSpec(
         "landscape" -> gridColumns.coerceIn(1, 2)
         else -> gridColumns.coerceIn(2, 4)
     }
+
+    /**
+     * 普通海报保持精确 2:3。
+     * 只有明确设置 coverRatio 时才覆盖各卡片样式的自然比例。
+     */
+    internal val coverAspectRatio: Float
+        get() {
+            val naturalRatio = when (cardStyle) {
+                "square" -> 1f
+                "landscape" -> 16f / 9f
+                else -> 2f / 3f
+            }
+            return detail.n("coverRatio", naturalRatio)
+                .coerceIn(.55f, 2f)
+        }
+
+    /**
+     * 使用实际布局视口计算，适配分屏、折叠屏及平板窗口。
+     * 不读取设备物理屏幕宽度，避免嵌套布局错误套用宽屏列数。
+     */
+    internal fun columnsForViewport(widthDp: Float): Int {
+        if (cardStyle == "list") return 1
+        if (!widthDp.isFinite() || widthDp <= 0f) return effectiveColumns
+
+        val inset = detail.n("pageInsetDp")
+        val gap = detail.n("columnGapDp")
+        val available = (widthDp - inset * 2f).coerceAtLeast(1f)
+        val wide = widthDp >= 600f
+        val requested = when {
+            cardStyle == "landscape" -> effectiveColumns
+            wide -> detail.n("wideColumns").toInt().coerceIn(3, 8)
+            else -> effectiveColumns
+        }
+
+        val minimumCardWidth = when (cardStyle) {
+            "landscape" -> 142f
+            "square" -> 92f
+            "magazine" -> 100f
+            else -> 96f
+        }
+        val fitting = ((available + gap) / (minimumCardWidth + gap))
+            .toInt()
+            .coerceAtLeast(1)
+
+        return minOf(requested, fitting).coerceAtLeast(1)
+    }
+
     fun normalized(): HomeLayoutSpec = copy(
         schemaVersion = 2,
         id = id.takeIf { it in HomeThemeOptions.presets.map { p -> p.id } || it == "custom" } ?: "custom",
@@ -90,4 +139,3 @@ object HomeThemeOptions {
             id = "clean-library", heroStyle = "none", filterStyle = "expanded", radiusDp = 8, borderWidthDp = 0f)),
     )
 }
-

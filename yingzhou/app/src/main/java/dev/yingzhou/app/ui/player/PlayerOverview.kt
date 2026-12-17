@@ -35,7 +35,9 @@ internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM
 @Composable
 internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, group: Int, episode: Int,
     onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit,
-    onSearchTitle: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+    onSearchTitle: (String) -> Unit = {},
+    onPerson: ((dev.yingzhou.app.recommendation.CastMember) -> Unit)? = null,
+    modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val sourceName = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
         ?: item.pythonPath.substringAfterLast('/').removeSuffix(".py").takeIf { it.isNotBlank() }
@@ -103,7 +105,8 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             }
         }
         item(key = "sections") {
-            TitleDetailSections(detail, onSearchTitle)
+            // 评论已移到「评论」页签，简介页不再重复铺短评/长评。
+            TitleDetailSections(detail, onSearchTitle, onPerson = onPerson, includeComments = false)
         }
     }
 }
@@ -136,7 +139,9 @@ internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
 
 /** 全屏详情（与信息区同一套豆瓣样式分区，资料更完整地纵向展开）。 */
 @Composable
-internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: () -> Unit,
+    onPerson: ((dev.yingzhou.app.recommendation.CastMember) -> Unit)? = null,
+    modifier: Modifier = Modifier) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
@@ -145,7 +150,7 @@ internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: (
         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
         LazyColumn(Modifier.weight(1f)) {
             item(key = "header") { TitleDetailHeader(vod, detail) }
-            item(key = "sections") { TitleDetailSections(detail) }
+            item(key = "sections") { TitleDetailSections(detail, onPerson = onPerson) }
         }
     }
 }

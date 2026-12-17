@@ -238,14 +238,14 @@ object HtmlPanCheckRules {
         "aliyun", "alipan", "ali" -> CloudPanProvider.ALIYUN
         "quark" -> CloudPanProvider.QUARK
         "uc" -> CloudPanProvider.UC
-        "baidu" -> CloudPanProvider.BAIDU
-        "tianyi", "189" -> CloudPanProvider.TIANYI
+        "baidu", "baidupan" -> CloudPanProvider.BAIDU
+        "tianyi", "189", "cloud189", "189cloud" -> CloudPanProvider.TIANYI
         "123", "pan123" -> CloudPanProvider.PAN123
         "xunlei" -> CloudPanProvider.XUNLEI
-        "115", "pan115" -> CloudPanProvider.PAN115
-        "mobile", "139", "mobile139" -> CloudPanProvider.MOBILE139
-        "guangya" -> CloudPanProvider.GUANGYA
-        "alist" -> CloudPanProvider.ALIST
+        "115", "pan115", "115pan" -> CloudPanProvider.PAN115
+        "mobile", "139", "mobile139", "139yun", "caiyun" -> CloudPanProvider.MOBILE139
+        "guangya", "guangyapan" -> CloudPanProvider.GUANGYA
+        "alist", "openlist" -> CloudPanProvider.ALIST
         "webdav" -> CloudPanProvider.WEBDAV
         else -> CloudPanProvider.UNKNOWN
     }
@@ -288,6 +288,9 @@ object HtmlResolverRegistry {
             webView = view
             if (old != null && old !== view) old.post { runCatching { old.destroy() } }
         }
+        // 旧会话的待解析请求立即结束，不让切集等满 35 秒超时。
+        val stale = pending.values.toList(); pending.clear()
+        stale.forEach { runCatching { it(null) } }
         return id
     }
 
@@ -297,10 +300,14 @@ object HtmlResolverRegistry {
 
     /** 用户在专区主动关闭页面：释放并销毁，不再为播放保活。 */
     fun release(view: WebView) {
-        synchronized(lock) {
-            if (webView === view) { webView = null; session = "" }
+        val mine = synchronized(lock) {
+            if (webView === view) { webView = null; session = ""; true } else false
         }
-        pending.clear()
+        // 旧 View 的迟到释放不能清掉新会话的请求。
+        if (mine) {
+            val stale = pending.values.toList(); pending.clear()
+            stale.forEach { runCatching { it(null) } }
+        }
     }
 
     fun onResult(callId: String, payloadJson: String?) {
@@ -335,6 +342,7 @@ object HtmlResolverRegistry {
                     pending[callId] = { value -> if (cont.isActive) cont.resume(value) }
                     cont.invokeOnCancellation { pending.remove(callId) }
                     view.post {
+                        if (!isAlive(sessionId)) { onResult(callId, null); return@post }
                         runCatching { view.evaluateJavascript(script, null) }
                             .onFailure { onResult(callId, null) }
                     }
@@ -496,13 +504,85 @@ object HtmlPlayback {
     }
 }
 
+/** fm.pan.play 命中网盘目录时交专区原生选文件（不再把用户赶去推送播放）。 */
+data class PanFileRequest(
+    val input: String,
+    val title: String,
+    val files: List<dev.yingzhou.app.cloudpan.CloudPanFile>,
+    val parentPath: String,
+)
+
+/**
+ * 链接型 HTML 页首屏桥注入：先用 OkHttp 预取 HTML、注入 fm 桥再
+ * loadDataWithBaseURL，页面首屏脚本运行时 window.fm 已存在（此前
+ * loadUrl + onPageFinished 补注入，首屏查 fm 的页面会降级）。
+ * 预取失败/非 HTML/超限时调用方回退 loadUrl + onPageStarted 补注入，
+ * 不假装 document-start（工程未引 androidx.webkit）。
+ */
+object HtmlLinkLoader {
+    data class Loaded(val finalUrl: String, val html: String, val setCookies: List<String>)
+
+    fun shouldPrefetch(url: String): Boolean =
+        url.startsWith("http://") || url.startsWith("https://")
+
+    fun isHtmlContentType(contentType: String?): Boolean {
+        val mime = contentType.orEmpty().substringBefore(';').trim().lowercase()
+        return mime.isEmpty() || mime == "text/html"
+    }
+
+    suspend fun fetch(url: String, cookie: String?): Loaded? =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                val builder = Request.Builder().url(url)
+                    .header("User-Agent", HtmlReqPolicy.DEFAULT_UA)
+                    .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+                if (!cookie.isNullOrBlank()) builder.header("Cookie", cookie)
+                val client = SharedHttp.builder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+                    .callTimeout(30, TimeUnit.SECONDS)
+                    .build()
+                client.newCall(builder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    if (!isHtmlContentType(resp.header("Content-Type"))) return@use null
+                    // CSP 等响应头语义 loadData 无法重放：回退原生 loadUrl，不假装等价。
+                    if (resp.header("Content-Security-Policy") != null) return@use null
+                    val body = resp.body ?: return@use null
+                    if (body.contentLength() > 8L * 1024 * 1024) return@use null
+                    val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+                    val bytes = body.byteStream().use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            if (out.size() > 8 * 1024 * 1024) return@use null
+                        }
+                        out.toByteArray()
+                    }
+                    val html = String(bytes, charset)
+                    Loaded(resp.request.url.toString(), html, resp.headers("Set-Cookie"))
+                }
+            }.getOrNull()
+        }
+}
+
 /** fm 桥注入脚本：页面脚本运行前装好 window.fm / fongmiClient。 */
 object HtmlBridgeScript {
-    fun inject(html: String): String {
-        val script = "<script>" + JS + "</script>"
+    fun inject(html: String, pageId: String = ""): String {
+        val script = "<script>window.__yzPageId=" + JSONObject.quote(pageId) + ";" + JS + "</script>"
         val head = Regex("(?i)<head[^>]*>").find(html)
-        return if (head != null) html.replaceRange(head.range.last + 1, head.range.last + 1, script)
-        else script + html
+        if (head != null) {
+            return html.replaceRange(head.range.last + 1, head.range.last + 1, script)
+        }
+        // 无 head：插到 DOCTYPE/html 标签之后，不把脚本放到 DOCTYPE 前改变解析模式。
+        val anchor = Regex("(?is)<!doctype[^>]*>|<html[^>]*>").find(html)
+        return if (anchor != null) {
+            html.replaceRange(anchor.range.last + 1, anchor.range.last + 1, script)
+        } else {
+            script + html
+        }
     }
 
     // 注意：不用 $ 模板字面量，避免 Kotlin 字符串插值问题。
@@ -516,9 +596,11 @@ object HtmlBridgeScript {
    var id='r'+(++seq);pending[id]={resolve:resolve,reject:reject};
    try{YingzhouHtml.call(id,method,JSON.stringify(args||{}));}
    catch(e){delete pending[id];reject(e);}});}
- function cacheGet(k,ns){try{var v=localStorage.getItem('yz:'+(ns||'')+':'+k);
+ function cacheKey(k,ns){return 'yz:'+(window.__yzPageId||'')+':'+(ns||'')+':'+k;}
+ function cacheGet(k,ns){try{var v=localStorage.getItem(cacheKey(k,ns));
+   if(v==null)v=localStorage.getItem('yz:'+(ns||'')+':'+k);
    return Promise.resolve(v==null?null:JSON.parse(v));}catch(e){return Promise.resolve(null);}}
- function cacheSet(k,v,ns){try{localStorage.setItem('yz:'+(ns||'')+':'+k,JSON.stringify(v));}catch(e){}
+ function cacheSet(k,v,ns){try{localStorage.setItem(cacheKey(k,ns),JSON.stringify(v));}catch(e){}
    return Promise.resolve(true);}
  function playArgs(url,title,opt){
    if(url&&typeof url==='object'){opt=url;title=opt.title||opt.name||'';url=opt.url||opt.playUrl||'';}
@@ -532,17 +614,17 @@ object HtmlBridgeScript {
   search:function(kw,opt){return call('search',{kw:kw,opt:opt||{}});},
   config:function(){return call('config',{});},
   cache:{get:cacheGet,set:cacheSet,
-    remove:function(k,ns){try{localStorage.removeItem('yz:'+(ns||'')+':'+k);}catch(e){}return Promise.resolve(true);}},
-  ui:{setChrome:function(){return Promise.resolve(true);},
+    remove:function(k,ns){try{localStorage.removeItem(cacheKey(k,ns));localStorage.removeItem('yz:'+(ns||'')+':'+k);}catch(e){}return Promise.resolve(true);}},
+  ui:{setChrome:function(opt){return call('setChrome',{opt:opt||{}});},
       toast:function(m){try{YingzhouHtml.toast(String(m||''));}catch(e){}return Promise.resolve(true);}},
   pan:{check:function(items){return call('panCheck',{items:items||[]});},
        play:function(p){return call('panPlay',{payload:p||{}});},
-       login:function(type){return call('panLogin',{type:type||''});},
+       login:function(type){if(type&&typeof type==='object')type=type.type||type.provider||'';return call('panLogin',{type:type||''});},
        status:function(){return call('panStatus',{});}},
-  ext:{log:function(){return Promise.resolve(true);}},
-  res:function(url){return url;},
-  preloadArtwork:function(){return Promise.resolve(true);},
-  ctrl:function(){return Promise.resolve(true);}};
+  ext:{log:function(tag,data){return call('extLog',{tag:String(tag||''),data:data==null?'':(typeof data==='string'?data:JSON.stringify(data))});}},
+  res:function(url,opt){try{return YingzhouHtml.res(String(url||''),JSON.stringify(opt||{}));}catch(e){return url;}},
+  preloadArtwork:function(url,wall){return call('preloadArtwork',{url:String(url||''),wall:String(wall||'')});},
+  ctrl:function(action){return call('ctrl',{action:String(action||'')});}};
  fm.video={play:function(v){return fm.playVod(v);}};
  fm.player={play:function(v){return fm.playVod(v);}};
  window.fm=fm;window.fongmiBridge=fm;window.fongmi=fm;
@@ -557,6 +639,8 @@ internal class HtmlBridge(
     private val session: () -> String,
     private val onSearch: (String) -> Unit,
     private val onPanLogin: (String) -> Unit,
+    private val onPanFiles: (PanFileRequest) -> Unit = {},
+    private val onChrome: (String) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -573,6 +657,23 @@ internal class HtmlBridge(
         webView()?.post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
     }
 
+    /**
+     * fm.res 同步返回 /webResource 回环地址（headers 服务端绑定在网关）：
+     * 带 Referer/UA 的封面与 data: 清单分片靠它过防盗链与拖动 Range。
+     * 非 http(s)（data:/blob:）原样返回；网关不可用回退原地址，不假装代理。
+     */
+    @JavascriptInterface
+    fun res(url: String, optJson: String): String {
+        val target = url.trim()
+        if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) return url
+        val opt = runCatching { JSONObject(optJson) }.getOrNull() ?: JSONObject()
+        val headers = headersOf(opt).filterValues { it.isNotBlank() }
+        return runCatching {
+            dev.yingzhou.app.AppGraph.pythonBridge
+                .webResourceUrl(target, headers, opt.optString("format"))
+        }.getOrDefault(url)
+    }
+
     @JavascriptInterface
     fun resolverResult(callId: String, payloadJson: String) {
         HtmlResolverRegistry.onResult(callId, payloadJson)
@@ -587,22 +688,67 @@ internal class HtmlBridge(
                     "req" -> req(args)
                     "play" -> { play(args); "true" }
                     "vod" -> { vod(args.optJSONObject("vod") ?: JSONObject()); "true" }
-                    "panPlay" -> { panPlay(args.optJSONObject("payload") ?: JSONObject()); "true" }
+                    "panPlay" -> panPlay(args.optJSONObject("payload") ?: JSONObject())
                     "panCheck" -> panCheck(args.optJSONArray("items") ?: JSONArray())
                     "panLogin" -> {
-                        withContext(Dispatchers.Main) { onPanLogin(args.optString("type")) }
+                        val type = args.optString("type")
+                        val provider = HtmlPanCheckRules.providerOfType(type)
+                        withContext(Dispatchers.Main) { onPanLogin(type) }
+                        JSONObject()
+                            .put("ok", provider != CloudPanProvider.UNKNOWN || type.isBlank())
+                            .put("type", HtmlPanCheckRules.typeOfProvider(provider))
+                            .put("label", provider.label)
+                            .put("login", provider != CloudPanProvider.UNKNOWN &&
+                                CloudPanStore(context).isConfigured(provider))
+                            .put("message", when {
+                                type.isBlank() -> "已打开网盘登录列表"
+                                provider == CloudPanProvider.UNKNOWN ->
+                                    "未识别网盘类型「$type」，已打开登录列表请手动选择"
+                                else -> "已打开${provider.label}登录"
+                            }).toString()
+                    }
+                    "setChrome" -> {
+                        val mode = args.optJSONObject("opt")?.optString("mode").orEmpty()
+                        withContext(Dispatchers.Main) { onChrome(mode) }
+                        JSONObject().put("ok", true).put("mode", mode)
+                            .put("applied", mode == "edge" || mode == "immersive" || mode == "normal")
+                            .toString()
+                    }
+                    "ctrl" -> {
+                        val action = args.optString("action")
+                        if (action == "stop" || action == "pause") {
+                            withContext(Dispatchers.Main) {
+                                webView()?.evaluateJavascript(
+                                    "document.querySelectorAll('video,audio')" +
+                                        ".forEach(function(m){try{m.pause();}catch(e){}});",
+                                    null,
+                                )
+                            }
+                        }
+                        JSONObject().put("ok", action == "stop" || action == "pause")
+                            .put("action", action).toString()
+                    }
+                    "extLog" -> {
+                        // 页面诊断日志真落 AppLog（此前空转，YouTube 页排障信息全丢）。
+                        dev.yingzhou.app.diagnostics.AppLog.record(
+                            "接口", "HTML " + args.optString("tag").take(60),
+                            detail = args.optString("data").take(500))
                         "true"
                     }
+                    "preloadArtwork" -> preloadArtwork(args).toString()
                     "panStatus" -> panStatusJson().toString()
                     "config" -> JSONObject()
                         .put("driveCheck", true).put("app", "yingzhou")
+                        .put("panLogin", true).put("panFileSelect", true)
+                        .put("res", "webResource").put("webDavBrowse", true)
+                        .put("linkBridge", "prefetch")
                         .put("pan", panStatusJson()).toString()
                     "search" -> {
                         val kw = args.optString("kw")
                         withContext(Dispatchers.Main) { onSearch(kw) }
                         "true"
                     }
-                    else -> "true"
+                    else -> throw YingzhouException("映舟暂不支持页面能力：$method")
                 }
                 reply(id, true, result)
             } catch (e: CancellationException) {
@@ -614,6 +760,39 @@ internal class HtmlBridge(
                 )
             }
         }
+    }
+
+    /**
+     * fm.preloadArtwork：真预取封面（走 /webResource 同款 headers 语义的
+     * 直连 GET，限 2MiB 丢弃 body，暖 DNS/TLS/HTTP 缓存）；此前空转回 true。
+     * 失败回 ok=false 不抛，页面本就 catch 后继续。
+     */
+    private suspend fun preloadArtwork(args: JSONObject): JSONObject {
+        val urls = listOf(args.optString("url"), args.optString("wall"))
+            .map { it.trim() }.filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            .distinct().take(2)
+        if (urls.isEmpty()) return JSONObject().put("ok", false).put("count", 0)
+        var okCount = 0
+        for (target in urls) {
+            val ok = runCatching {
+                val client = SharedHttp.builder()
+                    .connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
+                    .callTimeout(12, TimeUnit.SECONDS).build()
+                client.newCall(Request.Builder().url(target)
+                    .header("User-Agent", HtmlReqPolicy.DEFAULT_UA).build())
+                    .execute().use { resp ->
+                        if (!resp.isSuccessful) return@use false
+                        val stream = resp.body?.byteStream() ?: return@use false
+                        val buf = ByteArray(8192); var total = 0
+                        while (total <= 2 * 1024 * 1024) {
+                            val n = stream.read(buf); if (n < 0) break; total += n
+                        }
+                        true
+                    }
+            }.getOrDefault(false)
+            if (ok) okCount++
+        }
+        return JSONObject().put("ok", okCount > 0).put("count", okCount)
     }
 
     // ---------- fm.req：重试/超时/UA/Cookie 持久化 ----------
@@ -896,9 +1075,13 @@ internal class HtmlBridge(
      * 各家分享链走 CloudPanResolver 诊断——未登录时打开已有网盘登录界面并
      * 把引导抛回页面，不再把分享页地址塞进播放器假装能播。
      */
-    private suspend fun panPlay(p: JSONObject) {
+    private suspend fun panPlay(p: JSONObject): String {
         val url = p.optString("url").trim()
-        require(url.isNotBlank()) { "网盘链接为空" }
+        val declaredType = p.optString("type").ifBlank { p.optString("provider") }
+        val declaredProvider = HtmlPanCheckRules.providerOfType(declaredType)
+        // 只给 path+type（如 type=webdav 的目录）也成立，不再报链接为空。
+        require(url.isNotBlank() || p.optString("path").isNotBlank() ||
+            p.optString("selectedPath").isNotBlank()) { "网盘链接为空" }
         val title = p.optString("title").ifBlank { "网盘播放" }
         val password = p.optString("password")
         when (HtmlRestoreRules.kindOf(url)) {
@@ -908,7 +1091,7 @@ internal class HtmlBridge(
                     listOf(HtmlEpisode(title, url, headers = headersOf(p))),
                     session = session(),
                 )
-                return
+                return JSONObject().put("ok", true).put("playing", true).toString()
             }
             HtmlRestoreRules.Kind.MAGNET -> throw YingzhouException(
                 "这是磁力链接，请到推送播放里用磁力模式选文件播放",
@@ -922,7 +1105,10 @@ internal class HtmlBridge(
         }
         val store = CloudPanStore(context)
         try {
-            when (val result = CloudPanResolver.resolve(input, store)) {
+            val selectedPath = p.optString("path").ifBlank { p.optString("selectedPath") }
+            when (val result = CloudPanResolver.resolve(
+                input.ifBlank { selectedPath }, store, selectedPath,
+                prefer = declaredProvider.takeIf { it != CloudPanProvider.UNKNOWN })) {
                 is CloudPanResolver.Result.Playable -> {
                     val payload = result.payload
                     dev.yingzhou.app.push.PushPlayback.play(
@@ -930,16 +1116,27 @@ internal class HtmlBridge(
                         payload.copy(title = payload.title.ifBlank { title }),
                         url, dev.yingzhou.app.push.PushMode.CLOUD,
                     )
+                    return JSONObject().put("ok", true).put("playing", true).toString()
                 }
-                is CloudPanResolver.Result.FileList -> throw YingzhouException(
-                    "这是网盘目录（共 ${result.files.size} 项），请到推送播放的网盘模式里选文件",
-                )
+                is CloudPanResolver.Result.FileList -> {
+                    withContext(Dispatchers.Main) {
+                        onPanFiles(PanFileRequest(input, title, result.files, result.parentPath))
+                    }
+                    return JSONObject().put("ok", true).put("needSelect", true)
+                        .put("count", result.files.size)
+                        .put("parentPath", result.parentPath).toString()
+                }
             }
         } catch (e: CloudPanException) {
             if (e.diagnosis == CloudPanDiagnosis.NEED_CONFIG) {
                 val provider = CloudPanLinkParser.parse(input)?.provider
                 withContext(Dispatchers.Main) {
-                    onPanLogin(provider?.let { HtmlPanCheckRules.typeOfProvider(it) }.orEmpty())
+                    // 明示 type 优先打开对应配置（如 webdav），不再固定 alist。
+                    onPanLogin(when {
+                        declaredProvider != CloudPanProvider.UNKNOWN -> declaredType
+                        provider != null -> HtmlPanCheckRules.typeOfProvider(provider)
+                        else -> "alist"
+                    })
                 }
             }
             throw e

@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -35,14 +34,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import dev.yingzhou.app.ui.SvgIcon
 import kotlin.math.roundToInt
 
 // 作者：无聊
 // 听书/听歌退出专区后的悬浮小圆框：可拖拽贴边、位置持久化、进度环、
-// 单击点开面板（暂停/继续、上一首/下一首、回专区、关闭），
-// 长按直接暂停/继续。显隐判定见 AudioOrbRules.visible，宿主在根层。
+// 单击直接暂停/继续（用户原话：圆形按钮暂停无效加切歌），长按点开
+// 面板（上一首/下一首切歌、回专区、关闭）。不挂双击：detectTapGestures
+// 挂 onDoubleTap 会让单击等双击判定窗口，暂停又变迟钝。
+// 显隐判定见 AudioOrbRules.visible，宿主在根层。
 
 data class AudioOrbContent(
     val kind: AudioOrbKind,
@@ -144,8 +144,8 @@ fun FloatingAudioOrb(
                 .size(ORB_DP.dp)
                 .semantics {
                     contentDescription = "${content.kind.zoneLabel}小圆框：${content.title}，" +
-                        if (content.playing) "播放中，单击点开可选暂停、切歌、回专区或关闭，长按暂停"
-                        else "已暂停，单击点开可选继续播放、切歌、回专区或关闭，长按继续播放"
+                        if (content.playing) "播放中，单击暂停，长按打开面板切歌、回专区或关闭"
+                        else "已暂停，单击继续播放，长按打开面板切歌、回专区或关闭"
                 }
                 // 单击/长按与拖拽分开两个 detector：旧实现只挂
                 // detectDragGestures 并在 onDragEnd 里判「小位移=点击」，
@@ -153,8 +153,8 @@ fun FloatingAudioOrb(
                 // onDragEnd —— 圆框点了没反应、面板打不开、暂停无从点起。
                 .pointerInput(content.kind) {
                     detectTapGestures(
-                        onTap = { expanded = !expanded },
-                        onLongPress = { onToggle() },
+                        onTap = { onToggle() },
+                        onLongPress = { expanded = !expanded },
                     )
                 }
                 .pointerInput(content.kind, availW, availH) {
@@ -167,7 +167,16 @@ fun FloatingAudioOrb(
                                 .putFloat("${content.kind.name}_fy", fy)
                                 .apply()
                         },
-                        onDragCancel = { },
+                        // 手势被系统取消也要吸边+保存，旧版圆钮停在半空
+                        // 且位置不落盘、重建后跳回旧处。
+                        onDragCancel = {
+                            val (sx, sy) = AudioOrbRules.snapToEdge(fx, fy)
+                            fx = sx; fy = sy
+                            prefs.edit()
+                                .putFloat("${content.kind.name}_fx", fx)
+                                .putFloat("${content.kind.name}_fy", fy)
+                                .apply()
+                        },
                     ) { change, dragAmount ->
                         change.consume()
                         val next = AudioOrbRules.fraction(
@@ -204,10 +213,14 @@ fun FloatingAudioOrb(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (content.cover.isNotBlank()) {
-                        AsyncImage(
-                            content.cover, content.title, Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
+                        // 走封面候选组件：死链/防盗链先 Referer 重试，
+                        // 仍失败显示占位图标，不再留一块空白圆。
+                        dev.yingzhou.app.ui.music.MusicCoverImage(
+                            listOf(content.cover), content.title,
+                            Modifier.fillMaxSize(),
+                            placeholderIcon = if (content.kind ==
+                                AudioOrbKind.MUSIC) "headphones" else "book",
+                            placeholderSize = 24.dp)
                     } else {
                         SvgIcon(
                             if (content.kind == AudioOrbKind.MUSIC) "headphones" else "book",
@@ -319,6 +332,9 @@ private fun OrbPanel(
                     }
                 }
             }
+            Text("单击圆框直接暂停/继续 · 长按圆框开关本面板",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(

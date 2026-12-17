@@ -29,6 +29,8 @@ data class ReadingHubState(
     val error: String = "", val ready: Boolean = false,
     val discover: List<DiscoverItem> = emptyList(), val controlValues: Map<String, String> = emptyMap(), val hasLogin: Boolean = false,
     val menuError: String = "", val listError: String = "",
+    /** 非 0 表示当前书单是落盘快照恢复的（保存时刻），刷新成功即清零，UI 明示。 */
+    val snapshotSavedAt: Long = 0,
     // 发现页诊断事实（书源定义层）：无 exploreUrl/关闭发现/无 ruleExplore 时给明确诊断不白屏。
     val exploreDeclared: Boolean = true, val exploreEnabled: Boolean = true,
     val ruleExploreDeclared: Boolean = true,
@@ -219,6 +221,24 @@ class ReadingHubViewModel : ViewModel() {
     private var preferred: String? = null
     private var settings = ReadingSourceSettings()
 
+    /** 发现书单快照（进程死亡/断网先显上次书单）；AppGraph 未初始化时静默无快照。 */
+    private val snapshotCache: dev.yingzhou.app.reader.DiscoverySnapshotCache? by lazy {
+        runCatching {
+            dev.yingzhou.app.reader.DiscoverySnapshotCache(
+                java.io.File(AppGraph.cacheDir, "discovery_snapshot"))
+        }.getOrNull()
+    }
+
+    private fun saveSnapshot(sourceId: String, category: String,
+        selections: Map<String, String>, page: Int, books: List<Vod>) {
+        if (books.isEmpty()) return
+        val cache = snapshotCache ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            cache.write(dev.yingzhou.app.reader.DiscoverySnapshotCache.Snapshot(
+                sourceId, category, selections, page, books, System.currentTimeMillis()))
+        }
+    }
+
     fun configure(settings: ReadingSourceSettings) {
         if (settings == this.settings) return
         this.settings = settings
@@ -392,17 +412,32 @@ class ReadingHubViewModel : ViewModel() {
                 item.choices.takeIf { item.type == "select" }.orEmpty(), item.initial)
         }
         homeFilters = home.filters
+        val dimensions = target?.let { homeFilters[it.typeId].orEmpty().discoveryDimensions() }
+        val retained = if (preserved == null || dimensions == null) emptyMap()
+            else dimensions.validSelections(old?.selections.orEmpty())
         // 菜单已更新但分类书单还在加载：保留同源已加载书单，书单失败时不白屏，
         // 成功时由 loadPage 整表替换（discoveryPageBooks 首屏不混排）。
-        val shownBooks = if (target != null && old != null) old.books else books
+        // 进程重启无内存书单时退到落盘快照先显，刷新成功覆盖、失败保留明示。
+        val snapshot = if (books.isEmpty() && old?.books.isNullOrEmpty())
+            snapshotCache?.read(state.value.selected?.id.orEmpty(),
+                target?.typeId.orEmpty(), retained) else null
+        val shownBooks = when {
+            target != null && old != null && old.books.isNotEmpty() -> old.books
+            books.isNotEmpty() -> books
+            snapshot != null -> snapshot.books
+            target != null && old != null -> old.books
+            else -> books
+        }
         val rendered = state.value.copy(classes = classes, books = shownBooks, discover = widgets,
             controlValues = controls, category = "", keyword = "", page = 0, filters = emptyList(),
-            selections = emptyMap(), hasMore = false, loadingMore = false, loading = target != null)
+            selections = emptyMap(), hasMore = false, loadingMore = false, loading = target != null,
+            snapshotSavedAt = if (shownBooks === snapshot?.books) snapshot.savedAtMs else 0)
             .requestError(menu = false)
         _state.value = rendered
-        if (target != null) {
-            val dimensions = homeFilters[target.typeId].orEmpty().discoveryDimensions()
-            val retained = if (preserved == null) emptyMap() else dimensions.validSelections(old?.selections.orEmpty())
+        if (target == null && books.isNotEmpty()) {
+            saveSnapshot(state.value.selected?.id.orEmpty(), "", emptyMap(), 1, books)
+        }
+        if (target != null && dimensions != null) {
             loadPage(rendered.copy(category = target.typeId, filters = dimensions, selections = retained))
         }
     }
@@ -503,12 +538,15 @@ class ReadingHubViewModel : ViewModel() {
                 val selections = dimensions.validSelections(old.selections)
                 val growth = if (append) books.size - start.books.size else books.size
                 val stallBefore = if (append) old.stallPages else 0
-                val hasMore = readingHasMore(page.hasNext(), number, growth, stallBefore,
+                val hasMore = readingHasMore(page.hasNext(number), number, growth, stallBefore,
                     selections == old.selections)
                 // Cursor is the requested page, never the source-echoed one.
                 _state.value = state.value.copy(books = books, filters = dimensions, selections = selections,
                     loading = false, loadingMore = false, page = number, hasMore = hasMore,
-                    stallPages = nextStallPages(growth, stallBefore))
+                    stallPages = nextStallPages(growth, stallBefore), snapshotSavedAt = 0)
+                // 发现书单落盘快照：下次进程重启/断网先显这份再刷新。
+                if (!search) saveSnapshot(old.selected?.id.orEmpty(), old.category,
+                    selections, number, books)
             }
         }
     }

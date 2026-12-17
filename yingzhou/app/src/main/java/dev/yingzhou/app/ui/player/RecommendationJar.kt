@@ -13,6 +13,7 @@ import dev.yingzhou.app.jar.JarProxyRegistry
 import dev.yingzhou.app.jar.SpiderBridge
 import dev.yingzhou.app.subscription.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -51,8 +52,8 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
             override fun getAddress(local: Boolean) = base()
             override fun getPort() = AppGraph.pythonBridge.gatewayPort.toString()
             override fun log(message: String) = SpiderDebug.log(message)
-            override fun multiReq(requests: JsonArray): String = throw UnsupportedOperationException("JAR依赖未提供的multiReq")
-            override fun webParse(url: String, headers: String): String = throw UnsupportedOperationException("JAR依赖未提供的网页嗅探")
+            override fun multiReq(requests: JsonArray): String = dev.yingzhou.app.jar.SpiderHostServices.multiReq(requests)
+            override fun webParse(url: String, headers: String): String = dev.yingzhou.app.jar.SpiderHostServices.webParse(YingzhouApp.instance.applicationContext, url, headers)
         }
         // Also reaches the inner spider Guard jars delegate to; must precede init().
         SpiderBridge.bindHost(instance, site.key, api)
@@ -61,6 +62,8 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
         val initializer = klass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java)) }
         if (initializer != null) initializer.invoke(instance, context, extend)
         else klass.getMethod("init", Context::class.java).invoke(instance, context)
+        // Guard 内层也可能在 init() 里才创建：init 后再绑一次（幂等）。
+        SpiderBridge.bindHost(instance, site.key, api)
         JarProxyRegistry.bind(key) { params -> synchronized(lock) {
             check(!closed)
             val own = klass.methods.firstOrNull { it.name in setOf("localProxy", "proxyLocal", "proxy") && it.parameterCount == 1 &&
@@ -76,7 +79,9 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
     }
     private suspend fun call(name: String, vararg args: Any): JSONObject = withContext(Dispatchers.IO) {
         ensure()
-        synchronized(lock) {
+        // runInterruptible：单源/整轮超时取消时中断阻塞在反射调用里的线程，
+        // 旧版 withTimeout 取消协程但 JAR 调用照跑、还占着 lock 拖住后续请求。
+        runInterruptible(Dispatchers.IO) { synchronized(lock) {
             check(!closed)
             val instance = checkNotNull(spider)
             val method = instance.javaClass.methods.firstOrNull { m -> m.name == name && m.parameterCount == args.size &&
@@ -86,7 +91,7 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
             // Unimplemented/blank content methods are empty results (FongMi semantics).
             if (method == null) return@synchronized JSONObject()
             SpiderBridge.parseResult(method.invoke(instance, *args)?.toString())
-        }
+        } }
     }
     suspend fun home(): HomeData {
         var home = TvBoxJson.home(call("homeContent", true), ::normalize)

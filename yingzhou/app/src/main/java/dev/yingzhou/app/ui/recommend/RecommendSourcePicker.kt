@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,14 @@ import dev.yingzhou.app.ui.search.SearchSourcePicker
 @Composable
 internal fun RecommendSourceScopeBar(state: RecommendState, vm: RecommendViewModel) {
     var picker by rememberSaveable { mutableStateOf(false) }
+    // 摘要随目录/勾选缓存：找源进度每 300ms 发布一次状态，旧版每次重组全目录过滤统计。
+    val summary = remember(state.sourceScope, state.catalog, state.currentGroupId,
+        state.currentSourceId, state.selectedGroupIds, state.selectedSourceIds,
+        state.singleSourceId, state.quickOnly) {
+        if (state.catalog.isEmpty()) "" else recommendScopeSummary(state.sourceScope, state.catalog,
+            state.currentGroupId, state.currentSourceId, state.selectedGroupIds,
+            state.selectedSourceIds, state.singleSourceId, state.quickOnly)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("找播放源范围", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -40,9 +49,7 @@ internal fun RecommendSourceScopeBar(state: RecommendState, vm: RecommendViewMod
                 when {
                     state.catalogLoading && state.catalog.isEmpty() -> "正在读取接口目录…"
                     state.catalog.isEmpty() -> state.sourceScope.hint
-                    else -> recommendScopeSummary(state.sourceScope, state.catalog, state.currentGroupId,
-                        state.currentSourceId, state.selectedGroupIds, state.selectedSourceIds,
-                        state.singleSourceId, state.quickOnly)
+                    else -> summary
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -103,8 +110,11 @@ private fun RecommendSourcePickerSheet(state: RecommendState, vm: RecommendViewM
 @Composable
 private fun InterfacePicker(state: RecommendState, vm: RecommendViewModel, modifier: Modifier = Modifier) {
     var filter by rememberSaveable { mutableStateOf("") }
-    val interfaces = recommendInterfaces(state.catalog, state.currentGroupId, state.quickOnly)
-        .filter { filter.isBlank() || it.groupName.contains(filter, true) }
+    // 目录派生随输入缓存：打字筛选不重扫全目录，状态发布也不重算。
+    val interfaces = remember(state.catalog, state.currentGroupId, state.quickOnly, filter) {
+        recommendInterfaces(state.catalog, state.currentGroupId, state.quickOnly)
+            .filter { filter.isBlank() || it.groupName.contains(filter, true) }
+    }
     Column(modifier) {
         OutlinedTextField(filter, { filter = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("筛选接口") })
@@ -148,11 +158,12 @@ private fun InterfacePicker(state: RecommendState, vm: RecommendViewModel, modif
 @Composable
 private fun SingleSourcePicker(state: RecommendState, vm: RecommendViewModel, modifier: Modifier = Modifier) {
     var filter by rememberSaveable { mutableStateOf("") }
-    val eligible = recommendEligibleSources(state.catalog, state.quickOnly)
     val picked = state.singleSourceId.ifBlank { state.currentSourceId }
-    val groups = eligible.filter {
-        filter.isBlank() || it.name.contains(filter, true) || it.groupName.contains(filter, true)
-    }.groupBy { it.groupId }
+    val groups = remember(state.catalog, state.quickOnly, filter) {
+        recommendEligibleSources(state.catalog, state.quickOnly).filter {
+            filter.isBlank() || it.name.contains(filter, true) || it.groupName.contains(filter, true)
+        }.groupBy { it.groupId }
+    }
     Column(modifier) {
         OutlinedTextField(filter, { filter = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("筛选接口或站源") })

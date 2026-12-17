@@ -20,8 +20,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * 映舟首页新结构组件：站点胶囊 / 搜索圆钮 / Cinema Hero / 板块横滑。
@@ -46,14 +49,15 @@ import kotlinx.coroutines.flow.first
 @Composable
 fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
-    val meta = HomeRules.siteCapsuleMeta(site, group)
+    val displaySite = site.trim().ifBlank { "选择站源" }
+    val meta = HomeRules.siteCapsuleMeta(displaySite, group)
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier.heightIn(min = 48.dp).clip(shape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
             .border(.5.dp, c.outlineVariant.copy(alpha = .6f), shape)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "当前站源：$site，点击切换" }
+            .semantics { contentDescription = "当前站源：$displaySite，点击切换站源" }
             .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -62,10 +66,10 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
             Modifier.size(32.dp).clip(CircleShape).background(c.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            Text(site.trim().take(1).ifBlank { "映" }, color = c.onSurfaceVariant,
+            Text(displaySite.take(1), color = c.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
-        Text(site, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+        Text(displaySite, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
             color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 150.dp))
         if (meta.isNotBlank()) {
@@ -84,7 +88,7 @@ fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier.size(48.dp).clip(CircleShape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .92f))
             .border(.5.dp, c.outlineVariant.copy(alpha = .6f), CircleShape)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "搜索" },
         contentAlignment = Alignment.Center,
     ) { SvgIcon("search", null, Modifier.size(22.dp), tint = c.onSurface) }
@@ -104,7 +108,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
         life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 snapshotFlow { pager.isScrollInProgress }.first { !it }
-                delay(5000)
+                delay(6000)
                 if (pager.isScrollInProgress) continue
                 if (pager.currentPage == pager.pageCount - 1) pager.scrollToPage(CarouselWindow.initial(count) - 1)
                 pager.animateScrollToPage(pager.currentPage + 1)
@@ -113,32 +117,43 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
     }
     val active = CarouselWindow.index(pager.currentPage, count)
     val shape = RoundedCornerShape(12.dp)
+    val scope = rememberCoroutineScope()
     Column {
         HorizontalPager(
             state = pager, beyondViewportPageCount = 1,
-            modifier = Modifier.fillMaxWidth().height(spec.heroHeightDp.dp).clip(shape),
+            modifier = Modifier.fillMaxWidth().height(spec.heroHeightDp.dp).clip(shape)
+                .semantics { contentDescription = "首页推荐轮播，共$count部影片" },
         ) { page ->
             val vod = posters[CarouselWindow.index(page, count)]
+            val displayName = vod.vodName.ifBlank { "未知片名" }
             val art = vod.vodBackdrop.ifBlank { vod.vodPic }
-            Box(Modifier.fillMaxSize().background(c.surfaceVariant).clickable { onOpen(vod) }) {
-                if (art.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), vod.vodName.take(4))
-                else AsyncImage(art, vod.vodName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(
+                Modifier.fillMaxSize().background(c.surfaceVariant)
+                    .clickable(role = Role.Button) { onOpen(vod) }
+                    .semantics { contentDescription = "查看影片：$displayName" },
+            ) {
+                if (art.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), displayName.take(4))
+                else AsyncImage(art, displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 // 上部轻压暗保胶囊可读，下部渐变融入页面背景（浅/深色自适应）。
+                // 渐变后移：信息层只压底部约三分之一，上部封面保持干净。
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .12f),
-                    .28f to Color.Transparent,
-                    .58f to c.background.copy(alpha = .25f),
-                    .82f to c.background.copy(alpha = .88f),
+                    0f to Color.Black.copy(alpha = .10f),
+                    .34f to Color.Transparent,
+                    .68f to c.background.copy(alpha = .22f),
+                    .88f to c.background.copy(alpha = .88f),
                     1f to c.background,
                 )))
+                // 矮轮播(主题可调至140dp)收信息层：<260dp 藏简介、<190dp 标题单行，
+                // 否则标题+简介+按钮约190dp 溢出裁切并盖满封面。
+                val heroH = spec.heroHeightDp
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = if (heroH < 190) 10.dp else 16.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Text(vod.vodName, fontSize = (22f * spec.fontScale).sp,
+                    Text(displayName, fontSize = (22f * spec.fontScale).sp,
                         lineHeight = (28f * spec.fontScale).sp, fontWeight = FontWeight.SemiBold,
-                        color = c.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        color = c.onBackground, maxLines = if (heroH < 190) 1 else 2, overflow = TextOverflow.Ellipsis)
                     val meta = HomeRules.heroMeta(vod)
                     val score = HomeRules.heroScore(vod)
                     if (score != null || meta.isNotEmpty()) Row(
@@ -151,7 +166,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                             color = c.onSurfaceVariant, fontSize = 12.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    val overview = HomeRules.overview(vod)
+                    val overview = if (heroH >= 260) HomeRules.overview(vod) else ""
                     if (overview.isNotBlank()) Text(overview, color = c.onSurfaceVariant,
                         fontSize = 13.sp, lineHeight = 19.sp, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
@@ -180,14 +195,29 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
             }
         }
         if (count > 1) Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
+            Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
         ) {
             repeat(count) { i ->
-                Box(Modifier.padding(horizontal = 3.dp)
-                    .size(width = if (i == active) 16.dp else 5.dp, height = 5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (i == active) c.onSurfaceVariant else c.onSurface.copy(alpha = .22f)))
+                Box(
+                    Modifier.size(width = 40.dp, height = 32.dp)
+                        .semantics {
+                            contentDescription = "第${i + 1}张，共$count张"
+                            selected = i == active
+                        }
+                        .clickable(role = Role.Button) {
+                            scope.launch {
+                                pager.animateScrollToPage(CarouselWindow.initial(count) + i)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(width = if (i == active) 16.dp else 5.dp, height = 5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(if (i == active) c.onSurfaceVariant else c.onSurface.copy(alpha = .22f)),
+                    )
+                }
             }
         }
     }
@@ -199,7 +229,7 @@ fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() 
     val c = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            Text(section.title.ifBlank { "精选" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 color = c.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
             if (onOpenAll != null) TextButton(onClick = onOpenAll,
@@ -209,7 +239,7 @@ fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() 
             }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(section.items, key = { it.vodId.ifBlank { it.vodName } }) { vod ->
+            items(section.items, key = { it.vodId.ifBlank { it.vodName } }, contentType = { "poster" }) { vod ->
                 HomeRailCard(vod) { onOpen(vod) }
             }
         }
@@ -219,23 +249,25 @@ fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() 
 @Composable
 private fun HomeRailCard(vod: Vod, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val displayName = vod.vodName.ifBlank { "未知片名" }
     val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)
-    Column(Modifier.width(112.dp).clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        Modifier.width(112.dp)
+            .semantics { contentDescription = "打开影片：$displayName" }
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).background(c.surfaceVariant)) {
-            if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), vod.vodName.take(4))
-            else AsyncImage(vod.vodPic, vod.vodName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), displayName.take(4))
+            else AsyncImage(vod.vodPic, displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             val badges = HomeRules.posterBadges(vod, limit = 2)
-            if (badges.isNotEmpty()) Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f))))
-                    .padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 5.dp),
-            ) {
-                Text(badges.joinToString("  "), color = Color.White, fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            if (badges.isNotEmpty()) Text(badges.joinToString("  "), color = Color.White, fontSize = 11.sp,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.82f)
+                    .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .58f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp))
         }
-        Text(vod.vodName, style = MaterialTheme.typography.bodySmall,
+        Text(displayName, style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium, color = c.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         val meta = listOf(vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ")

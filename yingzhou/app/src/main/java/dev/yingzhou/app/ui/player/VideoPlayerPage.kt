@@ -274,9 +274,13 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     // 仍失败且开了自动换源就换同集其他线路；两次都失败才把诊断留给用户。
     var recoveryNotice by remember { mutableStateOf("") }
     val recoveryAttempts = remember { mutableMapOf<String, Int>() }
+    val recoveryTriedLines = remember { mutableMapOf<String, MutableSet<Int>>() }
     val recoveryKey = "${item.sourceId}|${item.vodId}|${item.episodeIndex}"
     LaunchedEffect(renderedFrame, recoveryKey) {
-        if (renderedFrame) { recoveryAttempts.remove(recoveryKey); recoveryNotice = "" }
+        if (renderedFrame) {
+            recoveryAttempts.remove(recoveryKey); recoveryTriedLines.remove(recoveryKey)
+            recoveryNotice = ""
+        }
     }
     val exoProblem = (failure ?: session.error)?.takeUnless {
         it.startsWith("画中画") || it.startsWith("设置应用失败") }
@@ -292,14 +296,17 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 playback.saveProgress(); playback.beginManualSelection(); manual = true
                 vm.retryEpisode(item.groupIndex, item.episodeIndex)
             }
-            attempt == 1 && dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource -> {
-                val alt = item.groups.indices
-                    .filter { it != item.groupIndex &&
-                        item.groups[it].episodes.getOrNull(item.episodeIndex)?.url?.isNotBlank() == true }
-                    .minByOrNull { dev.yingzhou.app.player.PlaybackChainRules.lineRank(
-                        item.groups[it].name, item.groups[it].episodes[item.episodeIndex].url) }
+            attempt in 1..3 && dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource -> {
+                // Exo 失败自动换线：直链优先、最多换 3 条、已试坏线不重复试
+                // （旧逻辑只换 1 条就放弃，且可能换回刚失败的线）。
+                val tried = recoveryTriedLines.getOrPut(recoveryKey) { mutableSetOf() }
+                tried += item.groupIndex
+                val alt = dev.yingzhou.app.player.LineFailureDiagnosis.autoSwitchOrder(
+                    item.groups.map { it.name to it.episodes.map { ep -> ep.url } },
+                    item.groupIndex, item.episodeIndex, tried, maxAlternatives = 1
+                ).firstOrNull()
                 if (alt == null) { recoveryNotice = ""; return@LaunchedEffect }
-                recoveryAttempts[recoveryKey] = 2
+                recoveryAttempts[recoveryKey] = attempt + 1
                 recoveryNotice = "重试仍失败，正在自动换到「${item.groups[alt].name}」线路…"
                 kotlinx.coroutines.delay(800)
                 failure = null

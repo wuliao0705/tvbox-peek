@@ -75,15 +75,12 @@ internal fun BookAction.isBookDiscussion(): Boolean {
 /** Declared review kind of an action: book / chapter / paragraph, or null. */
 internal fun BookAction.reviewKind(): String? {
     // The script's declared mode is what actually opens; labels are only a
-    // fallback for sources that do not encode a context token.
+    // fallback for sources that do not encode a context token. Label
+    // classification is the single SourceCapability contract, shared with
+    // definition keys and detail-signal capability detection.
     declaredMode()?.let { return it }
-    val label = title.lowercase()
-    return when {
-        listOf("段评", "段落评论").any { it in label } -> "paragraph"
-        listOf("本章说", "章评", "章节互动", "章节讨论").any { it in label } -> "chapter"
-        isBookDiscussion() -> "book"
-        else -> null
-    }
+    return dev.yingzhou.app.reader.legado.SourceCapability.reviewKindOfLabel(title)
+        ?: if (isBookDiscussion()) "book" else null
 }
 
 /** Launch one source action (book discussion etc.) with book context. */

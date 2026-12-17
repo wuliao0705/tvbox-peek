@@ -34,20 +34,46 @@ internal fun SearchResultsBody(
     val idle = !state.loading && !state.opening
     val page = searchPageColor(wallpaperThrough)
     val panel = searchPanelColor(wallpaperThrough)
+    // 过滤结果只在结果或筛选词变化时重算，找源状态发布时不重复遍历所有条目。
+    val visibleGroups = remember(state.groups, filter) {
+        state.groups.mapNotNull { group ->
+            val source = group.source
+            val sourceMatches = filter.isBlank() ||
+                source.name.contains(filter, true) || source.groupName.contains(filter, true)
+            val visible = if (sourceMatches) group.items
+                else group.items.filter { it.vod.vodName.contains(filter, true) }
+            if (!sourceMatches && visible.isEmpty()) null else group to visible
+        }
+    }
     Column(modifier.fillMaxWidth().background(page)) {
-        // One continuous layer behind the keyword, controls and progress summary.
-        Column(Modifier.fillMaxWidth().background(panel)) {
-            Text(state.keyword.ifBlank { "搜索结果" }, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
-                maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface)
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("结果", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // 头部三层：关键词 / 状态进度 / 视图与筛选控件。
+        // 旧版「结果 + 筛选图标 + 1/2/3」挤一行，看不懂也不好点。
+        Column(Modifier.fillMaxWidth().background(panel)
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(state.keyword.ifBlank { "搜索结果" }, Modifier.weight(1f),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface)
                 if (onEdit != null) MediaAction(dev.yingzhou.app.ui.appGlyph("edit"), "修改关键词和来源", enabled = !state.opening, onClick = onEdit)
-                MediaAction(dev.yingzhou.app.ui.appGlyph("filter"), if (showFilter) "收起本地筛选" else "筛选片名或来源",
-                    tint = if (filter.isNotBlank() || showFilter) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) {
-                    showFilter = !showFilter
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(when {
+                    state.opening -> "正在打开所选来源…"
+                    state.loading -> "正在搜索 ${state.searched}/${state.total} 个来源"
+                    state.cancelled -> "已取消，已有结果仍可点播"
+                    else -> "已搜索 ${state.searched}/${state.total} 个来源 · 共 ${state.groups.sumOf { it.items.size }} 条"
+                }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.loading) TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
+                else TextButton(onClick = onRetry, enabled = idle && state.keyword.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (state.cancelled) "重新搜索" else "重试")
                 }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MediaLayoutPicker(
                     layout = when (layout) {
                         SearchResultLayout.LIST -> MediaListLayout.ONE
@@ -60,65 +86,82 @@ internal fun SearchResultsBody(
                         MediaListLayout.THREE -> SearchResultLayout.THREE
                     }) },
                 )
+                Spacer(Modifier.weight(1f))
+                // 筛选是带文字的开关，不再只剩一个图标猜用途。
+                FilterChip(selected = showFilter || filter.isNotBlank(),
+                    onClick = { showFilter = !showFilter },
+                    label = { Text(if (filter.isNotBlank()) "筛选中" else "筛选") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null,
+                        Modifier.size(16.dp)) },
+                    modifier = Modifier.heightIn(min = 48.dp))
             }
             if (showFilter || filter.isNotBlank()) SearchQuery(filter, { filter = it.take(200) }, "本地筛选片名或来源",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth(),
                 wallpaperThrough = wallpaperThrough, onPanel = true)
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(when {
-                    state.opening -> "正在打开所选来源…"
-                    state.loading -> "正在搜索 ${state.searched}/${state.total} 个来源"
-                    state.cancelled -> "已取消，已有结果仍可点播"
-                    else -> "已搜索 ${state.searched}/${state.total} 个来源"
-                }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (state.loading) TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
-                else TextButton(onClick = onRetry, enabled = idle && state.keyword.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (state.cancelled) "重新搜索" else "重试")
-                }
-            }
             if (!idle) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         LazyVerticalGrid(columns = GridCells.Fixed(layout.columns), state = gridState,
-            modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            state.error?.let { error -> item(key = "search-error", span = { GridItemSpan(maxLineSpan) }) { SearchResultNote(error, panelColor = panel, error = true) } }
-            var visibleGroups = 0
-            state.groups.forEach { group ->
+            state.error?.let { error ->
+                item(key = "search-error", span = { GridItemSpan(maxLineSpan) }) {
+                    SearchResultNote(error, panelColor = panel, error = true)
+                }
+            }
+            if (state.loading && state.groups.isEmpty() && state.error == null) {
+                items(count = 3, key = { "search-skeleton:$it" }, contentType = { "search-skeleton" }) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant))
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth(.82f).height(12.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant))
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.fillMaxWidth(.55f).height(10.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .7f)))
+                    }
+                }
+            }
+            visibleGroups.forEach { (group, visible) ->
                 val source = group.source
-                val matches = filter.isBlank() || source.name.contains(filter, true) || source.groupName.contains(filter, true)
-                val visible = if (matches) group.items else group.items.filter { it.vod.vodName.contains(filter, true) }
-                if (!matches && visible.isEmpty()) return@forEach
-                visibleGroups++
                 item(key = "group:${source.id}", span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().background(panel)
-                        .padding(top = 8.dp, bottom = 2.dp)) {
+                        .padding(top = 12.dp, bottom = 4.dp)) {
                         MediaDivider(Modifier.padding(bottom = 12.dp))
                         Text(listOf(source.groupName, source.name).filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                            style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${visible.size} 个结果" + if (group.page > 0) " · 第 ${group.page} 页" else "",
                             Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (group.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                        group.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        group.error?.let {
+                            Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                         if (!group.loading && group.error == null && group.items.isEmpty()) InlineEmptyState(
                             "此来源没有匹配结果", "其他来源可能有，继续往下看或换个关键词。",
                             icon = dev.yingzhou.app.ui.appGlyph("search"),
                             modifier = Modifier.padding(top = 8.dp))
                     }
                 }
-                items(visible, key = { it.key }, contentType = { layout.preference }) { result ->
+                items(visible, key = { "${source.id}:${it.key}" },
+                    contentType = { "search-result:${layout.preference}" }) { result ->
                     SearchResultCard(result, layout, enabled = !state.opening,
                         panelColor = panel, onClick = { onOpen(result) })
                 }
                 if (group.hasMore || group.error != null) item(key = "more:${source.id}", span = { GridItemSpan(maxLineSpan) }) {
-                    TextButton(onClick = { onSourceMore(source.id) }, enabled = idle, modifier = Modifier.fillMaxWidth().background(panel).heightIn(min = 48.dp)) {
+                    TextButton(onClick = { onSourceMore(source.id) }, enabled = idle,
+                        modifier = Modifier.fillMaxWidth().background(panel).heightIn(min = 48.dp)) {
                         Text(if (group.error != null) "重试此来源" else "加载此来源的更多结果")
                     }
                 }
             }
-            if (visibleGroups == 0 && filter.isNotBlank()) item(key = "filter-empty", span = { GridItemSpan(maxLineSpan) }) {
+            if (visibleGroups.isEmpty() && filter.isNotBlank()) item(key = "filter-empty", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().background(panel).padding(10.dp)) {
                     InlineEmptyState(
                         "没有符合筛选的结果", "清空筛选即可看到全部来源的结果。",
@@ -127,7 +170,8 @@ internal fun SearchResultsBody(
                 }
             }
             item(key = "next-batch", span = { GridItemSpan(maxLineSpan) }) {
-                if (state.hasMoreSources) TextButton(onClick = onMore, enabled = idle, colors = ButtonDefaults.textButtonColors(containerColor = panel),
+                if (state.hasMoreSources) TextButton(onClick = onMore, enabled = idle,
+                    colors = ButtonDefaults.textButtonColors(containerColor = panel),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("搜索下一批来源") }
                 else if (state.groups.isEmpty() && !state.loading && state.error == null)
                     SearchResultNote(if (state.cancelled) "搜索已取消，可重新搜索。" else "没有匹配结果，可修改关键词或来源。", panelColor = panel)
@@ -178,6 +222,7 @@ private fun SearchResultNote(
     panelColor: androidx.compose.ui.graphics.Color,
     error: Boolean = false,
 ) {
-    Text(text, Modifier.fillMaxWidth().background(panelColor).padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
+    Text(text, Modifier.fillMaxWidth().background(panelColor).padding(vertical = 12.dp),
+        style = MaterialTheme.typography.bodySmall,
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }

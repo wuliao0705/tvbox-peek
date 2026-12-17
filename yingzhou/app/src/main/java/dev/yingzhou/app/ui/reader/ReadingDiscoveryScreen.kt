@@ -93,7 +93,9 @@ private object MultiSearchMemory {
     var failed: Int = 0
     var matched: Int = 0
     var singleSourceId: String? = null
-    fun clearResults() { keyword = ""; hits = emptyList(); done = 0; total = 0; failed = 0; matched = 0 }
+    /** 续页游标：每源已成功页/重复连击/是否搜完，进详情返回仍可继续搜下一页。 */
+    var cursors: Map<String, dev.yingzhou.app.reader.SearchContinueRules.SourceCursor> = emptyMap()
+    fun clearResults() { keyword = ""; hits = emptyList(); done = 0; total = 0; failed = 0; matched = 0; cursors = emptyMap() }
     fun clearAll() { clearResults(); singleSourceId = null }
 }
 
@@ -161,6 +163,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     var multiTotal by remember { mutableIntStateOf(MultiSearchMemory.total) }
     var multiFailed by remember { mutableIntStateOf(MultiSearchMemory.failed) }
     var multiMatched by remember { mutableIntStateOf(MultiSearchMemory.matched) }
+    var multiCursors by remember { mutableStateOf(MultiSearchMemory.cursors) }
     var multiRunning by remember { mutableStateOf(false) }
     var multiJob by remember { mutableStateOf<Job?>(null) }
     var scopeSheet by remember { mutableIntStateOf(0) } // 1=分组多选 2=单源
@@ -173,6 +176,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         MultiSearchMemory.keyword = multiKeyword; MultiSearchMemory.hits = multiHits
         MultiSearchMemory.done = multiDone; MultiSearchMemory.total = multiTotal
         MultiSearchMemory.failed = multiFailed; MultiSearchMemory.matched = multiMatched
+        MultiSearchMemory.cursors = multiCursors
     }
     fun openUrlBook(url: String, candidate: UrlSourceCandidate): Boolean {
         val target = enabled.firstOrNull { it.id == candidate.id } ?: return false
@@ -207,22 +211,24 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             finally { pasteBusy = false }
         }
     }
-    fun runMultiSearch(word: String) {
-        multiJob?.cancel()
-        val resolved = resolveSearchScope(searchScope, sourceInfos)
-        val byId = enabled.associateBy { it.id }
-        val targets = resolved.sourceIds.mapNotNull { byId[it] }
-        multiKeyword = word; multiHits = emptyList(); multiDone = 0
-        multiTotal = targets.size; multiFailed = 0; multiMatched = resolved.matched
+    // 多源搜索一轮：首搜与续页共用。每源按自己的游标请求下一页，
+    // 失败不推进页码（下次继续重试同一页），空页/无下一页/重复页连击
+    // 两次搜完。合并去重同源同 id，续页重复书不重复出现。
+    fun fetchMultiPages(word: String, targets: List<SearchSource>,
+        collected: MutableList<SearchHit<SourceSearchResult>>) {
         multiRunning = targets.isNotEmpty()
         rememberMulti()
         if (targets.isEmpty()) return
-        val collected = mutableListOf<SearchHit<SourceSearchResult>>()
         val gate = Semaphore(6)
         multiJob = uiScope.launch {
             try {
                 targets.map { target -> launch {
                     gate.withPermit {
+                        val cursor = multiCursors[target.id]
+                            ?: dev.yingzhou.app.reader.SearchContinueRules.SourceCursor()
+                        val requestPage = cursor.nextPage() ?: run {
+                            multiDone++; rememberMulti(); return@withPermit
+                        }
                         val page = try {
                             val snapshot = if (target.snapshot.kind == "PYTHON" &&
                                 target.snapshot.pythonPath.isBlank() && target.snapshot.site != null) {
@@ -232,13 +238,16 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                                 }.orEmpty())
                             } else target.snapshot
                             val resolver = RecommendationResolver(snapshot)
-                            try { withTimeoutOrNull(25_000) { resolver.search(word, 1) } }
+                            try { withTimeoutOrNull(25_000) { resolver.search(word, requestPage) } }
                             finally { runCatching { resolver.close() } }
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) { null }
                         if (page == null) multiFailed++
                         else {
-                            collected += page.list.filter { it.vodId.isNotBlank() }.map { vod ->
+                            val seen = collected.filter { it.sourceId == target.id }
+                                .mapTo(hashSetOf()) { it.bookId }
+                            val fresh = page.list.filter { it.vodId.isNotBlank() }
+                            collected += fresh.map { vod ->
                                 SearchHit(target.id, target.name, vod.vodId, vod.vodName, vod.author,
                                     richness = (if (vod.vodPic.isNotBlank()) 2 else 0) +
                                         (if (vod.author.isNotBlank()) 1 else 0) +
@@ -247,6 +256,11 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                                     payload = SourceSearchResult(vod, target.snapshot))
                             }
                             multiHits = mergeSearchHits(collected)
+                            multiCursors = multiCursors + (target.id to
+                                dev.yingzhou.app.reader.SearchContinueRules.afterPage(
+                                    cursor, requestPage, fresh.isEmpty(),
+                                    page.hasNext(requestPage),
+                                    fresh.count { it.vodId !in seen }))
                         }
                         multiDone++
                         rememberMulti()
@@ -257,6 +271,29 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 rememberMulti()
             }
         }
+    }
+    fun runMultiSearch(word: String) {
+        multiJob?.cancel()
+        val resolved = resolveSearchScope(searchScope, sourceInfos)
+        val byId = enabled.associateBy { it.id }
+        val targets = resolved.sourceIds.mapNotNull { byId[it] }
+        multiKeyword = word; multiHits = emptyList(); multiDone = 0
+        multiTotal = targets.size; multiFailed = 0; multiMatched = resolved.matched
+        multiCursors = targets.associate { it.id to
+            dev.yingzhou.app.reader.SearchContinueRules.SourceCursor() }
+        fetchMultiPages(word, targets, mutableListOf())
+    }
+    /** 继续搜下一页：只对没搜完的源按各自游标续页，结果并入现有合并条。 */
+    fun continueMultiSearch() {
+        if (multiRunning || multiKeyword.isEmpty()) return
+        val byId = enabled.associateBy { it.id }
+        val targets = multiCursors.filterValues { it.nextPage() != null }
+            .keys.mapNotNull { byId[it] }
+        if (targets.isEmpty()) return
+        multiDone = 0; multiTotal = targets.size; multiMatched = targets.size
+        multiFailed = 0
+        fetchMultiPages(multiKeyword, targets,
+            multiHits.flatMap { it.hits }.toMutableList())
     }
     // Only an accepted search closes the box and enters history; a rejected one
     // (source not ready / not searchable / blank) keeps the query editable.
@@ -283,7 +320,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         query = ""; focus.clearFocus()
         multiJob?.cancel(); multiRunning = false
         multiKeyword = ""; multiHits = emptyList(); multiDone = 0; multiTotal = 0
-        multiFailed = 0; multiMatched = 0
+        multiFailed = 0; multiMatched = 0; multiCursors = emptyMap()
         MultiSearchMemory.clearResults()
         vm.clearSearch()
     }
@@ -464,6 +501,8 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                             else "已搜 $multiDone/$multiTotal 个源")
                         if (multiFailed > 0) append(" · $multiFailed 个源无响应")
                         if (multiMatched > multiTotal) append(" · 范围内共 $multiMatched 源，仅搜前 $multiTotal 个")
+                        val maxPage = multiCursors.values.maxOfOrNull { it.lastPage } ?: 0
+                        if (maxPage > 1) append(" · 已搜到第 $maxPage 页")
                         append(" · 同书多源已合并")
                     }
                     Text(progress, style = MaterialTheme.typography.labelSmall,
@@ -483,6 +522,13 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 }
             }
             if (!multiActive && (state.loading || state.refreshing)) fullRow("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (!multiActive && state.snapshotSavedAt > 0 && state.books.isNotEmpty()) fullRow("snapshot") {
+                Text(if (state.loading || state.refreshing) "显示上次保存的书单，正在刷新…"
+                    else "显示上次保存的书单，刷新成功后更新",
+                    Modifier.padding(vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             // 分层错误隔离：目录/菜单/书单各一行各重试；书单层错误落在分页游标处
             // （有书时在书单下方），其余层在书单上方，已加载书单保留不清空。
             val errorRows = discoveryErrorRows(state)
@@ -535,6 +581,24 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     "${merged.sourceCountLabel}：${merged.sourceNames.joinToString("、")}" else ""
                 if (displayGrid) DiscoveryBookCard(book, merged.primary.sourceName, open, onShelf, sourceLabel)
                 else DiscoveryBook(book, merged.primary.sourceName, open, onShelf, sourceLabel)
+            }
+            if (multiHits.isNotEmpty() && multiCursors.isNotEmpty()) fullRow("multiContinue") {
+                val remaining = dev.yingzhou.app.reader.SearchContinueRules
+                    .remaining(multiCursors.values)
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center) {
+                    when {
+                        multiRunning -> Text("正在搜索下一页…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        remaining > 0 -> TextButton(onClick = { continueMultiSearch() }) {
+                            Text("继续搜下一页（还有 $remaining 个源）")
+                        }
+                        else -> Text("已搜完所有源的分页",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             if (!multiRunning && multiHits.isEmpty()) fullRow("multiEmpty") {
                 Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -774,8 +838,11 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
                     Modifier.width(coverW.dp).height(coverH.dp), book.vodPicHeaders)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     val format = remember(book.contentType, book.typeName) { readingFormat(book) }
-                    val byline = listOf(book.author, format.label).filter { it.isNotBlank() }
-                        .distinct().joinToString(" · ")
+                    // Archive 大卡信息层级：作者 · 字数 · 状态一行（源没给的不编），
+                    // 格式标签只在非文字时补（漫画/音频等需要区分）。
+                    val byline = listOf(readingCardMetaLine(book),
+                        format.label.takeIf { it.isNotBlank() && it != "文字" }.orEmpty())
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
                     if (byline.isNotBlank()) Text(byline,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
@@ -783,7 +850,9 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
                         style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, color = c.primary,
                         fontWeight = FontWeight.SemiBold)
-                    val tags = readingCardTags(book).filter { it.isNotBlank() && it != format.label }
+                    val metaParts = byline.split(" · ").toSet()
+                    val tags = readingCardTags(book)
+                        .filter { it.isNotBlank() && it != format.label && it !in metaParts }
                         .distinct().take(4)
                     if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {

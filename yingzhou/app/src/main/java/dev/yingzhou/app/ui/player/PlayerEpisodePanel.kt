@@ -48,22 +48,23 @@ import dev.yingzhou.app.ui.selection.episodeDisplayLabel
 /**
  * 选集新布局（用户反馈旧版「大按钮网格没变样」后重做）：
  * 线路横滑 chips → 分段横滑（每段 30 集：1–30 / 31–60 …）→ 本段紧凑区。
- * 数字集用小格（52×40dp，一行多集），长标题用紧凑行（序号徽标+标题+播放中标记），
+ * 数字集用小格（八列×36dp，一行多集），长标题用紧凑行（序号徽标+标题+播放中标记），
  * 单集（如正片/852P）也只是小 chip，不再撑成半屏大按钮。
  */
 object EpisodeLayoutRules {
     const val SEGMENT_SIZE = 30
+    const val GRID_COLUMNS = 8
 
     /** 总集数 -> 段数（0 集为 0 段）。 */
     fun segmentCount(total: Int): Int =
-        if (total <= 0) 0 else (total + SEGMENT_SIZE - 1) / SEGMENT_SIZE
+        if (total <= 0) 0 else 1 + (total - 1) / SEGMENT_SIZE
 
     /** 第 segment 段的集序号区间（闭区间），越界钳到最后一段。 */
     fun segmentRange(total: Int, segment: Int): IntRange {
         if (total <= 0) return IntRange.EMPTY
         val safe = segment.coerceIn(0, segmentCount(total) - 1)
         val start = safe * SEGMENT_SIZE
-        return start..minOf(start + SEGMENT_SIZE, total) - 1
+        return start until start + minOf(SEGMENT_SIZE, total - start)
     }
 
     fun segmentOf(episode: Int): Int = if (episode < 0) 0 else episode / SEGMENT_SIZE
@@ -79,6 +80,31 @@ object EpisodeLayoutRules {
         val label = episodeDisplayLabel(name, "集")
         label.isEmpty() || !label.all(Char::isDigit)
     }
+
+    /**
+     * 详情页预览是否应自动展开：选中集必须在本段内且落在预览之外。
+     * 旧判断只看 selectedOffset>=previewLimit：续播第95集时手动浏览
+     * 第1段，offset=94 也展开整段；同段内续播集后到又不展开、标记被截。
+     */
+    fun shouldAutoExpand(selectedEpisode: Int, range: IntRange, previewLimit: Int): Boolean =
+        selectedEpisode in range && selectedEpisode - range.first >= previewLimit
+
+    /**
+     * 全部选集列表定位目标（段内序号）：浏览的正是播放线路且当前集在本段
+     * 才定位当前集，否则回段首（旧版长标题切到非播放段继承上段滚动位，
+     * 数字格则从不定位、当前集常在视口外）。
+     */
+    fun scrollTarget(
+        browsingSelectedGroup: Boolean, selectedEpisode: Int, range: IntRange,
+    ): Int {
+        val within = selectedEpisode - range.first
+        return if (browsingSelectedGroup && selectedEpisode in range) within else 0
+    }
+
+    /** 数字格列表以行为 item：段内序号换算行号（八列紧凑）。 */
+    fun gridRowTarget(
+        browsingSelectedGroup: Boolean, selectedEpisode: Int, range: IntRange,
+    ): Int = scrollTarget(browsingSelectedGroup, selectedEpisode, range) / GRID_COLUMNS
 
     /** 小格显示文案：数字集只显示数字，其余原名。 */
     fun cellLabel(name: String, index: Int): String {
@@ -106,9 +132,12 @@ fun PlayerEpisodePanel(
             if (safeGroup == selectedGroup) EpisodeLayoutRules.segmentOf(selectedEpisode) else 0,
         )
     }
-    LaunchedEffect(selectedGroup, selectedEpisode) {
-        browseGroup = selectedGroup
-        segment = EpisodeLayoutRules.segmentOf(selectedEpisode)
+    // 播放集变化（自动下一集）只在正浏览播放线路时跟段；用户在看其他
+    // 线路时不把人拽回去。切回播放线路时跟到当前集所在段。
+    LaunchedEffect(selectedEpisode, browseGroup, selectedGroup) {
+        if (browseGroup == selectedGroup) {
+            segment = EpisodeLayoutRules.segmentOf(selectedEpisode)
+        }
     }
     val range = EpisodeLayoutRules.segmentRange(episodes.size, segment)
     val segmentEpisodes = if (range.isEmpty()) emptyList() else episodes.subList(range.first, range.last + 1)
@@ -157,13 +186,28 @@ fun PlayerEpisodePanel(
                     color = colors.onSurfaceVariant,
                 )
             }
+        } else if (episodes.size == 1) {
+            // 单集与详情页一致只占一个紧凑小格（旧版非数字单集走整行、
+            // 数字单集只占六分之一宽，两处不一致）。
+            val episode = episodes[0]
+            Box(
+                Modifier.fillMaxWidth().weight(1f)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.TopStart,
+            ) {
+                EpisodeCell(
+                    name = episode.name, index = 0,
+                    selected = safeGroup == selectedGroup && selectedEpisode == 0,
+                    enabled = episode.url.isNotBlank(),
+                    onClick = { onSelect(safeGroup, 0) },
+                    modifier = Modifier.width(120.dp),
+                )
+            }
         } else if (rows) {
             val listState = rememberLazyListState()
-            LaunchedEffect(safeGroup, segment, selectedEpisode) {
-                val within = selectedEpisode - range.first
-                if (safeGroup == selectedGroup && within in segmentEpisodes.indices) {
-                    listState.scrollToItem(within)
-                }
+            LaunchedEffect(safeGroup, selectedGroup, segment, selectedEpisode, episodes.size) {
+                listState.scrollToItem(EpisodeLayoutRules.scrollTarget(
+                    safeGroup == selectedGroup, selectedEpisode, range))
             }
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f), state = listState,
@@ -185,16 +229,21 @@ fun PlayerEpisodePanel(
             }
         } else {
             // 数字集：紧凑小格流式排布（不用 LazyVerticalGrid 大格）。
+            val gridState = rememberLazyListState()
+            LaunchedEffect(safeGroup, selectedGroup, segment, selectedEpisode, episodes.size) {
+                gridState.scrollToItem(EpisodeLayoutRules.gridRowTarget(
+                    safeGroup == selectedGroup, selectedEpisode, range))
+            }
             LazyColumn(
-                Modifier.fillMaxWidth().weight(1f),
+                Modifier.fillMaxWidth().weight(1f), state = gridState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val chunked = segmentEpisodes.chunked(6)
+                val chunked = segmentEpisodes.chunked(EpisodeLayoutRules.GRID_COLUMNS)
                 items(chunked.size, key = { it }) { rowIndex ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         chunked[rowIndex].forEachIndexed { col, episode ->
-                            val index = range.first + rowIndex * 6 + col
+                            val index = range.first + rowIndex * EpisodeLayoutRules.GRID_COLUMNS + col
                             EpisodeCell(
                                 name = episode.name, index = index,
                                 selected = safeGroup == selectedGroup && index == selectedEpisode,
@@ -203,7 +252,7 @@ fun PlayerEpisodePanel(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        repeat(6 - chunked[rowIndex].size) {
+                        repeat(EpisodeLayoutRules.GRID_COLUMNS - chunked[rowIndex].size) {
                             Spacer(Modifier.weight(1f))
                         }
                     }
@@ -222,7 +271,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
     LaunchedEffect(segment) { state.scrollToItem(segment.coerceIn(0, segments - 1)) }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(segments, key = { it }) { index ->
@@ -270,7 +319,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
     }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         itemsIndexed(groups, key = { index, _ -> index }) { index, group ->
@@ -318,6 +367,9 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
 internal fun EpisodeCell(
     name: String, index: Int, selected: Boolean, onClick: () -> Unit,
     modifier: Modifier = Modifier, enabled: Boolean = true,
+    // 选中/不可播标记文案：播放页默认「正在播放/暂无地址」；详情页传「续播/不可播」，
+    // 详情页不显示播放地址信息、也不冒充正在播放。
+    selectedTag: String? = "正在播放", disabledTag: String = "暂无地址",
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -329,10 +381,11 @@ internal fun EpisodeCell(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.height(40.dp).semantics {
+        modifier = modifier.height(36.dp).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
-                if (selected) "，正在播放" else if (!enabled) "，暂无地址" else ""
+                if (selected) selectedTag?.let { "，$it" }.orEmpty()
+                else if (!enabled) "，$disabledTag" else ""
         },
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -352,6 +405,7 @@ internal fun EpisodeCell(
 internal fun EpisodeRow(
     index: Int, name: String, selected: Boolean, onClick: () -> Unit,
     modifier: Modifier = Modifier, enabled: Boolean = true,
+    selectedTag: String? = "播放中", disabledTag: String = "暂无地址",
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -370,7 +424,8 @@ internal fun EpisodeRow(
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
-                if (selected) "，正在播放" else if (!enabled) "，暂无地址" else ""
+                if (selected) selectedTag?.let { "，$it" }.orEmpty()
+                else if (!enabled) "，$disabledTag" else ""
         },
     ) {
         Row(
@@ -403,17 +458,17 @@ internal fun EpisodeRow(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            if (selected) {
+            if (selected && selectedTag != null) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "播放中",
+                    selectedTag,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.primary,
                 )
             } else if (!enabled) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "暂无地址",
+                    disabledTag,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.outline,
                 )
@@ -438,7 +493,7 @@ internal fun EpisodeChip(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = Modifier.height(36.dp).widthIn(min = 52.dp, max = 168.dp).semantics {
+        modifier = Modifier.height(32.dp).widthIn(min = 44.dp, max = 168.dp).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) "，正在播放" else if (!enabled) "，暂无地址" else ""

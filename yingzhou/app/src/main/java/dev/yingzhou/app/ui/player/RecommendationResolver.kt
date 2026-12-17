@@ -169,7 +169,7 @@ class RecommendationResolver(val snapshot: RecommendationSnapshot) {
         pageState = pageState.copy(page = categoryPage, pageCount = page.pageCount)
         // A source ignoring pg must not loop forever or append the first page again.
         categoryMore = incoming.isNotEmpty() && (fresh.isNotEmpty() || requested == 1) &&
-            (nextCursor != null && nextCursor != previousCursor || page.hasNext())
+            (nextCursor != null && nextCursor != previousCursor || page.hasNext(requested))
         if (!categoryMore) { categoryIndex++; categoryPage = 0; nextCursor = null }
         publish()
         return cached.orEmpty()

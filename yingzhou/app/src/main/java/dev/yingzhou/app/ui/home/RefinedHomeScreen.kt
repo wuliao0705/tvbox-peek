@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,8 +60,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val localState by local.state.collectAsState()
     val activeGroup = configState.configs.firstOrNull { it.id == configState.selectedConfigId }
     val site = AppGraph.content.selectedSite()
-    val source = if (activeGroup != null && site == null) "选择站源" else site?.name
-        ?: localState.entries.firstOrNull { it.path == AppGraph.settings.activeSourcePath }?.name
+    val source = if (activeGroup != null && site == null) "选择站源" else site?.name?.takeIf { it.isNotBlank() }
+        ?: localState.entries.firstOrNull { it.path == AppGraph.settings.activeSourcePath }?.name?.takeIf { it.isNotBlank() }
         ?: AppGraph.settings.activeSourcePath.substringAfterLast('/').removeSuffix(".py")
             .ifBlank { if (AppGraph.settings.hasCms) "CMS 接口" else "选择站源" }
     val group = activeGroup?.label ?: localState.groupName
@@ -115,9 +114,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val columns = if (d.active && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 &&
         layout.cardStyle !in setOf("list", "landscape")) d.n("wideColumns").roundToInt() else layout.effectiveColumns
     LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
-        // safeDrawing 顶 inset = 状态栏 + 挖孔取大者，只用 statusBarsPadding 时挖孔机型顶部仍被遮。
-        modifier = Modifier.fillMaxSize().then(if (preview) Modifier else
-            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))),
+        // safeDrawing 顶/底 inset 避让状态栏、挖孔与系统手势区。
+        modifier = Modifier.fillMaxSize().then(if (preview) Modifier else Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))),
         contentPadding = PaddingValues(start = d.n("pageInsetDp").dp, end = d.n("pageInsetDp").dp, bottom = 22.dp + LocalBottomBarClearance.current),
         horizontalArrangement = Arrangement.spacedBy(d.n("columnGapDp").dp), verticalArrangement = Arrangement.spacedBy(d.n("rowGapDp").dp)) {
         // 站点胶囊 + 搜索圆钮独立成行位于 Hero 之上，不再浮压海报顶部（用户：顶部遮挡）。
@@ -193,7 +193,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             is LoadState.Failure -> item(span = { GridItemSpan(maxLineSpan) }) { ErrorBlock(state.message, state.detail, { if (!preview) vm.refreshCurrent() }) }
             is LoadState.Success<*> -> {
                 if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyBlock("暂时没有片目", "切换分类、调整筛选或刷新当前站点。") }
-                itemsIndexed(content, key = { index, vod -> "vod:$index:${vod.vodId.take(96)}" },
+                itemsIndexed(content, key = { index, vod -> "vod:$index:${vod.vodId.ifBlank { vod.vodName }.take(96)}" },
                     span = { index, _ -> GridItemSpan(if (layout.cardStyle == "magazine" && index % 6 == 0) maxLineSpan else 1) },
                     contentType = { _, _ -> "poster" }) { index, vod ->
                     if (d.active || layout.cardStyle in setOf("square", "overlay", "magazine")) {
@@ -201,7 +201,17 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     } else VodCard(vod, { onOpenDetail(vod) })
                 }
                 if (more) item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载下一页…") }
-                if (pagingError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) { Text(pagingError, color = MaterialTheme.colorScheme.error) }
+                if (pagingError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(pagingError, color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { if (!preview) vm.loadMore() }) { Text("重试") }
+                    }
+                }
                 if (mode == HomeViewModel.Mode.CATEGORY && !hasMore && content.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("已显示 ${content.size} 部", Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

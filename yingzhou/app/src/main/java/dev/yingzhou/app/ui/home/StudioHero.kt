@@ -1,7 +1,12 @@
 package dev.yingzhou.app.ui.home
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,6 +16,12 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -38,88 +49,243 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
     val d = spec.detail
     val mode = spec.heroStyle
     val count = items.size
-    val pager = rememberPagerState(initialPage = CarouselWindow.initial(count)) { CarouselWindow.pages(count) }
+    if (count == 0 || mode == "none") return
+
+    val firstItem = items.first()
+    val pager = key(count, firstItem.vodId, firstItem.vodName) {
+        rememberPagerState(initialPage = CarouselWindow.initial(count)) {
+            CarouselWindow.pages(count)
+        }
+    }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
+    val currentInteraction = remember(pager) { MutableInteractionSource() }
+    val pressed by currentInteraction.collectIsPressedAsState()
+    val focused by currentInteraction.collectIsFocusedAsState()
     val life = LocalLifecycleOwner.current.lifecycle
     val interval = d.n("heroIntervalSec")
-    if (count > 1 && interval > 0 && !dragged) LaunchedEffect(pager, life, interval) {
-        life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                snapshotFlow { pager.isScrollInProgress }.first { !it }
-                delay((interval * 1000).toLong().coerceAtLeast(1000L))
-                if (pager.isScrollInProgress) continue
-                if (pager.currentPage == pager.pageCount - 1) pager.scrollToPage(CarouselWindow.initial(count) - 1)
-                pager.animateScrollToPage(pager.currentPage + 1)
+    val accessibility = LocalAccessibilityManager.current
+    val configuredDelay = (interval * 1000).toLong().coerceAtLeast(1000L)
+    val cycleDelay = accessibility?.calculateRecommendedTimeoutMillis(
+        originalTimeoutMillis = configuredDelay,
+        containsIcons = false,
+        containsText = true,
+        containsControls = true,
+    )?.coerceAtLeast(configuredDelay) ?: configuredDelay
+
+    if (count > 1 && interval > 0 && !dragged && !pressed && !focused) {
+        LaunchedEffect(pager, life, interval, count, cycleDelay) {
+            life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    snapshotFlow { pager.isScrollInProgress }.first { !it }
+                    delay(cycleDelay)
+                    if (pager.isScrollInProgress) continue
+                    val pageCount = pager.pageCount
+                    if (pageCount < 2) break
+                    if (pager.currentPage >= pageCount - 1) {
+                        val origin = CarouselWindow.initial(count)
+                        if (origin in 1 until pageCount) {
+                            pager.scrollToPage(origin - 1)
+                        } else {
+                            pager.scrollToPage(0)
+                            continue
+                        }
+                    }
+                    val nextPage = pager.currentPage + 1
+                    if (nextPage in 0 until pager.pageCount) {
+                        pager.animateScrollToPage(nextPage)
+                    }
+                }
             }
         }
     }
-    val active = CarouselWindow.index(pager.currentPage, count)
+    val active by remember(pager, count) {
+        derivedStateOf {
+            CarouselWindow.index(pager.currentPage, count).coerceIn(0, count - 1)
+        }
+    }
     val elevated = d.n("heroShadowDp").dp
-    val curve = RoundedCornerShape(d.n("heroRadiusDp",spec.radiusDp.toFloat()).dp)
-    val layered = mode in setOf("portrait", "stacked", "deck")
+    val curve = remember(d, spec.radiusDp) {
+        RoundedCornerShape(d.n("heroRadiusDp",spec.radiusDp.toFloat()).dp)
+    }
+    val layered = mode == "portrait" || mode == "stacked" || mode == "deck"
     val ink = d.tint("heroInk", Color.White)
     val shade = if (ink.luminance() > .23f) Color.Black else Color.White
     val dim = d.n("heroDim")
+    val titleSize = d.n("heroTitleSp") * spec.fontScale
+    val metaSize = d.n("heroMetaSp") * spec.fontScale
+    val textPadding = if (mode == "immersive") 18.dp else 11.dp
+    val minimumTextHeight = with(LocalDensity.current) {
+        (titleSize * 1.28f * 2f + metaSize * 1.28f).sp.toDp() +
+            textPadding * 2 + 12.dp
+    }
+    val gradient = remember(mode, shade, dim) {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            (if (mode == "immersive") .15f else .34f) to Color.Transparent,
+            .65f to shade.copy(alpha = dim * .42f),
+            .84f to shade.copy(alpha = dim * .78f),
+            1f to shade.copy(alpha = dim),
+        )
+    }
+
     Column {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = elevated / 2)) {
-            val height = spec.heroHeightDp.dp
+            if (maxWidth < 1.dp) return@BoxWithConstraints
+            val height = maxOf(
+                spec.heroHeightDp.coerceIn(140, 460).dp,
+                minimumTextHeight,
+            )
             val width = when {
                 d.has("heroWidth") -> maxWidth * d.n("heroWidth")
-                mode == "portrait" -> minOf(height * .67f, maxWidth * .65f)
+                mode == "portrait" -> minOf(height * (2f / 3f), maxWidth * .65f)
                 mode == "deck" -> maxWidth * .64f
                 mode == "stacked" || mode == "flat" -> maxWidth * .82f
                 else -> maxWidth
-            }.coerceAtLeast(1.dp)
+            }.coerceIn(minOf(48.dp, maxWidth), maxWidth)
             val gutter = if (mode == "flat") 0.dp else ((maxWidth-width)/2).coerceAtLeast(0.dp)
-            val gap = d.n("heroGapDp", if (layered) -24f else 8f).dp.coerceAtLeast(1.dp-width)
+            val gap = d.n("heroGapDp", if (layered) -24f else 8f).dp
+                .coerceAtLeast(minOf(width, 24.dp) - width)
             if (layered || mode == "immersive") Box(Modifier.fillMaxWidth().height(height).clip(curve)) {
-                AsyncImage(items[active].vodPic, null, Modifier.fillMaxSize().blur(18.dp).alpha(.54f), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
+                if (items[active].vodPic.isNotBlank()) {
+                    AsyncImage(items[active].vodPic, null, Modifier.fillMaxSize().blur(18.dp).alpha(.54f), contentScale = ContentScale.Crop)
+                }
                 Box(Modifier.fillMaxSize().background(shade.copy(.28f)))
             }
             HorizontalPager(pager, Modifier.fillMaxWidth().height(height),
                 contentPadding = PaddingValues(horizontal = gutter), pageSize = PageSize.Fixed(width),
                 pageSpacing = gap, beyondViewportPageCount = if (layered) 2 else 1) { page ->
-                val vod = items[CarouselWindow.index(page, count)]
-                val offset = (page - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(-1f,1f)
-                val dist = abs(offset)
-                Box(Modifier.fillMaxSize().zIndex(1f-dist).graphicsLayer {
+                val index = CarouselWindow.index(page, count).coerceIn(0, count - 1)
+                val vod = items[index]
+                val copy = rememberStudioCopy(vod)
+                val offscreenInteraction = remember(page) { MutableInteractionSource() }
+                val interaction = if (page == pager.currentPage) {
+                    currentInteraction
+                } else {
+                    offscreenInteraction
+                }
+                val pagePressed by interaction.collectIsPressedAsState()
+
+                // 偏移只在放置/图层阶段读，拖动时不逐帧重组页内容。
+                Box(Modifier.fillMaxSize().carouselPageZIndex(pager, page).graphicsLayer {
+                    val offset = (page - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(-1f,1f)
+                    val dist = abs(offset)
                     val deck = mode == "deck"
                     scaleX = if (layered) 1f - .11f * dist else 1f
                     scaleY = if (layered) 1f - .17f * dist else 1f
+                    if (pagePressed) {
+                        scaleX *= .985f
+                        scaleY *= .985f
+                    }
                     if (deck) { rotationZ = 7f * offset; translationY = size.height * .03f * dist }
                     if (mode == "immersive") alpha = 1f - .25f * dist
                 }.shadow(elevated, curve).clip(curve).background(MaterialTheme.colorScheme.surfaceVariant)
                     .then(if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, ink.copy(.24f), curve) else Modifier)
-                    .clickable { onOpen(vod) }) {
+                    .semantics(mergeDescendants = true) {
+                        if (count > 1) stateDescription = "第 ${index + 1} 张，共 $count 张"
+                    }
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = "查看详情",
+                    ) { onOpen(vod) }) {
                     val split = mode == "split" && width >= 212.dp
                     if (split) Box(Modifier.fillMaxSize().background(shade.copy(dim)))
                     val pic = Modifier.fillMaxHeight().fillMaxWidth(if (split) .42f else 1f)
-                    if (vod.vodPic.isBlank()) PosterPlaceholder(pic, vod.vodName.take(4))
-                    else AsyncImage(vod.vodPic, null, pic, contentScale = ContentScale.Crop)
-                    if (!split) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                        0f to Color.Transparent, (if (mode == "immersive") .15f else .4f) to Color.Transparent,
-                        1f to shade.copy(dim))))
+                    StudioPoster(
+                        model = vod.vodPic,
+                        title = copy.title,
+                        modifier = pic,
+                    )
+                    if (!split) Box(Modifier.fillMaxSize().background(gradient))
                     val block = if (split) Alignment.CenterEnd else Alignment.BottomStart
-                    Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(if (mode == "immersive") 18.dp else 11.dp),
+                    Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(textPadding),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        HeroText(vod.vodName,d.n("heroTitleSp")*spec.fontScale,ink,d,2)
-                        val label = listOf(vod.vodRemarks, vod.typeName, vod.vodYear).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                        if (label.isNotBlank()) HeroText(label,d.n("heroMetaSp")*spec.fontScale,ink,d,1)
-                        if (split && height >= 185.dp && vod.vodContent.isNotBlank()) HeroText(vod.vodContent.take(300).replace(Regex("<[^>]*>"), ""),d.n("heroMetaSp"),ink,d,3)
+                        HeroText(copy.title,titleSize,ink,d,2)
+                        val label = copy.heroMeta
+                        if (label.isNotBlank()) HeroText(label,metaSize,ink,d,1)
+                        if (split && height >= 185.dp && vod.vodContent.isNotBlank()) {
+                            val synopsis = remember(vod.vodContent) {
+                                studioSynopsis(vod.vodContent, 300)
+                            }
+                            if (synopsis.isNotBlank()) {
+                                HeroText(synopsis,metaSize,ink,d,3)
+                            }
+                        }
                     }
                 }
             }
         }
         val c = MaterialTheme.colorScheme
-        if (count > 1 && d.s("indicator") != "none") Row(Modifier.fillMaxWidth().heightIn(min = 22.dp),
+        if (count > 1 && d.s("indicator") != "none") Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = 22.dp)
+                .clearAndSetSemantics { },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             when (d.s("indicator")) {
-                "dots" -> repeat(count) { i -> Box(Modifier.padding(2.dp).size(if (i==active) 16.dp else 5.dp,5.dp)
-                    .background(if(i==active) c.primary else c.onSurface.copy(.32f),RoundedCornerShape(3.dp))) }
-                "bar" -> Box(Modifier.width(104.dp).height(3.dp).background(c.onSurface.copy(.18f))) {
-                    Box(Modifier.offset(x = 104.dp * active / count).width(104.dp / count).fillMaxHeight().background(c.primary))
+                "dots" -> StudioHeroDots(active, count)
+                "bar" -> BoxWithConstraints(
+                    Modifier.width(104.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(c.onSurface.copy(.18f)),
+                ) {
+                    val segment = (maxWidth / count)
+                        .coerceAtLeast(4.dp)
+                        .coerceAtMost(maxWidth)
+                    val position = (maxWidth - segment) *
+                        (active.toFloat() / (count - 1).toFloat())
+                    Box(
+                        Modifier.offset(x = position)
+                            .width(segment)
+                            .fillMaxHeight()
+                            .background(c.primary, RoundedCornerShape(3.dp)),
+                    )
                 }
                 else -> Text("${active+1} / $count",Modifier.background(c.surface.copy(.85f),RoundedCornerShape(10.dp)).padding(horizontal=8.dp),color=c.onSurface,style=MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioHeroDots(active: Int, count: Int) {
+    val c = MaterialTheme.colorScheme
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        val capacity = ((maxWidth.value - 12f) / 9f).toInt().coerceIn(1, 9)
+        val visible = minOf(capacity, count)
+        val start = (active - visible / 2).coerceIn(0, count - visible)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            repeat(visible) { slot ->
+                val index = start + slot
+                val current = index == active
+                val boundary = (slot == 0 && start > 0) ||
+                    (slot == visible - 1 && start + visible < count)
+                val dotWidth by animateDpAsState(
+                    targetValue = when {
+                        current -> 16.dp
+                        boundary -> 4.dp
+                        else -> 5.dp
+                    },
+                    animationSpec = tween(durationMillis = 180),
+                )
+                val color = when {
+                    current -> c.primary
+                    boundary -> c.onSurface.copy(alpha = .20f)
+                    else -> c.onSurface.copy(alpha = .32f)
+                }
+                Box(
+                    Modifier.padding(2.dp)
+                        .size(dotWidth, if (boundary && !current) 4.dp else 5.dp)
+                        .background(color, RoundedCornerShape(3.dp)),
+                )
             }
         }
     }

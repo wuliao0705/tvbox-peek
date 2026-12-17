@@ -5,23 +5,35 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.text.style.TextOverflow
 import dev.yingzhou.app.ui.medialist.*
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.player.SourceSearchResult
+import dev.yingzhou.app.ui.player.PlayerSearchScope
 import dev.yingzhou.app.ui.search.searchPageColor
 import dev.yingzhou.app.ui.search.searchPanelColor
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
@@ -30,68 +42,324 @@ fun SearchScreen(
     onOpenSourceResult: ((SourceSearchResult) -> Unit)? = null,
     onStartResults: (() -> Unit)? = null,
 ) {
-    val state by vm.state.collectAsState()
-    val form by vm.form.collectAsState()
-    val recent by vm.recent.collectAsState()
     val showResults by vm.showResults.collectAsState()
-    val catalogLoading by vm.catalogLoading.collectAsState()
-    val catalogError by vm.catalogError.collectAsState()
-    var clearConfirm by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
+
     // Old call sites still get two mutually exclusive pages; navigation hosts use two routes.
     if (onStartResults == null && showResults) {
         SearchResultsScreen(vm, onBack = {}, onOpenDetail = onOpenDetail, onOpenSourceResult = onOpenSourceResult)
         return
     }
-    val submit: (String) -> Unit = { word ->
-        vm.updateForm(form.copy(keyword = word))
-        if (vm.submitSearch()) { focus.clearFocus(); onStartResults?.invoke() }
+
+    // 输入页只关心来源列表，结果计数、进度等变化无需重新构建整个输入面板。
+    val searchState = vm.state.collectAsState()
+    val sources by remember(searchState) {
+        derivedStateOf { searchState.value.sources }
     }
-    val back = { vm.cancelSearch(); onBack() }
-    BackHandler(onBack = back)
+
+    val form by vm.form.collectAsState()
+    val savedRecent by vm.recent.collectAsState()
+    val catalogLoading by vm.catalogLoading.collectAsState()
+    val catalogError by vm.catalogError.collectAsState()
+
+    // 保持存储中的原始关键词和先后顺序，删除时仍使用原记录值。
+    val recent = remember(savedRecent) {
+        savedRecent.filter { it.isNotBlank() }.distinct()
+    }
+
+    var clearConfirm by rememberSaveable(recent.isEmpty()) {
+        mutableStateOf(false)
+    }
+
+    val dismissInput = rememberDismissSearchInput()
     val ready = !catalogLoading && catalogError == null
+    val needsSelection = form.scope == PlayerSearchScope.SELECTED && form.selected.isEmpty()
+    val historyEnabled = ready && !needsSelection
+    val currentKeyword = remember(form.keyword) { form.keyword.trim() }
+
+    val submit: (String) -> Unit = { word ->
+        // 直接交给 ViewModel，以提交时的实际范围、已选来源和快速选项为准。
+        if (vm.submitSearch(word)) {
+            dismissInput()
+            onStartResults?.invoke()
+        }
+    }
+
+    val back = {
+        dismissInput()
+        vm.cancelSearch()
+        onBack()
+    }
+
+    val refresh: () -> Unit = {
+        dismissInput()
+        vm.refreshSources()
+    }
+
+    BackHandler(onBack = back)
+
+    val catalogNotice = catalogError ?: if (ready && sources.isEmpty()) {
+        "来源列表暂时为空，可尝试刷新来源。"
+    } else {
+        null
+    }
+
     Scaffold(containerColor = Color.Transparent, topBar = { MediaTopBar("多源搜索", back) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
-            .background(searchPageColor(wallpaperThrough = true)),
-            contentPadding = PaddingValues(bottom = 16.dp)) {
-            item {
-                PlayerSearchForm(state.sources, form, vm::updateForm, onSubmit = { submit(form.keyword) },
-                    onRefresh = vm::refreshSources, enabled = ready, wallpaperThrough = true)
-                if (catalogLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                catalogError?.let { error ->
-                    Row(Modifier.fillMaxWidth().background(searchPanelColor(wallpaperThrough = true))
-                        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.error,
+        LazyColumn(Modifier.fillMaxSize()
+            .padding(padding)
+            .consumeWindowInsets(padding)
+            .background(searchPageColor(wallpaperThrough = true))
+            .navigationBarsPadding()
+            .imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item(key = "search-form", contentType = "search-form-panel") {
+                // 搜索区收进一张面板：关键词/范围/快速开关同组，不再整宽平铺。
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(searchPanelColor(wallpaperThrough = true))
+                    .padding(vertical = 8.dp)) {
+                    Text("搜什么",
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+
+                    PlayerSearchForm(sources, form, vm::updateForm,
+                        onSubmit = { submit(vm.form.value.keyword) },
+                        onRefresh = vm::refreshSources, enabled = ready, wallpaperThrough = true)
+
+                    if (catalogLoading) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                "正在加载搜索来源…",
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            LinearProgressIndicator(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+                }
+
+                catalogNotice?.let { error ->
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(searchPanelColor(wallpaperThrough = true))
+                        .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(error,
+                            Modifier.weight(1f)
+                                .padding(end = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            color = if (catalogError != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = vm::refreshSources, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
+                        TextButton(
+                            onClick = refresh,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) { Text("重试") }
                     }
                 }
             }
-            if (recent.isNotEmpty()) {
-                item {
-                    MediaDivider(Modifier.padding(horizontal = 16.dp))
-                    Row(Modifier.fillMaxWidth().background(searchPanelColor(wallpaperThrough = true))
-                        .padding(start = 16.dp, end = 4.dp, top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("搜索历史", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                        MediaAction(dev.yingzhou.app.ui.appGlyph("delete"), "清空搜索历史") { clearConfirm = true }
-                    }
+
+            if (recent.isEmpty()) item(
+                key = "search-tips",
+                contentType = "search-help-panel",
+            ) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(searchPanelColor(wallpaperThrough = true)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("怎么搜更准",
+                        Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text("输入片名或演员名；先用「当前接口」，找不到再切「全部来源」。" +
+                        "结果页可按来源筛选、点开先进详情选集。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                items(recent, key = { it }) { word ->
-                    Row(Modifier.fillMaxWidth().background(searchPanelColor(wallpaperThrough = true))
-                        .clickable(enabled = ready) { submit(word) }
-                        .padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("history"), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(word, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        MediaAction(dev.yingzhou.app.ui.appGlyph("close"), "删除搜索记录 $word") { vm.history.remove(word) }
+            }
+
+            if (recent.isNotEmpty()) {
+                item(
+                    key = "search-history",
+                    contentType = "search-history-panel",
+                ) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(searchPanelColor(wallpaperThrough = true)).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("搜索历史",
+                                Modifier.weight(1f).semantics { heading() },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+
+                            Text(
+                                "${recent.size} 条",
+                                Modifier.padding(end = 8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            TextButton(onClick = {
+                                dismissInput()
+                                clearConfirm = true
+                            }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                                Text("清空")
+                            }
+                        }
+
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            recent.forEach { word ->
+                                key(word) {
+                                    SearchHistoryChip(
+                                        word = word,
+                                        isSelected = currentKeyword.isNotEmpty() &&
+                                            currentKeyword == word.trim(),
+                                        enabled = historyEnabled,
+                                        onSearch = { submit(word) },
+                                        onRemove = { vm.history.remove(word) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    if (clearConfirm) AlertDialog(onDismissRequest = { clearConfirm = false },
-        title = { Text("清空搜索历史？") }, text = { Text("将删除此设备保存的全部搜索关键词。") },
-        confirmButton = { TextButton(onClick = { vm.history.clear(); clearConfirm = false }) { Text("清空") } },
-        dismissButton = { TextButton(onClick = { clearConfirm = false }) { Text("取消") } })
+
+    if (clearConfirm && recent.isNotEmpty()) AlertDialog(
+        onDismissRequest = { clearConfirm = false },
+        title = {
+            Text("清空搜索历史？", Modifier.semantics { heading() })
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("将删除此设备保存的全部搜索关键词。")
+                Text(
+                    "当前共 ${recent.size} 条记录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    vm.history.clear()
+                    clearConfirm = false
+                },
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) { Text("清空") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { clearConfirm = false },
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) { Text("取消") }
+        },
+    )
+}
+
+/**
+ * 保留历史词胶囊的视觉分组。
+ * 关键词与删除按钮是同级触控目标，避免嵌套点击导致删除时误提交搜索。
+ */
+@Composable
+private fun SearchHistoryChip(
+    word: String,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onSearch: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+
+    val container = if (isSelected) {
+        colors.secondaryContainer
+    } else {
+        colors.surfaceVariant.copy(alpha = 0.52f)
+    }
+
+    val outline = if (isSelected) {
+        colors.primary.copy(alpha = 0.58f)
+    } else {
+        colors.outline.copy(alpha = 0.22f)
+    }
+
+    val labelColor = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        isSelected -> colors.onSecondaryContainer
+        else -> colors.onSurface
+    }
+
+    Row(
+        modifier = Modifier.widthIn(max = 320.dp)
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(container)
+            .border(1.dp, outline, shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.weight(1f, fill = false)
+                .widthIn(min = 48.dp)
+                .heightIn(min = 48.dp)
+                .semantics { selected = isSelected }
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = "搜索历史关键词",
+                    onClick = onSearch,
+                )
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                word,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) {
+                    androidx.compose.ui.text.font.FontWeight.SemiBold
+                } else {
+                    androidx.compose.ui.text.font.FontWeight.Medium
+                },
+                color = labelColor,
+            )
+        }
+
+        // 删除独立于搜索目录就绪状态，离线时仍可管理本地历史。
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                dev.yingzhou.app.ui.appGlyph("close"),
+                contentDescription = "删除搜索记录 $word",
+                modifier = Modifier.size(18.dp),
+                tint = if (isSelected) {
+                    colors.onSecondaryContainer
+                } else {
+                    colors.onSurfaceVariant
+                },
+            )
+        }
+    }
 }

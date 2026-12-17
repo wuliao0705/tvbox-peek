@@ -9,9 +9,23 @@ import dev.yingzhou.app.player.PlaybackService
 import dev.yingzhou.app.ui.player.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+internal const val SEARCH_KEYWORD_LIMIT = 200
+
+/**
+ * 表单、历史回填与直接提交共用相同输入边界。
+ * 编辑过程中保留首尾空格，避免输入法组词时发生光标跳动。
+ */
+internal fun boundedSearchKeyword(value: String): String =
+    value.take(SEARCH_KEYWORD_LIMIT)
+        .dropLastWhile { it in '\uD800'..'\uDBFF' }
+        .replace('\r', ' ')
+        .replace('\n', ' ')
+        .replace('\t', ' ')
 
 /** Uses the same production search state machine as the player pane, with its own lifecycle. */
 open class GlobalSearchViewModel : ViewModel() {
@@ -35,11 +49,18 @@ open class GlobalSearchViewModel : ViewModel() {
     private var submitted: PlayerSearchFormState? = null
     private var anchor: RecommendationSnapshot? = null
 
+    // 使用单调时间，避免系统时间调整影响短时间重复点击判断。
+    private var lastSubmissionNanos: Long? = null
+
     init { refreshSources() }
 
     /** A new entry from Home follows its current source; back from results keeps the captured session. */
     fun beginSession() {
         engine.cancelSearch()
+
+        // 新会话必须重新捕获当前浏览身份，不能复用上次尚未结束的目录任务。
+        catalogJob?.cancel()
+        lastSubmissionNanos = null
         anchor = null
         submitted = null
         _showResults.value = false
@@ -47,20 +68,40 @@ open class GlobalSearchViewModel : ViewModel() {
     }
 
     fun updateForm(value: PlayerSearchFormState) {
-        _form.value = value.copy(keyword = value.keyword.take(200), selected = value.selected.toSet())
-        query.value = _form.value.keyword
+        val previous = _form.value
+        val keyword = boundedSearchKeyword(value.keyword)
+
+        // 输入每个字符时保持未改变的来源集合实例。
+        // 外部传入的新集合仍复制为独立快照，避免后续修改污染表单。
+        val selected = if (previous.selected == value.selected) {
+            previous.selected
+        } else {
+            value.selected.toSet()
+        }
+
+        val updated = value.copy(keyword = keyword, selected = selected)
+        if (updated != previous) _form.value = updated
+        if (query.value != keyword) query.value = keyword
     }
 
     fun refreshSources() {
+        // 同一次目录加载期间的重复刷新共享进行中的任务。
+        // beginSession 已主动取消旧任务，因此仍可重新捕获会话身份。
+        if (_catalogLoading.value && catalogJob?.isActive == true) return
+
         val request = ++catalogGeneration
         catalogJob?.cancel()
         catalogReady = false
+        lastSubmissionNanos = null
         _catalogLoading.value = true
         _catalogError.value = null
         catalogJob = viewModelScope.launch {
             try {
                 val repo = AppGraph.content
                 repo.awaitReady()
+                ensureActive()
+                if (request != catalogGeneration) return@launch
+
                 // Keep the original browse/playback identity across input and results destinations.
                 val selected = repo.selectedSite()
                 val snapshot = anchor ?: (PlaybackService.state.value.item?.let(RecommendationSnapshot::from)
@@ -69,6 +110,10 @@ open class GlobalSearchViewModel : ViewModel() {
                             ?: AppGraph.settings.activeSourcePath else "",
                         selected?.extend ?: AppGraph.settings.sourceExtend, repo.activeKind?.name ?: "UNSUPPORTED", selected))
                 val sources = SourceSearchCatalog.capture(snapshot)
+
+                // capture 的底层实现可能包含不可立即取消的读取。
+                // 返回后再次检查，确保旧任务不会更新当前搜索引擎。
+                ensureActive()
                 if (request == catalogGeneration) {
                     anchor = snapshot
                     engine.attachSearchCatalog(snapshot, sources)
@@ -85,15 +130,45 @@ open class GlobalSearchViewModel : ViewModel() {
 
     /** Returns true only when an actual request can be handed to the existing search engine. */
     fun submitSearch(word: String = form.value.keyword): Boolean {
-        val text = word.trim().take(200)
+        val text = boundedSearchKeyword(word.trim()).trim()
         if (text.isBlank()) return false
         if (!catalogReady || _catalogLoading.value) return false
-        val request = form.value.copy(keyword = text, selected = form.value.selected.toSet())
+        if (_catalogError.value != null) return false
+
+        val current = form.value
+        if (current.scope == PlayerSearchScope.SELECTED && current.selected.isEmpty()) {
+            return false
+        }
+
+        val request = current.copy(keyword = text, selected = current.selected.toSet())
+        val now = System.nanoTime()
+        val previousTime = lastSubmissionNanos
+
+        // 搜索按钮、IME 和历史词可能在同一帧附近触发。
+        // 仅合并完全相同的条件，切换范围或快速搜索选项后仍能正常提交。
+        if (_showResults.value &&
+            submitted == request &&
+            previousTime != null &&
+            now - previousTime in 0L until SUBMIT_GUARD_NANOS
+        ) {
+            return false
+        }
+
         updateForm(request)
-        submitted = request
-        history.add(text)
         engine.searchSources(text, request.scope, request.selected, request.quick)
+        submitted = request
+        lastSubmissionNanos = now
         _showResults.value = true
+
+        // 历史持久化异常不应阻断已经成功交给引擎的搜索和结果页导航。
+        try {
+            history.add(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 历史记录由原有存储负责，当前搜索仍然有效。
+        }
+
         return true
     }
 
@@ -104,16 +179,26 @@ open class GlobalSearchViewModel : ViewModel() {
     fun search() = search(query.value, form.value.scope, form.value.selected, form.value.quick)
     fun retrySearch() {
         val request = submitted ?: return
+        // 显式重试始终沿用上次已提交的条件，不受短时间重复提交保护影响。
         engine.searchSources(request.keyword, request.scope, request.selected, request.quick, force = true)
     }
-    fun cancelSearch() = engine.cancelSearch()
+
+    fun cancelSearch() = engine.cancelSearch().also {
+        lastSubmissionNanos = null
+    }
+
     fun leaveResults() { cancelSearch(); _showResults.value = false }
     fun loadMore() = engine.searchMore()
     override fun onCleared() {
         catalogGeneration++
         catalogJob?.cancel()
+        lastSubmissionNanos = null
         store.clear()
         super.onCleared()
+    }
+
+    private companion object {
+        const val SUBMIT_GUARD_NANOS = 600_000_000L
     }
 }
 

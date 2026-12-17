@@ -4,7 +4,6 @@ import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.ImageResult
 import coil.size.Dimension
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 封面清晰度与流量平衡：源站常给小图（豆瓣 s_ratio_poster、TMDB w342、
@@ -96,22 +95,19 @@ internal object CoverHiRes {
 
 /**
  * 全局封面请求规范化：裸 AsyncImage(String) 也走 CoverUrl 解析
- * （协议相对、&amp;、@headers 后缀、srcset 取最大候选）+ 按目标尺寸选档，
+ * （协议相对、&amp;、@headers 后缀、srcset 按目标宽选候选）+ 按目标尺寸选档，
  * 不再依赖每个调用点自觉用 CoverUrl.request。失败回退未换档的解析地址。
  */
 internal class CoverHiResInterceptor : Interceptor {
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val request = chain.request
         val data = request.data as? String ?: return chain.proceed(request)
-        // 目标宽度来自布局约束（AsyncImage 注入的 SizeResolver）。
-        // 解析不出来（无界约束/原图查看器）就按默认大档，行为与旧版一致；
-        // 超时兜底避免尺寸迟迟未定把请求挂住。
-        val target = withTimeoutOrNull(150) {
-            runCatching { request.sizeResolver.size() }.getOrNull()
-        }?.let { size ->
-            (size.width as? Dimension.Pixels)?.px
-                ?: (size.height as? Dimension.Pixels)?.px
-        } ?: CoverHiRes.DEFAULT_TARGET
+        // 目标宽度来自布局约束：Coil 进入拦截器时已解析好 chain.size，
+        // 不再重复调 sizeResolver（多一次挂起解析+超时分支）。
+        // 无界约束（原图查看器等）就按默认大档，行为与旧版一致。
+        val target = (chain.size.width as? Dimension.Pixels)?.px
+            ?: (chain.size.height as? Dimension.Pixels)?.px
+            ?: CoverHiRes.DEFAULT_TARGET
         val parsed = CoverUrl.parse(data, targetWidthPx = target)
         if (parsed.url.isBlank() || parsed.url == data && parsed.headers.isEmpty()) {
             return chain.proceed(request)
@@ -124,7 +120,7 @@ internal class CoverHiResInterceptor : Interceptor {
         if (result !is ErrorResult) return result
         // 换档地址失败时回退未换档的解析地址（仍带 @headers 等规范化结果），
         // 原来能显示的图不丢；与换档地址相同则不再重复请求。
-        val plain = CoverUrl.parse(data, upgrade = false)
+        val plain = CoverUrl.parse(data, targetWidthPx = target, upgrade = false)
         if (plain.url.isBlank() || plain.url == parsed.url) return result
         val fallback = request.newBuilder().data(plain.url)
         for ((name, value) in plain.headers) {

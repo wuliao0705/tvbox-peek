@@ -127,3 +127,33 @@ internal fun readingDiscoveryStatus(state: ReadingHubState): String = when {
     state.selected == null -> "选择书源开始发现"
     else -> "当前栏目暂无内容"
 }
+
+/**
+ * Archive 大卡信息行：作者 · 字数 · 状态，一行看全（截图口径）。
+ * 状态只认源真实给的段（remarks/分类里的连载/完结类词），不编造；
+ * 字数优先 wordCount 字段，缺失时认 remarks 里带「字」的段。
+ */
+internal fun readingCardMetaLine(book: Vod): String {
+    val parts = remarkParts(book) + book.typeName.split('·', '/', '／', '|', '，', ',')
+        .map { it.trim() }.filter { it.isNotBlank() }
+    val wordCount = book.wordCount.trim().ifBlank {
+        parts.firstOrNull { it.contains('字') && it.length <= 16 }.orEmpty()
+    }
+    val statusWords = listOf("已完结", "完结", "连载中", "连载", "更新中", "已完本", "完本", "停更", "暂停更新")
+    val status = parts.firstOrNull { part -> statusWords.any { part == it } }
+        ?: parts.firstOrNull { part -> part.length <= 8 && statusWords.any { part.contains(it) } }
+    return listOf(book.author.trim(), wordCount, status.orEmpty())
+        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+}
+
+/**
+ * 分页修正迭代的下一步：渲染高度与页预算差超过一行时，按差值调整修正量
+ * （欠填减小修正放宽预算、溢出增大修正收紧预算）；已贴合返回 null 停迭代。
+ * 旧版只把修正设为本轮渲染修正，离散跳变时 4 轮内可能仍欠填半屏。
+ */
+internal fun nextPageCorrectionPx(correctionPx: Int, renderedPx: Int,
+                                  budgetPx: Int, linePx: Float): Int? {
+    val deficit = budgetPx - renderedPx
+    if (kotlin.math.abs(deficit) <= linePx) return null
+    return correctionPx - deficit
+}

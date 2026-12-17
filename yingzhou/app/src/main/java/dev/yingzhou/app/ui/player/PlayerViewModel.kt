@@ -65,6 +65,7 @@ class PlayerViewModel : ViewModel() {
     private var searchJob: Job? = null
     private var catalogJob: Job? = null
     private var searchGeneration = 0L
+    private val searchPublishLock = Any()
     private var searchQueue: List<SearchSource> = emptyList()
     private var searchQuick = false
     // 同词同范围重复搜直接命中上次完整结果（重试按钮走 force 绕过）。
@@ -196,9 +197,14 @@ class PlayerViewModel : ViewModel() {
         val keyword = _search.value.keyword
         searchJob = viewModelScope.launch {
             try {
+                // 回调来自 IO 并发线程：合并加锁防竞态，发布 250ms 节流
+                // （旧版逐源直写状态，播放页随每个结果高频重组）；尾巴在 finally 刷出。
+                var pending: List<SourceSearchGroup>? = null
+                var lastPublishMs = 0L
                 searchResolver.batch(sources, keyword, searchQuick, pages) { result ->
-                    if (request == searchGeneration) {
-                        val groups = _search.value.groups.map { previous ->
+                    if (request == searchGeneration) synchronized(searchPublishLock) {
+                        val base = pending ?: _search.value.groups
+                        val groups = base.map { previous ->
                             if (previous.source.id != result.source.id) previous else if (result.error != null)
                                 previous.copy(loading = false, error = result.error)
                             else {
@@ -207,7 +213,19 @@ class PlayerViewModel : ViewModel() {
                                     (previous.page == 0 || merged.size > previous.items.size))
                             }
                         }
-                        _search.value = _search.value.copy(groups = groups, searched = groups.count { !it.loading })
+                        pending = groups
+                        val now = System.currentTimeMillis()
+                        if (now - lastPublishMs >= 250) {
+                            lastPublishMs = now
+                            _search.value = _search.value.copy(groups = groups,
+                                searched = groups.count { !it.loading })
+                        }
+                    }
+                }
+                synchronized(searchPublishLock) {
+                    pending?.let { groups ->
+                        _search.value = _search.value.copy(groups = groups,
+                            searched = groups.count { !it.loading })
                     }
                 }
             } catch (e: CancellationException) { throw e }
@@ -257,7 +275,7 @@ class PlayerViewModel : ViewModel() {
                     groups.map { it.name to it.episodes.map { ep -> ep.url } })
                 if (group < 0) throw YingzhouException("该推荐没有可用选集")
                 val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
-                resolve(gen, detail, groups, group, episode, anchor.sourceId, RecommendationSnapshot.from(anchor))
+                resolveWithAutoSwitch(gen, detail, groups, group, episode, anchor.sourceId, RecommendationSnapshot.from(anchor))
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                 if (gen == generation) _recommendations.value = _recommendations.value.copy(error = "打开推荐超时，请重试")
             } catch (e: CancellationException) { throw e }
@@ -286,7 +304,7 @@ class PlayerViewModel : ViewModel() {
                     groups.map { it.name to it.episodes.map { ep -> ep.url } })
                 if (group < 0) throw YingzhouException("该结果没有可用选集")
                 val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
-                resolve(gen, detail, groups, group, episode, result.origin.sourceId, result.origin)
+                resolveWithAutoSwitch(gen, detail, groups, group, episode, result.origin.sourceId, result.origin)
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                 if (gen == generation) _search.value = _search.value.copy(error = "打开结果超时，请重试")
             } catch (e: CancellationException) { throw e }
@@ -323,7 +341,7 @@ class PlayerViewModel : ViewModel() {
                 val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
                 if (groupIndex < 0 && offerDirectory(gen, detail, groups, result.origin)) return@attempt
                 val target = if (groupIndex < 0) autoTarget(detail, groups, result.origin.sourceId) else groupIndex to episodeIndex
-                resolve(gen, detail, groups, target.first, target.second, result.origin.sourceId, result.origin)
+                resolveWithAutoSwitch(gen, detail, groups, target.first, target.second, result.origin.sourceId, result.origin)
             }
         }
     }
@@ -424,7 +442,7 @@ class PlayerViewModel : ViewModel() {
                 val origin = RecommendationSnapshot(source, pythonPath, sourceExtend, sourceKind, site)
                 if (groupIndex < 0 && offerDirectory(gen, vod, parsed, origin)) return@attempt
                 val target = if (groupIndex < 0) autoTarget(vod, parsed, source) else groupIndex to episodeIndex
-                resolve(gen, vod, parsed, target.first, target.second, source)
+                resolveWithAutoSwitch(gen, vod, parsed, target.first, target.second, source)
             }
         }
     }
@@ -483,29 +501,7 @@ class PlayerViewModel : ViewModel() {
         resolvingGeneration = gen
         resolveJob = viewModelScope.launch {
             attempt(gen) {
-                try {
-                    resolve(gen, vod, groups, groupIndex, episodeIndex, origin.sourceId, origin, force)
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) {
-                    // 失败自动换源：依次尝试其他线路的同集（播放器设置可关）。
-                    if (!dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource) throw e
-                    val alternatives = groups.indices.filter { it != groupIndex &&
-                        groups[it].episodes.getOrNull(episodeIndex)?.url?.isNotBlank() == true }
-                    if (alternatives.isEmpty()) throw e
-                    var lastError: Exception = e
-                    var switched = false
-                    for (alt in alternatives) {
-                        if (gen != generation) return@attempt
-                        _loadStage.value = PlaybackLoadStage.SWITCH_LINE
-                        _groupIndex.value = alt
-                        try {
-                            resolve(gen, vod, groups, alt, episodeIndex, origin.sourceId, origin, force)
-                            switched = true; break
-                        } catch (ce: CancellationException) { throw ce }
-                        catch (ae: Exception) { lastError = ae }
-                    }
-                    if (!switched) throw lastError
-                }
+                resolveWithAutoSwitch(gen, vod, groups, groupIndex, episodeIndex, origin.sourceId, origin, force)
             }
         }
     }
@@ -529,6 +525,10 @@ class PlayerViewModel : ViewModel() {
 
     private suspend fun attempt(gen: Long, block: suspend () -> Unit) {
         try { block() }
+        catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            if (gen == generation) { _loadStage.value = null
+                _state.value = LoadState.Failure("解析播放地址超时：源站无响应或解析太慢，可重试或换线路", "超时") }
+        }
         catch (e: CancellationException) { throw e }
         catch (e: YingzhouException) {
             if (gen == generation) { _loadStage.value = null
@@ -556,6 +556,60 @@ class PlayerViewModel : ViewModel() {
         _isFavorite.value = library.isFavorite(origin.sourceId, vod.vodId)
         _state.value = LoadState.Success(Resolved(item, gen, directoryOnly = true))
         return true
+    }
+
+    /**
+     * 取址失败自动换线（首播/推荐/搜索/切集统一走这里；旧逻辑只有切集有，
+     * 且按下标无限试、每条最长 60 秒）。顺序直链优先、网盘垫底，最多再试 3 条；
+     * 全失败抛逐线人话诊断汇总（带源站坏证据标注），不再只报最后一条的错。
+     * 阅读/PUSH/TG/HTML 的 token 与线路绑定，不自动换线。
+     */
+    private suspend fun resolveWithAutoSwitch(gen: Long, vod: Vod, groups: List<PlayGroup>,
+        groupIndex: Int, episodeIndex: Int, sourceId: String,
+        origin: RecommendationSnapshot = RecommendationSnapshot(sourceId, pythonPath, sourceExtend, sourceKind, site),
+        force: Boolean = false) {
+        try {
+            resolve(gen, vod, groups, groupIndex, episodeIndex, sourceId, origin, force)
+            return
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            // 业务超时不是用户取消：走下面的换线逻辑（以普通异常形态继续）。
+            return resolveWithAutoSwitchAfterFailure(gen, vod, groups, groupIndex, episodeIndex, sourceId, origin, force, e)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            return resolveWithAutoSwitchAfterFailure(gen, vod, groups, groupIndex, episodeIndex, sourceId, origin, force, e)
+        }
+    }
+
+    private suspend fun resolveWithAutoSwitchAfterFailure(gen: Long, vod: Vod, groups: List<PlayGroup>,
+        groupIndex: Int, episodeIndex: Int, sourceId: String,
+        origin: RecommendationSnapshot, force: Boolean, e: Exception) {
+        run {
+            if (!dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource ||
+                origin.kind in setOf("LEGADO", "LOCAL", "PUSH", "TG", "HTML")) throw e
+            val order = dev.yingzhou.app.player.LineFailureDiagnosis.autoSwitchOrder(
+                groups.map { it.name to it.episodes.map { ep -> ep.url } }, groupIndex, episodeIndex)
+            if (order.isEmpty()) throw e
+            fun diagnose(error: Exception) = dev.yingzhou.app.player.LineFailureDiagnosis.classify(
+                (error.message.orEmpty() + " " + ((error as? YingzhouException)?.detail.orEmpty())))
+            val tried = mutableListOf(
+                (groups.getOrNull(groupIndex)?.name.orEmpty()) to diagnose(e))
+            for (alt in order) {
+                if (gen != generation) return
+                _loadStage.value = PlaybackLoadStage.SWITCH_LINE
+                _groupIndex.value = alt
+                try {
+                    resolve(gen, vod, groups, alt, episodeIndex, sourceId, origin, force)
+                    return
+                } catch (te: kotlinx.coroutines.TimeoutCancellationException) {
+                    tried += groups[alt].name to
+                        dev.yingzhou.app.player.LineFailureDiagnosis.classify("解析超时")
+                } catch (ce: CancellationException) { throw ce }
+                catch (ae: Exception) { tried += groups[alt].name to diagnose(ae) }
+            }
+            throw YingzhouException(
+                "已自动换线 ${tried.size} 条仍播不了",
+                dev.yingzhou.app.player.LineFailureDiagnosis.summary(tried))
+        }
     }
 
     private suspend fun resolve(gen: Long, vod: Vod, groups: List<PlayGroup>, groupIndex: Int,

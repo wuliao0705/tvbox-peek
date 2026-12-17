@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -14,11 +15,35 @@ import dev.yingzhou.app.ui.search.searchPageColor
 import dev.yingzhou.app.ui.search.searchPanelColor
 import dev.yingzhou.app.ui.search.SearchQuery
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.medialist.*
 import dev.yingzhou.app.ui.player.*
+
+/** 只在用户主动操作时收起输入法，保留正常编辑及输入法组词过程。 */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun rememberDismissSearchInput(): () -> Unit {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    return remember(focus, keyboard) {
+        {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+            Unit
+        }
+    }
+}
 
 /** Search inputs; playback can keep source selection in the same bounded pane. */
 @Composable
@@ -34,56 +59,198 @@ internal fun PlayerSearchForm(
     wallpaperThrough: Boolean = false,
 ) {
     var picker by rememberSaveable { mutableStateOf(false) }
+    val dismissInput = rememberDismissSearchInput()
+
+    val needsSelection = form.scope == PlayerSearchScope.SELECTED && form.selected.isEmpty()
+    val hasKeyword = form.keyword.isNotBlank()
+    val canSubmit = enabled && hasKeyword && !needsSelection
+    val selectedCount = form.selected.size
+
+    val openPicker: () -> Unit = {
+        dismissInput()
+        picker = true
+    }
+
+    val scopeTitles = remember {
+        PlayerSearchScope.entries.map {
+            when (it) {
+                PlayerSearchScope.CURRENT -> "当前源"
+                PlayerSearchScope.SELECTED -> "指定来源"
+                PlayerSearchScope.INTERFACE -> "当前接口"
+                PlayerSearchScope.ALL -> "全部来源"
+            }
+        }
+    }
+
+    val keywordHint = when {
+        form.keyword.isNotEmpty() && !hasKeyword -> "关键词不能只包含空格"
+        form.keyword.length >= SEARCH_KEYWORD_LIMIT -> "已达到 $SEARCH_KEYWORD_LIMIT 字符上限"
+        form.keyword.length >= SEARCH_KEYWORD_LIMIT - 20 ->
+            "${form.keyword.length} / $SEARCH_KEYWORD_LIMIT"
+        else -> null
+    }
+
     BackHandler(picker) { picker = false }
     if (inlinePicker && picker) {
-        Column(modifier.fillMaxWidth().background(searchPageColor(wallpaperThrough = false))) {
-            Text("指定搜索来源", Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        Column(modifier.fillMaxWidth().background(searchPageColor(wallpaperThrough = false))
+            .navigationBarsPadding()
+            .imePadding()) {
+            Text("指定搜索来源", Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                .semantics { heading() },
                 style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+
+            Text(
+                "已选 $selectedCount 个",
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             SearchSourcePicker(sources, form.selected, form.quick,
                 onChange = { onChange(form.copy(selected = it)) }, onDone = { picker = false },
                 modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
         }
         return
     }
+
     Column(modifier.fillMaxWidth().background(searchPageColor(wallpaperThrough))
-        .then(if (inlinePicker) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
-        SearchQuery(form.keyword, { onChange(form.copy(keyword = it.take(200))) }, "输入关键词",
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onSubmit = onSubmit, submitEnabled = enabled,
+        .then(
+            if (inlinePicker) {
+                Modifier.navigationBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+            } else Modifier
+        )) {
+        SearchQuery(form.keyword, { value ->
+            val keyword = boundedSearchKeyword(value)
+            if (keyword != form.keyword) onChange(form.copy(keyword = keyword))
+        }, "输入关键词",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            onSubmit = {
+                if (canSubmit) {
+                    dismissInput()
+                    onSubmit()
+                }
+            },
+            submitEnabled = canSubmit,
             wallpaperThrough = wallpaperThrough)
+
+        keywordHint?.let { hint ->
+            Text(
+                hint,
+                Modifier.fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (!hasKeyword) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+
         // Inputs and scope controls are siblings: their local tints never overlap.
         Column(Modifier.fillMaxWidth().background(searchPanelColor(wallpaperThrough))) {
             Box(Modifier.padding(horizontal = 16.dp)) {
-                MediaTabs(PlayerSearchScope.entries.map {
-                    when (it) {
-                        PlayerSearchScope.CURRENT -> "当前源"
-                        PlayerSearchScope.SELECTED -> "指定来源"
-                        PlayerSearchScope.INTERFACE -> "当前接口"
-                        PlayerSearchScope.ALL -> "全部来源"
-                    }
-                }, form.scope.ordinal) { index ->
+                MediaTabs(scopeTitles, form.scope.ordinal) { index ->
                     val value = PlayerSearchScope.entries[index]
-                    onChange(form.copy(scope = value))
-                    if (value == PlayerSearchScope.SELECTED) picker = true
+                    if (value != form.scope) onChange(form.copy(scope = value))
+                    if (value == PlayerSearchScope.SELECTED) openPicker()
                 }
             }
+
+            Text(when (form.scope) {
+                    PlayerSearchScope.CURRENT -> "只搜当前站源，出结果最快"
+                    PlayerSearchScope.SELECTED -> "只搜你勾选的来源"
+                    PlayerSearchScope.INTERFACE -> "搜当前接口的全部站点"
+                    PlayerSearchScope.ALL -> "搜全部 ${sources.size} 个来源，最全也最慢"
+                } + if (form.quick) " · 仅快速源" else "",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            if (needsSelection) {
+                Text(
+                    "请先勾选至少一个来源",
+                    Modifier.fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).heightIn(min = 48.dp).toggleable(form.quick, role = Role.Checkbox,
-                    onValueChange = { onChange(form.copy(quick = it)) }), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (form.quick) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                        .toggleable(form.quick, role = Role.Checkbox,
+                            onValueChange = { onChange(form.copy(quick = it)) }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Checkbox(form.quick, null, Modifier.padding(horizontal = 12.dp))
-                    Text("仅支持快速搜索的来源", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("仅支持快速搜索的来源",
+                        modifier = Modifier.padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (form.quick) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        })
                 }
                 if (form.scope == PlayerSearchScope.SELECTED) {
-                    TextButton(onClick = { picker = true }) { Text("已选 ${form.selected.size} 个") }
+                    TextButton(
+                        onClick = openPicker,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics {
+                                contentDescription = "指定搜索来源，已选 $selectedCount 个，点击修改"
+                            },
+                    ) {
+                        Text(
+                            "已选 ${form.selected.size} 个",
+                            color = if (needsSelection) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
                 }
-                MediaAction(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新来源", enabled, onClick = onRefresh)
+                MediaAction(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新来源", enabled, onClick = {
+                    dismissInput()
+                    onRefresh()
+                })
             }
         }
     }
-    if (picker) AlertDialog(onDismissRequest = { picker = false }, title = { Text("指定搜索来源") }, text = {
-        SearchSourcePicker(sources, form.selected, form.quick,
-            onChange = { onChange(form.copy(selected = it)) }, onDone = { picker = false },
-            modifier = Modifier.fillMaxWidth().height(420.dp))
-    }, confirmButton = {})
+
+    if (picker) AlertDialog(
+        onDismissRequest = { picker = false },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("指定搜索来源", Modifier.semantics { heading() })
+                Text(
+                    "已选 $selectedCount 个",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        text = {
+            SearchSourcePicker(sources, form.selected, form.quick,
+                onChange = { onChange(form.copy(selected = it)) }, onDone = { picker = false },
+                modifier = Modifier.fillMaxWidth()
+                    .imePadding()
+                    .heightIn(max = 420.dp))
+        },
+        confirmButton = {},
+    )
 }

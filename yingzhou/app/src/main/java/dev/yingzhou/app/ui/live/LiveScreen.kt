@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +55,7 @@ private data class OwnedRow(val owner: SubscriptionSite?, val row: LiveChannelRo
 
 /**
  * 直播专区大升级：独立布局（源切换+分组计数+网格/列表双布局）、
- * 源管理（全部测速/设为默认/结果持久化）、EPG（正在播进度/节目单弹窗
+ * 源管理（检查全部源/设为默认/结果持久化）、EPG（正在播进度/节目单弹窗
  * 直达播放/按节目名搜）、频道收藏与最近（清空/单删）、三档搜索
  * （当前源/全部源/搜节目）、同名线路合并与选线路、排序与只看有节目单、
  * 滚动自动加载更多、刷新真失效缓存。播放走快照交接，不切换首页当前源。
@@ -62,7 +63,7 @@ private data class OwnedRow(val owner: SubscriptionSite?, val row: LiveChannelRo
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
+fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
     onPlay: (SubscriptionSite, Vod) -> Unit) {
     val subscriptions = AppGraph.content.subscriptions
     val state by subscriptions.state.collectAsState()
@@ -110,6 +111,8 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
     var mergeLines by remember { mutableStateOf(prefs.mergeLines) }
     var onlyProgramme by remember { mutableStateOf(prefs.onlyProgramme) }
     var searchScope by remember { mutableStateOf(prefs.searchScope) }
+    // 排序/合并/只看节目单默认折叠成一枚摘要 chip，频道列表更早露头。
+    var showSort by rememberSaveable { mutableStateOf(false) }
     // EPG「正在播」每 30 秒刷新一次，不用手动刷页。
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -128,43 +131,64 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
             .applyDynamic(groups)
     }
 
+    // 加载代际：快速切源/切分组时旧请求回来不能覆盖新列表（竞态）。
+    var loadGen by remember { mutableIntStateOf(0) }
+    var epgGen by remember { mutableIntStateOf(0) }
+    var epgFailed by remember { mutableStateOf(false) }
     fun load(site: SubscriptionSite, targetGroup: String?, targetPage: Int, append: Boolean) {
+        val gen = ++loadGen
         scope.launch {
             loading = true; if (!append) error = ""
             try {
+                if (gen != loadGen) return@launch
                 when (targetGroup) {
                     null -> {
                         val home = repo.home(site)
+                        if (gen != loadGen) return@launch
                         groups = home.classes.map { it.typeName }
                         channels = home.list; page = 1; pageCount = 1
                         total = home.list.size
-                        groupCounts = runCatching { repo.groupCounts(site) }
+                        val counts = runCatching { repo.groupCounts(site) }
                             .getOrDefault(emptyMap())
-                        if (groupCounts.isNotEmpty()) total = groupCounts.values.sum()
+                        if (gen == loadGen && counts.isNotEmpty()) {
+                            groupCounts = counts; total = counts.values.sum()
+                        }
                     }
                     GROUP_ALL -> {
                         val data = repo.all(site, targetPage)
-                        channels = if (append) channels + data.list else data.list
+                        if (gen != loadGen) return@launch
+                        channels = if (append) (channels + data.list).distinctBy { it.vodId } else data.list
                         page = data.page; pageCount = data.pageCount; total = data.total
                     }
                     else -> {
                         val data = repo.category(site, targetGroup, targetPage)
-                        channels = if (append) channels + data.list else data.list
+                        if (gen != loadGen) return@launch
+                        channels = if (append) (channels + data.list).distinctBy { it.vodId } else data.list
                         page = data.page; pageCount = data.pageCount; total = data.total
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                error = (e.message ?: "直播源加载失败") + "。可切换其他直播源，或在接口管理更新该接口。"
-                if (!append) channels = emptyList()
-            } finally { loading = false }
+                if (gen == loadGen) {
+                    error = (e.message ?: "直播源加载失败") + "。可切换其他直播源，或在接口管理更新该接口。"
+                    if (!append) channels = emptyList()
+                }
+            } finally { if (gen == loadGen) loading = false }
         }
     }
 
     fun loadEpg(site: SubscriptionSite) {
+        val gen = ++epgGen
         scope.launch {
-            epgLoading = true
-            epg = runCatching { repo.epg(site) }.getOrNull()
-            epgLoading = false
+            epgLoading = true; epgFailed = false
+            val result = runCatching { repo.epg(site) }
+            // 切源后旧源节目单不能套到新源频道上；失败与未声明分开说。
+            if (gen == epgGen) {
+                epg = result.getOrNull()
+                epgFailed = result.isFailure
+                epgLoading = false
+            }
         }
     }
 
@@ -195,13 +219,19 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
             LiveSearchScope.CURRENT -> {
                 programmeHits = null
                 searchOwned = runCatching { repo.search(site, query.trim(), 1).list }
-                    .getOrDefault(emptyList()).map { OwnedVod(site, it) }
+                    .getOrElse {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        emptyList()
+                    }.map { OwnedVod(site, it) }
             }
             LiveSearchScope.ALL_SOURCES -> {
                 programmeHits = null
                 searchOwned = runCatching {
                     repo.searchAcross(sources.map { it.third }, query.trim())
-                }.getOrDefault(emptyList())
+                }.getOrElse {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    emptyList()
+                }
                     .flatMap { (owner, list) -> list.map { OwnedVod(owner, it) } }
                     .take(240)
             }
@@ -280,7 +310,8 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                 enabled = current != null && !loading) { refresh() }
         }
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)
+            .padding(bottom = dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
             if (sources.isEmpty()) {
                 EmptyBlock("还没有直播源", "添加 M3U/TXT 直播地址，或导入含直播站的接口后回到这里。")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -301,6 +332,7 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                     when {
                         epgLoading -> " · 节目单加载中…"
                         epg != null -> " · 节目单 ${epg!!.channelCount} 频道"
+                        epgFailed -> " · 节目单加载失败（点刷新重试）"
                         else -> " · 该源未声明节目单"
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -338,8 +370,22 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                         "搜索节目名（如：新闻联播）" else "搜索频道",
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
-            // 搜索范围三档：当前源全表 / 全部源并行 / 节目单节目名。
-            if (tab == LiveTab.ALL) {
+            // 排序/筛选摘要 chip：默认折叠，挂在分组行尾（搜时挂范围行尾），
+            // 不再独占一行把频道往下推；摘要如实带当前排序与已开的筛选。
+            val sortActive = sort != LiveSort.SOURCE || mergeLines ||
+                (onlyProgramme && epg != null)
+            val sortChip: @Composable () -> Unit = {
+                dev.yingzhou.app.ui.YzChip(
+                    "排序筛选 · " + sort.label +
+                        (if (mergeLines) " · 合并" else "") +
+                        (if (onlyProgramme && epg != null) " · 有节目单" else "") +
+                        (if (showSort) " · 收起" else " · 展开"),
+                    selected = showSort || sortActive,
+                    onClick = { showSort = !showSort })
+            }
+            // 搜索范围三档只在真搜索时出现（空搜时无意义，默认省一行）：
+            // 当前源全表 / 全部源并行 / 节目单节目名。
+            if (tab == LiveTab.ALL && query.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -348,11 +394,12 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                         dev.yingzhou.app.ui.YzChip(item.label, selected = searchScope == item,
                             onClick = { searchScope = item; prefs.searchScope = item })
                     }
+                    sortChip()
                     if (searching) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Text("搜索中…", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (query.isNotBlank()) {
+                    } else {
                         Text(LiveRules.countLabel(
                             if (searchScope == LiveSearchScope.PROGRAMME)
                                 programmeHits.orEmpty().size else rows.size,
@@ -362,24 +409,28 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                     }
                 }
             }
-            if (tab == LiveTab.ALL && query.isBlank() && shownGroups.isNotEmpty()) {
+            if (tab == LiveTab.ALL && query.isBlank()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    dev.yingzhou.app.ui.YzChip("推荐", selected = group == null,
-                        onClick = { group = null; current?.third?.let { load(it, null, 1, false) } })
-                    dev.yingzhou.app.ui.YzChip(LiveRules.groupLabel("全部", total),
-                        selected = group == GROUP_ALL,
-                        onClick = { group = GROUP_ALL; current?.third?.let { load(it, GROUP_ALL, 1, false) } })
-                    shownGroups.forEach { name ->
-                        dev.yingzhou.app.ui.YzChip(LiveRules.groupLabel(name, groupCounts[name]),
-                            selected = group == name,
-                            onClick = { group = name; current?.third?.let { load(it, name, 1, false) } })
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (shownGroups.isNotEmpty()) {
+                        dev.yingzhou.app.ui.YzChip("推荐", selected = group == null,
+                            onClick = { group = null; current?.third?.let { load(it, null, 1, false) } })
+                        dev.yingzhou.app.ui.YzChip(LiveRules.groupLabel("全部", total),
+                            selected = group == GROUP_ALL,
+                            onClick = { group = GROUP_ALL; current?.third?.let { load(it, GROUP_ALL, 1, false) } })
+                        shownGroups.forEach { name ->
+                            dev.yingzhou.app.ui.YzChip(LiveRules.groupLabel(name, groupCounts[name]),
+                                selected = group == name,
+                                onClick = { group = name; current?.third?.let { load(it, name, 1, false) } })
+                        }
                     }
+                    sortChip()
                 }
             }
-            // 排序/合并/只看节目单工具条（频道页签；偏好持久化）。
-            if (tab == LiveTab.ALL) {
+            // 展开的排序/合并/只看节目单工具条（频道页签；偏好持久化）。
+            if (tab == LiveTab.ALL && showSort) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -391,8 +442,14 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                     dev.yingzhou.app.ui.YzChip("合并线路", selected = mergeLines,
                         onClick = { mergeLines = !mergeLines; prefs.mergeLines = mergeLines })
                     dev.yingzhou.app.ui.YzChip(
-                        if (epg == null) "只看有节目单（无节目单）" else "只看有节目单",
-                        selected = onlyProgramme, enabled = epg != null || onlyProgramme,
+                        when {
+                            epg != null -> "只看有节目单"
+                            onlyProgramme -> "只看有节目单（未生效·无节目单）"
+                            else -> "只看有节目单（无节目单）"
+                        },
+                        // 无节目单时筛选实际没生效，不亮选中态骗人；仍可点关掉偏好。
+                        selected = onlyProgramme && epg != null,
+                        enabled = epg != null || onlyProgramme,
                         onClick = {
                             onlyProgramme = !onlyProgramme
                             prefs.onlyProgramme = onlyProgramme
@@ -425,10 +482,12 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                                 val hit = runCatching {
                                     repo.search(site, displayName, 1).list
                                 }.getOrDefault(emptyList())
+                                // 只播同名对齐的频道：匹配不上就明说，
+                                // 绝不拿搜索首条冒充（点 A 播 B）。
                                 val vod = hit.firstOrNull {
                                     LiveRules.normalizeName(it.vodName) ==
                                         LiveRules.normalizeName(displayName)
-                                } ?: hit.firstOrNull()
+                                }
                                 if (vod != null) onPlay(site, vod)
                                 else error = "节目单频道「$displayName」在当前源里没对齐到频道，换个源或搜频道名试试。"
                             }
@@ -436,6 +495,15 @@ fun LiveScreen(onBack: () -> Unit, onManageInterfaces: () -> Unit,
                         onClearQuery = { query = "" })
                 loading && channels.isEmpty() && !searchingNow ->
                     LoadingBlock("正在加载频道…")
+                // 筛选后本页为空但还有下一页：给继续加载入口，不误报「暂无频道」堵死分页。
+                rows.isEmpty() && tab == LiveTab.ALL && query.isBlank() &&
+                    group != null && page < pageCount && !loading ->
+                    EmptyBlock("已加载的频道里暂无匹配",
+                        "当前筛选下这一页没有频道，后续页面可能还有。",
+                        actionLabel = "继续加载下一页（$page/$pageCount）",
+                        onAction = {
+                            current?.third?.let { load(it, group, page + 1, true) }
+                        })
                 error.isNotBlank() && rows.isEmpty() -> ErrorBlock(error, onRetry = {
                     error = ""; refresh()
                 })
@@ -941,7 +1009,7 @@ private fun LiveSourceManager(
 
     suspend fun testOne(site: SubscriptionSite) {
         testing = site.id
-        // 测速先失效缓存，测的是源当前状态不是 5 分钟前的快照。
+        // 检查先失效缓存，看的是源当前状态不是 5 分钟前的快照。
         repo.invalidate(site)
         val text = try {
             val info = repo.stats(site)
@@ -966,9 +1034,9 @@ private fun LiveSourceManager(
                     sources.forEach { testOne(it.third) }
                     testingAll = false
                 }
-            }) { Text(if (testingAll) "全部测速中…" else "全部测速") }
+            }) { Text(if (testingAll) "检查全部源中…" else "检查全部源") }
         }
-        Text("默认源是进直播专区先打开的源；测速结果会保留，下次进来不用重测。",
+        Text("默认源是进直播专区先打开的源；检查结果会保留；它只说明频道表能拉取，不代表播放不卡。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         sources.forEach { entry ->
@@ -995,7 +1063,7 @@ private fun LiveSourceManager(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stats[site.id] ?: "未测试 · 点测速看频道数与节目单",
+                    Text(stats[site.id] ?: "未检查 · 点「检查」看频道数与节目单",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1003,7 +1071,7 @@ private fun LiveSourceManager(
                             enabled = site.id != currentId) { Text("切换") }
                         OutlinedButton(enabled = testing == null && !testingAll, onClick = {
                             scope.launch { testOne(site) }
-                        }) { Text(if (testing == site.id) "测试中…" else "测速") }
+                        }) { Text(if (testing == site.id) "检查中…" else "检查") }
                         OutlinedButton(enabled = site.id != defaultId, onClick = {
                             prefs.defaultSourceId = site.id; defaultId = site.id
                         }) { Text("设为默认") }

@@ -114,7 +114,8 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         if (feedPager.currentPage != target) feedPager.scrollToPage(target)
     }
     val selected = single ?: feed.getOrNull(feedPager.settledPage)
-    LaunchedEffect(selected?.vodId) { catalog.loadRelated(selected) }
+    // 同名季数搜索防抖：快速竖滑逐卡 settled 不逐卡发搜索，停稳 800ms 才查。
+    LaunchedEffect(selected?.vodId) { delay(800); catalog.loadRelated(selected) }
     LaunchedEffect(active, selected?.vodId, foreground) {
         if (foreground && selected != null) session.show(active, selected)
     }

@@ -116,7 +116,7 @@ internal fun InkFolio(page: Int, pages: Int, fraction: Float, incomplete: Boolea
     }
     val palette = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.labelSmall.copy(color = palette.onSurfaceVariant, letterSpacing = .25.sp)
-    Column(Modifier.fillMaxWidth().height(34.dp)) {
+    Column(Modifier.fillMaxWidth().height(dev.yingzhou.app.reader.TextPagination.FOLIO_DP.dp)) {
         HorizontalDivider(color = palette.onBackground.copy(alpha = .1f), thickness = .5.dp)
         Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(time, style = style)

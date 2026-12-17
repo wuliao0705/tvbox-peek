@@ -100,13 +100,15 @@ private suspend fun measurePages(text: String, width: Int, height: Int, style: T
             val (candidate, bottom) = measureWindow(start, available)
             val renderedCorrection = if (spacerPx > 0) TextPagination.renderedCorrectionPx(
                 TextPagination.displayText(text, candidate), linePx, spacerPx) else 0
-            candidates += TextPagination.MeasuredCandidate(candidate,
-                kotlin.math.round(bottom).toInt() + renderedCorrection + heading)
+            val renderedPx = kotlin.math.round(bottom).toInt() + renderedCorrection + heading
+            candidates += TextPagination.MeasuredCandidate(candidate, renderedPx)
             // Correction is discrete and may oscillate; chooseCandidate below keeps
             // the fullest fitting iterate instead of blindly taking the last one.
-            if (spacerPx <= 0 || candidate.end >= text.length ||
-                candidates.size >= 4 || renderedCorrection == correction) break
-            correction = renderedCorrection
+            // Step by the actual deficit (not just this round's correction) so a
+            // spacer/blank-heavy page converges to a full page instead of
+            // stopping half-empty after a few discrete jumps.
+            if (spacerPx <= 0 || candidate.end >= text.length || candidates.size >= 8) break
+            correction = nextPageCorrectionPx(correction, renderedPx, height, linePx) ?: break
         }
         val range = TextPagination.chooseCandidate(candidates, height)
         val exact = measurer.measure(indented(TextPagination.displayText(text, range), indentSp), style = style,
@@ -171,11 +173,11 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
         }
         val viewport = settled ?: androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight)
         val viewportWidthDp = with(density) { viewport.width.toDp() }
-        val margin = (when { viewportWidthDp < 340.dp -> 14.dp; viewportWidthDp < 600.dp -> 22.dp; else -> maxOf(32.dp, (viewportWidthDp - 670.dp) / 2) } + settings.marginDp.dp).coerceAtLeast(6.dp)
+        val margin = TextPagination.marginDp(viewportWidthDp.value, viewport.width > viewport.height, settings.marginDp.toFloat()).dp
         val width = (viewport.width - with(density) { margin.roundToPx() } * 2).coerceAtLeast(1)
         // Reserve the 34dp folio row only while it is rendered below the pager/list.
         val height = TextPagination.pageTextBudgetPx(viewport.height,
-            with(density) { 34.dp.roundToPx() }, settings.infoVisible, 0, 0)
+            with(density) { TextPagination.FOLIO_DP.dp.roundToPx() }, settings.infoVisible, 0, 0)
         val linePx = with(density) { (settings.size * settings.spacing).sp.toPx() }
         val headingPx = with(density) {
             // Archive 式紧凑章名：标题只占一小条，正文从第一页就上下填满，

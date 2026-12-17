@@ -45,8 +45,20 @@ object LiveRules {
         }
     }
 
-    fun normalizeName(name: String): String =
-        name.lowercase().replace(Regex("[\\s\\-_]"), "")
+    fun normalizeName(name: String): String {
+        // 全角转半角、去画质后缀与括号标注：湖南卫视HD / 湖南卫视（高清）/ ＣＣＴＶ-１ 同频道合并。
+        val half = name.map { ch ->
+            when (ch) {
+                in '！'..'～' -> (ch.code - 0xFEE0).toChar()
+                '　' -> ' '
+                else -> ch
+            }
+        }.joinToString("")
+        return half.lowercase()
+            .replace(Regex("[（(\\[【][^）)\\]】]*(hd|高清|标清|4k|uhd|fhd)[^）)\\]】]*[）)\\]】]"), "")
+            .replace(Regex("(hd|高清|标清|4k|uhd|fhd)$"), "")
+            .replace(Regex("[\\s\\-_·.．:：|｜/\\\\]"), "")
+    }
 
     /**
      * 排序（稳定排序，原序不乱）：
@@ -109,9 +121,24 @@ object LiveRules {
     fun nearEnd(lastVisibleIndex: Int, total: Int, threshold: Int = 12): Boolean =
         total > 0 && lastVisibleIndex >= total - threshold
 
-    /** 源地址展示：只露 host（+端口），不把完整地址/参数摊在源管理页。 */
+    /** 源地址展示：只露 host（+非默认端口），不把完整地址/参数/凭据摊在源管理页。 */
     fun hostLabel(url: String): String {
-        val host = runCatching { java.net.URI(url).host }.getOrNull()
-        return host?.takeIf { it.isNotBlank() } ?: url.take(40)
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull()
+        val host = uri?.host?.takeIf { it.isNotBlank() }
+        if (host != null) {
+            val port = uri.port
+            return if (port > 0) "$host:$port" else host
+        }
+        // 解析不出 host 时也不能把带 token 的整串摊出来：只留 ?/@ 之前的部分。
+        return url.trim().substringBefore('?').substringBefore('#')
+            .substringAfterLast('@').take(40).ifBlank { "未知地址" }
+    }
+
+    /** 频道搜索匹配：名称/分组/tvg-id 任一命中，忽略空格与大小写（搜「cctv 1」能中 CCTV-1）。 */
+    fun matchesQuery(name: String, group: String, tvgId: String, query: String): Boolean {
+        val q = normalizeName(query)
+        if (q.isBlank()) return true
+        return normalizeName(name).contains(q) || normalizeName(group).contains(q) ||
+            normalizeName(tvgId).contains(q) || name.contains(query.trim(), true)
     }
 }

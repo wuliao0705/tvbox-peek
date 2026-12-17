@@ -24,7 +24,7 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
     account: (() -> Unit)? = null, interaction: () -> Unit = {},
     bookmarks: (() -> Unit)? = null, replace: (() -> Unit)? = null,
     searchText: (() -> Unit)? = null, comfort: (() -> Unit)? = null,
-    cacheManage: (() -> Unit)? = null) {
+    cacheManage: (() -> Unit)? = null, changeSource: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     var switchMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
@@ -80,6 +80,9 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
                         if (cacheManage != null) DropdownMenuItem(text = { Text("缓存管理") },
                             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("storage"), null) },
                             onClick = { moreMenu = false; cacheManage() })
+                        if (changeSource != null) DropdownMenuItem(text = { Text("换源") },
+                            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("switch"), null) },
+                            onClick = { moreMenu = false; changeSource() })
                         if (account != null) DropdownMenuItem(text = { Text("书源账号与登录") },
                             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("user"), null) },
                             onClick = { moreMenu = false; account() })

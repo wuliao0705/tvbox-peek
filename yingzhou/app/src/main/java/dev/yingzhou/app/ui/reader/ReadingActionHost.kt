@@ -62,9 +62,45 @@ internal fun ReadingActionHost() {
     if (account != null) ReadingLoginDialog(account!!, "当前书源", ReadingActions::closeAccount)
     val current = page ?: return
     key(current.id) {
-        if (current.html.isBlank()) RemoteReadingLogin(current)
-        else SourceHtmlPage(current)
+        when {
+            current.awaitType == "getVerificationCode" -> VerificationCodeDialog(current)
+            current.html.isBlank() -> RemoteReadingLogin(current)
+            else -> SourceHtmlPage(current)
+        }
     }
+}
+
+/**
+ * java.getVerificationCode(imageUrl): show the captcha image, block the
+ * script until the user types the code (or cancels with "").
+ */
+@Composable
+private fun VerificationCodeDialog(page: ReadingPage) {
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { ReadingActions.dismiss(page.id) },
+        title = { Text("输入验证码") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (page.url.startsWith("http")) {
+                    coil.compose.AsyncImage(
+                        model = page.url, contentDescription = "验证码图片",
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 160.dp))
+                }
+                OutlinedTextField(code, { code = it.take(64) }, Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("验证码") })
+                Text("提交后书源脚本会继续执行；取消则本次操作中止。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { ReadingActions.completeAwait(page.id, code.trim()) },
+                enabled = code.isNotBlank()) { Text("提交并继续") }
+        },
+        dismissButton = {
+            TextButton(onClick = { ReadingActions.dismiss(page.id) }) { Text("取消") }
+        })
 }
 
 @Composable
@@ -76,19 +112,35 @@ private fun RemoteReadingLogin(page: ReadingPage) {
         val saved = result.resultCode == Activity.RESULT_OK && source == page.sourceId &&
             result.data?.getBooleanExtra(SourceLoginActivity.EXTRA_SUCCESS, false) == true
         if (saved) ReadingAccountStore.invalidate(page.sourceId)
-        ReadingActions.dismiss(page.id, notify = !saved)
+        // startBrowserAwait: the blocked script resumes with true/false here,
+        // after cookies/tokens were saved by the login activity.
+        // webView/webViewGetSource: the script resumes with the evaluated
+        // result string ("" on cancel), never the boolean saved flag.
+        val webViewAwait = page.awaitType in setOf("webView", "webview", "webViewGetSource")
+        if (page.awaitId != 0L) ReadingActions.completeAwait(page.id,
+            if (webViewAwait) {
+                if (saved) result.data?.getStringExtra(SourceLoginActivity.EXTRA_EVAL_RESULT).orEmpty()
+                else ""
+            } else saved)
+        else ReadingActions.dismiss(page.id, notify = !saved)
         if (saved) {
             // A local settings page may still be in history. It must not suppress the change.
             // Login can unlock the open chapter, so ask the reader to reload it.
             ReadingActions.requestContentRefresh(page.sourceId)
-            val hasCookies = result.data?.getBooleanExtra(SourceLoginActivity.EXTRA_HAS_COOKIES, false) == true
-            ReadingActions.message(if (hasCookies) "本书源会话已保存 · 请使用书源的验证登录按钮确认上游状态" else "本书源会话已清除")
+            if (page.awaitId == 0L) {
+                val hasCookies = result.data?.getBooleanExtra(SourceLoginActivity.EXTRA_HAS_COOKIES, false) == true
+                ReadingActions.message(if (hasCookies) "本书源会话已保存 · 请使用书源的验证登录按钮确认上游状态" else "本书源会话已清除")
+            }
         }
     }
     LaunchedEffect(page.id) {
         if (!launched) {
             launched = true
-            try { launcher.launch(SourceLoginActivity.intent(context, page.sourceId, page.url, if (page.evalOnly) page.webJs else "")) }
+            val webViewAwait = page.awaitType in setOf("webView", "webview", "webViewGetSource")
+            try { launcher.launch(SourceLoginActivity.intent(context, page.sourceId, page.url,
+                if (page.evalOnly) page.webJs else "",
+                returnSource = webViewAwait,
+                sourceRegex = if (page.awaitType == "webViewGetSource") page.config else "")) }
             catch (_: Exception) { ReadingActions.dismiss(page.id); ReadingActions.message("独立登录页面打开失败，请重试") }
         }
     }
@@ -125,7 +177,20 @@ private fun SourceHtmlPage(page: ReadingPage) {
                         IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "返回阅读") }
                         Text(page.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         IconButton({ error = ""; web?.reload() }) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新页面") }
-                        TextButton(dismiss) { Text("关闭") }
+                        if (page.awaitId != 0L) TextButton({
+                            // java.webView: run the source JS once, now that the
+                            // user finished interacting; its return value resumes
+                            // the blocked script call.
+                            val view = web
+                            if (view == null) ReadingActions.completeAwait(page.id, "")
+                            else view.evaluateJavascript(webViewResultScript(page.webJs)) { raw ->
+                                val value = runCatching {
+                                    org.json.JSONTokener(raw ?: "\"\"").nextValue() as? String
+                                }.getOrNull().orEmpty()
+                                ReadingActions.completeAwait(page.id, value.take(2_000_000))
+                            }
+                        }) { Text("完成并继续") }
+                        TextButton(dismiss) { Text(if (page.awaitId != 0L) "取消" else "关闭") }
                     }
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (error.isNotBlank()) Text(error, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
@@ -167,7 +232,10 @@ private fun SourceHtmlPage(page: ReadingPage) {
                                 override fun onPageFinished(view: WebView, url: String?) {
                                     if (!alive.get() || view !== web || url != LOCAL_ORIGIN) return
                                     loading = false
-                                    view.evaluateJavascript(bootstrap(page.webJs), null)
+                                    // Awaited webView defers webJs to the finish
+                                    // tap so it runs once and its value returns.
+                                    view.evaluateJavascript(
+                                        bootstrap(if (page.awaitId != 0L) "" else page.webJs), null)
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
                                     if (request.isForMainFrame) { loading = false; error = "本地阅读页面载入失败，可刷新或返回重试" }
@@ -244,3 +312,15 @@ window.fqConfig=function(o){return window.java.upConfig(JSON.stringify(o));};
 $webJs
 })();
 """.trimIndent()
+
+
+/** Wrap source webView JS so its completion value returns as a string.
+ *  Expression-style JS ("document.title") has no return statement, so try
+ *  eval (completion value) first and fall back to a function body for
+ *  statement-style JS that uses return. */
+internal fun webViewResultScript(webJs: String): String {
+    val quoted = org.json.JSONObject.quote(webJs)
+    return "(function(){try{var r=eval($quoted);return r==null?'':String(r);}" +
+        "catch(e){try{var r2=(function(){\n" + webJs +
+        "\n})();return r2==null?'':String(r2);}catch(e2){return '';}}})()"
+}

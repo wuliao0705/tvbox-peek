@@ -1,10 +1,13 @@
 package dev.yingzhou.app.ui.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,19 +18,30 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.FilterOption
 import dev.yingzhou.app.data.VodFilter
+
+private val FilterOption.homeDisplayName: String
+    get() = name.trim().ifBlank { value.trim().ifBlank { "全部" } }
+
+private fun homeFilterOptionKey(value: String): String =
+    "filter-option:${value.length}:$value"
 
 /** A short, stable row and a complete two-column chooser. No secondary layout variants. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,7 +52,8 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     var opened by remember(filters) { mutableStateOf<String?>(null) }
     val dimensions = remember(filters) { filters.filter { it.key.isNotBlank() }.distinctBy { it.key } }
     val d = LocalHomeLayout.current.detail
-    val rowScroll = rememberScrollState()
+    val dimensionKeys = remember(dimensions) { dimensions.map { it.key } }
+    val rowScroll = key(dimensionKeys) { rememberScrollState() }
     // Consume only unused inner drag/fling. Reaching a filter edge must not move the poster grid.
     val scrollBoundary = remember {
         object : NestedScrollConnection {
@@ -52,7 +67,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     val rowHeight = with(density) {
         maxOf(d.n("filterHeightDp"), 48f,
             (d.n("filterSp") * 1.35f).sp.toDp().value + 10f,
-            (d.n("filterLabelSp") * 1.3f).sp.toDp().value)
+            (d.n("filterLabelSp") * 1.3f).sp.toDp().value + 8f)
     }
     val visibleHeight = filterViewportHeight(dimensions.size, rowHeight).dp
     val active = dimensions.firstOrNull { it.key == opened }
@@ -62,8 +77,14 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
             Column(Modifier.fillMaxWidth().heightIn(max = visibleHeight)
                 .nestedScroll(scrollBoundary).verticalScroll(rowScroll)) {
                 dimensions.forEach { dimension ->
-                    CompactFilterRow(dimension, selected[dimension.key].orEmpty(), rowHeight.dp,
-                        onOpen = { opened = dimension.key }, onPick = { pick(dimension.key, it) })
+                    key(dimension.key) {
+                        val current = selected[dimension.key].orEmpty()
+                        CompactFilterRow(dimension, current, rowHeight.dp,
+                            onOpen = { opened = dimension.key },
+                            onPick = {
+                                if (it != current) pick(dimension.key, it)
+                            })
+                    }
                 }
             }
         }
@@ -71,22 +92,160 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     if (active != null) {
         var query by remember(active.key) { mutableStateOf("") }
         val options = remember(active) { filterEntries(active) }
-        val shown = options.filter { query.isBlank() || it.name.contains(query, true) }
-        ModalBottomSheet(onDismissRequest = { opened = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(.87f).navigationBarsPadding().padding(horizontal = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(active.name.ifBlank { "选择条件" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-                    Text("共 ${options.size} 项", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                    IconButton(onClick = { opened = null }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选择") }
+        val dimensionName = active.name.trim().ifBlank { active.key }
+        val current = selected[active.key].orEmpty()
+        val term = query.trim()
+        val shown = remember(options, term) {
+            if (term.isBlank()) {
+                options
+            } else {
+                options.filter { option ->
+                    option.homeDisplayName.contains(term, ignoreCase = true)
                 }
-                if (selected.values.any { it.isNotEmpty() }) TextButton(onClick = reset, modifier = Modifier.heightIn(min = 48.dp)) { Text("重置全部筛选") }
-                if (options.size > 18) OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    singleLine = true, placeholder = { Text("搜索${active.name}") })
-                LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp),
+            }
+        }
+        val currentIndex = remember(shown, current) {
+            shown.indexOfFirst { it.value == current }.coerceAtLeast(0)
+        }
+        val initialIndex = if (term.isEmpty()) {
+            (currentIndex / 2 * 2 - 2).coerceAtLeast(0)
+        } else {
+            0
+        }
+        val resultGrid = key(active.key, term) {
+            rememberLazyGridState(initialFirstVisibleItemIndex = initialIndex)
+        }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { opened = null }, sheetState = sheetState) {
+            val focusManager = LocalFocusManager.current
+            Column(
+                Modifier.fillMaxWidth()
+                    .fillMaxHeight(.87f)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(active.name.ifBlank { "选择条件" }, Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                    Spacer(Modifier.width(8.dp))
+                    Text("共 ${options.size} 项", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                    IconButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            opened = null
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选择") }
+                }
+                if (selected.values.any { it.isNotEmpty() }) TextButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        reset()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("重置全部筛选") }
+                if (options.size > 18) OutlinedTextField(
+                    query,
+                    { query = it.take(100) },
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            "搜索$dimensionName",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    leadingIcon = {
+                        dev.yingzhou.app.ui.SvgIcon("search", null)
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    dev.yingzhou.app.ui.appGlyph("close"),
+                                    contentDescription = "清空筛选关键词",
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { focusManager.clearFocus() },
+                    ),
+                )
+                if (term.isNotBlank() && shown.isNotEmpty()) {
+                    Text(
+                        "匹配 ${shown.size} 项",
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        color = c.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f),
+                    state = resultGrid,
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(shown, key = { it.value }) { option ->
-                        FilterTile(option, selected[active.key].orEmpty() == option.value, Modifier.fillMaxWidth()) {
-                            pick(active.key, option.value); opened = null
+                    if (shown.isEmpty()) {
+                        item(
+                            key = "filter:empty-result",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "filter-empty",
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    "没有匹配的筛选项",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "换个关键词，或清空后查看全部条件。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.onSurfaceVariant,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        query = ""
+                                        focusManager.clearFocus()
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text("清空关键词")
+                                }
+                            }
+                        }
+                    }
+                    items(
+                        shown,
+                        key = { homeFilterOptionKey(it.value) },
+                        contentType = { "filter-tile" },
+                    ) { option ->
+                        FilterTile(
+                            option,
+                            current == option.value,
+                            Modifier.fillMaxWidth(),
+                            dimensionName = dimensionName,
+                        ) {
+                            focusManager.clearFocus()
+                            if (current != option.value) {
+                                pick(active.key, option.value)
+                            }
+                            opened = null
                         }
                     }
                 }
@@ -95,43 +254,85 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: Dp, onOpen: () -> Unit, onPick: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
     val options = remember(dimension) { filterEntries(dimension) }
     val d = LocalHomeLayout.current.detail
+    val dimensionName = dimension.name.trim().ifBlank { dimension.key }
     val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+    val selectedStyle = remember(style) { style.copy(fontWeight = FontWeight.SemiBold) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val widths = remember(options, style, density, measurer) {
-        options.map { option -> measurer.measure(AnnotatedString(option.name.ifBlank { "全部" }), style,
-            softWrap = false, maxLines = 1).size.width.let { textWidth ->
-                maxOf(textWidth + with(density) { 16.dp.roundToPx() }, with(density) { 48.dp.roundToPx() }) } }
+    val currentIndex = remember(options, current) {
+        options.indexOfFirst { it.value == current }
+    }
+    val currentName = options.getOrNull(currentIndex)?.homeDisplayName
+        ?: current.ifBlank { "全部" }
+    val gapPx = with(density) { 3.dp.roundToPx() }
+    val widths = remember(options, selectedStyle, density, measurer) {
+        val horizontalPadding = with(density) { 16.dp.roundToPx() }
+        val minimumWidth = with(density) { 48.dp.roundToPx() }
+        val maximumWidth = with(density) { 220.dp.roundToPx() }
+        options.map { option ->
+            val textWidth = measurer.measure(
+                AnnotatedString(option.homeDisplayName.take(80)),
+                selectedStyle,
+                softWrap = false,
+                maxLines = 1,
+            ).size.width
+            (textWidth + horizontalPadding).coerceIn(minimumWidth, maximumWidth)
+        }
     }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
     Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
-        Text(dimension.name.ifBlank { dimension.key }, Modifier.width(48.dp).heightIn(min = 48.dp)
-            .wrapContentHeight(Alignment.CenterVertically)
-            .selectable(false, role = Role.Button, onClick = onOpen), maxLines = 1,
+        Text(dimensionName, Modifier.width(48.dp).heightIn(min = 48.dp)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "展开全部筛选项",
+                onClick = onOpen,
+            )
+            .semantics {
+                contentDescription = "$dimensionName，当前选择$currentName"
+            }
+            .wrapContentHeight(Alignment.CenterVertically),
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp), color = c.onSurfaceVariant)
         BoxWithConstraints(Modifier.weight(1f)) {
             val rowWidth = constraints.maxWidth
-            val fit = visibleFilterIndices(widths, rowWidth,
-                options.indexOfFirst { it.value == current }, with(density) { 3.dp.roundToPx() })
+            val minimumOptionWidth = with(density) { 48.dp.roundToPx() }
+            val fit = remember(widths, rowWidth, currentIndex, gapPx, minimumOptionWidth) {
+                if (rowWidth < minimumOptionWidth) {
+                    emptyList<Int>()
+                } else {
+                    visibleFilterIndices(widths, rowWidth, currentIndex, gapPx)
+                        .filter { it in options.indices }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                 fit.forEach { index ->
                     val option = options[index]
                     val selected = current == option.value
-                    Surface(Modifier.width(with(density) { widths[index].coerceAtMost(rowWidth).toDp() }).heightIn(min = 48.dp)
-                        .semantics { contentDescription = option.name.ifBlank { "全部" } }
-                        .selectable(selected, role = Role.RadioButton, onClick = { onPick(option.value) }),
-                        shape = RoundedCornerShape(d.n("filterRadiusDp").dp),
-                        color = if (selected) c.onSurface else Color.Transparent,
-                        contentColor = if (selected) c.surface else c.onSurfaceVariant) {
-                        Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
-                            Text(option.name.ifBlank { "全部" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = style, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
-                                    else androidx.compose.ui.text.font.FontWeight.Medium)
+                    val label = option.homeDisplayName
+                    key(option.value) {
+                        Surface(Modifier.width(with(density) { widths[index].coerceAtMost(rowWidth).toDp() }).heightIn(min = 48.dp)
+                            .semantics { contentDescription = "$dimensionName，$label" }
+                            .selectable(
+                                selected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    if (!selected) onPick(option.value)
+                                },
+                            ),
+                            shape = RoundedCornerShape(d.n("filterRadiusDp").dp),
+                            color = if (selected) c.onSurface else Color.Transparent,
+                            contentColor = if (selected) c.surface else c.onSurfaceVariant) {
+                            Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = style, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
+                                        else androidx.compose.ui.text.font.FontWeight.Medium)
+                            }
                         }
                     }
                 }
@@ -139,7 +340,12 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
         }
         // Separate targets for each row; the complete list always stays accessible.
         IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
-            Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择全部${dimension.name}（${options.size}项）", Modifier.size(18.dp), tint = c.onSurfaceVariant)
+            Icon(
+                dev.yingzhou.app.ui.appGlyph("expand"),
+                "选择全部${dimensionName}（${options.size}项），当前选择$currentName",
+                Modifier.size(18.dp),
+                tint = c.onSurfaceVariant,
+            )
         }
     }
     }
@@ -150,13 +356,45 @@ private fun filterEntries(dimension: VodFilter): List<FilterOption> =
         dimension.values.distinctBy { it.value }
 
 @Composable
-private fun FilterTile(option: FilterOption, selected: Boolean, modifier: Modifier, choose: () -> Unit) {
+private fun FilterTile(
+    option: FilterOption,
+    selected: Boolean,
+    modifier: Modifier,
+    dimensionName: String,
+    choose: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
-    Surface(onClick = choose, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(8.dp),
+    val label = option.homeDisplayName
+    Surface(onClick = choose, modifier = modifier.heightIn(min = 48.dp)
+        .semantics {
+            this.selected = selected
+            contentDescription = "$dimensionName，$label"
+        }, shape = RoundedCornerShape(8.dp),
         color = if (selected) c.onSurface else c.surfaceVariant.copy(alpha = .45f),
         contentColor = if (selected) c.surface else c.onSurface) {
         Box(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-            Text(option.name.ifBlank { "全部" }, style = MaterialTheme.typography.labelLarge)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (selected) {
+                    Text(
+                        "✓",
+                        modifier = Modifier.clearAndSetSemantics { },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    label,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

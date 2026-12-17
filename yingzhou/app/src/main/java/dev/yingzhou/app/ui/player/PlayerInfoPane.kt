@@ -45,11 +45,26 @@ fun PlayerInfoPane(
     val detail = dev.yingzhou.app.ui.detail.rememberTitleDetail(item.vod, "${item.sourceId}\u0000${item.vodId}")
     var tab by rememberSaveable(item.sourceId, item.vodId) { mutableIntStateOf(0) }
     var pane by rememberSaveable(item.sourceId, item.vodId) { mutableStateOf("info") }
+    var person by remember(item.sourceId, item.vodId) {
+        mutableStateOf<dev.yingzhou.app.recommendation.CastMember?>(null)
+    }
     val searchContent = rememberSaveableStateHolder()
-    BackHandler(pane != "info") { pane = "info" }
+    BackHandler(person != null) { person = null }
+    BackHandler(person == null && pane != "info") { pane = "info" }
+    val openPerson: (dev.yingzhou.app.recommendation.CastMember) -> Unit = { person = it }
+    val searchTitle: (String) -> Unit = { title ->
+        person = null; pane = "info"; tab = 2
+        onSearch(title, PlayerSearchScope.ALL, emptySet(), false)
+    }
     Surface(modifier, color = dev.yingzhou.app.ui.medialist.mediaReadingColor(), contentColor = MaterialTheme.colorScheme.onSurface) {
-        when (pane) {
-            "details" -> PlayerDescription(item.vod, detail, onClose = { pane = "info" }, modifier = Modifier.fillMaxSize())
+        val currentPerson = person
+        if (currentPerson != null) {
+            dev.yingzhou.app.ui.detail.PersonDetailOverlay(
+                member = currentPerson, currentTitle = item.vod.vodName,
+                onSearchTitle = searchTitle, onBack = { person = null })
+        } else when (pane) {
+            "details" -> PlayerDescription(item.vod, detail, onClose = { pane = "info" },
+                onPerson = openPerson, modifier = Modifier.fillMaxSize())
             "episodes" -> PlayerEpisodePanel(item.groups, selectedGroup, selectedEpisode,
                 onSelect = { group, episode -> onSelect(group, episode) },
                 onClose = { pane = "info" }, modifier = Modifier.fillMaxSize())
@@ -59,6 +74,7 @@ fun PlayerInfoPane(
                         PaneTab("简介", tab == 0) { tab = 0 }
                         PaneTab("推荐", tab == 1) { tab = 1 }
                         PaneTab("搜索", tab == 2) { tab = 2 }
+                        PaneTab("评论", tab == 3) { tab = 3 }
                     }
                     IconButton(onClick = { pane = "details" }) {
                         Icon(dev.yingzhou.app.ui.appGlyph("info"), "查看完整详情",
@@ -78,13 +94,17 @@ fun PlayerInfoPane(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
                 if (tab == 0) PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
                     onAllEpisodes = { pane = "episodes" },
-                    onSearchTitle = { title ->
-                        tab = 2
-                        onSearch(title, PlayerSearchScope.ALL, emptySet(), false)
-                    },
+                    onSearchTitle = searchTitle, onPerson = openPerson,
                     modifier = Modifier.weight(1f))
                 else if (tab == 1) PlayerRecommendationGrid(recommendations, recommendationOpening,
                     onRetryRecommendations, onOpenRecommendation, Modifier.weight(1f), onLoadMoreRecommendations)
+                else if (tab == 3) androidx.compose.foundation.lazy.LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item(key = "comments") {
+                        dev.yingzhou.app.ui.detail.DetailCommentsSection(detail, showEmpty = true)
+                    }
+                }
                 else Box(Modifier.weight(1f).fillMaxWidth()) {
                     searchContent.SaveableStateProvider("player-search") {
                         PlayerSearchPane(search, onSearch, onSearchMore, onSearchSourceMore, onCancelSearch,

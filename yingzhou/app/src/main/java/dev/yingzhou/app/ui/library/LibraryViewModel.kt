@@ -22,12 +22,23 @@ class LibraryViewModel : ViewModel() {
     private val _favorites = MutableStateFlow<List<LibraryStore.FavoriteEntry>>(emptyList())
     val favorites: StateFlow<List<LibraryStore.FavoriteEntry>> = _favorites.asStateFlow()
 
+    private var refreshGeneration = 0
+
     fun refresh() {
+        val gen = ++refreshGeneration
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                _history.value = library.history()
-                _favorites.value = library.favorites()
-            }
+            // 历史与收藏独立隔离：一边读取异常不阻断另一边、不崩页；
+            // 代际校验防旧快照在删除后回写把已删条目复活。
+            val history = try {
+                withContext(Dispatchers.IO) { library.history() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { null }
+            if (gen == refreshGeneration && history != null) _history.value = history
+            val favorites = try {
+                withContext(Dispatchers.IO) { library.favorites() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { null }
+            if (gen == refreshGeneration && favorites != null) _favorites.value = favorites
         }
     }
 

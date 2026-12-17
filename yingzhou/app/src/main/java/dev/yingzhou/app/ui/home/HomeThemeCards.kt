@@ -11,9 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,37 +39,54 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
     val colors = MaterialTheme.colorScheme
     val outline = if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .34f), shape) else Modifier
     val title = MaterialTheme.typography.bodySmall.let { it.copy(fontSize = it.fontSize * spec.fontScale, lineHeight = it.lineHeight * spec.fontScale, fontWeight = FontWeight.Medium) }
-    val remark = vod.vodRemarks.ifBlank { vod.subtitle }
+    val displayName = vod.vodName.trim().ifBlank { "未知片名" }
+    val remark = vod.vodRemarks.trim().ifBlank { vod.subtitle.trim() }
     if (spec.cardStyle == "list") {
-        Row(modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            HomeCardImage(vod, Modifier.width(64.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)))
+        val listShape = RoundedCornerShape(8.dp)
+        val listOutline = if (spec.borderWidthDp > 0f) {
+            Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .34f), listShape)
+        } else {
+            Modifier
+        }
+        Row(
+            modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .semantics { contentDescription = "打开影片：$displayName" }
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HomeCardImage(vod, Modifier.width(64.dp).aspectRatio(2f / 3f)
+                .clip(listShape).then(listOutline))
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(vod.vodName, style = title, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(displayName, style = title, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (remark.isNotBlank()) Text(remark, style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val description = vod.vodContent.replace(Regex("<[^>]*>"), "").trim()
+                val description = vod.vodContent.replace(Regex("<[^>]*>"), "").trim().take(240)
                 val detail = description.ifBlank { listOf(vod.typeName, vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ") }
                 if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     } else {
-        Column(modifier.clickable(onClick = onClick)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(if (spec.cardStyle == "landscape") 16f / 9f else 2f / 3f)
+        Column(
+            modifier.semantics { contentDescription = "打开影片：$displayName" }
+                .clickable(role = Role.Button, onClick = onClick),
+        ) {
+            Box(Modifier.fillMaxWidth().aspectRatio(when (spec.cardStyle) { "landscape" -> 16f / 9f; "square" -> 1f; else -> 2f / 3f })
                 .clip(shape).then(outline)) {
                 HomeCardImage(vod, Modifier.fillMaxSize())
                 val badges = HomeRules.posterBadges(vod, limit = 2)
                 val strip = (badges + listOf(remark).filter { it.isNotBlank() && it !in badges })
-                    .joinToString("  ")
-                if (strip.isNotBlank()) Box(Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Black.copy(alpha = .38f), 1f to Color.Black.copy(alpha = .58f)))
-                    .padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 5.dp)) {
-                    Text(strip, color = Color.White, style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow.None),
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                    .distinct().joinToString("  ")
+                // 角标/集数只做左下紧凑药丸：双列横卡封面高约89dp，旧整宽渐变条约35dp 遮近四成封面。
+                if (strip.isNotBlank()) Text(strip, color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow.None),
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.78f)
+                        .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .58f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp))
             }
-            Text(vod.vodName, Modifier.fillMaxWidth().padding(top = 6.dp), style = title,
+            Text(displayName, Modifier.fillMaxWidth().padding(top = 6.dp), style = title,
                 color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -75,8 +94,14 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
 
 @Composable
 private fun HomeCardImage(vod: Vod, modifier: Modifier) {
-    if (vod.vodPic.isBlank()) PosterPlaceholder(modifier, vod.vodName.take(4))
-    else AsyncImage(model = vod.vodPic, contentDescription = vod.vodName, contentScale = ContentScale.Crop, modifier = modifier)
+    val poster = vod.vodPic.trim()
+    if (poster.isBlank()) PosterPlaceholder(modifier, vod.vodName.trim().take(4).ifBlank { "影片" })
+    else AsyncImage(
+        model = poster,
+        contentDescription = vod.vodName.trim().ifBlank { "影片海报" },
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+    )
 }
 
 /** Legacy style values remain importable; the app renders one coherent chooser. */

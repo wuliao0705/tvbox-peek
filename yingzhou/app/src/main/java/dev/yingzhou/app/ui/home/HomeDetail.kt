@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.home
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONObject
 
 /** Single source of bounds, labels, and defaults for the editor and theme reader. */
@@ -63,15 +64,29 @@ val detailFields = listOf(
     DetailField("tagStroke", "标签边框色", color = true),
  ).associateBy { it.key }
 
+/**
+ * 字段只通过校验后的新实例更新。
+ * 私有 Map 不向外暴露，字段值仅保存 String 和 Double。
+ */
+@Immutable
 class HomeDetail private constructor(private val fields: Map<String, Any>) {
     constructor() : this(emptyMap())
     fun has(key: String) = fields.containsKey(key)
     val active get() = fields.isNotEmpty()
     fun n(key: String, fallback: Float? = null): Float = (fields[key] as? Number)?.toFloat()
-        ?: fallback ?: detailFields.getValue(key).default.toFloat()
+        ?.takeIf { it.isFinite() }
+        ?: fallback?.takeIf { it.isFinite() }
+        ?: detailFields.getValue(key).default.toFloat()
     fun s(key: String) = fields[key] as? String ?: detailFields.getValue(key).choices.firstOrNull() ?: "auto"
-    fun edit(key: String, value: Any?) = if (value == null) HomeDetail(fields - key)
-        else HomeDetail(fields + (key to checked(key, value)))
+    fun edit(key: String, value: Any?): HomeDetail {
+        if (value == null) {
+            if (!fields.containsKey(key)) return this
+            return HomeDetail(fields - key)
+        }
+        val validated = checked(key, value)
+        if (fields[key] == validated) return this
+        return HomeDetail(fields + (key to validated))
+    }
     fun json() = JSONObject().also { j -> fields.forEach { (k, v) -> j.put(k, v) } }
     override fun equals(other: Any?) = other is HomeDetail && fields == other.fields
     override fun hashCode() = fields.hashCode()

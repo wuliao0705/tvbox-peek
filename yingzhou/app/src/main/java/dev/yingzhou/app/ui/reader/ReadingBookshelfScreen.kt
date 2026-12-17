@@ -61,6 +61,22 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         try { block() } catch (e: Exception) { message = e.message ?: "书架操作失败，请重试" }
         finally { busy = false }
     } }
+    val localImporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) run {
+            var added = 0; val failures = mutableListOf<String>()
+            for (uri in uris.take(50)) {
+                try {
+                    val book = dev.yingzhou.app.reader.local.LocalBookStore.import(context, uri)
+                    store.add(dev.yingzhou.app.reader.local.LocalBookStore.shelfResult(book), "本地")
+                    added++
+                } catch (e: Exception) { failures += e.message ?: "导入失败" }
+            }
+            message = "本地书导入完成：$added 本入架" +
+                if (failures.isEmpty()) "" else "；${failures.size} 个失败：${failures.first()}"
+        }
+    }
+
     // 布局/排序/分组跨重启保留；分组被删或标签消失时回退，不留失效筛选。
     LaunchedEffect(grid) { uiPrefs.grid = grid }
     LaunchedEffect(sort) { uiPrefs.sort = ShelfSort.entries[sort.coerceIn(0, 2)] }
@@ -69,7 +85,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         if (state.loaded && group != "全部" && group !in state.groups) group = "全部"
     }
     val tags = remember(state.books) { ReadingShelfRules.shelfTags(state.books) }
-    LaunchedEffect(tags) { if (tag.isNotBlank() && tags.none { it.first == tag }) tag = "" }
+    LaunchedEffect(tags) { if (tag.isNotBlank() && tags.none { it.first.equals(tag, ignoreCase = true) }) tag = "" }
     // 输入不变就不重算：此前每次重组（选中态、菜单开合）都全量过滤+排序。
     // 过滤口径统一走纯规则：分组+标签+关键词（书名/作者/书源/分类/章节）。
     val books = remember(state.books, group, tag, query, sort) {
@@ -79,7 +95,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
     }
     val contentState = shelfContentState(state.loaded, books.isNotEmpty(), state.books.isNotEmpty(),
         query.isNotBlank() || tag.isNotBlank(), group != "全部", state.error.contains("原文件已保留"))
-    LaunchedEffect(state.books) { selected = selected.intersect(state.books.map { it.key }.toSet()) }
+    LaunchedEffect(books) { selected = selected.intersect(books.map { it.key }.toSet()) }
     BackHandler(enabled = managing || query.isNotBlank() || tag.isNotBlank()) {
         when {
             managing -> { managing = false; selected = emptySet() }
@@ -107,6 +123,51 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 DropdownMenuItem(text = { Text("分组管理") }, leadingIcon = {
                     Icon(dev.yingzhou.app.ui.appGlyph("folder"), null)
                 }, onClick = { groups = true; menu = false })
+                DropdownMenuItem(text = { Text("检查书架更新") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph("cloud-sync"), null)
+                }, enabled = !busy && state.books.isNotEmpty(), onClick = {
+                    menu = false
+                    run {
+                        // 并发 3、单本 30s：详情新数据与在架基线比，首检只建基线。
+                        val targets = state.books.filter {
+                            it.origin.kind != dev.yingzhou.app.reader.local.LocalBookStore.KIND &&
+                                it.vod.vodId.isNotBlank()
+                        }
+                        val skipped = state.books.size - targets.size
+                        val fresh = java.util.Collections.synchronizedMap(
+                            mutableMapOf<String, dev.yingzhou.app.data.Vod>())
+                        var failed = 0
+                        val gate = kotlinx.coroutines.sync.Semaphore(3)
+                        kotlinx.coroutines.coroutineScope {
+                            targets.forEach { book -> launch {
+                                gate.acquire()
+                                try {
+                                    val resolver = dev.yingzhou.app.ui.player
+                                        .RecommendationResolver(book.origin)
+                                    try {
+                                        kotlinx.coroutines.withTimeoutOrNull(30_000) {
+                                            resolver.detail(book.vod.vodId)
+                                        }?.let { fresh[book.key] = it }
+                                            ?: synchronized(fresh) { failed++ }
+                                    } finally { runCatching { resolver.close() } }
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (_: Exception) { synchronized(fresh) { failed++ } }
+                                finally { gate.release() }
+                            } }
+                        }
+                        val updated = if (fresh.isEmpty()) 0 else store.applyUpdateCheck(fresh)
+                        message = "更新检查完成：查了 ${fresh.size} 本，$updated 本有更新" +
+                            (if (failed > 0) "，$failed 本没查到（源站无响应或详情不一致）" else "") +
+                            (if (skipped > 0) "，跳过 $skipped 本本地书" else "")
+                    }
+                })
+                DropdownMenuItem(text = { Text("导入本地书 TXT/EPUB") }, leadingIcon = {
+                    Icon(dev.yingzhou.app.ui.appGlyph("folder"), null)
+                }, onClick = {
+                    menu = false
+                    runCatching { localImporter.launch(arrayOf("*/*")) }
+                        .onFailure { message = "没有可用的文件选择器" }
+                })
                 DropdownMenuItem(text = { Text("粘贴网址加书") }, leadingIcon = {
                     Icon(dev.yingzhou.app.ui.appGlyph("link"), null)
                 }, onClick = { menu = false; onSearch() })
@@ -119,7 +180,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             }
         }) }, bottomBar = {
         if (managing) Surface(tonalElevation = 2.dp) { Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = { selected = if (selected.size == books.size) emptySet() else books.map { it.key }.toSet() }) { Text("全选") }
+            TextButton(onClick = { selected = if (books.isNotEmpty() && books.all { it.key in selected }) emptySet() else books.map { it.key }.toSet() }) { Text("全选") }
             TextButton(onClick = { moving = true }, enabled = selected.isNotEmpty() && !busy) { Text("移组") }
             val allPinned = selected.isNotEmpty() &&
                 state.books.filter { it.key in selected }.all { it.pinned }
@@ -133,7 +194,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
             })
         val groupCounts = remember(state.books) { state.books.groupingBy { it.group }.eachCount() }
-        val groupLabels = remember(state.groups) { listOf("全部") + state.groups }
+        val groupLabels = remember(state.groups) { (listOf("全部") + state.groups).distinct() }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(groupLabels, key = { it }) { label ->
                 val count = if (label == "全部") state.books.size else groupCounts[label] ?: 0
@@ -154,7 +215,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         val continueBook = remember(state.books) {
             dev.yingzhou.app.reader.continueReadingCandidate(state.books) { it.lastReadAt }
         }
-        if (continueBook != null && query.isBlank() && tag.isBlank() && !managing) {
+        if (continueBook != null && query.isBlank() && tag.isBlank() && !managing && group == "全部") {
             Surface(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                     .clip(RoundedCornerShape(16.dp))
@@ -239,9 +300,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                                     }
                                 }
                             }
-                            Text((if (book.pinned) "置顶 · " else "") + book.vod.vodName, Modifier.padding(top = 8.dp),
+                            Text((if (book.hasUpdate) "有更新 · " else "") + (if (book.pinned) "置顶 · " else "") + book.vod.vodName, Modifier.padding(top = 8.dp),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(book.chapterName.ifBlank { "尚未开始阅读" }, Modifier.padding(top = 2.dp),
+                            Text(if (book.hasUpdate && book.vod.latest.isNotBlank()) "最新 · ${book.vod.latest}" else book.chapterName.ifBlank { "尚未开始阅读" }, Modifier.padding(top = 2.dp),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("${book.sourceName.ifBlank { "原书源" }} · ${book.group}",
@@ -265,7 +326,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                         })
                         ReadingCover(book.vod.vodPic, book.vod.vodName, Modifier.width(64.dp).height(86.dp), book.vod.vodPicHeaders)
                         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text((if (book.pinned) "置顶 · " else "") + book.vod.vodName,
+                            Text((if (book.hasUpdate) "有更新 · " else "") + (if (book.pinned) "置顶 · " else "") + book.vod.vodName,
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(book.chapterName.ifBlank { "尚未开始阅读" }, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -284,8 +345,16 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
     } }
     if (sync) ReadingSyncDialog { sync = false }
     if (deleting) AlertDialog(onDismissRequest = { if (!busy) deleting = false }, title = { Text("移出 ${selected.size} 本书？") },
-        text = { Text("只移出书架，原书源和正文阅读进度保留。") }, confirmButton = { TextButton(enabled = !busy, onClick = {
-            run { store.remove(selected); selected = emptySet(); deleting = false; managing = false }
+        text = { Text("只移出书架，原书源和正文阅读进度保留。本地书会同时删除导入的文件副本。") }, confirmButton = { TextButton(enabled = !busy, onClick = {
+            run {
+                val localIds = state.books.filter { it.key in selected &&
+                    it.origin.kind == dev.yingzhou.app.reader.local.LocalBookStore.KIND }
+                    .map { dev.yingzhou.app.reader.local.LocalBookStore.bookIdOf(it.origin.sourceId) }
+                store.remove(selected)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    localIds.forEach { dev.yingzhou.app.reader.local.LocalBookStore.delete(context, it) }
+                }
+                selected = emptySet(); deleting = false; managing = false }
         }) { Text("移出书架") } }, dismissButton = { TextButton(onClick = { deleting = false }) { Text("取消") } })
     if (moving) AlertDialog(onDismissRequest = { moving = false }, title = { Text("移动到分组") }, text = {
         Column { state.groups.forEach { name -> TextButton(onClick = { run { store.move(selected, name); selected = emptySet(); moving = false; managing = false } }) { Text(name) } } }
@@ -334,15 +403,26 @@ internal fun ReadingCover(url: String, name: String, modifier: Modifier = Modifi
         Box(contentAlignment = Alignment.Center) {
             Text(name.take(8), Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (url.isNotBlank()) {
+            // 负缓存退避期内的坏封面不发请求、只显占位（滚动回来不再重复
+            // 打坏图床）；退避过期后下次组合自动重试，成功即清计数。
+            val negative = dev.yingzhou.app.reader.CoverNegativeCaches.shared
+            var suppressed by remember(url, headers) {
+                mutableStateOf(negative.isSuppressed(url, headers))
+            }
+            if (url.isNotBlank() && !suppressed) {
                 val context = LocalContext.current
                 // One automatic retry with Referer dropped + cache reads bypassed:
                 // covers hosts that reject the source Referer. The interceptor
                 // already retries anti-hotlink status codes inside attempt 0.
+                // 两次都失败才进负缓存退避。
                 var attempt by remember(url, headers) { mutableIntStateOf(0) }
                 val model = remember(context, url, headers, attempt) {
                     dev.yingzhou.app.ui.imaging.CoverUrl.request(context, url, headers, attempt,
-                        onError = { if (attempt == 0) attempt = 1 })
+                        onError = {
+                            if (attempt == 0) attempt = 1
+                            else { negative.recordFailure(url, headers); suppressed = true }
+                        },
+                        onSuccess = { negative.recordSuccess(url, headers) })
                 }
                 AsyncImage(model = model, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }

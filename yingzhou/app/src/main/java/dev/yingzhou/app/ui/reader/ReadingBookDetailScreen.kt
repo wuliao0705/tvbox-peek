@@ -34,6 +34,13 @@ import dev.yingzhou.app.reader.legado.LegadoStore
 import dev.yingzhou.app.reader.legado.SourceCapability
 import dev.yingzhou.app.reader.legado.SourceDetailSignals
 import dev.yingzhou.app.reader.ReaderProgressStore
+import dev.yingzhou.app.reader.ReaderTocCache
+import dev.yingzhou.app.reader.DetailTocStateRules
+import dev.yingzhou.app.reader.legado.BookRules
+import dev.yingzhou.app.subscription.TvBoxJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import dev.yingzhou.app.reader.ReaderUiPreferences
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.*
@@ -50,9 +57,15 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: String, shelf: ReadingShelfStore,
+internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialSourceName: String, shelf: ReadingShelfStore,
     onBack: () -> Unit, onRead: (SourceSearchResult, Int, Int) -> Unit, autoRead: Boolean = false,
-    onResumeConsumed: () -> Unit = {}) {
+    onResumeConsumed: () -> Unit = {},
+    onChangedSource: (SourceSearchResult, String) -> Unit = { _, _ -> }) {
+    // 换源后先本地切到新书详情（工作区同时回写，返回列表再进也是新源）。
+    var changedSource by remember(initialTarget.key) {
+        mutableStateOf<Pair<SourceSearchResult, String>?>(null) }
+    val target = changedSource?.first ?: initialTarget
+    val sourceName = changedSource?.second ?: initialSourceName
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val progress = remember(context) { ReaderProgressStore(context) }
@@ -70,6 +83,11 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
         }
     }
     var directory by remember(target.key) { mutableStateOf(false) }
+    // 详情/目录双状态机：目录独立加载/失败/重试，不连坐详情。
+    var tocError by remember(target.key) { mutableStateOf("") }
+    var tocLoading by remember(target.key) { mutableStateOf(false) }
+    var hasCachedToc by remember(target.key) { mutableStateOf(false) }
+    val tocCache = remember(context) { ReaderTocCache(context) }
     
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -130,6 +148,7 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
     var clearingCache by remember { mutableStateOf(false) }
     var editingInfo by remember { mutableStateOf(false) }
     var movingGroup by remember { mutableStateOf(false) }
+    var changingSource by remember(target.key) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val moreState = DetailMoreMenuRules.menu(
         bookId = book.vodId,
@@ -150,28 +169,91 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
     }
     BackHandler { if (directory) directory = false else onBack() }
     LaunchedEffect(target.key, retry) {
-        loading = true; error = ""
+        loading = true; error = ""; tocError = ""
+        val generation = retry
         var resolver: RecommendationResolver? = null
         try {
             val origin = target.origin.let { old -> if (old.kind == "PYTHON" && old.pythonPath.isBlank()) old.copy(
                 pythonPath = AppGraph.content.subscriptions.pythonPath(old.site ?: error("书源信息缺失"))) else old }
-            resolver = RecommendationResolver(origin)
-            val detail = resolver.detail(target.vod.vodId)
-            currentCoroutineContext().ensureActive()
-            result = SourceSearchResult(detail.withListing(target.vod), origin)
-            if (detail.vodPlayUrl.isBlank()) directory = false
-            loading = false
-            // Keep this source's cover proxy alive until the detail view leaves composition.
-            kotlinx.coroutines.awaitCancellation()
+            // TOC 落盘先显：断网/重启也能看目录、定位已缓存章。
+            val cached = withContext(Dispatchers.IO) {
+                tocCache.read(origin.sourceId, target.vod.vodId) }
+            if (cached != null && DetailTocStateRules.accept(generation, retry)) {
+                hasCachedToc = true
+                if (result == null) result = SourceSearchResult(
+                    target.vod.copy(vodPlayFrom = cached.playFrom, vodPlayUrl = cached.playUrl), origin)
+            }
+            if (origin.kind == dev.yingzhou.app.reader.local.LocalBookStore.KIND) {
+                // 本地书：目录来自导入索引，不走网络/resolver。
+                val localBook = withContext(Dispatchers.IO) {
+                    dev.yingzhou.app.reader.local.LocalBookStore.find(
+                        context, dev.yingzhou.app.reader.local.LocalBookStore.bookIdOf(origin.sourceId))
+                } ?: error("本地书文件已移除，请在书架重新导入")
+                if (DetailTocStateRules.accept(generation, retry)) {
+                    result = SourceSearchResult(
+                        dev.yingzhou.app.reader.local.LocalBookStore.vod(localBook)
+                            .withListing(target.vod), origin)
+                    hasCachedToc = true
+                }
+                loading = false
+                kotlinx.coroutines.awaitCancellation()
+            } else if (origin.kind == "LEGADO") {
+                // 详情段：只跑 ruleBookInfo，目录挂不连坐详情。
+                val info = withTimeout(45_000) {
+                    TvBoxJson.list(BookRules.call(origin.sourceId, "detailInfo", target.vod.vodId))
+                        .firstOrNull() } ?: error("该推荐条目暂无可播放详情")
+                currentCoroutineContext().ensureActive()
+                if (!DetailTocStateRules.accept(generation, retry)) return@LaunchedEffect
+                val merged = info.withListing(target.vod).let { vod ->
+                    if (vod.vodPlayUrl.isBlank() && cached != null)
+                        vod.copy(vodPlayFrom = cached.playFrom, vodPlayUrl = cached.playUrl) else vod }
+                result = SourceSearchResult(merged, origin)
+                loading = false
+                // 目录段：独立状态机，失败只在目录区提示重试，详情保留。
+                tocLoading = true
+                try {
+                    val toc = withTimeout(45_000) {
+                        TvBoxJson.list(BookRules.call(origin.sourceId, "toc", target.vod.vodId))
+                            .firstOrNull() } ?: error("目录为空")
+                    currentCoroutineContext().ensureActive()
+                    if (DetailTocStateRules.accept(generation, retry)) {
+                        result = SourceSearchResult(toc.withListing(target.vod), origin)
+                        tocError = ""
+                        withContext(Dispatchers.IO) {
+                            tocCache.write(origin.sourceId, target.vod.vodId,
+                                toc.vodPlayFrom, toc.vodPlayUrl) }
+                        hasCachedToc = toc.vodPlayUrl.isNotBlank()
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    tocError = readingDetailMessage(e)
+                } finally { tocLoading = false }
+            } else {
+                resolver = RecommendationResolver(origin)
+                val detail = resolver.detail(target.vod.vodId)
+                currentCoroutineContext().ensureActive()
+                if (DetailTocStateRules.accept(generation, retry)) {
+                    result = SourceSearchResult(detail.withListing(target.vod), origin)
+                    if (detail.vodPlayUrl.isNotBlank()) withContext(Dispatchers.IO) {
+                        tocCache.write(origin.sourceId, target.vod.vodId,
+                            detail.vodPlayFrom, detail.vodPlayUrl) }
+                }
+                if (detail.vodPlayUrl.isBlank()) directory = false
+                loading = false
+                kotlinx.coroutines.awaitCancellation()
+            }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            error = "书籍信息加载超时，请重试。"
+            if (result == null) error = "书籍信息加载超时，请重试。"
+            else tocError = "目录加载超时，可在目录区重试。"
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            error = readingDetailMessage(e)
+            if (result == null) error = readingDetailMessage(e)
+            else tocError = readingDetailMessage(e)
         } finally {
-            if (currentCoroutineContext().isActive) loading = false
+            if (currentCoroutineContext().isActive) { loading = false; tocLoading = false }
             resolver?.close()
         }
     }
@@ -227,6 +309,11 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                                 }
                             })
                     }
+                    DropdownMenuItem(
+                        text = { Text("换源") },
+                        leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("switch"), null) },
+                        enabled = result != null && !busy && shelfState.loaded,
+                        onClick = { moreMenu = false; changingSource = true })
                     DropdownMenuItem(
                         text = { Text("清除本书缓存") },
                         leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("delete"), null) },
@@ -292,7 +379,14 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
             if (error.isNotBlank()) ReadingRetryNotice(error, loading) { refresh() }
             SettingsSection("目录与进度") {
                 when {
-                    loading && result == null -> Text("正在获取目录…", Modifier.padding(16.dp))
+                    tocLoading && chapters.isEmpty() -> Text("正在获取目录…", Modifier.padding(16.dp))
+                    tocError.isNotBlank() && chapters.isEmpty() -> Column(Modifier.padding(16.dp)) {
+                        Text("目录加载失败，详情不受影响", style = MaterialTheme.typography.bodyMedium)
+                        Text(tocError, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { refresh() }, enabled = !loading && !tocLoading) {
+                            Text("重试目录") }
+                    }
                     result != null && chapters.isNotEmpty() -> TextButton(onClick = { directory = true },
                         enabled = !loading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text("${format.directory} · ${chapters.size} ${format.unit}", Modifier.weight(1f),
@@ -302,6 +396,11 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                     error.isEmpty() -> TextButton(onClick = { refresh() }, enabled = !loading) { Text("暂无可用内容，刷新目录") }
                     else -> Text("已保留书架和阅读进度", Modifier.padding(16.dp))
                 }
+                if (tocError.isNotBlank() && chapters.isNotEmpty()) Text(
+                    "目录刷新失败，正在显示已保存目录；点右上角刷新可重试",
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 saved?.chapterName?.takeIf { it.isNotBlank() }?.let {
                     Text("上次位置 · $it", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -310,6 +409,15 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                     Text("下载源 · 文件阅读尚未适配，可换源阅读",
                         Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { changingSource = true },
+                    enabled = result != null && !busy && shelfState.loaded,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("switch"), null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (saved != null) "换源 · 进度与书架一起迁移" else "换源阅读",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    dev.yingzhou.app.ui.SvgIcon("chevron", null)
                 }
             }
             val intro = remember(book.vodContent) { readingPlainText(book.vodContent) }
@@ -375,6 +483,30 @@ internal fun ReadingBookDetailScreen(target: SourceSearchResult, sourceName: Str
                 capabilities = capabilities, isVideo = format.label == "视频")
         }
     } }
+    if (changingSource && result != null) {
+        val currentResult = result!!
+        ChangeSourceSheet(current = currentResult, bookName = book.vodName, author = book.author,
+            onDismiss = { changingSource = false }) { option ->
+            try {
+                val outcome = executeChangeSource(context, shelf,
+                    ChangeSourceOld(currentResult, sourceName, saved, groups,
+                        saved?.groupIndex ?: 0, saved?.chapterIndex ?: 0,
+                        saved?.chapterName.orEmpty(), saved?.lastReadAt ?: 0L),
+                    option, resolveChapter = false)
+                changedSource = outcome.result to outcome.sourceName
+                onChangedSource(outcome.result, outcome.sourceName)
+                message = when {
+                    saved == null -> "已换到「${outcome.sourceName}」"
+                    outcome.oldRemoved -> "已换源到「${outcome.sourceName}」，进度与书架已迁移" +
+                        if (outcome.cacheRemapped > 0) "，${outcome.cacheRemapped} 章缓存已跟随" else ""
+                    else -> "已换源到「${outcome.sourceName}」，新旧两本都在书架，可手动移出旧的"
+                }
+                null
+            } catch (e: CancellationException) { throw e }
+            catch (e: ChangeSourceException) { e.message }
+            catch (_: Exception) { "换源失败，原书已保留，可重试" }
+        }
+    }
     if (account) ReadingLoginDialog(target.origin.sourceId, sourceName.ifBlank { "当前书源" }) { account = false }
     if (resumePrompt.isNotBlank()) {
         AlertDialog(onDismissRequest = { resumePrompt = "" }, title = { Text("续读位置已变化") }, text = { Text(resumePrompt) },
@@ -576,7 +708,4 @@ private fun readingDetailMessage(error: Throwable): String {
 }
 
 
-
-/** 详情头图模糊（API<31 自动无模糊，渐变蒙层兜底）。 */
-private fun Modifier.blur(28.dp): Modifier =
-    this.then(androidx.compose.ui.draw.BlurModifierPlaceholder)
+// 详情头图模糊走 Compose Modifier.blur（API<31 自动无模糊，渐变蒙层兜底）。

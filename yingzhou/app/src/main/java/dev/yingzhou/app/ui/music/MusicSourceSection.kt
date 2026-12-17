@@ -58,18 +58,23 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
                 dev.yingzhou.app.music.MusicArchiveImport.isRar(bytes) -> onMessage(
                     "这是 rar 压缩包，App 内解不了：请先解压出 .js 脚本，或把 .js 打成 zip 再导入")
                 dev.yingzhou.app.music.MusicArchiveImport.isZip(bytes) -> {
-                    val entries = dev.yingzhou.app.music.MusicArchiveImport
-                        .extractJsScripts(bytes)
+                    // 解压+逐条解析导入都在 IO：旧版读完文件回主线程解 zip
+                    // 并连导多条脚本，大包直接卡 UI 甚至 ANR。
+                    val (entries, ok, fail) = withContext(Dispatchers.IO) {
+                        val list = dev.yingzhou.app.music.MusicArchiveImport
+                            .extractJsScripts(bytes)
+                        val okList = ArrayList<String>()
+                        val failList = ArrayList<String>()
+                        list.forEach { entry ->
+                            store.import(entry.script, entry.fileName)
+                                .onSuccess { okList += it.meta.name }
+                                .onFailure { failList += "${entry.fileName}：${it.message ?: "导入失败"}" }
+                        }
+                        Triple(list, okList, failList)
+                    }
                     if (entries.isEmpty()) onMessage(
                         "zip 里没有 .js 音源脚本，请确认压缩包里装的是音源 .js 文件")
                     else {
-                        val ok = ArrayList<String>()
-                        val fail = ArrayList<String>()
-                        entries.forEach { entry ->
-                            store.import(entry.script, entry.fileName)
-                                .onSuccess { ok += it.meta.name }
-                                .onFailure { fail += "${entry.fileName}：${it.message ?: "导入失败"}" }
-                        }
                         plugins = store.list()
                         onMessage(buildString {
                             if (ok.isNotEmpty()) append("已导入 ${ok.size} 条音源：${ok.joinToString("、")}")
@@ -125,9 +130,10 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
                         runCatching { PluginRuntime.httpGet(url) }
                     }
                     result.onSuccess { script ->
-                        store.import(script, url.substringAfterLast('/')
-                            .substringBefore('?').ifBlank { "link.js" })
-                            .onSuccess {
+                        val imported = withContext(Dispatchers.IO) {
+                            store.import(script, url.substringAfterLast('/')
+                                .substringBefore('?').ifBlank { "link.js" }) }
+                        imported.onSuccess {
                                 onMessage("已导入音源 ${it.meta.name}")
                                 plugins = store.list(); linkText = ""
                             }
@@ -142,9 +148,13 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
             label = { Text("音源脚本链接 https://….js") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         Button(onClick = {
-            store.import(scriptText, "pasted.js")
-                .onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list(); scriptText = "" }
-                .onFailure { onMessage(it.message ?: "导入失败") }
+            val pasted = scriptText
+            scope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    store.import(pasted, "pasted.js") }
+                imported.onSuccess { onMessage("已导入音源 ${it.meta.name}"); plugins = store.list(); scriptText = "" }
+                    .onFailure { onMessage(it.message ?: "导入失败") }
+            }
         }, enabled = scriptText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
             Text("导入音源脚本")
         }

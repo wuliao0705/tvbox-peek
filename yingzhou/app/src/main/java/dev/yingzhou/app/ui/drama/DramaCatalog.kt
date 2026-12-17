@@ -124,6 +124,7 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
             try {
                 val found = withTimeout(20000L) { resolver.search(base, 1) }
                 val seasons = DramaRules.relatedSeasons(card, found.list)
+                if (relatedCache.size > 64) relatedCache.clear()
                 relatedCache[card.vodId] = seasons
                 if (relatedFor == card.vodId) related = seasons
             } catch (e: CancellationException) { throw e }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -38,6 +39,8 @@ internal data class RecommendState(
     val catalog: List<SearchSource> = emptyList(), val catalogLoading: Boolean = false,
     val currentGroupId: String = "", val currentSourceId: String = "",
     val playbackSearched: Int = 0, val playbackTotal: Int = 0,
+    // 精确命中 id 集合：找源回调入表时算一次，UI 不再随每次发布全量重算评分。
+    val playbackExactIds: Set<String> = emptySet(),
     val tmdbStyle: TmdbStyle = TmdbStyle.STYLE2,
 )
 
@@ -53,6 +56,8 @@ internal class RecommendViewModel(
     private var searchJob: Job? = null
     private var playbackResolver: SourceSearchResolver? = null
     private var playbackJob: Job? = null
+    // 找源轮次代次：同片取消后重开时，旧轮迟到回调/收尾不得写回新轮状态。
+    private var playbackGeneration = 0
     private var catalogJob: Job? = null
     val prefs = DiscoverPreferences(AppGraph.settings.applicationContext)
     private var currentConfig: DiscoverConfig = prefs.read()
@@ -125,48 +130,65 @@ internal class RecommendViewModel(
             site?.extend ?: AppGraph.settings.sourceExtend, repo.activeKind?.name ?: "UNSUPPORTED", site)
     }
 
+    private var lastLoadAtMs = 0L
+
     fun load(force: Boolean = false) {
-        refreshConfigIfChanged()
+        val configChanged = refreshConfigIfChanged()
+        // 切页回来 LaunchedEffect 会重跑 load：货架已有且 5 分钟内刚刷过就别再刷一轮
+        // （手动点刷新 force=true 不受影响，配置变更也不受影响）。
+        if (!force && !configChanged && _state.value.shelves.any { it.items.isNotEmpty() } &&
+            System.currentTimeMillis() - lastLoadAtMs < 300_000) return
+        lastLoadAtMs = System.currentTimeMillis()
         val id = ++generation; job?.cancel()
         _state.value = _state.value.copy(loading = !force && _state.value.shelves.isEmpty(), refreshing = force, error = "")
-        job = viewModelScope.launch {
+        // 货架合并/榜单解析在后台线程，主线程只收状态，避免流式上屏时逐榜卡顿。
+        job = viewModelScope.launch(Dispatchers.Default) {
             try {
                 // 先秒出磁盘缓存，再流式逐榜上屏，不等最慢榜单。
                 if (_state.value.shelves.isEmpty()) {
                     val cached = repository.cachedShelves()
-                    if (id == generation && cached.isNotEmpty())
-                        _state.value = _state.value.copy(shelves = cached, loading = false)
+                    if (cached.isNotEmpty()) _state.update { cur ->
+                        if (id == generation) cur.copy(shelves = cached, loading = false) else cur }
                 }
                 var rows: List<DiscoverShelf> = _state.value.shelves
+                var lastStreamed: List<DiscoverShelf>? = null
                 // 榜单抓取/解析（Netflix TSV 可达数 MB）放后台线程，主线程只收累计列表上屏。
                 repository.shelvesStream(force).flowOn(Dispatchers.Default).collect { streamed ->
                     if (id != generation) return@collect
                     // 流式累计与已有缓存合并：未回来的榜单保留缓存版，不闪空。
                     val byKey = streamed.associateBy { it.key }
                     val merged = (streamed + rows.filter { it.key !in byKey })
-                    rows = merged
-                    _state.value = _state.value.copy(shelves = merged, loading = false)
+                    rows = merged; lastStreamed = streamed
+                    // 后台线程发布走原子更新，用户打字/切范围不被旧快照覆盖。
+                    _state.update { cur ->
+                        if (id == generation) cur.copy(shelves = merged, loading = false) else cur }
                 }
-                if (id == generation) _state.value = _state.value.copy(shelves = rows, loading = false, refreshing = false,
-                    error = if (rows.none { it.items.isNotEmpty() }) rows.firstNotNullOfOrNull { it.error } ?: "推荐暂不可用" else "")
+                // 强制刷新收尾以本轮流式结果为准：停用推荐/TMDB 后旧货架不再永久残留；
+                // 流式途中仍合并缓存避免闪空。非强制加载保留合并结果。
+                val finalRows = if (force) lastStreamed ?: rows else rows
+                _state.update { cur -> if (id != generation) cur else cur.copy(
+                    shelves = finalRows, loading = false, refreshing = false,
+                    error = if (finalRows.none { it.items.isNotEmpty() })
+                        finalRows.firstNotNullOfOrNull { it.error } ?: "推荐暂不可用" else "") }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (id == generation) _state.value = _state.value.copy(loading = false, refreshing = false,
-                error = if (_state.value.shelves.none { it.items.isNotEmpty() }) "推荐加载失败" else "") }
+            catch (_: Exception) { _state.update { cur -> if (id != generation) cur else cur.copy(
+                loading = false, refreshing = false,
+                error = if (cur.shelves.none { it.items.isNotEmpty() }) "推荐加载失败" else "") } }
         }
     }
     fun open(title: DiscoverTitle) {
         refreshConfigIfChanged()
         // 打开详情只载影视资料：不预取站源目录、不自动找源（旧版 sourceMatch 默认开，
         // 一点卡就全范围扇出搜索，站源多时直接卡死）。找源只等用户点「找源播放」。
-        detailJob?.cancel(); seasonJob?.cancel(); playbackJob?.cancel()
+        detailJob?.cancel(); seasonJob?.cancel(); playbackJob?.cancel(); playbackGeneration++
         playbackResolver?.close(); playbackResolver = null
         _state.value = _state.value.copy(selected = title, detail = null, detailLoading = true,
             selectedSeason = null, seasonLoading = false, playbackLoading = false,
             playback = emptyList(), playbackError = "", playbackResult = null,
-            playbackSearched = 0, playbackTotal = 0)
+            playbackSearched = 0, playbackTotal = 0, playbackExactIds = emptySet())
         detailJob = viewModelScope.launch {
             try {
-                val detail = withContext(Dispatchers.Default) { repository.detail(title) }
+                val detail = withContext(Dispatchers.IO) { repository.detail(title) }
                 if (_state.value.selected?.key == title.key) _state.value = _state.value.copy(detail = detail, detailLoading = false)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
@@ -186,7 +208,7 @@ internal class RecommendViewModel(
         val detailKey = _state.value.selected?.key ?: return
         _state.value = _state.value.copy(selectedSeason = season.copy(episodeDetails = emptyList()), seasonLoading = true)
         seasonJob = viewModelScope.launch {
-            val value = try { withContext(Dispatchers.Default) { repository.season(detail.title, number) } }
+            val value = try { withContext(Dispatchers.IO) { repository.season(detail.title, number) } }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { null }
             if (_state.value.selected?.key == detailKey && _state.value.detail === detail && _state.value.selectedSeason?.number == number)
@@ -194,13 +216,15 @@ internal class RecommendViewModel(
         }
     }
     fun closeDetail() {
-        detailJob?.cancel(); seasonJob?.cancel(); playbackJob?.cancel(); playbackResolver?.close(); playbackResolver = null
+        detailJob?.cancel(); seasonJob?.cancel(); playbackJob?.cancel(); playbackGeneration++
+        playbackResolver?.close(); playbackResolver = null
         _state.value = _state.value.copy(selected = null, detail = null, selectedSeason = null,
             detailLoading = false, seasonLoading = false, playback = emptyList(), playbackLoading = false, playbackError = "")
     }
     // 搜索结果缓存：同词重复搜（改字回退、切页回来）直接命中，不再打网络。
-    private val searchCache = object : LinkedHashMap<String, Pair<List<DiscoverTitle>, Boolean>>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<List<DiscoverTitle>, Boolean>>?) = size > 32
+    // 缓存含已载页码：命中多页缓存后 loadMore 从下一页续，不再从第 1 页重打。
+    private val searchCache = object : LinkedHashMap<String, Triple<List<DiscoverTitle>, Boolean, Int>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Triple<List<DiscoverTitle>, Boolean, Int>>?) = size > 32
     }
     private var searchGeneration = 0
     private var searchPage = 0
@@ -231,7 +255,8 @@ internal class RecommendViewModel(
         searchJob?.cancel()
         val generation = ++searchGeneration
         searchPage = 0
-        searchCache[q.lowercase()]?.let { (rows, hasMore) ->
+        searchCache[q.lowercase()]?.let { (rows, hasMore, page) ->
+            searchPage = page
             _state.value = _state.value.copy(submittedQuery = raw, search = rows, searching = false,
                 searchHasMore = hasMore, searchLoadingMore = false)
             return
@@ -247,18 +272,20 @@ internal class RecommendViewModel(
                 }.distinctBy { it.key }
             }
             if (generation != searchGeneration) return@launch
-            if (local.isNotEmpty()) _state.value = _state.value.copy(search = local) // 本地先出，不等网络
+            if (local.isNotEmpty()) _state.update { cur ->
+                if (generation == searchGeneration) cur.copy(search = local) else cur } // 本地先出，不等网络
             val remote = try {
                 withTimeoutOrNull(15_000) {
-                    withContext(Dispatchers.Default) { repository.searchPage(q, 0) }
+                    withContext(Dispatchers.IO) { repository.searchPage(q, 0) }
                 } ?: DiscoverRepository.SearchPage(emptyList(), false)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { DiscoverRepository.SearchPage(emptyList(), false) }
             currentCoroutineContext().ensureActive()
             if (generation != searchGeneration) return@launch
             val rows = (remote.items + local).distinctBy { it.key }
-            if (rows.isNotEmpty()) searchCache[q.lowercase()] = rows to remote.hasMore
-            _state.value = _state.value.copy(search = rows, searching = false, searchHasMore = remote.hasMore)
+            if (rows.isNotEmpty()) searchCache[q.lowercase()] = Triple(rows, remote.hasMore, 0)
+            _state.update { cur -> if (generation == searchGeneration)
+                cur.copy(search = rows, searching = false, searchHasMore = remote.hasMore) else cur }
         }
     }
 
@@ -271,7 +298,7 @@ internal class RecommendViewModel(
         searchJob = viewModelScope.launch {
             val remote = try {
                 withTimeoutOrNull(15_000) {
-                    withContext(Dispatchers.Default) { repository.searchPage(q, nextPage) }
+                    withContext(Dispatchers.IO) { repository.searchPage(q, nextPage) }
                 } ?: DiscoverRepository.SearchPage(emptyList(), false)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { DiscoverRepository.SearchPage(emptyList(), false) }
@@ -279,9 +306,10 @@ internal class RecommendViewModel(
             if (generation != searchGeneration) return@launch
             searchPage = nextPage
             val rows = (_state.value.search + remote.items).distinctBy { it.key }
-            searchCache[q.lowercase()] = rows to remote.hasMore
-            _state.value = _state.value.copy(search = rows, searchLoadingMore = false,
-                searchHasMore = remote.hasMore && remote.items.isNotEmpty())
+            searchCache[q.lowercase()] = Triple(rows, remote.hasMore && remote.items.isNotEmpty(), nextPage)
+            _state.update { cur -> if (generation == searchGeneration) cur.copy(
+                search = rows, searchLoadingMore = false,
+                searchHasMore = remote.hasMore && remote.items.isNotEmpty()) else cur }
         }
     }
     /**
@@ -295,34 +323,43 @@ internal class RecommendViewModel(
         // 防抖：同一片正在找源时重复点不重开一轮（按钮此时是「停止找源」）。
         if (_state.value.playbackLoading && _state.value.selected?.key == title.key) return
         playbackJob?.cancel(); playbackResolver?.close()
+        val round = ++playbackGeneration
         val resolver = SourceSearchResolver(sourceTimeoutMs = 6_000, batchTimeoutMs = 12_000, concurrency = 4)
         playbackResolver = resolver
         _state.value = _state.value.copy(selected = title, playbackLoading = true, playback = emptyList(),
-            playbackError = "", playbackResult = null, playbackSearched = 0, playbackTotal = 0)
-        playbackJob = viewModelScope.launch(Dispatchers.Default) {
+            playbackError = "", playbackResult = null, playbackSearched = 0, playbackTotal = 0,
+            playbackExactIds = emptySet())
+        // 整轮 60 秒从点击起算（含读目录），不是目录读完才起算；
+        // 单批也受剩余预算封顶，旧版最后一批可越过上限再跑满单批超时。
+        val deadlineMs = System.currentTimeMillis() + 60_000
+        playbackJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 // 目录此刻才读（用户已主动找源）；当前接口可能已切换，组别以最新快照为准重算。
                 val snap = currentSnapshot()
                 val catalog = _state.value.catalog.ifEmpty {
-                    withTimeoutOrNull(10_000) { SourceSearchCatalog.capture(snap) } ?: emptyList()
+                    val remain = (deadlineMs - System.currentTimeMillis()).coerceIn(0, 10_000)
+                    withTimeoutOrNull(remain) { SourceSearchCatalog.capture(snap) } ?: emptyList()
                 }
                 val st = _state.value
                 val sources = selectRecommendSources(catalog, snap.site?.groupId ?: "local", snap.sourceId,
                     st.sourceScope, st.selectedGroupIds, st.selectedSourceIds, st.singleSourceId, st.quickOnly)
-                _state.value = _state.value.copy(catalog = catalog, playbackTotal = sources.size,
-                    currentGroupId = snap.site?.groupId ?: "local", currentSourceId = snap.sourceId)
+                _state.update { cur -> if (round != playbackGeneration) cur else cur.copy(
+                    catalog = catalog, playbackTotal = sources.size,
+                    currentGroupId = snap.site?.groupId ?: "local", currentSourceId = snap.sourceId) }
                 if (sources.isEmpty()) {
-                    _state.value = _state.value.copy(playbackLoading = false,
+                    _state.update { cur -> if (round != playbackGeneration ||
+                        cur.selected?.key != title.key) cur else cur.copy(playbackLoading = false,
                         playbackError = when (st.sourceScope) {
                             RecommendSourceScope.SELECTED_INTERFACES -> "还没勾选接口，点「选择」勾几个接口再找源"
                             RecommendSourceScope.SELECTED_SOURCES -> "还没勾选站源，点「选择」勾几个站源再找源"
                             else -> "当前范围没有可搜索的播放源，请先添加或启用接口，或换个范围"
-                        })
+                        }) }
                     return@launch
                 }
                 // 回调来自后台并发线程：结果表与计数统一加锁，发布时取快照排序。
                 val groups = linkedMapOf<String, SourceSearchGroup>()
                 val bestScore = mutableMapOf<String, Int>()
+                val exactIds = mutableSetOf<String>()
                 var searched = 0
                 var lastPublishMs = 0L
                 fun publish(force: Boolean = false) {
@@ -332,51 +369,73 @@ internal class RecommendViewModel(
                         else {
                             lastPublishMs = now
                             // 有命中且匹配度高的组排前面（评分入表时算一次，不再每次发布全量重算）。
-                            groups.values.sortedWith(
+                            Triple(groups.values.sortedWith(
                                 compareByDescending<SourceSearchGroup> { bestScore[it.source.id] ?: -1 }
-                                    .thenByDescending { it.items.size }) to searched
+                                    .thenByDescending { it.items.size }), searched, exactIds.toSet())
                         }
                     } ?: return
-                    if (_state.value.selected?.key == title.key)
-                        _state.value = _state.value.copy(playback = published.first, playbackSearched = published.second)
+                    // 原子更新：找源在后台发布，用户同时打字/切范围不会被旧快照覆盖。
+                    _state.update { cur ->
+                        if (round == playbackGeneration && cur.selected?.key == title.key)
+                            cur.copy(playback = published.first, playbackSearched = published.second,
+                                playbackExactIds = published.third)
+                        else cur
+                    }
                 }
-                // 整轮预算封顶：范围再大也只搜 60 秒，超时停下并保留已找到的结果。
-                val deadlineMs = System.currentTimeMillis() + 60_000
                 var timedOut = false
                 for (batch in sources.chunked(12)) {
                     currentCoroutineContext().ensureActive()
-                    if (System.currentTimeMillis() >= deadlineMs) { timedOut = true; break }
-                    resolver.batch(batch, keyword, quick = st.quickOnly) { result ->
-                        if (playbackJob?.isActive == true && playbackResolver === resolver) {
+                    val remainMs = deadlineMs - System.currentTimeMillis()
+                    if (remainMs <= 0) { timedOut = true; break }
+                    val finished = withTimeoutOrNull(remainMs) {
+                        resolver.batch(batch, keyword, quick = st.quickOnly) { result ->
+                        if (round == playbackGeneration && playbackResolver === resolver) {
                             synchronized(groups) {
                                 groups[result.source.id] = result
-                                bestScore[result.source.id] =
-                                    result.items.maxOfOrNull { discoverTitleScore(title, it.vod) } ?: -1
+                                // 每条只评分一次：最高分与精确命中集合同遍算出。
+                                var best = -1
+                                for (item in result.items) {
+                                    val score = discoverTitleScore(title, item.vod)
+                                    if (score > best) best = score
+                                    if (score >= 100) exactIds += result.source.id + "|" + item.vod.vodId
+                                }
+                                bestScore[result.source.id] = best
                                 searched++
                             }
                             publish()
                         }
+                        }
+                        true
                     }
-                    publish(force = true)
+                    if (finished == null) timedOut = true
+                    publish() // 批间不强制发布，守 300ms 节流；尾巴在循环后 force 刷出
+                    if (timedOut) break
                     currentCoroutineContext().ensureActive()
                 }
+                if (System.currentTimeMillis() >= deadlineMs) timedOut = true
                 val best = synchronized(groups) { bestScore.values.maxOrNull() ?: -1 }
                 publish(force = true)
-                if (_state.value.selected?.key == title.key) _state.value = _state.value.copy(
-                    playbackLoading = false,
-                    playbackError = when {
-                        best > 0 -> ""
-                        timedOut -> "找源已达时间上限仍未找到匹配条目，可缩小范围或只勾快速站源再试。"
-                        else -> "所选范围未找到匹配条目。可以扩大范围（如全部接口）再试。"
-                    })
-            } catch (e: CancellationException) { throw e }
+                _state.update { cur ->
+                    if (round != playbackGeneration || cur.selected?.key != title.key) cur else cur.copy(
+                        playbackLoading = false,
+                        playbackError = when {
+                            best > 0 -> ""
+                            timedOut -> "找源已达时间上限仍未找到匹配条目，可缩小范围或只勾快速站源再试。"
+                            else -> "所选范围未找到匹配条目。可以扩大范围（如全部接口）再试。"
+                        })
+                }
+                // 超时/完成都关解析器：迟到的阻塞搜索不再回写，也不再占浏览器实例。
+                if (playbackResolver === resolver) { resolver.close(); playbackResolver = null }
+            } catch (e: CancellationException) { resolver.close(); throw e }
             catch (_: Exception) {
-                if (_state.value.selected?.key == title.key)
-                    _state.value = _state.value.copy(playbackLoading = false, playbackError = "播放源搜索失败，请检查接口后重试")
+                _state.update { cur -> if (round == playbackGeneration &&
+                    cur.selected?.key == title.key) cur.copy(playbackLoading = false,
+                    playbackError = "播放源搜索失败，请检查接口后重试") else cur }
             }
         }
     }
     fun cancelPlaybackSearch() {
+        playbackGeneration++
         playbackJob?.cancel(); playbackResolver?.close(); playbackResolver = null
         _state.value = _state.value.copy(playbackLoading = false)
     }
@@ -387,6 +446,7 @@ internal class RecommendViewModel(
     /** 设置页保存后立即换仓生效（配置已由设置组件落盘，这里只刷新内存仓与样式）。 */
     fun applyConfig(value: DiscoverConfig) {
         job?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel()
+        playbackJob?.cancel(); playbackGeneration++; playbackResolver?.close(); playbackResolver = null; catalogJob?.cancel()
         currentConfig = value
         repository = DiscoverRepository(AppGraph.settings.applicationContext, value)
         searchCache.clear(); searchGeneration++
@@ -401,13 +461,14 @@ internal class RecommendViewModel(
     }
 
     /** 在设置页改过 TMDB 配置后回到推荐页：发现配置变化就换仓，不用重启 App。 */
-    private fun refreshConfigIfChanged() {
+    private fun refreshConfigIfChanged(): Boolean {
         val latest = prefs.read()
-        if (latest == currentConfig) return
+        if (latest == currentConfig) return false
         currentConfig = latest
         repository = DiscoverRepository(AppGraph.settings.applicationContext, latest)
         searchCache.clear(); searchGeneration++
         _state.value = _state.value.copy(tmdbStyle = latest.style)
+        return true
     }
     override fun onCleared() { generation++; job?.cancel(); detailJob?.cancel(); seasonJob?.cancel(); searchJob?.cancel(); catalogJob?.cancel(); playbackJob?.cancel(); playbackResolver?.close(); super.onCleared() }
 }

@@ -45,7 +45,7 @@ fun LibraryScreen(
     val (favoritesLayout, setFavoritesLayout) = rememberMediaListLayout(
         preferenceFile = "library_ui", key = "favorites_layout", default = MediaListLayout.THREE)
 
-    LaunchedEffect(Unit) { vm.refresh() }
+    // 首次挂载与切 tab 都由这一条触发（旧版两条 Effect 首帧重复刷新）。
     LaunchedEffect(tab) { vm.refresh() }
     var collection by remember { mutableStateOf(LibraryTab.HISTORY) }
     val activeTab = if (tab == LibraryTab.LIBRARY) collection else tab

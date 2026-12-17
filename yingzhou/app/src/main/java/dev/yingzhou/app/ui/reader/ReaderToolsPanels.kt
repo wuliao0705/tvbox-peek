@@ -14,6 +14,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.reader.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.math.roundToInt
 
 /**
@@ -172,13 +182,65 @@ internal fun ReaderTextSearchPanel(
     onJumpOffset: (Int) -> Unit,
     onJumpChapter: (Int, Int) -> Unit,
     onClose: () -> Unit,
+    // 全书逐章正文搜索（当前线路）：已缓存先扫，未缓存有界加载，可取消。
+    chapterCount: Int = 0,
+    currentChapterIndex: Int = 0,
+    chapterTitleAt: (Int) -> String = { "" },
+    cachedChapters: suspend () -> Set<Int> = { emptySet() },
+    loadChapterText: suspend (Int) -> String? = { null },
+    onJumpWholeHit: (Int, Float) -> Unit = { _, _ -> },
 ) {
     var keyword by remember { mutableStateOf("") }
-    var scope by remember { mutableIntStateOf(0) } // 0 本章，1 目录
+    var scope by remember { mutableIntStateOf(0) } // 0 本章，1 目录，2 全书正文
     val textHits = remember(keyword, chapterText) { ReaderSearchRules.inChapter(chapterText, keyword) }
     val titleHits = remember(keyword, groupTitles) { ReaderSearchRules.inTitles(groupTitles, keyword) }
+    // 全书搜索状态：渐进结果按目录序合并，停止/改词/关面板即取消在飞加载。
+    val panelScope = rememberCoroutineScope()
+    var wholeHits by remember { mutableStateOf<List<WholeBookHit>>(emptyList()) }
+    var wholeScanned by remember { mutableIntStateOf(0) }
+    var wholeTotal by remember { mutableIntStateOf(0) }
+    var wholeFailed by remember { mutableIntStateOf(0) }
+    var wholeRunning by remember { mutableStateOf(false) }
+    var wholeKeyword by remember { mutableStateOf("") }
+    var wholeJob by remember { mutableStateOf<Job?>(null) }
+    DisposableEffect(Unit) { onDispose { wholeJob?.cancel() } }
+    fun runWholeSearch() {
+        val word = keyword.trim()
+        if (word.isEmpty() || chapterCount <= 0) return
+        wholeJob?.cancel()
+        wholeKeyword = word; wholeHits = emptyList(); wholeScanned = 0
+        wholeTotal = 0; wholeFailed = 0; wholeRunning = true
+        wholeJob = panelScope.launch {
+            try {
+                val cached = runCatching { cachedChapters() }.getOrDefault(emptySet())
+                val plan = WholeBookSearchRules.scanPlan(chapterCount, currentChapterIndex, cached)
+                wholeTotal = plan.size
+                val collected = mutableListOf<WholeBookHit>()
+                val gate = Semaphore(WholeBookSearchRules.CONCURRENCY)
+                coroutineScope {
+                    plan.map { index -> async {
+                        gate.withPermit {
+                            val text = try { loadChapterText(index) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { null }
+                            currentCoroutineContext().ensureActive()
+                            synchronized(collected) {
+                                if (text.isNullOrEmpty()) wholeFailed++
+                                else collected += WholeBookSearchRules.hitsInChapter(
+                                    0, index, chapterTitleAt(index), text, word)
+                                wholeScanned++
+                                wholeHits = WholeBookSearchRules.mergeHits(collected)
+                            }
+                        }
+                    } }.awaitAll()
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* 单章失败已计数；整体异常保留已出结果 */ }
+            finally { wholeRunning = false }
+        }
+    }
     Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
-        PanelTitle("搜索正文", "本章搜正文；目录搜全书章节名（未加载章节不搜正文）。", onClose)
+        PanelTitle("搜索正文", "本章搜正文、目录搜章节名；全书逐章搜正文（已缓存先出，未缓存边加载边搜，可停止）。", onClose)
         OutlinedTextField(keyword, { keyword = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("关键词") },
             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) })
@@ -188,10 +250,56 @@ internal fun ReaderTextSearchPanel(
                 label = { Text("本章${if (keyword.isNotBlank()) " · ${textHits.size}" else ""}") })
             FilterChip(selected = scope == 1, onClick = { scope = 1 },
                 label = { Text("目录${if (keyword.isNotBlank()) " · ${titleHits.size}" else ""}") })
+            FilterChip(selected = scope == 2, onClick = { scope = 2 },
+                label = { Text("全书正文${if (wholeKeyword.isNotBlank()) " · ${wholeHits.size}" else ""}") })
         }
         Spacer(Modifier.height(8.dp))
         when {
-            keyword.isBlank() -> Text("输入关键词开始搜索。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            keyword.isBlank() && scope != 2 ->
+                Text("输入关键词开始搜索。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            scope == 2 -> Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { runWholeSearch() },
+                        enabled = keyword.isNotBlank() && chapterCount > 0 && !wholeRunning) {
+                        Text(if (wholeKeyword.isBlank()) "搜全书正文" else "重新搜索")
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    if (wholeRunning) TextButton(onClick = { wholeJob?.cancel() }) { Text("停止") }
+                    Text(
+                        when {
+                            chapterCount <= 0 -> "当前线路没有章节目录"
+                            wholeTotal > 0 -> "已扫 $wholeScanned/$wholeTotal 章" +
+                                (if (chapterCount > wholeTotal)
+                                    "（全书 $chapterCount 章，本次上限 ${WholeBookSearchRules.MAX_SCAN_CHAPTERS} 章）" else "") +
+                                if (wholeFailed > 0) " · $wholeFailed 章加载失败" else ""
+                            else -> "共 $chapterCount 章，点搜索开始"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (wholeRunning && wholeTotal > 0) LinearProgressIndicator(
+                    progress = { wholeScanned.toFloat() / wholeTotal },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                if (!wholeRunning && wholeKeyword.isNotBlank() && wholeHits.isEmpty() &&
+                    wholeTotal > 0 && wholeScanned >= wholeTotal)
+                    Text("全书已扫章节里没有找到「$wholeKeyword」。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(Modifier.weight(1f)) {
+                    items(wholeHits, key = { "${it.episodeIndex}-${it.offset}" }) { hit ->
+                        Column(Modifier.fillMaxWidth()
+                            .clickable { onJumpWholeHit(hit.episodeIndex, hit.fraction) }
+                            .padding(vertical = 10.dp)) {
+                            Text(hit.chapterTitle.ifBlank { "第 ${hit.episodeIndex + 1} 章" },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(hit.snippet, style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                    }
+                }
+            }
             scope == 0 && chapterText.isEmpty() ->
                 Text("本章正文尚未加载。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             scope == 0 && textHits.isEmpty() ->

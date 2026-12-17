@@ -37,19 +37,19 @@ fun MusicCoverImage(
     /** 某候选确认加载失败时回调（播放器据此剔除死链并回写本地库）。 */
     onCandidateFailed: ((String) -> Unit)? = null,
 ) {
-    val urls = remember(candidates) {
-        candidates.map { MusicCover.normalize(it) }
-            .filter { it.isNotBlank() }.distinct()
-    }
+    // 统一走 MusicCover.candidates：归一/去重之外，http 图先试
+    // https 同址再回落原址（此前 UI 直传候选绕过了升级，旧图床
+    // http 封面在高版本 Android 上被明文策略拦成空白）。
+    val urls = remember(candidates) { MusicCover.candidates(candidates) }
     // index = 当前候选，retry = 同候选的 Referer 重试档（CoverUrl attempt）。
     var index by remember(urls) { mutableIntStateOf(0) }
     var retry by remember(urls) { mutableIntStateOf(0) }
     Box(modifier, contentAlignment = Alignment.Center) {
+        // 加载期间先垫占位图标，不留空白块（图到了盖住它）。
+        SvgIcon(placeholderIcon, null, Modifier.size(placeholderSize),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
         val url = urls.getOrNull(index)
-        if (url == null) {
-            SvgIcon(placeholderIcon, null, Modifier.size(placeholderSize),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
+        if (url != null) {
             val context = LocalContext.current
             AsyncImage(
                 model = remember(context, url, retry) {

@@ -16,7 +16,8 @@ internal object CoverUrl {
     data class Parsed(val url: String, val headers: Map<String, String>)
 
     fun parse(raw: String, headersJson: String = "",
-        targetWidthPx: Int = CoverHiRes.DEFAULT_TARGET, upgrade: Boolean = true): Parsed {
+        targetWidthPx: Int = CoverHiRes.DEFAULT_TARGET, upgrade: Boolean = true,
+        resolveSrcset: Boolean = true): Parsed {
         var value = raw.trim()
             .replace("&amp;", "&").replace("&#38;", "&")
             .replace("&quot;", "\"").replace("\\/", "/")
@@ -47,16 +48,10 @@ internal object CoverUrl {
                     }
                 }
             }
-            // srcset 取最大候选（旧逻辑取第一个=最小图，Hero/详情必糊）：
-            // "a.jpg 400w, b.jpg 800w" -> b.jpg；1x/2x 同理按倍率。
-            if (Regex("^\\S+\\s+\\d+(?:\\.\\d+)?[wx](?:\\s*,.*)?$", RegexOption.DOT_MATCHES_ALL)
-                    .matches(value)) {
-                value = value.split(',').mapNotNull { part ->
-                    val bits = part.trim().split(Regex("\\s+"))
-                    val weight = bits.getOrNull(1)?.dropLast(1)?.toDoubleOrNull()
-                    if (bits.isEmpty() || weight == null) null else bits[0] to weight
-                }.maxByOrNull { it.second }?.first ?: value
-            }
+            // srcset 按目标宽度选够清的最小候选（旧逻辑无条件取最大，
+            // 320px 小海报也下 2400w 原图）；request() 构建时尺寸未定，
+            // 传 resolveSrcset=false 把候选串留给拦截器按布局尺寸选。
+            if (resolveSrcset) value = selectSrcset(value, targetWidthPx)
             // Backslashes first: "\\/\\/cdn/a.jpg" is protocol-relative too.
             value = value.replace('\\', '/')
             if (value.startsWith("//")) value = "https:$value"
@@ -73,6 +68,25 @@ internal object CoverUrl {
             if (upgrade) value = CoverHiRes.upgrade(value, targetWidthPx)
         }
         return Parsed(value, headers)
+    }
+
+    private val srcsetEntry = Regex("""^(\S+)\s+(\d+(?:\.\d+)?)([wx])$""")
+
+    /** w 描述符选 >= 目标宽的最小候选（都没有则最大）；x 倍率与像素不可比，仍取最大倍率。 */
+    internal fun selectSrcset(value: String, targetWidthPx: Int): String {
+        val entries = value.split(',').map { part ->
+            val match = srcsetEntry.matchEntire(part.trim()) ?: return value
+            val weight = match.groupValues[2].toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 0.0 } ?: return value
+            Triple(match.groupValues[1], weight, match.groupValues[3])
+        }
+        val units = entries.map { it.third }.distinct()
+        if (units.size != 1) return value
+        val largest = entries.maxByOrNull { it.second } ?: return value
+        if (units.single() != "w") return largest.first
+        val target = targetWidthPx.coerceAtLeast(1).toDouble()
+        return (entries.filter { it.second >= target }.minByOrNull { it.second }
+            ?: largest).first
     }
 
     fun headerMap(json: String, coverUrl: String = ""): Map<String, String> {
@@ -134,10 +148,11 @@ internal object CoverUrl {
      */
     fun request(context: Context, raw: String, headersJson: String = "", attempt: Int = 0,
         originalSize: Boolean = false,
-        onError: (() -> Unit)? = null): ImageRequest {
-        // 查看器要原图：直接预升最大档；普通请求留给拦截器按布局尺寸选档。
+        onError: (() -> Unit)? = null, onSuccess: (() -> Unit)? = null): ImageRequest {
+        // 查看器要原图：直接预升最大档；普通请求留给拦截器按布局尺寸选档
+        // （含 srcset 候选，构建时不提前选走最大图）。
         val parsed = if (originalSize) parse(raw, headersJson, targetWidthPx = 4096)
-            else parse(raw, headersJson, upgrade = false)
+            else parse(raw, headersJson, upgrade = false, resolveSrcset = false)
         val builder = ImageRequest.Builder(context)
             .data(parsed.url)
             .crossfade(true)
@@ -151,8 +166,11 @@ internal object CoverUrl {
             builder.memoryCachePolicy(CachePolicy.WRITE_ONLY)
                 .diskCachePolicy(CachePolicy.WRITE_ONLY)
         }
+        if (onSuccess != null && onError == null) {
+            builder.listener(onSuccess = { _, _ -> onSuccess() })
+        }
         if (onError != null) {
-            builder.listener(onError = { _, result ->
+            builder.listener(onSuccess = { _, _ -> onSuccess?.invoke() }, onError = { _, result ->
                 // Keep the failure class + host in diagnostics: a wall of
                 // grey placeholders with no recorded cause is undebuggable.
                 val host = Regex("(?i)^https?://([^/?#]+)").find(parsed.url)

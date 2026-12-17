@@ -99,6 +99,20 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     var sortDialog by remember { mutableStateOf(false) }
     var groupDialog by remember { mutableStateOf(false) }
     var debugFor by remember { mutableStateOf<SearchSource?>(null) }
+    // 批量校验：结果持久化，重启后行内仍显示上次校验结论。
+    val checkStore = remember(context) { dev.yingzhou.app.reader.legado.SourceCheckStore(context) }
+    var checkResults by remember { mutableStateOf<Map<String, dev.yingzhou.app.reader.legado.SourceBatchCheck.Result>>(emptyMap()) }
+    var batchDialog by remember { mutableStateOf(false) }
+    var batchRunning by remember { mutableStateOf(false) }
+    var batchProgress by remember { mutableStateOf<dev.yingzhou.app.reader.legado.SourceBatchCheck.Progress?>(null) }
+    var batchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var onlyFailed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        checkResults = withContext(Dispatchers.IO) { checkStore.load() }
+        validateNotes = checkResults.mapValues { (_, r) ->
+            dev.yingzhou.app.reader.validateSubtitle(r.ok, r.summary + " · ${r.respondMs}ms")
+        }
+    }
     val sortMode = SourceSortMode.entries.firstOrNull { it.name == sortModeName }
         ?: SourceSortMode.MANUAL
 
@@ -128,10 +142,20 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     }
     fun groupOf(row: SearchSource) = records[row.id]?.group ?: row.groupName
     fun hasLogin(row: SearchSource) = records[row.id]?.hasLogin == true
+    // 有效启用 = JSON enabled 声明 && prefs 未停用（双轨统一后两者一致，此处双保险）。
+    fun effectiveEnabled(row: SearchSource) =
+        (records[row.id]?.enabled ?: true) && row.id !in settings.disabled
+    suspend fun applyEnabled(rows: List<SearchSource>, turnOn: Boolean) {
+        val legado = rows.filter { it.snapshot.kind == "LEGADO" }.map { it.id }
+        if (legado.isNotEmpty()) LegadoStore.setEnabled(legado, turnOn)
+        preferences.setEnabled(rows.map { it.id }, turnOn)
+        if (legado.isNotEmpty()) vm.refreshSources()
+    }
     val shown = remember(ordered, query, groupFilter, statusFilter, settings.disabled,
-        records, sortMode, sortAscending, sorting) {
+        records, sortMode, sortAscending, sorting, onlyFailed, checkResults) {
         val filtered = ordered.filter { row -> sourceMatches(row.name, groupOf(row), row.snapshot.kind,
-            row.id !in settings.disabled, hasLogin(row), query, groupFilter, statusFilter) }
+            effectiveEnabled(row), hasLogin(row), query, groupFilter, statusFilter) &&
+            (!onlyFailed || checkResults[row.id]?.ok == false) }
         // Drag reorder always works on the manual order; other modes are a
         // view ordering until the user solidifies them from the sort dialog.
         if (sorting) filtered else {
@@ -148,7 +172,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         if (selected.any { it !in alive }) selected = selected intersect alive
     }
     val groups = remember(all, records) { sourceGroupCounts(all.map { groupOf(it) }) }
-    val enabledCount = all.count { it.id !in settings.disabled }
+    val enabledCount = all.count { effectiveEnabled(it) }
     val emptyState = sourceCatalogEmptyState(all.size, enabledCount)
     val importer = rememberReadingImport(vm) { message = it }
     fun localOf(source: SearchSource): LocalSource? =
@@ -210,13 +234,10 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 if (!ok) "，请检查发现地址与列表规则（或先登录）" else ""
             return@task
         }
-        val data = withTimeout(65_000) { BookRules.call(row.id, "search", keyword = "斗破苍穹") }
-        val books = TvBoxJson.list(data)
-        validateNotes = validateNotes + (row.id to dev.yingzhou.app.reader.validateSubtitle(books.isNotEmpty(),
-            if (books.isEmpty()) "搜索未返回书籍，检查规则或登录状态" else "搜索返回 ${books.size} 本"))
-        message = if (books.isEmpty())
-            "「${row.name}」搜索测试完成：未返回书籍，请检查规则或登录状态"
-        else "「${row.name}」搜索测试成功：返回 ${books.size} 本，第一本「${books.first().vodName}」"
+        // Archive 校验口径：用定义里的 checkKeyWord 搜索并判结果。
+        val verdict = withTimeout(65_000) { BookRules.checkSource(row.id) }
+        validateNotes = validateNotes + (row.id to dev.yingzhou.app.reader.validateSubtitle(verdict.ok, verdict.summary))
+        message = "「${row.name}」校验${if (verdict.ok) "通过" else "未通过"}：${verdict.summary}"
     }
     fun toggleExplore(row: SearchSource, turnOn: Boolean) = task {
         val obj = org.json.JSONObject(LegadoStore.read(row.id))
@@ -266,6 +287,11 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                                 else if (sortAscending) "（升序）" else "（降序）") },
                                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null) },
                                 onClick = { more = false; sortDialog = true })
+                            DropdownMenuItem(text = { Text("批量校验全部书源") },
+                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
+                                onClick = { more = false
+                                    selected = all.filter { it.snapshot.kind == "LEGADO" }.map { it.id }.toSet()
+                                    selecting = true; batchDialog = true })
                             DropdownMenuItem(text = { Text("导出全部 JSON 书源") },
                                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
                                 onClick = { more = false
@@ -298,6 +324,9 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     FilterChip(statusFilter == status, { statusFilter = status },
                         label = { Text(status.label) })
                 }
+                if (checkResults.values.any { !it.ok }) FilterChip(onlyFailed,
+                    { onlyFailed = !onlyFailed },
+                    label = { Text("校验失败 ${checkResults.values.count { !it.ok }}") })
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -344,7 +373,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 }
             }
             itemsIndexed(shown, key = { _, row -> row.id }) { index, row ->
-                val enabled = row.id !in settings.disabled
+                val enabled = effectiveEnabled(row)
                 SourcePaperRow(
                     row = row, record = records[row.id], enabled = enabled, active = !busy, validateNote = validateNotes[row.id].orEmpty(),
                     sorting = sorting, selecting = selecting, checked = row.id in selected,
@@ -361,7 +390,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     onEdit = {
                         if (row.snapshot.kind == "LEGADO") openEditor(row) else renaming = row
                     },
-                    onToggle = { turnOn -> task { preferences.enabled(row.id, turnOn) } },
+                    onToggle = { turnOn -> task { applyEnabled(listOf(row), turnOn) } },
                     onDrag = { offset, rowPx, end ->
                         when (end) {
                             1 -> { // drag finished: persist the draft order
@@ -412,9 +441,9 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 // Pass only ids that still exist; stale selections must not
                 // accumulate ghost entries in the persisted disabled set.
                 TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
-                    task { preferences.setEnabled(rows.map { it.id }, true) } }) { Text("启用") }
+                    task { applyEnabled(rows, true) } }) { Text("启用") }
                 TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
-                    task { preferences.setEnabled(rows.map { it.id }, false) } }) { Text("停用") }
+                    task { applyEnabled(rows, false) } }) { Text("停用") }
                 TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" }, onClick = {
                     task { rows.filter { it.snapshot.kind == "LEGADO" }.forEach { row ->
                         val obj = org.json.JSONObject(LegadoStore.read(row.id)); obj.put("enabledExplore", true)
@@ -445,10 +474,88 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                         message = "已置底 ${rows.size} 个书源" } }) { Text("置底") }
                 TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" },
                     onClick = { groupDialog = true }) { Text("加/移分组") }
+                TextButton(enabled = !batchRunning && rows.any { it.snapshot.kind == "LEGADO" },
+                    onClick = { batchDialog = true }) { Text("批量校验") }
             }
             }
         }
     } }
+
+    if (batchDialog) {
+        var concurrency by remember { mutableIntStateOf(5) }
+        var checkSearch by remember { mutableStateOf(true) }
+        var checkExplore by remember { mutableStateOf(false) }
+        val targets = all.filter { it.id in selected && it.snapshot.kind == "LEGADO" }
+        AlertDialog(
+            onDismissRequest = { if (!batchRunning) batchDialog = false },
+            title = { Text("批量校验 ${targets.size} 个书源") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("并发数", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 3, 5, 10).forEach { value ->
+                            FilterChip(concurrency == value, { concurrency = value },
+                                enabled = !batchRunning, label = { Text("$value") })
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checkSearch, { checkSearch = it }, enabled = !batchRunning)
+                        Text("搜索校验（checkKeyWord）")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checkExplore, { checkExplore = it }, enabled = !batchRunning)
+                        Text("发现校验（分类/列表）")
+                    }
+                    Text("校验不弹窗：需要验证码/登录的源会标注需人工验证。结果保存在行内，响应时间回写书源。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
+                    batchProgress?.let { progress ->
+                        LinearProgressIndicator(
+                            progress = { if (progress.total == 0) 0f
+                                else progress.done.toFloat() / progress.total },
+                            modifier = Modifier.fillMaxWidth())
+                        Text("已校验 ${progress.done}/${progress.total} · 通过 ${progress.ok} · 失败 ${progress.failed}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                if (batchRunning) TextButton(onClick = { batchJob?.cancel() }) { Text("取消校验") }
+                else TextButton(enabled = targets.isNotEmpty() && (checkSearch || checkExplore),
+                    onClick = {
+                        batchRunning = true; batchProgress = null
+                        batchJob = scope.launch {
+                            try {
+                                val results = dev.yingzhou.app.reader.legado.SourceBatchCheck.run(
+                                    targets.map { it.id },
+                                    dev.yingzhou.app.reader.legado.SourceBatchCheck.Options(
+                                        concurrency, checkSearch, checkExplore),
+                                    onResult = { result ->
+                                        checkResults = dev.yingzhou.app.reader.legado.SourceBatchCheck
+                                            .mergeResults(checkResults, listOf(result))
+                                        validateNotes = validateNotes + (result.sourceId to
+                                            dev.yingzhou.app.reader.validateSubtitle(
+                                                result.ok, result.summary + " · ${result.respondMs}ms"))
+                                    },
+                                    onProgress = { batchProgress = it })
+                                checkResults = dev.yingzhou.app.reader.legado.SourceBatchCheck
+                                    .mergeResults(checkResults, results)
+                                withContext(Dispatchers.IO) { checkStore.save(checkResults) }
+                                vm.refreshSources()
+                                message = "批量校验完成：通过 ${results.count { it.ok }} · 失败 ${results.count { !it.ok }}"
+                            } catch (e: CancellationException) {
+                                withContext(Dispatchers.IO) { checkStore.save(checkResults) }
+                                message = "批量校验已取消，已完成结果已保存"
+                            } catch (e: Exception) {
+                                message = e.message?.take(300) ?: "批量校验失败"
+                            } finally { batchRunning = false }
+                        }
+                    }) { Text("开始校验") }
+            },
+            dismissButton = {
+                TextButton(enabled = !batchRunning, onClick = { batchDialog = false }) { Text("关闭") }
+            })
+    }
 
     editing?.let { (source, raw) ->
         ReadingSourceEditorScreen(source, raw, dismiss = { editing = null }) { message = it }

@@ -3,21 +3,24 @@ package dev.yingzhou.app.ui.home
 // 作者：无聊
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.layout
 import kotlin.math.abs
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,12 +29,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** Content comes from the current source; swiping never starts a video by itself. */
 @Composable
@@ -45,6 +56,7 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
     key(spec.heroStyle, posters.map { it.vodId }) {
         val initial = remember(posters.size) { CarouselWindow.initial(posters.size) }
         val pager = rememberPagerState(initialPage = initial, pageCount = { CarouselWindow.pages(posters.size) })
+        CarouselAutoPlayEffect(pager, posters.size)
         BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(spec.radiusDp.dp))) {
             val portrait = spec.heroStyle == "portrait" || spec.heroStyle == "coverflow"
             val layered = portrait || spec.heroStyle == "stacked"
@@ -55,13 +67,15 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                 flat -> (maxWidth * .8f).coerceAtMost(400.dp)
                 else -> maxWidth
             }
-            val height = spec.heroHeightDp.dp
+            // 竖版卡宽被 .54 屏宽封顶时高度须跟着收，否则 400dp 高×177dp 宽把竖海报两侧裁没。
+            val height = if (portrait) minOf(spec.heroHeightDp.dp, cardWidth * 1.5f) else spec.heroHeightDp.dp
             val side = if (flat) 0.dp else ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)
             val active = posters[CarouselWindow.index(pager.currentPage, posters.size)]
             Box(Modifier.fillMaxWidth().height(height + 22.dp)) {
                 // Poster colour is clipped to the hero; no whole-page image overlay.
                 if (layered) {
-                    if (active.vodPic.isNotBlank()) AsyncImage(model = active.vodPic, contentDescription = null,
+                    val backdrop = active.vodBackdrop.ifBlank { active.vodPic }
+                    if (backdrop.isNotBlank()) AsyncImage(model = backdrop, contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(16.dp).graphicsLayer { alpha = .48f })
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                         Color(0xFF15181B).copy(alpha = .04f), Color(0xFF15181B).copy(alpha = .28f),
@@ -71,24 +85,28 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                     pageSize = PageSize.Fixed(cardWidth), pageSpacing = if (layered) (-26).dp else 10.dp,
                     beyondViewportPageCount = 2, modifier = Modifier.fillMaxWidth().height(height)) { index ->
                     val vod = posters[CarouselWindow.index(index, posters.size)]
-                    val distance = abs((pager.currentPage - index) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    val displayName = vod.vodName.ifBlank { "未知片名" }
                     val shape = RoundedCornerShape(spec.radiusDp.dp)
-                    Box(Modifier.fillMaxWidth().height(height).zIndex(1f - distance)
+                    // 偏移只在放置/图层阶段读，拖动时不逐帧重组页内容。
+                    Box(Modifier.fillMaxWidth().height(height).carouselPageZIndex(pager, index)
                         .graphicsLayer {
+                            val distance = abs((pager.currentPage - index) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                             scaleX = if (layered) 1f - distance * .10f else 1f
                             scaleY = if (layered) 1f - distance * .18f else 1f
                             transformOrigin = TransformOrigin(.5f, 1f)
                         }.clip(shape)
                         .then(if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, Color.White.copy(alpha = .4f), shape) else Modifier)
-                        .background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpen(vod) }) {
-                        if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), vod.vodName.take(4))
-                        else AsyncImage(model = vod.vodPic, contentDescription = vod.vodName,
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .semantics { contentDescription = "查看影片：$displayName" }
+                        .clickable(role = Role.Button) { onOpen(vod) }) {
+                        if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), displayName.take(4))
+                        else AsyncImage(model = vod.vodPic, contentDescription = displayName,
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent,
-                            .52f to Color.Transparent, 1f to Color(0xFF080E10).copy(alpha = .72f))))
+                            .64f to Color.Transparent, 1f to Color(0xFF080E10).copy(alpha = .68f))))
                         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(vod.vodName, style = MaterialTheme.typography.titleSmall.copy(fontSize = (15f * spec.fontScale).sp, lineHeight = (19f * spec.fontScale).sp),
+                            Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = (15f * spec.fontScale).sp, lineHeight = (19f * spec.fontScale).sp),
                                 fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (vod.vodRemarks.isNotBlank()) Text(vod.vodRemarks, color = Color.White.copy(alpha = .88f),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = (11f * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -97,10 +115,47 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                 }
                 Text("${CarouselWindow.index(pager.currentPage, posters.size) + 1} / ${posters.size}",
                     Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 1.dp)
+                        .semantics {
+                            contentDescription =
+                                "第${CarouselWindow.index(pager.currentPage, posters.size) + 1}张，共${posters.size}张"
+                        }
                         .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .45f))
                         .padding(horizontal = 8.dp, vertical = 1.dp),
                     color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.labelSmall)
             }
         }
+    }
+}
+
+/** 生命周期、手势和当前滚动状态共同控制自动轮播，离开前台时暂停。 */
+@Composable
+private fun CarouselAutoPlayEffect(pager: PagerState, count: Int) {
+    val dragged by pager.interactionSource.collectIsDraggedAsState()
+    val life = LocalLifecycleOwner.current.lifecycle
+    if (count > 1 && !dragged) LaunchedEffect(pager, life, count) {
+        life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                snapshotFlow { pager.isScrollInProgress }.first { !it }
+                delay(6000)
+                if (pager.isScrollInProgress) continue
+                if (pager.currentPage == pager.pageCount - 1) {
+                    pager.scrollToPage(CarouselWindow.initial(count) - 1)
+                }
+                pager.animateScrollToPage(pager.currentPage + 1)
+            }
+        }
+    }
+}
+
+/** 叠层轮播页序：在放置阶段按距当前页的距离定 zIndex，避免组合阶段读滚动偏移逐帧重组。 */
+internal fun Modifier.carouselPageZIndex(
+    pager: androidx.compose.foundation.pager.PagerState,
+    page: Int,
+): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        val distance = abs(page - pager.currentPage - pager.currentPageOffsetFraction)
+            .coerceIn(0f, 1f)
+        placeable.placeRelative(0, 0, zIndex = 1f - distance)
     }
 }

@@ -21,12 +21,16 @@ import dev.yingzhou.app.diagnostics.AppLog
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.reader.*
 import dev.yingzhou.app.reader.bookshelf.ReadingShelfStore
+import dev.yingzhou.app.ui.player.RecommendationSnapshot
+import dev.yingzhou.app.ui.player.SourceSearchResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.currentCoroutineContext
@@ -44,9 +48,14 @@ private data class ChapterEntry(val source: String, val book: String, val group:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: () -> Unit,
+fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: () -> Unit,
                        onFavorite: () -> Unit, isFavorite: Boolean) {
     val context = LocalContext.current
+    // 阅读中换源后本页内部切到新源书籍（父级仍持有旧条目，选章改走内部解析）；
+    // 书架迁移已在换源执行时落盘，退出再进详情即新源。
+    var overrideItem by remember(rawItem.sourceId, rawItem.vodId) { mutableStateOf<PlaybackItem?>(null) }
+    var overrideSourceName by remember(rawItem.sourceId, rawItem.vodId) { mutableStateOf("") }
+    val item = overrideItem ?: rawItem
     val store = remember(context) { ReaderProgressStore(context) }
     val ui = remember(context) { ReaderUiPreferences(context) }
     val repo = remember { ReaderRepository() }
@@ -196,14 +205,37 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
             dismiss()
             if (group != item.groupIndex || index != item.episodeIndex) {
                 pendingEntry = ChapterEntry(item.sourceId, item.vodId, group, index, episode.url, end)
-                onSelect(group, index)
+                if (overrideItem == null) onSelect(group, index)
+                else {
+                    // 换源后的选章在本页解析目标章（父级条目还是旧源，不能走 onSelect）。
+                    val base = item
+                    screenScope.launch {
+                        try {
+                            val key = if (base.pythonPath.isNotBlank() || base.sourceKind == "JAR")
+                                dev.yingzhou.app.player.PlaybackSource.newKey(base.sourceKind)
+                            else base.sourceKey
+                            val data = kotlinx.coroutines.withTimeoutOrNull(60_000) {
+                                dev.yingzhou.app.player.PlaybackSource.resolve(base.sourceId,
+                                    base.sourceExtend, base.groups.getOrNull(group)?.name.orEmpty(),
+                                    episode.url, key, base.pythonPath, base.subscriptionSite,
+                                    base.sourceKind, base.vodId)
+                            } ?: throw IllegalStateException("timeout")
+                            overrideItem = base.copy(groupIndex = group, episodeIndex = index,
+                                episodeToken = episode.url, episodeName = episode.name,
+                                data = data, sourceKey = key)
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { cacheMessage = "目标章解析失败，已留在当前章，可重试" }
+                    }
+                }
             } else if (error != null) reload()
         }
     }
     val previous: () -> Unit = { select(item.groupIndex, item.episodeIndex - 1, true) }
     val next: () -> Unit = { select(item.groupIndex, item.episodeIndex + 1, false) }
-    val sourceName = item.sourceExtend.substringAfter('|', "").ifBlank {
-        if (item.sourceKind == "LEGADO") "书源" else item.sourceId.removePrefix("py:").substringBefore(':')
+    val sourceName = overrideSourceName.ifBlank {
+        item.sourceExtend.substringAfter('|', "").ifBlank {
+            if (item.sourceKind == "LEGADO") "书源" else item.sourceId.removePrefix("py:").substringBefore(':')
+        }
     }
     fun chapterItem(index: Int): PlaybackItem? {
         val episode = item.groups.getOrNull(item.groupIndex)?.episodes?.getOrNull(index) ?: return null
@@ -288,11 +320,25 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { auto = false }
+    // 退出试读提示：以退出当刻查书架为准（中途已加入不再提示），没读过不提示。
+    val shelfStore = remember(context) { ReadingShelfStore.get(context) }
+    val shelfState by shelfStore.state.collectAsState()
+    var exitPrompt by remember(item.sourceId, item.vodId) { mutableStateOf(false) }
+    var exitPrompted by remember(item.sourceId, item.vodId) { mutableStateOf(false) }
+    var exitBusy by remember { mutableStateOf(false) }
+    var changingSource by remember(item.identity) { mutableStateOf(false) }
+    val requestExit: () -> Unit = {
+        val presence = TrialReadRules.presence(shelfState.loaded,
+            shelfState.books.any { it.origin.sourceId == item.sourceId && it.vod.vodId == item.vodId })
+        if (TrialReadRules.exitDecision(presence, document != null, exitPrompted) ==
+            TrialReadRules.ExitDecision.PROMPT_ADD_TO_SHELF) exitPrompt = true
+        else onBack()
+    }
     BackHandler {
         when {
             auto -> auto = false
             panel != null -> dismiss()
-            else -> onBack()
+            else -> requestExit()
         }
     }
     LaunchedEffect(item.identity, retry) {
@@ -337,8 +383,13 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
         // Solid paper background only: wallpaper display is disabled app-wide.
         Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.onBackground) {
             // Archive 满屏阅读：纸面铺满含状态栏区，章名只在正文页眉/点按菜单里，
-            // 不再常驻 48dp 章节头行把正文挤下去；底部保留导航栏避让保页脚可读。
-            Box(Modifier.fillMaxSize().inkPaper(!images && settings.theme in setOf(3, 6, 8, 9, 10, 11)).navigationBarsPadding()) {
+            // 不再常驻 48dp 章节头行把正文挤下去；正文与菜单避让状态栏/挖孔
+            // （safeDrawing 顶部+横向，横屏挖孔在侧边），底部保留导航栏避让。
+            // 分页视口在避让后的 Box 内实测，预算与渲染区同源。
+            Box(Modifier.fillMaxSize().inkPaper(!images && settings.theme in setOf(3, 6, 8, 9, 10, 11))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .navigationBarsPadding()) {
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when (display) {
@@ -366,6 +417,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                         }
                                     }
                                     TextButton(onClick = { directory(false) }) { Text("打开目录") }
+                                    TextButton(onClick = { changingSource = true }) { Text("换源阅读") }
                                 }
                             }
                             is ResolvedDocument.Text -> key(item.identity) {
@@ -413,7 +465,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                         interactionSource = remember { MutableInteractionSource() }, indication = null,
                         onClickLabel = "收起菜单", onClick = dismiss))
                     Column(Modifier.fillMaxSize()) {
-                        InkTopBar(title = item.title, chapter = chapter, back = onBack, reload = reload,
+                        InkTopBar(title = item.title, chapter = chapter, back = requestExit, reload = reload,
                             loading = loading, directory = { directory(false) }, modifier = Modifier,
                             sourceName = sourceName,
                             groups = item.groups.map { it.name }, groupIndex = item.groupIndex,
@@ -423,7 +475,9 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                 select(group, target, false)
                             },
                             download = download, downloading = downloading,
-                            favorite = isFavorite, star = onFavorite,
+                            favorite = isFavorite && overrideItem == null,
+                            star = { if (overrideItem == null) onFavorite() },
+                            changeSource = { auto = false; changingSource = true },
                             touch = { auto = false; panel = ReaderPanel.TOUCH },
                             account = if (item.sourceKind == "LEGADO") ({ showLogin = true }) else null,
                             interaction = { auto = false; panel = ReaderPanel.INTERACTION },
@@ -436,7 +490,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                                 InkBottomBar(images = images, index = item.episodeIndex, count = count,
                                     page = page, pages = pages, progress = progress, paged = textPaged,
-                                    night = InkReaderRules.night(settings.theme), favorite = isFavorite,
+                                    night = InkReaderRules.night(settings.theme), favorite = isFavorite && overrideItem == null,
                                     fontSize = settings.size, onFontSize = { updateSettings(settings.copy(size = it)) },
                                     previous = previous, select = { select(item.groupIndex, it, false) },
                                     seek = {
@@ -454,7 +508,7 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                                         val target = ReaderUpgradeRules.toggledMode(settings.mode, lastPagedMode)
                                         updateSettings(settings.copy(pageMode = target.name))
                                         dismiss()
-                                    }, star = onFavorite,
+                                    }, star = { if (overrideItem == null) onFavorite() },
                                     jump = { panel = ReaderPanel.JUMP },
                                     listen = if (display is ResolvedDocument.Text) ({
                                         ReaderListenTool(text = listenText, offset = listenOffset,
@@ -521,7 +575,29 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                             seek = ReaderSearchRules.fraction(offset, listenText.length); dismiss()
                         },
                         onJumpChapter = { group, index -> select(group, index, false) },
-                        onClose = dismiss)
+                        onClose = dismiss,
+                        chapterCount = count, currentChapterIndex = item.episodeIndex,
+                        chapterTitleAt = { index ->
+                            item.groups.getOrNull(item.groupIndex)?.episodes?.getOrNull(index)?.name.orEmpty() },
+                        cachedChapters = {
+                            withContext(Dispatchers.IO) {
+                                (0 until count).filter { index ->
+                                    chapterItem(index)?.let { chapterCache.has(it) } == true
+                                }.toSet()
+                            }
+                        },
+                        loadChapterText = { index ->
+                            if (index == item.episodeIndex) listenText.ifBlank { null }
+                            else chapterItem(index)?.let { target ->
+                                (chapterLoader.load(target,
+                                    forceRefresh = !chapterCache.has(target))
+                                    as? ResolvedDocument.Text)?.content
+                            }
+                        },
+                        onJumpWholeHit = { index, fraction ->
+                            if (index == item.episodeIndex) { seek = fraction; dismiss() }
+                            else { pendingSeek = fraction; select(item.groupIndex, index, false) }
+                        })
                     ReaderPanel.COMFORT -> ReaderComfortPanel(
                         comfort = comfort, zones = zones,
                         onComfort = updateComfort, onZones = updateZones,
@@ -578,6 +654,55 @@ fun SourceReaderScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack:
                     }
                 }
             })
+        if (exitPrompt) AlertDialog(onDismissRequest = { exitPrompt = false },
+            title = { Text("加入书架？") },
+            text = { Text("「${item.title}」还没加入书架。加入后保存当前进度，下次从书架继续；不保存退出则不留书架记录。") },
+            confirmButton = { TextButton(enabled = !exitBusy, onClick = {
+                exitBusy = true
+                screenScope.launch {
+                    try {
+                        shelfStore.add(SourceSearchResult(item.vod, RecommendationSnapshot.from(item)),
+                            sourceName)
+                        runCatching { shelfStore.recordReading(item, sourceName) }
+                        exitPrompt = false; exitPrompted = true; onBack()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { cacheMessage = "加入书架失败，可重试或不保存退出" }
+                    finally { exitBusy = false }
+                }
+            }) { Text(if (exitBusy) "正在保存" else "加入书架") } },
+            dismissButton = {
+                Row {
+                    TextButton(enabled = !exitBusy, onClick = { exitPrompt = false }) { Text("继续阅读") }
+                    TextButton(enabled = !exitBusy, onClick = {
+                        exitPrompt = false; exitPrompted = true; onBack()
+                    }) { Text("不保存退出") }
+                }
+            })
+        if (changingSource) {
+            val currentResult = SourceSearchResult(item.vod, RecommendationSnapshot.from(item))
+            ChangeSourceSheet(current = currentResult, bookName = item.vod.vodName.ifBlank { item.title },
+                author = item.vod.author, onDismiss = { changingSource = false }) { option ->
+                try {
+                    val outcome = executeChangeSource(context, shelfStore,
+                        ChangeSourceOld(currentResult, sourceName,
+                            shelfStore.find(item.sourceId, item.vodId), item.groups,
+                            item.groupIndex, item.episodeIndex, chapter,
+                            shelfStore.find(item.sourceId, item.vodId)?.lastReadAt
+                                ?: System.currentTimeMillis()),
+                        option, resolveChapter = true)
+                    val newItem = outcome.item
+                        ?: return@ChangeSourceSheet "换源目标章未解析，原书已保留"
+                    pendingEntry = null
+                    overrideSourceName = outcome.sourceName
+                    overrideItem = newItem
+                    cacheMessage = "已换源到「${outcome.sourceName}」，已定位到对应章节" +
+                        if (outcome.cacheRemapped > 0) "，${outcome.cacheRemapped} 章缓存已跟随" else ""
+                    null
+                } catch (e: CancellationException) { throw e }
+                catch (e: ChangeSourceException) { e.message }
+                catch (_: Exception) { "换源失败，原书已保留，可重试" }
+            }
+        }
         if (cacheMessage.isNotBlank()) AlertDialog(onDismissRequest = { cacheMessage = "" },
             text = { Text(cacheMessage) },
             confirmButton = { TextButton(onClick = { cacheMessage = "" }) { Text("确定") } })

@@ -89,7 +89,9 @@ class SourceSearchResolver(
         val completed = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         try {
             withTimeout(batchTimeoutMs) {
-                sources.map { source -> async {
+                // 阻塞式搜索（套接字/Python/JAR）统一走 IO 池，信号量限并发；
+                // 旧版继承调用方调度器，推荐找源时占满核数有限的 Default 池拖卡全 App。
+                sources.map { source -> async(Dispatchers.IO) {
                     permits.withPermit {
                         val requested = pages[source.id] ?: 1
                         val result = try {
@@ -98,19 +100,22 @@ class SourceSearchResolver(
                                 val page = browser(snapshot).search(keyword, requested, quick)
                                 val items = recommendationItems(page.list).map { SourceSearchResult(it, snapshot) }
                                 SourceSearchGroup(source.copy(snapshot = snapshot), items, page = maxOf(requested, page.page),
-                                    pageCount = page.pageCount, hasMore = page.list.isNotEmpty() && page.hasNext())
+                                    pageCount = page.pageCount, hasMore = page.list.isNotEmpty() && page.hasNext(requested))
                             }
                         } catch (_: TimeoutCancellationException) {
                             SourceSearchGroup(source, error = "搜索超时，可重试", page = requested - 1)
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) { SourceSearchGroup(source, error = "搜索失败，可重试", page = requested - 1) }
                         ensureActive()
-                        if (!closed) { completed.add(source.id); onGroup(result) }
+                        // completed.add 原子去重：与批超时补发竞态时只发一次，不双计进度。
+                        if (!closed && completed.add(source.id)) onGroup(result)
                     }
                 } }.awaitAll()
             }
         } catch (_: TimeoutCancellationException) {
-            sources.filter { it.id !in completed }.forEach { onGroup(SourceSearchGroup(it, error = "本批搜索预算已用尽，可重试")) }
+            // 只补发尚未回调的源（add 去重）；迟到的阻塞搜索回来时 ensureActive 会拦下，不再回写。
+            sources.filter { completed.add(it.id) }
+                .forEach { onGroup(SourceSearchGroup(it, error = "本批搜索预算已用尽，可重试")) }
         }
     }
     suspend fun detail(result: SourceSearchResult): Vod {

@@ -101,15 +101,14 @@ internal fun TitleDetailHeader(
         Column {
             Box(Modifier.fillMaxWidth().height(if (wideStyle) 264.dp else 208.dp)) {
                 when {
-                    detail.backdrop.isNotBlank() -> AsyncImage(
-                        detail.backdrop, "${vod.vodName}剧照大图",
-                        Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                    detail.backdrop.isNotBlank() -> DetailFallbackImage(
+                        TitleDetailRules.imageCandidates(detail.backdrop, detail.poster, vod.vodPic),
+                        "${vod.vodName}剧照大图", Modifier.fillMaxSize(),
                     )
-                    detail.poster.isNotBlank() -> AsyncImage(
-                        detail.poster, null,
+                    detail.poster.isNotBlank() || vod.vodPic.isNotBlank() -> DetailFallbackImage(
+                        TitleDetailRules.imageCandidates(detail.poster, vod.vodPic), null,
                         // 无横版大图时海报放大模糊作氛围底（API<31 自动无模糊，仍有蒙层兜底）。
                         Modifier.fillMaxSize().blur(28.dp),
-                        contentScale = ContentScale.Crop,
                     )
                     else -> Box(
                         Modifier.fillMaxSize().background(
@@ -154,9 +153,9 @@ internal fun TitleDetailHeader(
                     vod.vodName.take(2), style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (detail.poster.isNotBlank()) AsyncImage(
-                    detail.poster, "${vod.vodName}海报",
-                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                DetailFallbackImage(
+                    TitleDetailRules.imageCandidates(detail.poster, vod.vodPic, detail.backdrop),
+                    "${vod.vodName}海报", Modifier.fillMaxSize(),
                 )
             }
             Column(
@@ -260,17 +259,66 @@ private fun formatCount(count: Int): String = when {
 }
 
 @Composable
-internal fun DetailSectionTitle(title: String, glyph: String? = null) {
-    // 豆瓣式分区标题：纯文字层级，不带彩色图标。
+internal fun DetailSectionTitle(
+    title: String, glyph: String? = null, compact: Boolean = false,
+) {
+    // 豆瓣式分区标题：纯文字层级，不带彩色图标。compact 供选集区收紧占高。
     Text(
         title,
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(
+            start = 16.dp, end = 16.dp,
+            top = if (compact) 14.dp else 24.dp, bottom = if (compact) 6.dp else 12.dp),
         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
     )
 }
 
+/**
+ * 图片候选回退：按 imageCandidates 顺序逐个尝试，失败自动切下一候选，
+ * 全失败不渲染（调用方占位底/首字兜底）。解决豆瓣图 418/403、TMDB 大图
+ * 死链、站点海报失效时整块灰图——任一源活着就显示。
+ */
+@Composable
+internal fun DetailFallbackImage(
+    urls: List<String>, contentDescription: String?, modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    val candidates = remember(urls) { TitleDetailRules.imageCandidates(*urls.toTypedArray()) }
+    var index by remember(candidates) { mutableIntStateOf(0) }
+    val current = candidates.getOrNull(index) ?: return
+    AsyncImage(
+        model = current, contentDescription = contentDescription,
+        modifier = modifier, contentScale = contentScale,
+        onError = { if (index < candidates.lastIndex) index++ },
+    )
+}
+
+/**
+ * 空分区占位（TMDB 页专用）：分区标题 + 一句引导，结构常驻不消失。
+ * 普通详情/播放页默认不显示空分区，避免页面被空壳占满。
+ */
+@Composable
+internal fun DetailEmptySection(title: String, hint: String, glyph: String? = null) {
+    DetailSectionTitle(title, glyph)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(appGlyph(glyph ?: "info"), contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(hint, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** 站点简介常带 HTML 标签/实体，展示前清洗为纯文本（外部简介本就是纯文本）。 */
 internal fun plainOverview(raw: String): String = raw
+    // 站点简介偶有整页 HTML，清洗正则在主线程 remember 里跑，先封顶防卡帧。
+    .take(20_000)
     .replace(Regex("(?i)<br\\s*/?>"), "\n")
     .replace(Regex("(?i)</p\\s*>"), "\n")
     .replace(Regex("<[^>]+>"), "")
@@ -279,9 +327,14 @@ internal fun plainOverview(raw: String): String = raw
     .lines().map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
 
 @Composable
-internal fun DetailOverviewSection(rawOverview: String) {
+internal fun DetailOverviewSection(
+    rawOverview: String, showEmpty: Boolean = false, emptyHint: String = "",
+) {
     val overview = remember(rawOverview) { plainOverview(rawOverview) }
-    if (overview.isBlank()) return
+    if (overview.isBlank()) {
+        if (showEmpty) DetailEmptySection("简介", emptyHint.ifBlank { "暂无简介。" }, "book")
+        return
+    }
     var expanded by remember(overview) { mutableStateOf(false) }
     DetailSectionTitle("简介", "book")
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -303,18 +356,23 @@ internal fun DetailOverviewSection(rawOverview: String) {
 @Composable
 internal fun DetailCastSection(
     cast: List<CastMember>, title: String = "演员表",
+    showEmpty: Boolean = false, emptyHint: String = "",
     onPerson: ((CastMember) -> Unit)? = null,
 ) {
-    if (cast.isEmpty()) return
+    if (cast.isEmpty()) {
+        if (showEmpty) DetailEmptySection(title, emptyHint.ifBlank { "暂无$title。" }, "user")
+        return
+    }
     DetailSectionTitle(title, "user")
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(cast, key = { it.name + it.role }) { person ->
+        itemsIndexed(cast, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { _, person ->
             Column(
                 Modifier.width(68.dp)
-                    .then(if (onPerson != null && person.personId > 0)
+                    // 全部演员可点：TMDB 人物进介绍+相关作品，豆瓣/站点演员进演员页搜其作品。
+                    .then(if (onPerson != null)
                         Modifier.clickable { onPerson(person) } else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -328,10 +386,7 @@ internal fun DetailCastSection(
                         person.name.take(1), style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (person.photo.isNotBlank()) AsyncImage(
-                        person.photo, person.name, Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
+                    DetailFallbackImage(listOf(person.photo), person.name, Modifier.fillMaxSize())
                 }
                 Text(
                     person.name, style = MaterialTheme.typography.bodySmall,
@@ -348,8 +403,13 @@ internal fun DetailCastSection(
 }
 
 @Composable
-internal fun DetailStillsSection(stills: List<StillImage>) {
-    if (stills.isEmpty()) return
+internal fun DetailStillsSection(
+    stills: List<StillImage>, showEmpty: Boolean = false, emptyHint: String = "",
+) {
+    if (stills.isEmpty()) {
+        if (showEmpty) DetailEmptySection("剧照", emptyHint.ifBlank { "暂无剧照。" }, "image")
+        return
+    }
     var viewing by remember(stills) { mutableIntStateOf(-1) }
     DetailSectionTitle("剧照", "image")
     LazyRow(
@@ -357,14 +417,21 @@ internal fun DetailStillsSection(stills: List<StillImage>) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(stills, key = { index, still -> index.toString() + "|" + still.thumb }) { index, still ->
-            AsyncImage(
-                still.thumb, still.caption.ifBlank { "剧照" },
+            Box(
                 Modifier.width(160.dp).aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { viewing = index },
-                contentScale = ContentScale.Crop,
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(appGlyph("image"), contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f))
+                DetailFallbackImage(
+                    TitleDetailRules.imageCandidates(still.thumb, still.full),
+                    still.caption.ifBlank { "剧照" }, Modifier.fillMaxSize(),
+                )
+            }
         }
     }
     if (viewing in stills.indices) StillViewerDialog(stills, viewing, { viewing = it }) { viewing = -1 }
@@ -380,8 +447,9 @@ private fun StillViewerDialog(
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val still = stills[index]
-            AsyncImage(
-                still.full, still.caption.ifBlank { "剧照大图" },
+            DetailFallbackImage(
+                TitleDetailRules.imageCandidates(still.full, still.thumb),
+                still.caption.ifBlank { "剧照大图" },
                 Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
             )
             Row(
@@ -413,30 +481,24 @@ private fun StillViewerDialog(
 }
 
 @Composable
-internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
-    if (trailers.isEmpty()) return
-    // 内联播放（TMDB 设置，默认开）：预告片在详情页内播放（豆瓣 mp4 走内置
-    // ExoPlayer，YouTube 走内嵌页）；用户关掉后才 ACTION_VIEW 交外部应用，
-    // 外部打开失败仍回落内联播放，不让点击没反应。
-    val context = LocalContext.current
-    val inlinePlayer = remember(context) {
-        dev.yingzhou.app.recommendation.DiscoverPreferences(context).read().inlinePlayer
+internal fun DetailTrailersSection(
+    trailers: List<TrailerInfo>, showEmpty: Boolean = false, emptyHint: String = "",
+) {
+    if (trailers.isEmpty()) {
+        if (showEmpty) DetailEmptySection("预告片", emptyHint.ifBlank { "暂无预告片。" }, "play-circle")
+        return
     }
+    // 预告片一律 App 内播（用户口径）：豆瓣 mp4 走内置 ExoPlayer，
+    // YouTube 走内嵌页，不再 ACTION_VIEW 跳外部应用。
     var playing by remember(trailers) { mutableStateOf<TrailerInfo?>(null) }
     DetailSectionTitle("预告片", "play-circle")
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(trailers, key = { it.url }) { trailer ->
+        itemsIndexed(trailers, key = { index, it -> "$index:${it.url}" }) { _, trailer ->
             Column(
-                Modifier.width(184.dp).clickable {
-                    if (inlinePlayer) playing = trailer
-                    else runCatching {
-                        context.startActivity(android.content.Intent(
-                            android.content.Intent.ACTION_VIEW, android.net.Uri.parse(trailer.url)))
-                    }.onFailure { playing = trailer }
-                },
+                Modifier.width(184.dp).clickable { playing = trailer },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
@@ -445,10 +507,7 @@ internal fun DetailTrailersSection(trailers: List<TrailerInfo>) {
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (trailer.cover.isNotBlank()) AsyncImage(
-                        trailer.cover, trailer.title, Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
+                    DetailFallbackImage(listOf(trailer.cover), trailer.title, Modifier.fillMaxSize())
                     Box(
                         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)),
                         contentAlignment = Alignment.Center,
@@ -634,6 +693,8 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
                     useController = true
                 }
             },
+            // 重试会新建 ExoPlayer：必须重绑，否则 PlayerView 还挂着已释放的旧播放器。
+            update = { view -> if (view.player !== player) view.player = player },
             modifier = Modifier.fillMaxSize(),
         )
         if (buffering && error == null)
@@ -654,9 +715,14 @@ private fun TrailerExoPlayer(trailer: TrailerInfo) {
 }
 
 @Composable
-internal fun DetailCommentsSection(detail: EnrichedTitleDetail) {
+internal fun DetailCommentsSection(detail: EnrichedTitleDetail, showEmpty: Boolean = false) {
     val comments = detail.comments
-    if (comments.isEmpty() && detail.reviews.isEmpty()) return
+    if (comments.isEmpty() && detail.reviews.isEmpty()) {
+        // 评论页签专用空态：点开不能白屏，说明来源与下一步。
+        if (showEmpty) DetailEmptySection(
+            "评论", "暂无短评/长评。匹配到豆瓣条目后，这里会显示热门短评与长评。", "danmaku")
+        return
+    }
     val context = LocalContext.current
     if (comments.isNotEmpty()) {
         val totalLabel = if (detail.commentTotal > comments.size)
@@ -771,10 +837,7 @@ private fun CommentRow(comment: CommentInfo) {
         ) {
             Text(comment.author.take(1), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (comment.avatar.isNotBlank()) AsyncImage(
-                comment.avatar, comment.author, Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
+            DetailFallbackImage(listOf(comment.avatar), comment.author, Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
@@ -809,14 +872,20 @@ private fun CommentRow(comment: CommentInfo) {
 
 /** TMDB 相关推荐（只展示资料，不冒充站点可播条目）；站点推荐仍走播放页「推荐」页签。 */
 @Composable
-internal fun DetailRelatedSection(detail: EnrichedTitleDetail, onSearchTitle: (String) -> Unit = {}) {
-    if (detail.related.isEmpty()) return
+internal fun DetailRelatedSection(
+    detail: EnrichedTitleDetail, onSearchTitle: (String) -> Unit = {},
+    showEmpty: Boolean = false, emptyHint: String = "",
+) {
+    if (detail.related.isEmpty()) {
+        if (showEmpty) DetailEmptySection("相关推荐", emptyHint.ifBlank { "暂无相关推荐。" }, "film")
+        return
+    }
     DetailSectionTitle("相关推荐", "film")
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(detail.related, key = { it.key }) { title ->
+        itemsIndexed(detail.related, key = { index, it -> "$index:${it.key}" }) { _, title ->
             Column(Modifier.width(100.dp).clickable { onSearchTitle(title.title) },
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
@@ -826,10 +895,7 @@ internal fun DetailRelatedSection(detail: EnrichedTitleDetail, onSearchTitle: (S
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(title.title.take(2), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (title.poster.isNotBlank()) AsyncImage(
-                        title.poster, title.title, Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
+                    DetailFallbackImage(listOf(title.poster), title.title, Modifier.fillMaxSize())
                 }
                 Text(
                     title.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
@@ -848,14 +914,20 @@ internal fun DetailRelatedSection(detail: EnrichedTitleDetail, onSearchTitle: (S
     }
 }
 
-/** 简介之后的全部资料分区（演员/剧照/预告/短评/相关推荐），播放页与独立详情页共用。 */
+/**
+ * 简介之后的全部资料分区（演员/剧照/预告/短评/相关推荐），播放页与独立详情页共用。
+ * includeComments=false 时评论只在播放页「评论」页签出现，简介页不重复铺。
+ */
 @Composable
-internal fun TitleDetailSections(detail: EnrichedTitleDetail, onSearchTitle: (String) -> Unit = {}) {
+internal fun TitleDetailSections(
+    detail: EnrichedTitleDetail, onSearchTitle: (String) -> Unit = {},
+    onPerson: ((CastMember) -> Unit)? = null, includeComments: Boolean = true,
+) {
     DetailOverviewSection(detail.overview)
-    DetailCastSection(detail.cast)
+    DetailCastSection(detail.cast, onPerson = onPerson)
     DetailStillsSection(detail.stills)
     DetailTrailersSection(detail.trailers)
-    DetailCommentsSection(detail)
+    if (includeComments) DetailCommentsSection(detail)
     DetailRelatedSection(detail, onSearchTitle)
     Spacer(Modifier.height(24.dp))
 }

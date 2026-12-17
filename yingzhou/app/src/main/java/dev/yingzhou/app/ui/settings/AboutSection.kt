@@ -34,26 +34,38 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
     var dialog by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var updateUrl by remember { mutableStateOf("") }
+    var updateForced by remember { mutableStateOf(false) }
 
     fun open(url: String) {
         runCatching {
             context.startActivity(
                 android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure { dialog = "无法打开链接，请复制到浏览器打开：\n$url" }
+        }.onFailure {
+            dialog = "没能打开链接：请确认已安装浏览器。链接已可长按复制：\n$url"
+        }
+    }
+
+    val lastCheckText = remember(checking) {
+        val ms = UpdateGate.lastCheckMs(context)
+        if (ms <= 0) "尚未检查过"
+        else "上次检查 " + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.ROOT)
+            .format(java.util.Date(ms))
     }
 
     SettingsSection("更新与关于") {
         SettingsNavigationRow("检查更新",
-            if (checking) "正在检查…" else "当前版本 ${dev.yingzhou.app.BuildConfig.VERSION_NAME}",
+            if (checking) "正在检查…" else "当前版本 ${dev.yingzhou.app.BuildConfig.VERSION_NAME} · $lastCheckText",
             {
                 if (!checking) {
                     checking = true
                     scope.launch {
-                        val config = UpdateGate.refresh(context, force = true)
+                        val result = UpdateGate.refreshDetailed(context, force = true)
                         checking = false
-                        if (config == null) {
-                            dialog = "检查失败：未能获取更新信息（网络或发布源不可用）。" +
+                        val config = result.config
+                        if (config == null || result is UpdateGate.RefreshResult.NetworkFailedCache) {
+                            // 联网失败回缓存不等于已是最新，明确报检查失败。
+                            dialog = "检查失败：未能联网获取更新信息（网络或发布源不可用）。" +
                                 "当前版本 ${UpdateGate.currentVersionName(context)} 可继续使用，稍后再试。"
                             return@launch
                         }
@@ -62,6 +74,7 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
                             System.currentTimeMillis() / 1000)) {
                             is UpdateDecision.UpdateAvailable -> {
                                 updateUrl = d.latest.apkUrl
+                                updateForced = d.forced
                                 dialog = "发现新版本 ${d.latest.versionName}" +
                                     "（当前 ${UpdateGate.currentVersionName(context)}）" +
                                     if (d.latest.notes.isNotBlank()) "\n\n${d.latest.notes}" else ""
@@ -99,11 +112,22 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
         SettingsDivider()
         SettingsNavigationRow("反馈与日志导出", "导出诊断报告或 JSONL，分享给开发者定位问题",
             onLogs, icon = "logs")
+        SettingsDivider()
+        SettingsNavigationRow("复制版本信息", "反馈问题时附上，方便定位",
+            {
+                val info = "映舟 ${dev.yingzhou.app.BuildConfig.VERSION_NAME}" +
+                    "（${UpdateGate.currentVersionCode(context)}）" +
+                    " Android ${android.os.Build.VERSION.RELEASE}" +
+                    " ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("映舟版本", info))
+                dialog = "版本信息已复制：\n$info"
+            }, icon = "copy")
     }
 
     dialog?.let { text ->
         AlertDialog(
-            onDismissRequest = { dialog = null; updateUrl = "" },
+            onDismissRequest = { if (!updateForced) { dialog = null; updateUrl = ""; updateForced = false } },
             title = { Text("映舟") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -113,15 +137,15 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
             },
             confirmButton = {
                 if (updateUrl.isNotBlank()) {
-                    TextButton(onClick = { val url = updateUrl; dialog = null; updateUrl = ""; open(url) }) {
+                    TextButton(onClick = { val url = updateUrl; dialog = null; updateUrl = ""; updateForced = false; open(url) }) {
                         Text("下载更新")
                     }
                 } else {
-                    TextButton(onClick = { dialog = null }) { Text("知道了") }
+                    TextButton(onClick = { dialog = null; updateForced = false }) { Text("知道了") }
                 }
             },
-            dismissButton = if (updateUrl.isNotBlank()) {
-                { TextButton(onClick = { dialog = null; updateUrl = "" }) { Text("以后再说") } }
+            dismissButton = if (updateUrl.isNotBlank() && !updateForced) {
+                { TextButton(onClick = { dialog = null; updateUrl = ""; updateForced = false }) { Text("以后再说") } }
             } else null,
         )
     }

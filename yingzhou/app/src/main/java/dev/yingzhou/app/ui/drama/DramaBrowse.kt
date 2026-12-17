@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -55,23 +54,27 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var attempt by remember { mutableIntStateOf(0) }
-    val saved by key(site, shelf, favorites, attempt) {
-        produceState<Result<List<Vod>>?>(null) {
+    // 追剧两页签一次读齐（历史 to 收藏）：页签带真实计数，切页签不重读库。
+    val saved by key(site, shelf, attempt) {
+        produceState<Result<Pair<List<Vod>, List<Vod>>>?>(null) {
             if (shelf) value = try {
                 Result.success(withContext(Dispatchers.IO) {
                     val library = AppGraph.library
                     val id = site.origin.sourceId
-                    val rows = if (favorites) library.favorites().filter { it.sourceId == id }.map {
-                        Vod(it.vodId, it.vodName, it.vodPic, it.vodRemarks) }
-                    else library.history().filter { it.sourceId == id }.map {
+                    val history = library.history().filter { it.sourceId == id }.map {
                         Vod(it.vodId, it.vodName, it.vodPic, "看到${it.episodeName.ifBlank { "第${it.episodeIndex + 1}集" }}") }
-                    DramaRules.cards(rows)
+                    val collected = library.favorites().filter { it.sourceId == id }.map {
+                        Vod(it.vodId, it.vodName, it.vodPic, it.vodRemarks) }
+                    DramaRules.cards(history) to DramaRules.cards(collected)
                 })
             } catch (e: CancellationException) { throw e }
               catch (e: Exception) { Result.failure(e) }
         }
     }
-    val cards = if (shelf) saved?.getOrNull().orEmpty() else data.cards
+    val shelfLists = saved?.getOrNull()
+    val cards = if (shelf) {
+        if (favorites) shelfLists?.second.orEmpty() else shelfLists?.first.orEmpty()
+    } else data.cards
     val rankingCategory = !shelf && data.keyword.isBlank() &&
         catalog.classes.firstOrNull { it.typeId == data.category }?.let { DramaRules.isRankingClass(it.typeName) } == true
     fun category(id: String) {
@@ -106,8 +109,12 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             LazyRow(Modifier.weight(1f), state = if (shelf) browsing.shelfTabs else browsing.categories,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (shelf) {
-                    item { DramaTab("继续看", !favorites) { browsing.favorites = false } }
-                    item { DramaTab("我的收藏", favorites) { browsing.favorites = true } }
+                    item { DramaTab(
+                        "继续看" + (shelfLists?.let { " ${it.first.size}" } ?: ""),
+                        !favorites) { browsing.favorites = false } }
+                    item { DramaTab(
+                        "我的收藏" + (shelfLists?.let { " ${it.second.size}" } ?: ""),
+                        favorites) { browsing.favorites = true } }
                 } else {
                     item { DramaTab("精选", data.category.isEmpty() && data.keyword.isEmpty()) { category("") } }
                     items(catalog.classes, key = { it.typeId }) { item ->
@@ -142,7 +149,8 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             styleClass?.styleType.orEmpty(), styleClass?.ratio ?: 0f)
         LazyVerticalGrid(GridCells.Adaptive(cellDp.dp), state = grid, modifier = Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp)) {
+            // 底栏避让由 DramaWorkspace 的 contentInset(=bottomBarClearance) 给足，这里再留 28dp，末行标题不贴 dock 阴影。
+            contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)) {
             if (panel) item(span = { GridItemSpan(maxLineSpan) }) {
                 VideoFilterPanel(data.filters, data.picks, catalog::filter) { catalog.category(data.category) }
             }
@@ -233,10 +241,13 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                 .padding(horizontal = 8.dp, vertical = 4.dp),
                 color = if (rank <= 3) Color(0xff33110c) else Color.White,
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks, Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.9f))))
-                .padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = 8.dp), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = Color.White)
+            // 集数只做左下紧凑药丸（高约20dp、宽≤72%）：横卡双列封面高仅约92dp，
+            // 旧整宽渐变条(top22+bottom8+字高≈50dp)遮掉过半封面。
+            if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks,
+                Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.72f)
+                    .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(.62f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = Color.White)
         }
         Text(card.vodName, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, color = Color.White,
             maxLines = 2, overflow = TextOverflow.Ellipsis)

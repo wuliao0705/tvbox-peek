@@ -42,6 +42,8 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(manager, refresh) {
+        // 清理进行中回前台不并发读大小，避免旧读取结果覆盖清理结果。
+        if (busy) return@LaunchedEffect
         loading = true
         readFailed = false
         if (feedbackError) feedback = null
@@ -68,8 +70,10 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
                     when {
                         busy -> "正在清理，请稍候"
                         loading -> "正在计算缓存大小…"
+                        readFailed && (size?.bytes ?: 0L) == 0L -> "部分缓存无法读取，暂时无法确认大小"
                         size == null -> "暂时无法读取缓存大小"
                         size?.bytes == 0L -> "暂无可清理缓存"
+                        readFailed -> "已读取 ${formatCacheBytes(size!!.bytes)}，结果可能不完整"
                         else -> "${formatCacheBytes(size!!.bytes)} · 图片与网络请求"
                     }, onClick = { confirm = true }, enabled = !busy && !loading, icon = "storage")
         if (feedback != null || busy || loading || readFailed) Column(
@@ -95,7 +99,8 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
             Text("将清理图片和网络请求缓存（封面及图集图片），需要时会重新下载。")
             Text("保留书源、书架、收藏、历史、阅读进度、主题和壁纸，以及账户数据。当前播放和下载暂存不会清理。")
         } },
-        confirmButton = { TextButton(enabled = !busy, onClick = {
+        confirmButton = { TextButton(enabled = !busy,
+            modifier = Modifier.heightIn(min = 48.dp), onClick = {
             if (!busy) {
                 busy = true
                 confirm = false
@@ -119,7 +124,9 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
                 }
             }
         }) { Text("确认清理") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = { confirm = false }) { Text("取消") } },
+        dismissButton = { TextButton(enabled = !busy,
+            modifier = Modifier.heightIn(min = 48.dp),
+            onClick = { confirm = false }) { Text("取消") } },
     )
 }
 

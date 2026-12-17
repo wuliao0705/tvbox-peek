@@ -239,8 +239,8 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 44.dp)
+                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) }, target = 44.dp, textLabel = "弹幕")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 44.dp, textLabel = "功能")
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center,
@@ -260,16 +260,30 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             enabled = canNext, iconSize = 26.dp)
                     }
                 }
-                Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 8.dp, end = if (fullscreen) 8.dp else 0.dp),
+                // 拖动预览气泡：大字时间 + 相对位移，松手才真正 seek。
+                if (seek != null && duration > 0) {
+                    val target = seekPosition(seek!!, duration)
+                    val deltaSec = (target - position) / 1000
+                    val delta = if (deltaSec == 0L) "" else
+                        "  ${if (deltaSec > 0) "+" else "-"}${kotlin.math.abs(deltaSec)}秒"
+                    Text("${videoTime(target)} / ${videoTime(duration)}$delta",
+                        color = Color.White, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                            .background(Color.Black.copy(alpha = .72f), MaterialTheme.shapes.medium)
+                            .padding(horizontal = 18.dp, vertical = 10.dp))
+                }
+                // 进度独占一行全宽（旧版与 6 个图标同排，竖屏被挤到拉不动）。
+                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val preview = seek?.let { seekPosition(it, duration) } ?: position
                     val elapsed = videoTime(preview)
                     val total = videoTime(duration)
-                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 13.sp, maxLines = 1)
                     if (display.showProgress) {
                         PlaybackSeekBar(
                             fraction = seek ?: progressFraction(position, duration),
                             enabled = seekable, description = "$elapsed / $total", interactions = sliderInteraction,
+                            active = seek != null || dragging || pressing,
                             onChange = { seek = it; interaction++ },
                             onFinish = {
                                 val fraction = seek
@@ -280,21 +294,21 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                     player.seekTo(position)
                                 }
                             },
-                            modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                         )
                     } else Spacer(Modifier.weight(1f))
-                    if (display.showTime) Text(total, color = Color.White, fontSize = 12.sp, maxLines = 1)
-                    if (!fullscreen) {
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 44.dp)
-                        TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
-                            if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
-                            target = 44.dp, dimmed = !subtitlesOn)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, iconSize = 26.dp)
-                    }
+                    if (display.showTime) Text(total, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                }
+                if (!fullscreen) Row(Modifier.fillMaxWidth().height(54.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    // 功能键全带文字标签；弹幕顶栏已有，此处不重复占位。
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 52.dp, textLabel = "选集")
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = 52.dp, textLabel = "线路")
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 52.dp, textLabel = "倍速")
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
+                        if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
+                        target = 52.dp, dimmed = !subtitlesOn, textLabel = "字幕")
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, target = 52.dp, textLabel = "全屏")
                 }
                 if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.widthIn(max = 220.dp).padding(horizontal = 10.dp)) {
@@ -309,14 +323,14 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         .horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         // 全屏底排按常用排：选集/倍速/比例在前，低频的定时/锁定靠后。
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) }, target = 44.dp)
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ }, target = 44.dp)
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 52.dp, textLabel = "选集")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 52.dp, textLabel = "倍速")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) }, target = 52.dp, textLabel = "比例")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) }, target = 52.dp, textLabel = "重载")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) }, target = 52.dp, textLabel = "定时")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ }, target = 52.dp, textLabel = "锁定")
                     }
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) }, iconSize = 26.dp)
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) }, target = 52.dp, textLabel = "退出")
                 }
             }
         }
@@ -341,25 +355,26 @@ private fun seekPosition(fraction: Float, duration: Long): Long =
 @Composable
 private fun PlaybackSeekBar(
     fraction: Float, enabled: Boolean, description: String, interactions: MutableInteractionSource,
-    onChange: (Float) -> Unit, onFinish: () -> Unit, modifier: Modifier = Modifier
+    onChange: (Float) -> Unit, onFinish: () -> Unit, modifier: Modifier = Modifier,
+    active: Boolean = false
 ) {
     val focused by interactions.collectIsFocusedAsState()
     Slider(
         value = fraction, onValueChange = onChange, onValueChangeFinished = onFinish,
         enabled = enabled, interactionSource = interactions,
-        modifier = modifier.height(48.dp).semantics {
+        modifier = modifier.height(56.dp).semantics {
             contentDescription = "播放进度"
             stateDescription = description
         },
         thumb = {
-            Box(Modifier.wrapContentSize().size(10.dp).then(if (focused) Modifier.graphicsLayer {
+            Box(Modifier.wrapContentSize().size(if (active) 24.dp else 18.dp).then(if (focused) Modifier.graphicsLayer {
                 scaleX = 1.35f
                 scaleY = 1.35f
             } else Modifier).background(
                 Color.White.copy(alpha = if (enabled) 1f else .5f), CircleShape
             ))
         },
-        track = { ProgressLine(fraction, Modifier.wrapContentHeight().height(3.dp)) }
+        track = { ProgressLine(fraction, Modifier.wrapContentHeight().height(if (active) 8.dp else 6.dp)) }
     )
 }
 
@@ -374,11 +389,22 @@ private fun ProgressLine(fraction: Float, modifier: Modifier) {
 private fun TransportIcon(
     icon: ImageVector, label: String, click: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, iconSize: Dp = 22.dp, target: Dp = 48.dp, angle: Float = 0f,
-    dimmed: Boolean = false
+    dimmed: Boolean = false, textLabel: String? = null
 ) {
-    IconButton(onClick = click, enabled = enabled, modifier = modifier.size(target)) {
-        Icon(icon, label, Modifier.size(iconSize).rotate(angle),
-            tint = Color.White.copy(alpha = when { !enabled -> .36f; dimmed -> .45f; else -> 1f }))
+    val tint = Color.White.copy(alpha = when { !enabled -> .36f; dimmed -> .45f; else -> 1f })
+    if (textLabel == null) {
+        IconButton(onClick = click, enabled = enabled, modifier = modifier.size(target)) {
+            Icon(icon, label, Modifier.size(iconSize).rotate(angle), tint = tint)
+        }
+    } else {
+        // 图标+文字：用户不用猜功能键是干什么的。
+        IconButton(onClick = click, enabled = enabled,
+            modifier = modifier.width(target).height(52.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(icon, label, Modifier.size(21.dp).rotate(angle), tint = tint)
+                Text(textLabel, color = tint, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+            }
+        }
     }
 }
 

@@ -33,6 +33,11 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
     var selected by remember { mutableStateOf<ReadingRemoteBackup?>(null) }
     var downloaded by remember { mutableStateOf<ByteArray?>(null) }
     var preview by remember { mutableStateOf<ReadingBackupPreview?>(null) }
+    // 完整备份（本地文件）：书源/书签/替换/本地书清单，不上 WebDAV。
+    val fullBackup = remember(context) { FullBackupService(context) }
+    var fullBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var fullPreview by remember { mutableStateOf<FullBackupCodec.Preview?>(null) }
+    var confirmFullRestore by remember { mutableStateOf(false) }
     fun config() = ReadingDavConfig(url, username, password, directory)
     fun changed() { remote = null; selected = null; downloaded = null; preview = null; message = "" }
     fun action(block: suspend () -> String) {
@@ -48,6 +53,42 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
                     else -> "操作未完成，请检查 HTTPS 地址、账号、目录权限和备份格式；本地书架未清除"
                 }
             } finally { busy = false }
+        }
+    }
+    val fullExporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) action {
+            progressLabel = "正在整理完整备份…"
+            val bytes = fullBackup.export()
+            val p = FullBackupCodec.preview(bytes)
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                    ?: error("无法写入导出文件")
+            }
+            "完整备份已导出：${p.books} 本书、${p.sources} 个书源、${p.bookmarkBooks} 本书的书签、${p.replaceRules} 条替换、${p.localBooks} 本本地书清单。不含 Cookie/密码/本地书文件。"
+        }
+    }
+    val fullImporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) action {
+            progressLabel = "正在读取并校验完整备份…"
+            val bytes = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        require(out.size().toLong() + count <= FullBackupCodec.MAX_BYTES) {
+                            "完整备份超过 64 MiB" }
+                        out.write(buffer, 0, count)
+                    }
+                    out.toByteArray()
+                } ?: error("无法读取所选文件")
+            }
+            fullPreview = FullBackupCodec.preview(bytes)
+            fullBytes = bytes
+            "完整备份预览已就绪，尚未修改本地记录"
         }
     }
     LaunchedEffect(Unit) {
@@ -115,6 +156,28 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
                 Text("合并恢复：保留较新的本地章节和偏移；相同时间优先本地。没有时间记录的既有偏好仅补缺，不覆盖。不会移除本地书籍。", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { confirmRestore = true }, enabled = !busy && selected != null && downloaded != null, modifier = Modifier.fillMaxWidth()) { Text("确认合并恢复") }
             }
+            HorizontalDivider()
+            Text("完整备份（本地文件）", style = MaterialTheme.typography.titleSmall)
+            Text("含书源 JSON、书签、替换规则、本地书清单与上述书架进度；永不含 Cookie、密码、登录信息和本地书文件本体。只导出到你选的文件，不上传。恢复前自动留一份恢复前快照。",
+                style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    runCatching { fullExporter.launch("映舟阅读完整备份.json") }
+                        .onFailure { message = "没有可用的文件选择器"; failed = true }
+                }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出完整备份") }
+                OutlinedButton(onClick = {
+                    runCatching { fullImporter.launch(arrayOf("application/json", "*/*")) }
+                        .onFailure { message = "没有可用的文件选择器"; failed = true }
+                }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("从文件恢复") }
+            }
+            fullPreview?.let { p ->
+                Text("完整备份预览：${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.createdAt))} · ${p.books} 本书 · ${p.sources} 个书源 · ${p.bookmarkBooks} 本书的书签 · ${p.replaceRules} 条替换 · ${p.localBooks} 本本地书清单",
+                    style = MaterialTheme.typography.bodyMedium)
+                Text("合并恢复：书源按地址合并（保启用状态），已有书签不覆盖，本地书缺文件需重新导入。恢复前自动快照。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { confirmFullRestore = true }, enabled = !busy && fullBytes != null,
+                    modifier = Modifier.fillMaxWidth()) { Text("确认恢复完整备份") }
+            }
             if (busy) {
                 if (progressLabel.isNotBlank()) Text(progressLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -138,5 +201,22 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
             }
         }, enabled = !busy) { Text("确认恢复") } },
         dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("取消") } }
+    )
+    if (confirmFullRestore) AlertDialog(
+        onDismissRequest = { confirmFullRestore = false },
+        title = { Text("确认恢复完整备份？") },
+        text = { Text("将合并书源、书签、替换与书架进度；恢复前自动保存快照，本地书文件不在备份内。") },
+        confirmButton = { TextButton(onClick = {
+            confirmFullRestore = false
+            action {
+                progressLabel = "正在恢复完整备份（先留快照）…"
+                val bytes = fullBytes ?: error("预览已失效")
+                val result = fullBackup.restore(bytes)
+                fullBytes = null; fullPreview = null
+                "完整恢复完成：书源 ${result.sourcesAdded} 个（跳过 ${result.sourcesSkipped}），书架新增 ${result.booksAdded}、更新 ${result.booksUpdated}，书签 ${result.bookmarkBooks} 本" +
+                    if (result.localMissing > 0) "；${result.localMissing} 本本地书缺文件，请重新导入原文件" else ""
+            }
+        }, enabled = !busy) { Text("确认恢复") } },
+        dismissButton = { TextButton(onClick = { confirmFullRestore = false }) { Text("取消") } }
     )
 }

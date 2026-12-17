@@ -40,9 +40,29 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     val state by vm.state.collectAsState()
     LaunchedEffect(settings) { vm.configure(settings) }
     val ruleVersion by LegadoStore.revision.collectAsState()
+    // 旧 prefs 停用迁移进 JSON 只在本次进入阅读区时跑一次：开关双写后若每次
+    // revision 变化都拿旧 settings 快照迁移，刚启用的源会被旧 disabled 打回去。
+    var legacyEnabledMigrated by rememberSaveable { mutableStateOf(false) }
     val navigationStyle = dev.yingzhou.app.ui.LocalThemeNavigation.current
     val barClearance = dev.yingzhou.app.ui.bottomBarClearance()
-    LaunchedEffect(revision, ruleVersion) { vm.refreshSources() }
+    LaunchedEffect(revision, ruleVersion) {
+        // enabled 双轨统一：源 JSON 的 enabled:false 是真相，同步镜像进 prefs
+        // disabled 集，现有发现/搜索/换源过滤随即生效（导入即停用，不再默认启用）。
+        runCatching {
+            val records = LegadoStore.records().values
+            val declaredOff = records.filter { !it.enabled }.map { it.source.id }
+            if (declaredOff.isNotEmpty()) sources.setEnabled(declaredOff, false)
+            // 旧 prefs 停用迁移进 JSON：任一侧说停用即停用，导出不再丢状态；
+            // 之后开关双写保持一致，此迁移自然收敛为空操作。
+            if (!legacyEnabledMigrated) {
+                legacyEnabledMigrated = true
+                val legacyOff = records.filter { it.enabled && it.source.id in settings.disabled }
+                    .map { it.source.id }
+                if (legacyOff.isNotEmpty()) LegadoStore.setEnabled(legacyOff, false)
+            }
+        }
+        vm.refreshSources()
+    }
     BackHandler { when { detail != null -> detail = null; searchOpen -> closeSearch(); currentTab != 0 -> tab = 0; else -> onExit() } }
     val showDetail: (SourceSearchResult, String) -> Unit = { book, name ->
         autoRead = false
@@ -64,7 +84,8 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
             onBack = { autoRead = false; detail = null }, onRead = { result, group, index ->
                 autoRead = false
                 onOpen(result, group, index)
-            }, autoRead = autoRead, onResumeConsumed = { autoRead = false })
+            }, autoRead = autoRead, onResumeConsumed = { autoRead = false },
+            onChangedSource = { result, name -> detailSource = name; detail = result })
         // 独立搜索界面：整屏、无底部导航栏，返回关闭搜索回原页（发现列表由 clearSearch 还原）。
         else if (searchOpen) ReadingDiscoveryScreen(vm, settings, onExit,
             onSources = { closeSearch(); tab = 2 }, onSelect = chooseSource,
