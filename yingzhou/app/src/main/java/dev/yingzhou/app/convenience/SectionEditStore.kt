@@ -24,8 +24,9 @@ class SectionEditStore(context: Context) {
     fun noteSeen(page: String, keys: List<String>) {
         val clean = keys.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (clean.isEmpty()) return
-        val merged = (clean + seen(page)).distinct().take(MAX_SEEN)
-        if (merged != seen(page)) {
+        val previous = seen(page)
+        val merged = (clean + previous).distinct().take(MAX_SEEN)
+        if (merged != previous) {
             prefs.edit().putString("seen:$page", merged.joinToString(SEP)).apply()
         }
     }

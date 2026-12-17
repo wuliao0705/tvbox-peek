@@ -81,29 +81,39 @@ class LibraryStore(context: Context) {
      * 备份批量合并导入：一次读、一次写（旧逐条 upsert 是 O(n²) 且刷时间戳）。
      * 合并规则见 gapfix.LibraryMerge；commit 同步落盘，进程被杀不丢恢复结果。
      */
+    /** 两键同一 Editor 一次 commit：中途失败不形成半恢复；返回是否落盘成功。 */
     @Synchronized
     fun mergeImport(
         incomingHistory: List<HistoryEntry>,
         incomingFavorites: List<FavoriteEntry>,
-    ) {
-        writeList(KEY_HISTORY,
-            dev.yingzhou.app.gapfix.LibraryMerge.mergeHistory(history(), incomingHistory),
-            ::serializeHistory, commit = true)
-        writeList(KEY_FAVORITES,
-            dev.yingzhou.app.gapfix.LibraryMerge.mergeFavorites(favorites(), incomingFavorites),
-            ::serializeFavorite, commit = true)
+    ): Boolean {
+        val mergedHistory = dev.yingzhou.app.gapfix.LibraryMerge.mergeHistory(history(), incomingHistory)
+        val mergedFavorites = dev.yingzhou.app.gapfix.LibraryMerge.mergeFavorites(favorites(), incomingFavorites)
+        fun <T> json(list: List<T>, serialize: (T) -> JSONObject): String =
+            JSONArray().apply { list.forEach { put(serialize(it)) } }.toString()
+        return prefs.edit()
+            .putString(KEY_HISTORY, json(mergedHistory, ::serializeHistory))
+            .putString(KEY_FAVORITES, json(mergedFavorites, ::serializeFavorite))
+            .commit()
     }
 
+    fun updateProgress(sourceId: String, vodId: String, positionMs: Long, durationMs: Long) =
+        updateProgress(sourceId, vodId, positionMs, durationMs, null, null)
+
+    /** 带预期线路/集号的进度写入：旧集延迟回调不得改写已切到新集的记录。 */
     @Synchronized
     fun updateProgress(
         sourceId: String,
         vodId: String,
         positionMs: Long,
         durationMs: Long,
+        expectedGroupIndex: Int?,
+        expectedEpisodeIndex: Int?,
     ) {
         val list = history().toMutableList()
         val idx = list.indexOfFirst { it.sourceId == sourceId && it.vodId == vodId }
-        if (idx >= 0) {
+        if (idx >= 0 && (expectedGroupIndex == null || list[idx].groupIndex == expectedGroupIndex) &&
+            (expectedEpisodeIndex == null || list[idx].episodeIndex == expectedEpisodeIndex)) {
             val guard = dev.yingzhou.app.gapfix.BackupGuard
             val duration = guard.duration(durationMs)
             val updated = list.removeAt(idx).copy(

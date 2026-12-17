@@ -3,3 +3,15 @@ local.properties
 build/
 app/build/
 *.iml
+
+# 固定签名材料永不进仓（只走 GitHub secret / 本地 fixed-signing/）
+*.keystore
+*.jks
+keystore.pass
+*.keystore.b64
+*.p12
+*.pfx
+*.jks.b64
+*.p12.b64
+*.pfx.b64
+fixed-signing/

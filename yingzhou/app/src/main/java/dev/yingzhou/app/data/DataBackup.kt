@@ -8,15 +8,21 @@ import org.json.JSONObject
  * 不含任何凭据（网盘登录、账号 Cookie 均不导出）。
  */
 object DataBackup {
-    const val VERSION = 1
+    const val VERSION = 2
 
     data class Bundle(
         val history: List<LibraryStore.HistoryEntry>,
         val favorites: List<LibraryStore.FavoriteEntry>,
+        val follows: List<dev.yingzhou.app.follow.FollowItem> = emptyList(),
     )
 
     fun export(history: List<LibraryStore.HistoryEntry>,
-        favorites: List<LibraryStore.FavoriteEntry>, exportedAt: Long): String {
+        favorites: List<LibraryStore.FavoriteEntry>, exportedAt: Long): String =
+        export(history, favorites, emptyList(), exportedAt)
+
+    fun export(history: List<LibraryStore.HistoryEntry>,
+        favorites: List<LibraryStore.FavoriteEntry>,
+        follows: List<dev.yingzhou.app.follow.FollowItem>, exportedAt: Long): String {
         val root = JSONObject()
         root.put("app", "yingzhou")
         root.put("backupVersion", VERSION)
@@ -38,6 +44,15 @@ object DataBackup {
                 put("createdAt", e.createdAt)
             }) }
         })
+        root.put("follows", JSONArray().apply {
+            follows.forEach { e -> put(JSONObject().apply {
+                put("key", e.key); put("title", e.title); put("cover", e.cover)
+                put("sourceName", e.sourceName); put("latest", e.latestEpisode)
+                put("watched", e.watchedEpisode); put("finished", e.finished)
+                put("weekday", e.updateWeekday); put("checkedAt", e.lastCheckedAt)
+                put("notified", e.lastNotifiedEpisode); put("addedAt", e.addedAt)
+            }) }
+        })
         return root.toString(2)
     }
 
@@ -54,12 +69,17 @@ object DataBackup {
         val version = root.optInt("backupVersion", 0)
         if (guard.checkText(text.length, version, VERSION)
                 is dev.yingzhou.app.gapfix.BackupGuard.Verdict.Reject) return null
-        // 缺字段/类型错误与合法空备份区分：两数组都缺失视为损坏，不是空备份。
-        if (root.optJSONArray("history") == null && root.optJSONArray("favorites") == null) return null
+        // 已存在但类型错误的分区 = 损坏，禁止当空列表进入恢复（会误报恢复成功）。
+        for (key in listOf("history", "favorites", "follows")) {
+            if (root.has(key) && !root.isNull(key) && root.optJSONArray(key) == null) return null
+        }
+        if (root.optJSONArray("history") == null && root.optJSONArray("favorites") == null &&
+            root.optJSONArray("follows") == null) return null
         val now = System.currentTimeMillis()
         val history = mutableListOf<LibraryStore.HistoryEntry>()
         root.optJSONArray("history")?.let { array ->
-            for (i in 0 until minOf(array.length(), dev.yingzhou.app.gapfix.BackupGuard.MAX_HISTORY)) {
+            // 先遍历全部（文本上限已守卫）、去重排序后再钳条数，上限后的有效记录不漏导。
+            for (i in 0 until array.length()) {
                 val o = array.optJSONObject(i) ?: continue
                 if (o.optString("vodId").isBlank()) continue
                 val duration = guard.duration(o.optLong("durationMs"))
@@ -81,7 +101,7 @@ object DataBackup {
         }
         val favorites = mutableListOf<LibraryStore.FavoriteEntry>()
         root.optJSONArray("favorites")?.let { array ->
-            for (i in 0 until minOf(array.length(), dev.yingzhou.app.gapfix.BackupGuard.MAX_FAVORITES)) {
+            for (i in 0 until array.length()) {
                 val o = array.optJSONObject(i) ?: continue
                 if (o.optString("vodId").isBlank()) continue
                 favorites += LibraryStore.FavoriteEntry(
@@ -94,9 +114,35 @@ object DataBackup {
                     createdAt = guard.timestamp(o.optLong("createdAt"), now))
             }
         }
+        val followsByKey = LinkedHashMap<String, dev.yingzhou.app.follow.FollowItem>()
+        root.optJSONArray("follows")?.let { array ->
+            for (i in 0 until array.length()) {
+                val o = array.optJSONObject(i) ?: continue
+                val key = guard.field(o.optString("key"))
+                val title = guard.field(o.optString("title"))
+                if (key.isBlank() || title.isBlank()) continue
+                val item = dev.yingzhou.app.follow.FollowItem(
+                    key = key, title = title,
+                    cover = guard.field(o.optString("cover"), url = true),
+                    sourceName = guard.field(o.optString("sourceName")),
+                    latestEpisode = guard.index(o.optInt("latest")),
+                    watchedEpisode = guard.index(o.optInt("watched")),
+                    finished = o.optBoolean("finished"),
+                    updateWeekday = o.optInt("weekday").coerceIn(0, 7),
+                    lastCheckedAt = guard.timestamp(o.optLong("checkedAt"), now),
+                    lastNotifiedEpisode = guard.index(o.optInt("notified")),
+                    addedAt = guard.timestamp(o.optLong("addedAt"), now))
+                val old = followsByKey[key]
+                followsByKey[key] = if (old == null) item else item.copy(
+                    latestEpisode = maxOf(old.latestEpisode, item.latestEpisode),
+                    watchedEpisode = maxOf(old.watchedEpisode, item.watchedEpisode),
+                    addedAt = listOf(old.addedAt, item.addedAt).filter { it > 0 }.minOrNull() ?: 0)
+            }
+        }
         // 备份内重复 (sourceId,vodId) 去重，规则与合并导入一致。
         val merge = dev.yingzhou.app.gapfix.LibraryMerge
         return Bundle(merge.mergeHistory(emptyList(), history),
-            merge.mergeFavorites(emptyList(), favorites))
+            merge.mergeFavorites(emptyList(), favorites),
+            followsByKey.values.sortedByDescending { it.addedAt }.take(500))
     }
 }

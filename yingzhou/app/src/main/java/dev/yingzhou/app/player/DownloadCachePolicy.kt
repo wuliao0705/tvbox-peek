@@ -11,18 +11,35 @@ object DownloadCachePolicy {
     fun quotaBytes(availableBytes: Long): Long =
         (availableBytes / 5).coerceIn(512L * 1024 * 1024, 8L * 1024 * 1024 * 1024)
 
-    /** 超配额时按最久未访问淘汰（pinned 不淘汰），返回要删的 id。 */
-    fun evictions(entries: List<Entry>, quotaBytes: Long, incomingBytes: Long = 0): List<String> {
-        var total = entries.sumOf { it.bytes } + incomingBytes
-        if (total <= quotaBytes) return emptyList()
+    data class EvictionPlan(
+        val victims: List<String>,
+        /** 淘汰全部可淘汰项后仍差多少字节；>0 时 victims 为空，禁止无效删除。 */
+        val shortageBytes: Long,
+        val pinnedBytes: Long,
+    )
+
+    fun evictionPlan(entries: List<Entry>, quotaBytes: Long, incomingBytes: Long = 0): EvictionPlan {
+        val pinnedBytes = entries.filter { it.pinned }.sumOf { it.bytes.coerceAtLeast(0) }
+        var total = entries.sumOf { it.bytes.coerceAtLeast(0) } + incomingBytes.coerceAtLeast(0)
+        if (total <= quotaBytes) return EvictionPlan(emptyList(), 0L, pinnedBytes)
+        val evictable = entries.filter { !it.pinned }.sortedBy { it.lastAccessMillis }
+        val releasable = evictable.sumOf { it.bytes.coerceAtLeast(0) }
+        if (total - releasable > quotaBytes) {
+            // pinned 占用导致必然装不下：删光普通缓存也无济于事，别白删用户文件。
+            return EvictionPlan(emptyList(), total - releasable - quotaBytes, pinnedBytes)
+        }
         val out = mutableListOf<String>()
-        for (entry in entries.filter { !it.pinned }.sortedBy { it.lastAccessMillis }) {
+        for (entry in evictable) {
             if (total <= quotaBytes) break
             out += entry.id
-            total -= entry.bytes
+            total -= entry.bytes.coerceAtLeast(0)
         }
-        return out
+        return EvictionPlan(out, 0L, pinnedBytes)
     }
+
+    /** 超配额时按最久未访问淘汰（pinned 不淘汰），返回要删的 id；装不下时返回空。 */
+    fun evictions(entries: List<Entry>, quotaBytes: Long, incomingBytes: Long = 0): List<String> =
+        evictionPlan(entries, quotaBytes, incomingBytes).victims
 
     /** 仅 WiFi 下载开关 + 蜂窝网提醒阈值（200MB）。 */
     fun shouldDownload(onWifi: Boolean, wifiOnly: Boolean, bytes: Long): Decision = when {

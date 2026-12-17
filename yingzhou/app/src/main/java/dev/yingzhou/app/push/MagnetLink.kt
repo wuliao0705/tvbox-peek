@@ -1,6 +1,5 @@
 package dev.yingzhou.app.push
 
-import java.net.URLDecoder
 import java.util.Base64
 
 /**
@@ -42,19 +41,22 @@ object MagnetLink {
             val idx = pair.indexOf('=')
             if (idx <= 0) continue
             val key = pair.substring(0, idx).lowercase()
-            val value = runCatching { URLDecoder.decode(pair.substring(idx + 1), "UTF-8") }
-                .getOrDefault(pair.substring(idx + 1))
+            // 磁力参数是百分号编码不是表单编码：dn 里的 + 是字面加号，不能解成空格。
+            val value = percentDecode(pair.substring(idx + 1))
             when (key) {
                 "xt" -> {
                     val lower = value.lowercase()
                     when {
                         lower.startsWith("urn:btih:") -> {
                             val hash = value.substring(9)
-                            v1 = when {
+                            val parsed = when {
                                 hex40.matches(hash) -> hash.lowercase()
                                 base32.matches(hash) -> base32ToHex(hash)
                                 else -> return null
                             }
+                            // 两个不同的 v1 hash 是拼坏的链接，不能静默以后一个为准下错资源。
+                            if (v1 != null && v1 != parsed) return null
+                            v1 = parsed
                         }
                         lower.startsWith("urn:btmh:") -> {
                             val hash = value.substring(9)
@@ -64,9 +66,10 @@ object MagnetLink {
                         // 其他 xt（如 urn:sha1）不作为 BT 资源标识，忽略。
                     }
                 }
-                "dn" -> name = value
-                "tr" -> if (value.isNotBlank()) trackers += value
-                "xl" -> length = value.toLongOrNull() ?: 0L
+                "dn" -> if (name.isBlank()) name = value.trim().take(200)
+                "tr" -> if (value.isNotBlank() && trackers.none {
+                        it.equals(value, true) }) trackers += value.trim()
+                "xl" -> length = (value.toLongOrNull() ?: 0L).coerceAtLeast(0L)
             }
         }
         if (v1 == null && v2 == null) return null
@@ -103,17 +106,29 @@ object MagnetLink {
         val encoded = add.joinToString("") {
             "&tr=" + java.net.URLEncoder.encode(it, "UTF-8")
         }
-        return input.trim() + encoded
+        // 参数必须插在 #fragment 之前，否则 tracker 被当片段吞掉、补了等于没补。
+        val trimmed = input.trim()
+        val hashIdx = trimmed.indexOf('#')
+        return if (hashIdx < 0) trimmed + encoded
+            else trimmed.substring(0, hashIdx) + encoded + trimmed.substring(hashIdx)
     }
 
     /** 从整段粘贴文本里抽出第一条合法磁力链接。 */
     fun extract(text: String): String? =
-        candidate.findAll(text).firstOrNull { parse(it.value) != null }?.value
+        candidate.findAll(text).map {
+            // 粘贴文案常带收尾标点/括号，不属于链接本体。
+            it.value.trimEnd('。', '，', ',', '；', ';', ')', '）', ']', '】', '>', '」')
+        }.firstOrNull { parse(it) != null }
 
     /** 给用户的具体拒绝原因，而不是笼统「格式无效」。 */
     fun errorMessage(input: String): String {
         val text = input.trim()
         return when {
+            text.isBlank() -> "请先粘贴磁力链接，或导入 .torrent 种子文件"
+            text.startsWith("thunder://", ignoreCase = true) ->
+                if (decodeThunder(text) == null)
+                    "迅雷链接解不出内层地址，请换磁力链接或导入 .torrent 种子文件"
+                else ""
             text.startsWith("ed2k://", ignoreCase = true) ->
                 "电驴（ed2k）链接暂不支持，请换磁力链接或导入 .torrent 种子文件"
             !text.startsWith("magnet:", ignoreCase = true) ->
@@ -141,10 +156,29 @@ object MagnetLink {
     fun isTorrentBytes(bytes: ByteArray): Boolean {
         if (bytes.size < 32 || bytes.size > MAX_TORRENT_BYTES) return false
         val head = String(bytes, 0, minOf(bytes.size, 4096), Charsets.ISO_8859_1)
-        return head.startsWith("d") && "4:info" in String(bytes, Charsets.ISO_8859_1)
+        if (!head.startsWith("d")) return false
+        // 只扫前 64KB 找 info 键（announce 等键在前也够），不把 16MB 全转字符串；
+        // 任意位置出现 "4:info" 的普通文件不再误判为种子。
+        val scan = String(bytes, 0, minOf(bytes.size, 64 * 1024), Charsets.ISO_8859_1)
+        return "4:info" in scan
     }
 
     const val MAX_TORRENT_BYTES = 16 * 1024 * 1024
+
+    /** 百分号解码（UTF-8），+ 保持字面；坏编码原样保留不抛错。 */
+    private fun percentDecode(value: String): String {
+        if ('%' !in value) return value
+        val out = java.io.ByteArrayOutputStream(value.length)
+        var i = 0
+        while (i < value.length) {
+            val hex = if (value[i] == '%' && i + 2 < value.length)
+                value.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (hex != null) { out.write(hex); i += 3 } else {
+                out.write(value[i].toString().toByteArray(Charsets.UTF_8)); i++
+            }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
 
     private fun base32ToHex(value: String): String? {
         val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"

@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
  */
 enum class CloudPanLoginMethod(val label: String, val detail: String) {
     WEB("App 内登录", "在映舟内打开官方登录页，登录后自动保存，不跳外部"),
-    SCAN("扫码登录", "在映舟内打开官方登录页，用对应 App 扫码，登录后自动保存"),
+    SCAN("官方页扫码", "在映舟内打开官方登录页；官方页面提供二维码时可用对应 App 扫码，登录后自动保存"),
     PASTE("粘贴凭据", "直接粘贴 Cookie / Token / RefreshToken"),
     SERVICE("服务配置", "填写服务地址与令牌，可真实连通测试"),
 }
@@ -203,14 +203,18 @@ object CloudPanCredentialDistributor {
     }
 
     /**
-     * 合并凭据到 extend。onlyProviders 为空时分发全部已登录网盘；
-     * 否则只分发指定网盘。返回合并后的 extend 字符串。
+     * 合并凭据到 extend。onlyProviders 为空 = 未授权，不分发任何凭据
+     * （漏参绝不能把全部网盘令牌写进源 extend）；AList/WebDAV 是服务
+     * 配置而非源凭据，永不分发。返回合并后的 extend 字符串。
      */
     fun distribute(extend: String, store: CloudPanStore,
         onlyProviders: List<CloudPanProvider> = emptyList()): String {
+        if (onlyProviders.isEmpty()) return extend
         val providers = CloudPanLoginSpecs.all.map { it.provider }
+            .filter { it in onlyProviders }
+            .filter { it != CloudPanProvider.ALIST && it != CloudPanProvider.WEBDAV &&
+                it != CloudPanProvider.UNKNOWN }
             .filter { store.isConfigured(it) }
-            .filter { onlyProviders.isEmpty() || it in onlyProviders }
         if (providers.isEmpty()) return extend
         val base = extend.trim()
         val obj = when {

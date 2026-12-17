@@ -1,4 +1,9 @@
 name: build
+permissions:
+  contents: read
+concurrency:
+  group: yingzhou-build-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [main]
@@ -6,6 +11,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Decode binary files
@@ -29,9 +35,53 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - name: Chaquopy pip online in CI
         run: sed -i '/--no-index/d' app/build.gradle.kts
+      - name: Restore fixed signing keystore
+        env:
+          YINGZHOU_KEYSTORE_B64: ${{ secrets.YINGZHOU_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$YINGZHOU_KEYSTORE_B64" ]; then
+            echo "::error::Missing secret YINGZHOU_KEYSTORE_B64; refusing to build with a random debug signature (would force uninstall-reinstall)."
+            exit 1
+          fi
+          printf '%s' "$YINGZHOU_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/yingzhou-fixed.keystore"
+          if [ ! -s "$RUNNER_TEMP/yingzhou-fixed.keystore" ]; then
+            echo "::error::Secret YINGZHOU_KEYSTORE_B64 decoded to an empty file; check the secret value."
+            exit 1
+          fi
+          echo "YINGZHOU_KEYSTORE_PATH=$RUNNER_TEMP/yingzhou-fixed.keystore" >> "$GITHUB_ENV"
+      - name: Verify fixed keystore opens with secret password
+        env:
+          YINGZHOU_KEYSTORE_PASSWORD: ${{ secrets.YINGZHOU_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$YINGZHOU_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Missing secret YINGZHOU_KEYSTORE_PASSWORD; refusing to build with a random debug signature."
+            exit 1
+          fi
+          # 预检：口令/alias 对不上在打包前当场失败，不等 assemble 后才发现；
+          # 输出丢弃，绝不把证书/口令细节打进日志。
+          if ! keytool -list -keystore "$YINGZHOU_KEYSTORE_PATH" -storetype PKCS12 \
+              -storepass "$YINGZHOU_KEYSTORE_PASSWORD" -alias yingzhou >/dev/null 2>&1; then
+            echo "::error::Fixed keystore cannot be opened with the secret password / alias yingzhou; check Secrets."
+            exit 1
+          fi
       - name: Test and assemble
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+        env:
+          YINGZHOU_KEYSTORE_PASSWORD: ${{ secrets.YINGZHOU_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$YINGZHOU_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Missing secret YINGZHOU_KEYSTORE_PASSWORD; refusing to build with a random debug signature."
+            exit 1
+          fi
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Verify fixed signature and update metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_verify_fixed_apk.py'
+          python3 scripts/verify_fixed_apk.py
       - uses: actions/upload-artifact@v4
         with:
-          name: yingzhou-0.13.0-debug
+          name: ${{ env.YINGZHOU_ARTIFACT_NAME }}
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -78,7 +78,7 @@ enum class CloudPanProvider(
     ),
     GUANGYA(
         "光鸭云盘",
-        emptyList(),
+        listOf("guangyapan.com"),
         listOf("guangya_cookie"),
         "在光鸭云盘网页版登录后复制 Cookie 填入；或改用 AList 挂载后走 AList 服务播放。",
     ),
@@ -98,7 +98,7 @@ enum class CloudPanProvider(
 
     companion object {
         fun fromHost(host: String): CloudPanProvider {
-            val h = host.lowercase().substringBefore(':')
+            val h = host.lowercase().substringBefore(':').trimEnd('.')
             return entries.firstOrNull { p -> p.hosts.any { h == it || h.endsWith(".$it") } } ?: UNKNOWN
         }
 
@@ -164,9 +164,9 @@ data class CloudPanFile(
     val isMedia: Boolean get() = isVideo || isAudio
 
     companion object {
-        val VIDEO_EXT = listOf(".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".ts", ".m2ts", ".wmv", ".rmvb", ".mpg", ".mpeg", ".3gp")
-        val AUDIO_EXT = listOf(".mp3", ".m4a", ".aac", ".flac", ".ogg", ".wav", ".ape", ".wma")
-        val SUBTITLE_EXT = listOf(".srt", ".ass", ".ssa", ".vtt", ".sub", ".smi")
+        val VIDEO_EXT = listOf(".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".ts", ".m2ts", ".wmv", ".rmvb", ".mpg", ".mpeg", ".3gp", ".iso", ".vob", ".rm", ".f4v", ".ogv", ".m2v", ".divx")
+        val AUDIO_EXT = listOf(".mp3", ".m4a", ".aac", ".flac", ".ogg", ".wav", ".ape", ".wma", ".opus", ".mka", ".dsf")
+        val SUBTITLE_EXT = listOf(".srt", ".ass", ".ssa", ".vtt", ".sub", ".smi", ".sup", ".idx")
     }
 }
 

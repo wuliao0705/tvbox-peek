@@ -34,7 +34,7 @@ fun sourceDotTone(status: SourceStatus): SourceDotTone = when (status) {
 /** 榜单大卡序号徽章：列表真实顺序（1 起），超过 99 显示 99+，不编造名次。 */
 fun rankBadgeLabel(index: Int): String = when {
     index < 0 -> ""
-    index + 1 > 99 -> "99+"
+    index >= 99 -> "99+"
     else -> (index + 1).toString()
 }
 
@@ -45,6 +45,6 @@ fun rankBadgeLabel(index: Int): String = when {
 fun <T> continueReadingCandidate(items: List<T>, lastReadAt: (T) -> Long): T? =
     items.filter { lastReadAt(it) > 0 }.maxByOrNull { lastReadAt(it) }
 
-/** 发现大卡封面尺寸（Archive 榜单大卡 96×128）；大字号时略放大保信息层级。 */
+/** 发现大卡封面尺寸（Archive 榜单大卡 96×128）；大字号时略收窄给文字让位。 */
 fun discoveryCoverSizeDp(fontScale: Float): Pair<Int, Int> =
     if (fontScale >= 1.4f) 84 to 112 else 96 to 128

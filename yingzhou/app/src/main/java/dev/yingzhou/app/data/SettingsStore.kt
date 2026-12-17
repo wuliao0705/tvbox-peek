@@ -44,7 +44,7 @@ class SettingsStore(context: Context) {
 
     var cmsApiUrl: String
         get() = safeString(KEY_CMS_URL)
-        set(value) = prefs.edit { putString(KEY_CMS_URL, value.trim()) }
+        set(value) = prefs.edit { putString(KEY_CMS_URL, value.trim().take(2048)) }
 
     /** 当前选中的 Python 源（私有目录内的绝对路径）。 */
     var activeSourcePath: String
@@ -71,6 +71,11 @@ class SettingsStore(context: Context) {
         if (path.isBlank()) return
         val map = readExtendMap().toMutableMap()
         if (value.isBlank()) map.remove(path) else map[path] = value
+        // extend 映射无上限增长会让每次读写都解析整表；保留最近写入的 200 条。
+        while (map.size > 200) {
+            val victim = map.keys.firstOrNull { it != path } ?: break
+            map.remove(victim)
+        }
         prefs.edit { putString(KEY_EXTEND_MAP, org.json.JSONObject(map as Map<*, *>).toString()) }
     }
 

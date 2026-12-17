@@ -25,7 +25,9 @@ data class MusicSong(
     val raw: String = "",
 ) {
     /** 收藏/歌单去重键。 */
-    val key: String get() = "$pluginId|$source|$id"
+    // 长度前缀编码：字段含 '|' 时旧拼接会让两首不同歌撞 key 被去重合并。
+    val key: String get() =
+        "${pluginId.length}:$pluginId${source.length}:$source${id.length}:$id"
 }
 
 data class MusicPlaylist(
@@ -115,6 +117,9 @@ data class MusicLyric(
     val translation: String = "",
 ) {
     val isBlank: Boolean get() = raw.isBlank()
+    /** 真有可同步的带时间戳正文行（只有 [ti:] 标题头不算，须继续回退下一音源）。 */
+    val hasTimedLines: Boolean
+        get() = raw.isNotBlank() && LrcParser.parse(raw).any { it.text.isNotBlank() }
 }
 
 /**
@@ -126,10 +131,13 @@ data class LyricSettings(
     val lineSpacing: Float = DEFAULT_LINE_SPACING,
     val autoScroll: Boolean = true,
     val showTranslation: Boolean = true,
+    /** 歌词同步偏移 ms：正数=歌词提前显示（治歌词慢半拍），步进 500。 */
+    val offsetMs: Long = 0L,
 ) {
     fun clamped(): LyricSettings = copy(
         fontSizeSp = fontSizeSp.coerceIn(MIN_FONT_SP, MAX_FONT_SP),
         lineSpacing = lineSpacing.coerceIn(MIN_LINE_SPACING, MAX_LINE_SPACING),
+        offsetMs = offsetMs.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS),
     )
 
     companion object {
@@ -139,11 +147,15 @@ data class LyricSettings(
         const val MIN_LINE_SPACING = 1.0f
         const val MAX_LINE_SPACING = 2.2f
         const val DEFAULT_LINE_SPACING = 1.45f
+        const val MAX_OFFSET_MS = 5000L
+        const val OFFSET_STEP_MS = 500L
     }
 }
 
 object LrcParser {
     private val TIME_RE = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    // 增强 LRC 逐字标签 <mm:ss.xx>：不剥掉会把时间戳原样显示在歌词里。
+    private val WORD_TAG_RE = Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>""")
 
     /** 解析 LRC：支持一行多时间戳、offset 标签；无时间戳行忽略。 */
     fun parse(lrc: String): List<LyricLine> {
@@ -155,7 +167,7 @@ object LrcParser {
                 ?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
             val times = TIME_RE.findAll(line).toList()
             if (times.isEmpty()) return@forEach
-            val text = line.replace(TIME_RE, "").trim()
+            val text = line.replace(TIME_RE, "").replace(WORD_TAG_RE, "").trim()
             times.forEach { m ->
                 val min = m.groupValues[1].toLong()
                 val sec = m.groupValues[2].toLong()
@@ -166,8 +178,13 @@ object LrcParser {
         }
         // offset 异常大时钳制，避免整首歌词被推到天边。
         val safeOffset = offsetMs.coerceIn(-60_000L, 60_000L)
-        return out.map { it.copy(timeMs = (it.timeMs + safeOffset).coerceAtLeast(0)) }
+        val sorted = out.map { it.copy(timeMs = (it.timeMs + safeOffset).coerceAtLeast(0)) }
             .sortedBy { it.timeMs }
+        // 同时间戳空行不盖正文：indexAt 取最后一条，空行在后会让
+        // 高亮落在空白行；同刻有正文时丢空行，全空（间奏）保留。
+        val timedWithText = sorted.filter { it.text.isNotBlank() }
+            .mapTo(HashSet()) { it.timeMs }
+        return sorted.filter { it.text.isNotBlank() || it.timeMs !in timedWithText }
     }
 
     /**
@@ -180,14 +197,29 @@ object LrcParser {
         if (lines.isEmpty() || translation.isBlank()) return lines
         val translated = parse(translation).filter { it.text.isNotBlank() }
         if (translated.isEmpty()) return lines
-        val byTime = translated.associateBy { it.timeMs }
+        // 二分找最近翻译行（旧版每行全表 minBy，长歌词 O(n*m) 且同一
+        // 翻译行会被 1 秒内多行原文重复挂载）；每条翻译只挂一次。
+        val used = BooleanArray(translated.size)
         return lines.map { line ->
-            val hit = byTime[line.timeMs] ?: translated
-                .minByOrNull { kotlin.math.abs(it.timeMs - line.timeMs) }
-                ?.takeIf { kotlin.math.abs(it.timeMs - line.timeMs) <= 1000L }
-            val text = hit?.text.orEmpty()
-            if (text.isBlank() || text == line.text) line
-            else line.copy(translation = text)
+            var lo = 0; var hi = translated.size - 1; var pos = translated.size
+            while (lo <= hi) {
+                val mid = (lo + hi) / 2
+                if (translated[mid].timeMs < line.timeMs) lo = mid + 1
+                else { pos = mid; hi = mid - 1 }
+            }
+            var best = -1; var bestDiff = Long.MAX_VALUE
+            for (i in intArrayOf(pos - 1, pos)) {
+                if (i !in translated.indices || used[i]) continue
+                val diff = kotlin.math.abs(translated[i].timeMs - line.timeMs)
+                if (diff < bestDiff) { bestDiff = diff; best = i }
+            }
+            if (best < 0 || bestDiff > 1000L) line
+            else {
+                used[best] = true
+                val text = translated[best].text
+                if (text.isBlank() || text == line.text) line
+                else line.copy(translation = text)
+            }
         }
     }
 
@@ -239,14 +271,20 @@ object MusicQueueNav {
     fun nextIndex(
         queueSize: Int, index: Int, repeatMode: MusicRepeatMode,
         auto: Boolean, randomIndex: (Int) -> Int = { 0 },
+        excludedIndices: Set<Int> = emptySet(),
     ): Int {
         if (queueSize <= 0) return -1
+        // 自动切歌排除本轮已失败下标：随机模式旧版只排除当前首，
+        // 会重复抽中刚失败的歌、白耗连续失败预算。
+        val excluded = if (auto) excludedIndices else emptySet()
         if (repeatMode == MusicRepeatMode.SHUFFLE && queueSize > 1) {
-            var candidate = randomIndex(queueSize).coerceIn(0, queueSize - 1)
-            if (candidate == index) candidate = (candidate + 1) % queueSize
-            return candidate
+            val candidates = (0 until queueSize)
+                .filter { it != index && it !in excluded }
+            if (candidates.isEmpty()) return -1
+            return candidates[randomIndex(candidates.size)
+                .coerceIn(0, candidates.size - 1)]
         }
-        if (index + 1 < queueSize) return index + 1
+        for (i in index + 1 until queueSize) if (i !in excluded) return i
         // 顺序自动播完停在最后一首；手动下一首绕回第一首。
         return if (auto) -1 else 0
     }
@@ -254,5 +292,54 @@ object MusicQueueNav {
     fun previousIndex(queueSize: Int, index: Int): Int {
         if (queueSize <= 0) return -1
         return if (index - 1 >= 0) index - 1 else queueSize - 1
+    }
+}
+
+/**
+ * 取链/播放失败人话翻译（纯逻辑）：洛雪脚本与播放器抛回的原始串
+ * （block ip / errorCodeName / 英文异常）绝不直接给用户看。
+ * 每类给「发生了什么 + 下一步能做什么」，已是人话的原样保留。
+ */
+object MusicErrorHumanizer {
+    fun humanize(raw: String?): String {
+        val text = raw.orEmpty().trim()
+        if (text.isBlank()) return "这首暂时播不了，换一首或稍后再试"
+        val low = text.lowercase()
+        return when {
+            "block ip" in low || "blocked" in low || "封禁" in text ->
+                "音源服务端拒绝了当前网络（IP 被拦），换一条音源或换个网络再试"
+            "timeout" in low || "timed out" in low || "超时" in text ->
+                "音源响应超时，网络可能不稳，稍后重试或换一条音源"
+            "403" in text || "forbidden" in low ->
+                "播放地址被服务端拒绝（403），已尝试换源；仍不行请换音源"
+            "404" in text || "not found" in low ->
+                "这首歌的播放地址不存在了，换一首或换音源试试"
+            "未返回播放地址" in text || "未返回" in text ->
+                "音源没给出播放地址（可能不支持这首歌或该音质），可降音质或换音源"
+            "直链已失效" in text ->
+                "播放地址已过期，正在换源重试；仍失败请换音源"
+            "加载失败" in text ->
+                "音源脚本加载失败，去底栏「我的」页音源管理检查这条音源或重新导入"
+            "未注册" in text || "handler" in low || "not registered" in low ->
+                "音源还没准备好（远程配置未就绪），等几秒重试或换一条音源"
+            "不支持" in text && "平台" in text -> text
+            "没有可用的取链音源" in text || "请在音源管理导入" in text ->
+                "还没有可用的取链音源，去底栏「我的」页音源管理导入洛雪 / MusicFree 音源"
+            "error_" in low || "playback" in low ->
+                "播放器没能播出这条地址（格式或网络问题），换一首或换音源试试"
+            "unknownhost" in low || "unable to resolve" in low ||
+                "network" in low || "connect" in low ->
+                "网络连不上音源，检查网络后重试"
+            else -> text
+        }
+    }
+
+    /** 多家音源的失败汇总：去重后只留第一条人话 + 家数，不刷屏。 */
+    fun summarize(errors: List<String>): String {
+        val cleaned = errors.map { humanize(it.substringAfter("：", it)) }
+            .distinct().filter { it.isNotBlank() }
+        if (cleaned.isEmpty()) return humanize(null)
+        return if (errors.size <= 1) cleaned.first()
+        else "${cleaned.first()}（已试 ${errors.size} 次换源/降音质）"
     }
 }

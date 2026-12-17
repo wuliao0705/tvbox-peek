@@ -45,7 +45,8 @@ internal object PlaybackJarSource {
         require(file.canonicalFile.parentFile == trusted) { "JAR不在可信私有目录" }
         check(file.setReadOnly()) { "动态代码只读策略失败" }
         val optimized = File(context.codeCacheDir, "catvod-playback").apply { mkdirs() }
-        val loader = DexClassLoader(file.absolutePath, optimized.absolutePath, null, context.classLoader)
+        val loader = DexClassLoader(file.absolutePath, optimized.absolutePath,
+            dev.yingzhou.app.jar.JarNativeAssets.extract(context, file), context.classLoader)
         val init = try { loader.loadClass("com.github.catvod.spider.Init") } catch (_: ClassNotFoundException) { null }
         init?.getMethod("init", Context::class.java)?.invoke(null, context)
         val name = if (site.api.startsWith("csp_")) "com.github.catvod.spider.${site.api.removePrefix("csp_")}" else site.api
@@ -58,8 +59,8 @@ internal object PlaybackJarSource {
                 override fun getAddress(local: Boolean): String = base()
                 override fun getPort(): String = AppGraph.pythonBridge.gatewayPort.toString()
                 override fun log(message: String) = SpiderDebug.log(message)
-                override fun multiReq(requests: JsonArray): String = throw UnsupportedOperationException("JAR依赖未提供的multiReq")
-                override fun webParse(url: String, headers: String): String = throw UnsupportedOperationException("JAR依赖未提供的网页嗅探")
+                override fun multiReq(requests: JsonArray): String = dev.yingzhou.app.jar.SpiderHostServices.multiReq(requests)
+                override fun webParse(url: String, headers: String): String = dev.yingzhou.app.jar.SpiderHostServices.webParse(context, url, headers)
             }
             // Also reaches the inner spider Guard jars delegate to; must precede init().
             SpiderBridge.bindHost(spider, site.key, api)
@@ -68,6 +69,8 @@ internal object PlaybackJarSource {
             val initializer = klass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java)) }
             if (initializer != null) initializer.invoke(spider, context, extend)
             else klass.getMethod("init", Context::class.java).invoke(spider, context)
+            // Guard 内层也可能在 init() 里才创建：init 后再绑一次（幂等）。
+            SpiderBridge.bindHost(spider, site.key, api)
             JarProxyRegistry.bind(key) { params -> synchronized(lease.lock) {
                 check(!lease.closed) { "播放实例已停止" }
                 val own = klass.methods.firstOrNull { it.name in setOf("localProxy", "proxyLocal", "proxy") &&

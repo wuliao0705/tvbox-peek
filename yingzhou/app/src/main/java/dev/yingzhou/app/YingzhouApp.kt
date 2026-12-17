@@ -31,7 +31,9 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
         runCatching { dev.yingzhou.app.subscription.PlatformHttpTransport.initialize(this) }
         // 主题恢复（目录扫描+清单解析）在 IO 线程跑；提前到 Application 阶段
         // 启动，与 Activity 创建/首帧并行，ThemeStartupGate 等待时间随之缩短。
-        dev.yingzhou.app.themes.ThemeLibrary.get(this)
+        // 预热失败不能拖垮 Application：恢复页与主界面同进程，
+        // 这里抛异常会让崩溃恢复页也打不开。失败由 ThemeStartupGate 兜底。
+        runCatching { dev.yingzhou.app.themes.ThemeLibrary.get(this) }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -44,7 +46,9 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
         if (imageLoaderCreated) {
             runCatching { coil.Coil.imageLoader(this).memoryCache?.trimMemory(level) }
         }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        // TRIM_MEMORY_UI_HIDDEN(20) 只是切后台，不是内存不足，不记 WARN 误导诊断。
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+            level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             dev.yingzhou.app.diagnostics.AppLog.record("应用", "系统内存通知", "WARN", "等级 $level")
         }
     }
@@ -52,14 +56,23 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
     @Volatile private var imageLoaderCreated = false
 
     override fun newImageLoader(): coil.ImageLoader {
-        imageLoaderCreated = true
+        // 构建成功后才标记：构建失败时 onTrimMemory 不应为回收再触发一次构建。
+        // 低内存机降档：内存/磁盘缓存与并发都收紧，避免封面墙把进程挤掉。
+        val lowRam = runCatching {
+            (getSystemService(android.app.ActivityManager::class.java))?.isLowRamDevice == true
+        }.getOrDefault(false)
+        // 系统关动画（无障碍/开发者选项）时图片也不做交叉淡入。
+        val animationsOff = runCatching {
+            android.provider.Settings.Global.getFloat(
+                contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
         return coil.ImageLoader.Builder(this)
         // 共享连接池（与接口/播放同主机复用 TLS），但换图片专用调度器：
         // 海报墙同图床并发默认只有 5，提到 12 后整屏封面不再排队逐张亮。
         .okHttpClient(dev.yingzhou.app.net.SharedHttp.builder()
             .dispatcher(okhttp3.Dispatcher().apply {
                 maxRequests = 48
-                maxRequestsPerHost = 12
+                maxRequestsPerHost = if (lowRam) 8 else 12
             })
             .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -73,17 +86,18 @@ class YingzhouApp : Application(), coil.ImageLoaderFactory {
         .respectCacheHeaders(false)
         // 0.25 堆在 512MB 堆上就是 128MB 位图，GC 与后台回收压力都大；
         // 海报已按布局尺寸降采样，0.20 仍够整屏多轮滚动命中。
-        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.20).build() }
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(if (lowRam) 0.12 else 0.20).build() }
         .diskCache {
             coil.disk.DiskCache.Builder()
                 .directory(java.io.File(cacheDir, "image_cache"))
-                .maxSizeBytes(256L * 1024 * 1024)
+                .maxSizeBytes(if (lowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
                 .build()
         }
         // 裸 AsyncImage(String) 也统一解析封面形状并按目标尺寸选档，失败回退原图。
         .components { add(dev.yingzhou.app.ui.imaging.CoverHiResInterceptor()) }
-        .crossfade(true)
+        .crossfade(!animationsOff)
         .build()
+        .also { imageLoaderCreated = true }
     }
 
     companion object {

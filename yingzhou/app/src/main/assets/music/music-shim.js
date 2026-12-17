@@ -234,10 +234,23 @@
   // ---------- crypto-js（原生桥同步加解密） ----------
   function WordArray(bytes) { this._bytes = bytes; this.sigBytes = bytes.length; }
   WordArray.prototype.toString = function (enc) {
-    if (enc === cryptoShim.enc.Hex) return bytesToHex(this._bytes);
+    if (enc === cryptoShim.enc.Base64) return bytesToB64(this._bytes);
     if (enc === cryptoShim.enc.Utf8) return new TextDecoder('utf-8').decode(this._bytes);
-    return bytesToB64(this._bytes); // 默认 Base64，与 CryptoJS 一致
+    if (enc === cryptoShim.enc.Latin1) {
+      var s = ''; for (var i = 0; i < this._bytes.length; i++)
+        s += String.fromCharCode(this._bytes[i]); return s;
+    }
+    return bytesToHex(this._bytes); // CryptoJS 默认 Hex，MD5().toString() 靠它
   };
+  function aesArgs(modeOrKey, keyOrIv, iv) {
+    if (typeof modeOrKey === 'string' && /^aes-/i.test(modeOrKey)) {
+      var m = modeOrKey.toLowerCase();
+      return { key: keyOrIv, iv: iv || null,
+        mode: (m.indexOf('ecb') >= 0 ? 'ECB' : 'CBC') + '/Pkcs7' };
+    }
+    return { key: modeOrKey, iv: keyOrIv || null,
+      mode: keyOrIv ? 'CBC/Pkcs7' : 'ECB/Pkcs7' };
+  }
   function toBytes(x) {
     if (x instanceof WordArray) return x._bytes;
     if (x instanceof Uint8Array) return x;
@@ -494,15 +507,16 @@
         utils: {
           crypto: {
             md5: function (s) { return bytesToHex(nativeCrypto('md5', toBytes(s))); },
-            aesEncrypt: function (buffer, key, iv) {
-              var mode = iv ? 'CBC/Pkcs7' : 'ECB/Pkcs7';
-              return bufferFrom(nativeCrypto('aes-enc', toBytes(buffer), toBytes(key),
-                iv ? toBytes(iv) : null, mode));
+            // LX 标准签名 (buffer, 'aes-128-cbc', key, iv)；兼容旧三参 (buffer, key, iv)。
+            aesEncrypt: function (buffer, modeOrKey, keyOrIv, iv) {
+              var a = aesArgs(modeOrKey, keyOrIv, iv);
+              return bufferFrom(nativeCrypto('aes-enc', toBytes(buffer),
+                toBytes(a.key), a.iv ? toBytes(a.iv) : null, a.mode));
             },
-            aesDecrypt: function (buffer, key, iv) {
-              var mode = iv ? 'CBC/Pkcs7' : 'ECB/Pkcs7';
-              return bufferFrom(nativeCrypto('aes-dec', toBytes(buffer), toBytes(key),
-                iv ? toBytes(iv) : null, mode));
+            aesDecrypt: function (buffer, modeOrKey, keyOrIv, iv) {
+              var a = aesArgs(modeOrKey, keyOrIv, iv);
+              return bufferFrom(nativeCrypto('aes-dec', toBytes(buffer),
+                toBytes(a.key), a.iv ? toBytes(a.iv) : null, a.mode));
             },
             rsaEncrypt: function (buffer, key) {
               var keyBytes = typeof key === 'string'

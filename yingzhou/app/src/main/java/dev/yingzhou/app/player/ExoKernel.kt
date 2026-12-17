@@ -92,8 +92,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             "mpd", "dash", "application/dash+xml" -> mediaItem.setMimeType("application/dash+xml")
             "mp4", "video/mp4" -> mediaItem.setMimeType("video/mp4")
         }
-        if (data.subtitle.isNotBlank()) {
-            val extension = data.subtitle.substringBefore('?').substringAfterLast('.').lowercase()
+        if (data.subtitle.isNotBlank() && data.subtitle.startsWith("http", true)) {
+            val extension = data.subtitle.substringBefore('?').substringBefore('#')
+                .substringAfterLast('.', "").lowercase()
             val mime = when (extension) {
                 "vtt" -> "text/vtt"
                 "ass", "ssa" -> "text/x-ssa"
@@ -120,7 +121,10 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
     }
 
     override fun seekTo(positionMs: Long) {
-        player.seekTo(positionMs)
+        // 负数/超时长 seek 在部分直播源会触发错误恢复；钳制到合法范围。
+        val dur = player.duration
+        val target = if (dur > 0) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        player.seekTo(target)
     }
 
     override fun stop() {
@@ -138,7 +142,7 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         httpClient.connectionPool.evictAll()
     }
 
-    override val positionMs: Long get() = player.currentPosition
+    override val positionMs: Long get() = player.currentPosition.coerceAtLeast(0L)
     override val durationMs: Long get() = if (player.duration > 0) player.duration else 0L
     override val isPlaying: Boolean get() = player.isPlaying
 

@@ -33,7 +33,7 @@ object PlaybackKernelPolicy {
         isLive: Boolean,
         resumeMs: Long = 0,
     ): KernelDecision {
-        val usable = candidates
+        val usable = candidates.distinctBy { it.kernelId }
             .filter { !isLive || it.supportsLive }
             .sortedByDescending { it.priority }
         val first = usable.firstOrNull() ?: return KernelDecision.Stop("无可用播放内核")
@@ -60,7 +60,7 @@ object PlaybackKernelPolicy {
         if (failure == KernelFailure.NETWORK_TIMEOUT && current != null &&
             sameKernelRetries < MAX_SAME_KERNEL_RETRIES
         ) {
-            val backoff = 1_000L shl sameKernelRetries // 1s, 2s
+            val backoff = 1_000L shl sameKernelRetries.coerceIn(0, 4) // 1s, 2s，防负数移位
             return KernelDecision.RetrySame(current, backoff, if (isLive) 0 else positionMs.coerceAtLeast(0))
         }
         val next = candidates
@@ -80,6 +80,7 @@ object PlaybackKernelPolicy {
         401, 403 -> KernelFailure.AUTH_OR_PAID
         404, 410 -> KernelFailure.NOT_FOUND
         408, 504 -> KernelFailure.NETWORK_TIMEOUT
+        429 -> KernelFailure.NETWORK_TIMEOUT // 限流退避重试，不换核硬撞
         in 500..599 -> KernelFailure.NETWORK_TIMEOUT
         else -> KernelFailure.UNKNOWN
     }

@@ -21,6 +21,8 @@ object MusicCover {
 
     /** 嵌套对象里再找一层（album:{picUrl}、al:{picUrl}、songinfo:{pic}）。 */
     private val NESTED_KEYS = listOf("album", "al", "songinfo", "songInfo", "data")
+    private val KUWO_REL_RE =
+        Regex("""\d+/.+\.(jpg|jpeg|png|webp)""", RegexOption.IGNORE_CASE)
 
     /**
      * 归一单个封面地址：去引号/转义、协议相对补 https、酷我相对路径
@@ -46,7 +48,7 @@ object MusicCover {
             // 酷我专辑图相对路径：MVPIC/albumpic 常见形如 120/xx.jpg。
             value.startsWith("star/albumcover/") ->
                 "https://img2.kuwo.cn/$value"
-            value.matches(Regex("""\d+/.+\.(jpg|jpeg|png|webp)""", RegexOption.IGNORE_CASE)) ->
+            value.matches(KUWO_REL_RE) ->
                 "https://img2.kuwo.cn/star/albumcover/$value"
             else -> ""
         }
@@ -89,6 +91,8 @@ object MusicCover {
             }.getOrNull().orEmpty()
             return normalize(text)
         }
+        // 裸 URL（无引号）也是洛雪 pic 的常见返回，别当解析失败丢掉。
+        if (!trimmed.startsWith("{")) return normalize(trimmed)
         val o = runCatching { JSONObject(trimmed) }.getOrNull() ?: return ""
         val direct = normalize(o.optString("url")).ifBlank { extract(o) }
         if (direct.isNotBlank()) return direct
@@ -112,9 +116,60 @@ object MusicCover {
         return extract(info)
     }
 
-    /** 候选链组装：归一、去空、去重，保持优先级顺序。 */
+    /**
+     * 候选链组装：归一、去空、去重，保持优先级顺序。
+     * http 图先试 https 同址（酷我/网易旧图床多已支持 https，http 在
+     * 高版本 Android 上常被明文策略/重定向拦成空白），https 失败再
+     * 回落原 http，不丢候选。
+     */
     fun candidates(vararg urls: String?): List<String> =
-        urls.map { normalize(it) }.filter { it.isNotBlank() }.distinct()
+        candidates(urls.asList())
+
+    /** 候选链组装（列表版）：同上，供歌单/集合封面拼多首歌的候选。 */
+    fun candidates(urls: List<String?>): List<String> =
+        urls.flatMap { raw ->
+            val url = normalize(raw)
+            when {
+                url.isBlank() -> emptyList()
+                url.startsWith("http://", true) ->
+                    listOf("https://" + url.substring(7), url)
+                else -> listOf(url)
+            }
+        }.distinct()
+
+    /** 单首歌的封面候选：自带 cover -> raw 里的 picUrl 等字段。 */
+    fun songCandidates(song: MusicSong): List<String> =
+        candidates(song.cover, fromRaw(song.raw))
+
+    /**
+     * 歌单/榜单集合封面候选：集合自带封面 -> 前几首歌的封面
+     * （含 raw 救回）。集合封面是死链或为空时自动落到真歌曲图，
+     * 不再只剩占位图标；最多看前 4 首，避免候选链无限长。
+     */
+    fun collectionCandidates(
+        cover: String?,
+        songs: List<MusicSong>,
+    ): List<String> = candidates(
+        listOf(cover) + songs.take(4).flatMap {
+            listOf(it.cover, fromRaw(it.raw))
+        })
+
+    /**
+     * 两条封面地址是否同一张图：归一后相等，或仅 http/https 协议
+     * 不同（UI 试的是 https 升级版，候选链里可能存的是 http 原址，
+     * 失败剔除时须认出是同一候选）。
+     */
+    fun sameUrl(a: String?, b: String?): Boolean {
+        val x = normalize(a); val y = normalize(b)
+        if (x.isBlank() || y.isBlank()) return false
+        if (x == y) return true
+        fun strip(u: String) = u.substringAfter("://", u)
+        return (x.startsWith("http://", true) ||
+            x.startsWith("https://", true)) &&
+            (y.startsWith("http://", true) ||
+                y.startsWith("https://", true)) &&
+            strip(x) == strip(y)
+    }
 
     /**
      * 酷我搜索结果里挑同名歌的封面：歌名须精确一致（去空格/标点后），

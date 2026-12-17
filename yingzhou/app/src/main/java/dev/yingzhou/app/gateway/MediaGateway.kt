@@ -51,17 +51,34 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
         }
     }
 
-    fun relay(url: String, headers: Map<String, String> = emptyMap()): String {
+    fun relay(url: String, headers: Map<String, String> = emptyMap(), format: String = ""): String =
+        register(url, headers, format, "/relay")
+
+    /**
+     * fm.res 形态（WebHTV/fongmi 页面约定）：返回含 /webResource 的回环地址，
+     * headers 服务端绑定（不进 URL），Range/拖动请求每次都补齐 UA/Referer。
+     * 此前 fm.res 是原样返回垫片，带 Referer 的封面裂图、YouTube/B站
+     * data: 清单 BaseURL 拖动 403（页面注释明示依赖此网关）。
+     */
+    fun webResource(url: String, headers: Map<String, String> = emptyMap(), format: String = ""): String =
+        register(url, headers, format, "/webResource")
+
+    private fun register(url: String, headers: Map<String, String>, format: String, prefix: String): String {
         if (url.startsWith("$baseUrl/")) return url
         val uri = URI(url)
         require(uri.scheme?.lowercase() in setOf("http", "https")) { "媒体代理仅接受 HTTP(S) 地址" }
         val key = MessageDigest.getInstance("SHA-256")
-            .digest((url + "\n" + headers.toSortedMap().toString()).toByteArray())
+            .digest((url + "\n" + format + "\n" + headers.toSortedMap().toString()).toByteArray())
             .take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
         synchronized(upstreams) { upstreams[key] = Upstream(url, headers.toMap(), System.currentTimeMillis()) }
         // Keep suffix: Media3 determines HLS from the extension before the query.
-        val suffix = if (uri.path.orEmpty().endsWith(".m3u8", true)) "/index.m3u8" else "/media"
-        return "$baseUrl/relay/$key$suffix"
+        // 源声明 format=m3u8 但地址无扩展名时也要给 HLS 后缀，否则清单不重写。
+        val suffix = when (dev.yingzhou.app.player.PlaybackChainRules.inferFormat(url, format)) {
+            "m3u8", "hls", "application/vnd.apple.mpegurl", "application/x-mpegurl" -> "/index.m3u8"
+            "mpd", "dash", "application/dash+xml" -> "/index.mpd"
+            else -> "/media"
+        }
+        return "$baseUrl$prefix/$key$suffix"
     }
 
     fun normalize(url: String, sourceKey: String): String {
@@ -141,12 +158,30 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
                     data.optJSONObject("headers")?.let { h -> h.keys().forEach { responseHeaders[it] = h.optString(it) } }
                     send(output, data.optInt("status", 200), data.optString("mime", "application/octet-stream"), bytes, responseHeaders, head)
                 }
-                uri.path.startsWith("/relay/") -> {
+                uri.path.startsWith("/relay/") || uri.path.startsWith("/webResource") -> {
                     if (method !in setOf("GET", "HEAD")) {
                         send(output, 405, "text/plain", byteArrayOf(), mapOf("Allow" to "GET, HEAD"), head); return
                     }
-                    val key = uri.path.removePrefix("/relay/").substringBefore('/')
-                    val upstream = synchronized(upstreams) { upstreams[key] }
+                    // /webResource?url=&headers= 查询形态（页面自拼兜底）：现场注册后同路服务，
+                    // Range 不经重定向丢失。headers 为 JSON 对象字符串，限长防滥用。
+                    val upstream = if (uri.path == "/webResource" && query["url"] != null) {
+                        val target = query.getValue("url")
+                        require(target.length <= 8192 &&
+                            (target.startsWith("http://", true) || target.startsWith("https://", true))) {
+                            "webResource 仅接受 HTTP(S) 地址" }
+                        val headerJson = query["headers"].orEmpty()
+                        require(headerJson.length <= 8192) { "webResource headers 过长" }
+                        val parsed = if (headerJson.isBlank()) emptyMap() else runCatching {
+                            val obj = org.json.JSONObject(headerJson)
+                            obj.keys().asSequence().associateWith { obj.optString(it) }
+                                .filterValues { it.isNotBlank() }
+                        }.getOrDefault(emptyMap())
+                        Upstream(target, parsed, System.currentTimeMillis())
+                    } else {
+                        val key = uri.path.removePrefix("/relay/")
+                            .removePrefix("/webResource/").substringBefore('/')
+                        synchronized(upstreams) { upstreams[key] }
+                    }
                     if (upstream == null || System.currentTimeMillis() - upstream.stamp > 7_200_000) {
                         send(output, 410, "text/plain", "媒体代理上下文已过期，请重新播放".toByteArray(), head = head); return
                     }
@@ -160,7 +195,11 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
                     fetched.response.use { response ->
                         val body = response.body
                         val mime = response.header("Content-Type").orEmpty().ifBlank { "application/octet-stream" }
-                        val isHls = response.request.url.encodedPath.endsWith(".m3u8", true) || mime.contains("mpegurl", true)
+                        // m.php?data= 伪装 HLS（咕噜）：上游路径/Content-Type 都不像清单，
+                        // 只认 .m3u8/mpegurl 会跳过清单重写，相对分片解析到 relay 路径必挂。
+                        val isHls = response.request.url.encodedPath.endsWith(".m3u8", true) || mime.contains("mpegurl", true) ||
+                            dev.yingzhou.app.player.PlaybackChainRules.inferFormat(upstream.url) == "m3u8" ||
+                            uri.path.endsWith("/index.m3u8", true)
                         if (isHls && response.code == 200 && !head) {
                             require((body?.contentLength() ?: 0) <= 4_194_304) { "HLS 清单过大" }
                             val raw = body?.byteStream()?.use { readBounded(it, 4_194_304) }.orEmpty()

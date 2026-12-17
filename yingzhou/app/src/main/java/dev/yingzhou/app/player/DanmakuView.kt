@@ -116,7 +116,11 @@ class DanmakuView(context: Context) : View(context) {
 
     fun submit(value: List<DanmakuComment>) {
         if (comments === value) return
-        comments = value
+        // D-D25：负时间钳 0 并排序，reset() 的二分查找依赖时间有序，
+        // 乱序源会让弹幕整段错位/丢失。
+        comments = DanmakuDetailRules.sanitizeTimeline(
+            value.map { DanmakuDetailRules.Item(it.timeMs, it.text, it.mode, it.color) },
+        ).map { DanmakuComment(it.timeMs, it.text, it.colorArgb, it.mode) }
         restart()
     }
 

@@ -61,8 +61,12 @@ class PythonBridge(private val context: Context) {
     fun normalizeProxyUrl(url: String, sourceKey: String): String =
         ensureGateway()?.normalize(url, sourceKey) ?: url
 
-    fun relayUrl(url: String, headers: Map<String, String> = emptyMap()): String =
-        ensureGateway()?.relay(url, headers) ?: url
+    fun relayUrl(url: String, headers: Map<String, String> = emptyMap(), format: String = ""): String =
+        ensureGateway()?.relay(url, headers, format) ?: url
+
+    /** fm.res：/webResource 回环地址，headers 服务端绑定；网关起不来回退原地址不假装。 */
+    fun webResourceUrl(url: String, headers: Map<String, String> = emptyMap(), format: String = ""): String =
+        runCatching { ensureGateway()?.webResource(url, headers, format) }.getOrNull() ?: url
 
     val gatewayPort: Int get() = ensureGateway()?.port ?: 0
 

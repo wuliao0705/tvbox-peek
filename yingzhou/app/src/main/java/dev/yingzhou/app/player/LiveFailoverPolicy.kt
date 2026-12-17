@@ -13,10 +13,13 @@ object LiveFailoverPolicy {
     fun next(currentId: String, lines: List<Line>, nowMs: Long, kind: ErrorKind): Line? {
         if (!shouldFailover(kind) || lines.size < 2) return null
         return lines.filter { it.id != currentId }
-            .filter { nowMs - it.lastFailMs >= cooldownMs(it.failures) }
+            // 时钟回拨时 now<lastFail 不应永久冷却：负差按已冷却处理。
+            .filter { it.lastFailMs <= 0 || nowMs < it.lastFailMs ||
+                nowMs - it.lastFailMs >= cooldownMs(it.failures) }
             .sortedWith(compareBy<Line> { it.failures }.thenByDescending { it.lastOkMs })
             .firstOrNull()
     }
-    fun onFailure(line: Line, nowMs: Long): Line = line.copy(failures = line.failures + 1, lastFailMs = nowMs)
+    fun onFailure(line: Line, nowMs: Long): Line =
+        line.copy(failures = (line.failures + 1).coerceAtMost(10), lastFailMs = nowMs)
     fun onSuccess(line: Line, nowMs: Long): Line = line.copy(failures = 0, lastOkMs = nowMs)
 }

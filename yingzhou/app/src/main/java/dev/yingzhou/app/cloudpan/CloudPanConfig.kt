@@ -120,18 +120,23 @@ class CloudPanStore(context: Context) {
 
     fun get(key: String): String = readAll()[key].orEmpty()
 
+    // 完整读-改-写持同一把锁（readAll/writeAll 的 synchronized 可重入），
+    // 并发 putAll/clear 不再从同一旧值出发互相覆盖。
+    @Synchronized
     fun putAll(values: Map<String, String>) {
         val current = readAll()
         values.forEach { (k, v) -> if (v.isBlank()) current.remove(k) else current[k] = v.trim() }
         writeAll(current)
     }
 
+    @Synchronized
     fun clearProvider(provider: CloudPanProvider) {
         val current = readAll()
         provider.credentialKeys.forEach { current.remove(it) }
         writeAll(current)
     }
 
+    @Synchronized
     fun clearAll() { file.delete() }
 
     private companion object {
@@ -149,12 +154,19 @@ class CloudPanStore(context: Context) {
         }
     }
 
-    fun configuredProviders(): List<CloudPanProvider> =
-        CloudPanProvider.entries.filter { it != CloudPanProvider.UNKNOWN && isConfigured(it) }
+    fun configuredProviders(): List<CloudPanProvider> {
+        // 一次解密快照判定全部供应商，不再逐键反复读盘解密。
+        val all = readAll()
+        return CloudPanProvider.entries.filter { provider ->
+            provider != CloudPanProvider.UNKNOWN && provider.credentialKeys.isNotEmpty() &&
+                provider.credentialKeys.all { it == "webdav_password" || !all[it].isNullOrBlank() } }
+    }
 
     /** 已保存的全部凭据（导出/回填表单用）。 */
-    fun allValues(): Map<String, String> =
-        CloudPanProvider.entries.flatMap { it.credentialKeys }
-            .distinct().mapNotNull { key -> get(key).takeIf { it.isNotBlank() }?.let { key to it } }
+    fun allValues(): Map<String, String> {
+        val all = readAll()
+        return CloudPanProvider.entries.flatMap { it.credentialKeys }
+            .distinct().mapNotNull { key -> all[key]?.takeIf { it.isNotBlank() }?.let { key to it } }
             .toMap()
+    }
 }

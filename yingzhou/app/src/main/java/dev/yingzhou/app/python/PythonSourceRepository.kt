@@ -115,14 +115,13 @@ class PythonSourceRepository(private val bridge: PythonBridge) {
             "playerContent", path, extend,
             extra = mapOf("flag" to flag, "id" to id)
         )
-        val header = HashMap<String, String>()
-        data.optJSONObject("header")?.let { h ->
-            h.keys().forEach { k -> header[k] = h.optString(k) }
-        }
+        // header 可能是 JSON 字符串（咕噜 py 实测），与 jar 出口同口径解析。
+        val header = dev.yingzhou.app.subscription.SubscriptionParser.headers(data.opt("header"))
         val sourceKey = PythonBridge.sourceKey(path)
         val normalized = bridge.normalizeProxyUrl(data.optString("url"), sourceKey)
-        val mediaUrl = if (normalized.startsWith("http") && (normalized.substringBefore('?').endsWith(".m3u8", true) || header.isNotEmpty()))
-            bridge.relayUrl(normalized, header) else normalized
+        val mediaUrl = if (normalized.startsWith("http") && (normalized.substringBefore('?').endsWith(".m3u8", true) ||
+                dev.yingzhou.app.player.PlaybackChainRules.isPhpHlsEndpoint(normalized) || header.isNotEmpty()))
+            bridge.relayUrl(normalized, header, data.optString("format")) else normalized
         return PlayerData(
             url = mediaUrl,
             parse = data.optInt("parse", 0),

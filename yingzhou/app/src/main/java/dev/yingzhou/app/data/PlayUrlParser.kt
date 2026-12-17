@@ -32,11 +32,19 @@ object PlayUrlParser {
                 .filter { it.isNotEmpty() }
                 .mapIndexed { epIndex, raw ->
                     // 裸地址里可能含 $（签名参数），整段是链接时不当集名分隔符。
-                    val cut = if (raw.startsWith("http://", true) ||
-                        raw.startsWith("https://", true)) -1 else raw.indexOf(NAME_SEP)
+                    val bareLink = listOf("http://", "https://", "//", "magnet:", "thunder://",
+                        "ed2k://", "ftp://", "rtsp://", "rtmp://").any { raw.startsWith(it, true) }
+                    val cut = if (bareLink) -1 else raw.indexOf(NAME_SEP)
                     // 地址常带引号/&amp; 转义，不清洗 Exo 请求的就不是原地址。
-                    fun clean(link: String) = link.trim().trim('"', '\'', '`')
-                        .replace("&amp;", "&").replace("\\/", "/")
+                    fun clean(link: String): String {
+                        var v = link.trim().trim('"', '\'', '`')
+                            .replace("&amp;", "&", ignoreCase = true)
+                            .replace("&#38;", "&").replace("&quot;", "")
+                            .replace("https:\\/\\/", "https://").replace("http:\\/\\/", "http://")
+                        // 协议相对地址补 https；裸空格会让 Exo/OkHttp 直接拒请求。
+                        if (v.startsWith("//")) v = "https:$v"
+                        return v.replace(" ", "%20")
+                    }
                     if (cut < 0) {
                         Episode("第${epIndex + 1}集", clean(raw))
                     } else {

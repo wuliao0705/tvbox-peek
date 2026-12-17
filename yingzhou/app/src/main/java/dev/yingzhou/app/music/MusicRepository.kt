@@ -118,11 +118,21 @@ object MusicJsonParser {
         if (trimmed.startsWith("\"")) {
             val url = runCatching { org.json.JSONTokener(trimmed).nextValue() as? String }
                 .getOrNull().orEmpty()
-            return url.takeIf { it.startsWith("http") }?.let { MusicMedia(it, quality = quality) }
+            if (url.startsWith("http://") || url.startsWith("https://"))
+                return MusicMedia(url, quality = quality)
+            // "block ip" 等非 URL 字符串是音源的失败原因，不能吞成
+            // 「未返回播放地址」丢掉类别：抛给上层人话翻译。
+            if (url.isNotBlank()) throw IllegalStateException(url.take(120))
+            return null
         }
         val o = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
         val url = o.optString("url")
-        if (!url.startsWith("http")) return null
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            val reason = listOf("msg", "message", "error")
+                .firstNotNullOfOrNull { o.optString(it).takeIf { s -> s.isNotBlank() } }
+            if (reason != null) throw IllegalStateException(reason.take(120))
+            return null
+        }
         val headers = HashMap<String, String>()
         o.optJSONObject("headers")?.let { headerObj ->
             headerObj.keys().forEach { k -> headers[k] = headerObj.optString(k) }
@@ -167,12 +177,12 @@ object MusicJsonParser {
      */
     internal fun decodeLyric(raw: String): String {
         val text = raw.trim()
-        if (text.contains('[') || text.length < 40 ||
+        if (text.contains('[') || text.length < 20 ||
             !text.matches(Regex("[A-Za-z0-9+/=\\r\\n]+"))) return raw
         val decoded = runCatching {
             String(base64Decode(text), Charsets.UTF_8)
         }.getOrNull() ?: return raw
-        if (!decoded.contains(Regex("\\[\\d{1,2}:\\d{2}"))) return raw
+        if (!decoded.contains(Regex("\\[\\d{1,3}:\\d{2}"))) return raw
         // 去掉 LRC 文件头（tp=/path=/score= 等非时间戳行）。
         return decoded.lines()
             .dropWhile { !it.trimStart().startsWith("[") }
@@ -366,7 +376,7 @@ class MusicRepository(context: Context) {
         val chain = MusicQuality.downgradeChain(song.qualities, preferredQuality)
         val errors = ArrayList<String>()
         var attempts = 0
-        pluginById(song.pluginId)?.takeIf { it.meta.kind == MusicPluginKind.MUSICFREE }
+        pluginById(song.pluginId)?.takeIf { it.enabled && it.meta.kind == MusicPluginKind.MUSICFREE }
             ?.let { plugin ->
                 for (quality in chain) {
                     if (attempts >= MAX_MEDIA_ATTEMPTS) break
@@ -429,14 +439,17 @@ class MusicRepository(context: Context) {
                 errors += "已导入的洛雪音源都不声明支持 ${lxSource} 平台，可再导入一条支持该平台的音源"
             }
         }
+        // 原始失败串（block ip/英文异常/逐家刷屏）不给用户看：
+        // 人话汇总只留结论+下一步，细节留在 errors 供日志排查。
         throw IllegalStateException(
-            errors.distinct().take(4).joinToString("；")
-                .ifBlank { "没有可用的取链音源，请在音源管理导入" })
+            if (errors.isEmpty())
+                "还没有可用的取链音源，去底栏「我的」页音源管理导入洛雪 / MusicFree 音源"
+            else MusicErrorHumanizer.summarize(errors.distinct()))
     }
 
     /** 歌词（原文+翻译）：原插件 -> 洛雪 lyric 动作 -> 内置酷我兜底。 */
     suspend fun lyric(song: MusicSong): MusicLyric {
-        pluginById(song.pluginId)?.takeIf { it.meta.kind == MusicPluginKind.MUSICFREE }
+        pluginById(song.pluginId)?.takeIf { it.enabled && it.meta.kind == MusicPluginKind.MUSICFREE }
             ?.let { plugin ->
                 runCatching {
                     val raw = runCatching { JSONObject(song.raw) }.getOrElse {
@@ -444,7 +457,7 @@ class MusicRepository(context: Context) {
                     }
                     val json = call(plugin, "getLyric", JSONArray().put(raw))
                     val full = MusicJsonParser.lyricFull(json)
-                    if (!full.isBlank) return full
+                    if (full.hasTimedLines) return full
                 }
             }
         val lxSource = MusicJsonParser.lxSourceFor(song.source)
@@ -470,7 +483,7 @@ class MusicRepository(context: Context) {
                         JSONArray().put(arg).toString(), timeoutMs = 15_000)
                     // 洛雪返回 {lyric, tlyric}，lyricFull 两种拼写都认。
                     val full = MusicJsonParser.lyricFull(json)
-                    if (!full.isBlank) return full
+                    if (full.hasTimedLines) return full
                 }
             }
             // 内置酷我歌词：只导入洛雪（无 lyric 动作）时也能同步歌词。
@@ -509,7 +522,7 @@ class MusicRepository(context: Context) {
         add(song.cover)
         add(MusicCover.fromRaw(song.raw))
         val lxSource = MusicJsonParser.lxSourceFor(song.source)
-        if (lxSource != null && out.size < 2) {
+        if (lxSource != null && out.size < 3) {
             val capsById = HashMap<String, Map<String, LxSourceCapability>>()
             val loadable = ArrayList<ImportedPlugin>()
             for (plugin in lxPlugins()) {
@@ -534,7 +547,7 @@ class MusicRepository(context: Context) {
                 if (caps.isNullOrEmpty()) break
             }
         }
-        if (out.size < 2) {
+        if (out.size < 3) {
             add(runCatching { kuwoCover(song, lxSource) }.getOrDefault(""))
         }
         val result = out.toList()
@@ -567,8 +580,9 @@ class MusicRepository(context: Context) {
             }
         }
         if (lxSource == "kw" && song.id.isNotBlank()) {
-            val pic = MusicCover.kuwoSongInfoPic(
-                httpGet(KuwoSearch.lyricUrl(song.id)))
+            // 首路失败不退出，继续走下面的同名搜索兜底。
+            val pic = runCatching { MusicCover.kuwoSongInfoPic(
+                httpGet(KuwoSearch.lyricUrl(song.id))) }.getOrDefault("")
             if (pic.isNotBlank()) return pic
         }
         if (song.title.isBlank()) return ""
@@ -580,10 +594,10 @@ class MusicRepository(context: Context) {
 
     fun noSourceHint(): String = when {
         store.list().isEmpty() ->
-            "还没有音源：在「音源」页导入洛雪 / MusicFree 音源脚本后即可搜索播放"
+            "还没有音源：在底栏「我的」页音源管理导入洛雪 / MusicFree 音源脚本后即可搜索播放"
         musicFreePlugins().isEmpty() && lxPlugins().isNotEmpty() ->
             "当前只有洛雪音源：搜索与榜单走内置酷我，取链走洛雪"
-        else -> "已导入的音源都被禁用，请在「音源」页启用"
+        else -> "已导入的音源都被禁用，请在底栏「我的」页音源管理启用"
     }
 
     fun destroy() = engine.destroy()

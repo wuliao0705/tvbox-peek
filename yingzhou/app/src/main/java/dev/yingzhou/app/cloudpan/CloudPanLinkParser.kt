@@ -30,8 +30,12 @@ object CloudPanLinkParser {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null
         val provider = CloudPanProvider.fromHost(uri.host.orEmpty())
         if (provider == CloudPanProvider.UNKNOWN) return null
+        // 先找链接之后的提取码（分享文案惯例），再找之前的，避免标题里的「密码:xx」误抢。
+        val after = raw.substring((match.range.last + 1).coerceAtMost(raw.length))
+        val before = raw.substring(0, match.range.first)
         val code = codeParamRegex.find(url)?.groupValues?.get(1)
-            ?: codeLabelRegex.find(raw.replace(url, " "))?.groupValues?.get(1)
+            ?: codeLabelRegex.find(after)?.groupValues?.get(1)
+            ?: codeLabelRegex.find(before)?.groupValues?.get(1)
             ?: ""
         return CloudPanShare(
             provider = provider,
@@ -43,7 +47,9 @@ object CloudPanLinkParser {
     }
 
     private fun cleanUrl(value: String): String =
-        value.trim().trimEnd('。', '，', ',', '；', ';', '、', ')', '）', ']', '>', '"', '\'')
+        value.trim().trimEnd(
+            '。', '，', ',', '；', ';', '、', ')', '）', ']', '>', '"', '\'',
+            '】', '》', '」', '』', '.', '!', '！', '?', '？')
 
     private fun titleHint(raw: String, urlStart: Int): String {
         val before = raw.substring(0, urlStart).trim(' ', '\n', '\r', '\t', ':', '：')
@@ -71,7 +77,12 @@ object CloudPanLinkParser {
     fun urlWithExtractCode(share: CloudPanShare): String {
         if (share.extractCode.isBlank() || codeParamRegex.containsMatchIn(share.url)) return share.url
         val param = if (share.provider == CloudPanProvider.TIANYI) "accessCode" else "pwd"
-        val sep = if ('?' in share.url) "&" else "?"
-        return "${share.url}$sep$param=${share.extractCode}"
+        // 提取码插在 #fragment 之前并编码，否则拼出的链接带不上码、打开仍要手填。
+        val base = share.url.substringBefore('#')
+        val fragment = share.url.substringAfter('#', "")
+        val sep = if ('?' in base) "&" else "?"
+        val encoded = java.net.URLEncoder.encode(share.extractCode, "UTF-8")
+        return base + sep + param + "=" + encoded +
+            if (fragment.isNotEmpty()) "#$fragment" else ""
     }
 }

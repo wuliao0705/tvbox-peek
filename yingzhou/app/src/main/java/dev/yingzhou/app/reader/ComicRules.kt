@@ -35,9 +35,14 @@ object ComicRules {
     /** 翻页步进后的页码（双页一次翻两页），封顶封底。 */
     fun step(mode: ComicMode, page: Int, total: Int, forward: Boolean): Int {
         if (total <= 0) return 0
-        val delta = (if (mode == ComicMode.DOUBLE_PAGE) 2 else 1) *
-            (if (forward) 1 else -1)
-        return (page.coerceIn(0, total - 1) + delta).coerceIn(0, total - 1)
+        val current = page.coerceIn(0, total - 1)
+        if (mode != ComicMode.DOUBLE_PAGE)
+            return if (forward) minOf(current + 1, total - 1) else maxOf(current - 1, 0)
+        // 双页先对齐到所在跨页首页再步进：奇数页前进不再只挪一页露出半跨页。
+        val spreadStart = if (current % 2 == 0) current else current - 1
+        val lastSpreadStart = if ((total - 1) % 2 == 0) total - 1 else total - 2
+        return if (forward) minOf(spreadStart + 2, lastSpreadStart)
+        else maxOf(spreadStart - 2, 0)
     }
 
     /** 预加载页集合（不含当前可见页），按距离排序。 */
@@ -45,18 +50,22 @@ object ComicRules {
         if (total <= 0) return emptyList()
         val p = prefs.normalized()
         val current = page.coerceIn(0, total - 1)
-        val visible = visiblePages(p.mode, current, total).toSet()
-        val range = (current - p.preloadBehind)..(current + p.preloadAhead)
-        return range.filter { it in 0 until total && it !in visible }
-            .sortedBy { kotlin.math.abs(it - current) }
+        val visible = visiblePages(p.mode, current, total)
+        val first = visible.first(); val last = visible.last()
+        // 以可见区间为中心向外扩：双页从左页/右页算预加载结果一致。
+        val candidates = (last + 1..last + p.preloadAhead).map { it to it - last } +
+            (first - p.preloadBehind until first).map { it to first - it }
+        return candidates.filter { it.first in 0 until total }
+            .sortedWith(compareBy({ it.second }, { -it.first })).map { it.first }
     }
 
     /** 恢复页码：按已读比例锚定，总页数变化时不跳错。 */
     fun restorePage(savedPage: Int, savedTotal: Int, total: Int): Int {
         if (total <= 0) return 0
-        if (savedTotal <= 0) return savedPage.coerceIn(0, total - 1)
+        if (savedTotal <= 0 || savedTotal == total) return savedPage.coerceIn(0, total - 1)
+        if (savedPage >= savedTotal - 1) return total - 1
         val ratio = savedPage.toDouble() / savedTotal
-        return (ratio * total).toInt().coerceIn(0, total - 1)
+        return kotlin.math.round(ratio * total).toInt().coerceIn(0, total - 1)
     }
 
     /**

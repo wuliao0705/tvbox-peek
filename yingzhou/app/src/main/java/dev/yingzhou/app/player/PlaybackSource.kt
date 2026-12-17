@@ -30,6 +30,16 @@ object PlaybackSource {
             return dev.yingzhou.app.reader.legado.ReadingMediaTypes.validateChapter(
                 dev.yingzhou.app.reader.legado.BookRules.chapter(sourceId, vodId, token))
         }
+        if (kind == "LOCAL") {
+            // 本地书章节 token（local://<id>/<index>）只在本机书库解析，
+            // 此前落入 else 抛「尚未配置可播放数据源」，详情能看、正文进不去。
+            val text = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                dev.yingzhou.app.reader.local.LocalBookStore.chapterText(
+                    dev.yingzhou.app.YingzhouApp.instance, token)
+            }
+            return PlayerData(url = "novel://" + org.json.JSONObject().put("content", text),
+                contentType = "text")
+        }
         if (kind == "PUSH") return dev.yingzhou.app.push.PushPlayback.resolveToken(sourceId, token)
         // HTML 专区切集同样先还原（页面 resolver/解析页嗅探/请求头/格式），
         // 不再把解析页地址直接交给 ExoPlayer。
@@ -58,22 +68,30 @@ object PlaybackSource {
         val result = bridge.call("playerContent", mapOf(
             "path" to path, "extend" to extend, "sourceKey" to key, "flag" to flag, "id" to token,
         ))
-        val parse = result.optInt("parse", 0)
-        val headers = buildMap<String, String> {
-            result.optJSONObject("header")?.let { obj -> obj.keys().forEach { put(it, obj.optString(it)) } }
-        }
-        var url = result.optString("url")
+        // parse=true/"1"、url 数组、playUrl、headers 复数统一归一（PlayerResultRules）。
+        val parse = dev.yingzhou.app.subscription.PlayerResultRules.parseFlag(result)
+        val headers = dev.yingzhou.app.subscription.PlayerResultRules.headers(result)
+        var url = dev.yingzhou.app.subscription.PlayerResultRules.playUrl(result)
         if (url.isBlank()) url = token.takeIf { it.startsWith("http://") || it.startsWith("https://") }
             ?: throw YingzhouException("源返回的播放地址为空")
+        // pipe 头须在中继决策前拆出，否则中继上下文拿不到 Referer/UA。
+        val (pipeClean, pipeHeaders) = PlaybackChainRules.splitPipeHeaders(url)
+        url = pipeClean
+        val mergedHeaders = pipeHeaders + headers
         url = bridge.normalizeProxyUrl(url, key)
         // Keep the existing HLS/headers relay behavior, including localProxy normalization.
         // parse!=0 的网页不能先中继成本机地址，否则 finish 会误判直链跳过解析还原。
-        if (parse == 0 && url.startsWith("http") && (url.substringBefore('?').endsWith(".m3u8", true) || headers.isNotEmpty()))
-            url = bridge.relayUrl(url, headers)
-        return finish(PlayerData(url = url, parse = parse, header = headers,
-            format = result.optString("format"),
-            subtitle = bridge.normalizeProxyUrl(result.optString("subtitle", result.optString("subt")), key),
-            danmaku = bridge.normalizeProxyUrl(result.optString("danmaku"), key)), site, flag)
+        if (parse == 0 && url.startsWith("http") && (url.substringBefore('?').endsWith(".m3u8", true) ||
+                PlaybackChainRules.isPhpHlsEndpoint(url) || mergedHeaders.isNotEmpty()))
+            url = bridge.relayUrl(url, mergedHeaders,
+                dev.yingzhou.app.subscription.PlayerResultRules.format(result))
+        return finish(PlayerData(url = url, parse = parse, header = mergedHeaders,
+            format = dev.yingzhou.app.subscription.PlayerResultRules.format(result),
+            // subtitle 存在但为空串时 optString 默认值不生效，会丢掉合法 subt 备用字幕。
+            subtitle = bridge.normalizeProxyUrl(
+                dev.yingzhou.app.subscription.PlayerResultRules.subtitle(result), key),
+            danmaku = bridge.normalizeProxyUrl(
+                dev.yingzhou.app.subscription.PlayerResultRules.firstString(result, "danmaku", "danmu"), key)), site, flag)
     }
 
     /**
@@ -99,7 +117,7 @@ object PlaybackSource {
                     "线路「$flag」parse=${out.parse}，可换一条直链线路。")
             val payload = try {
                 dev.yingzhou.app.push.PushResolver(AppGraph.settings.applicationContext)
-                    .resolveViaParses(out.url, out.header)
+                    .resolveViaParses(out.url, out.header, flag)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 throw YingzhouException(e.message ?: "解析线还原失败",

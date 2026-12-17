@@ -12,6 +12,12 @@ enum class BookMatch { SAME_NAME_AUTHOR, NAME_ONLY_AUTHOR_MISSING, REJECT}
 
 enum class ProgressReason { CHAPTER_NUMBER, CHAPTER_TITLE, INDEX_CLAMPED, NO_CHAPTERS, NO_HISTORY}
 
+/**
+ * 执行顺序（执行层必须照此落盘）：先把新书完整建好（入架/分组/置顶/进度/缓存），
+ * 最后才删旧书。任一步失败时旧书都还在，绝不出现「旧的删了、新的没建好」。
+ */
+enum class MigrationStep { ADD_NEW, APPLY_GROUP_PIN, RECORD_PROGRESS, REMAP_CACHE, REMOVE_OLD }
+
 /** 旧书在架状态（执行层从书架记录填）。 */
 data class OldBook(
 val name: String,
@@ -160,4 +166,30 @@ progressReason = reason,
 cacheRemaps = cacheRemapPlan(oldChapterNames, oldChapterTokens, candidate),
 )
 }
+/** 按在架状态/进度/缓存计划生成执行步骤；试读（不在架）不写书架，只切目标。 */
+fun executionSteps(onShelf: Boolean, plan: MigrationPlan): List<MigrationStep> {
+    if (!onShelf) return emptyList()
+    return buildList {
+        add(MigrationStep.ADD_NEW)
+        add(MigrationStep.APPLY_GROUP_PIN)
+        if (plan.progressIndex >= 0) add(MigrationStep.RECORD_PROGRESS)
+        if (plan.cacheRemaps.isNotEmpty()) add(MigrationStep.REMAP_CACHE)
+        add(MigrationStep.REMOVE_OLD)
+    }
+}
+
+/**
+ * 迁移中途失败时是否回滚删除新书：新书是本次新建的才删（恢复到换源前）；
+ * 新书本来就独立在架时绝不删它（那是用户原有的记录）；旧书已删完则不回滚。
+ */
+fun shouldRollbackNew(newPreexisting: Boolean, removeOldDone: Boolean): Boolean =
+    !newPreexisting && !removeOldDone
+
+/** 候选排序：同名同作者优先，作者缺失靠后；同档保持搜索到达顺序（稳定排序）。 */
+fun <T> sortCandidates(items: List<T>, match: (T) -> BookMatch): List<T> =
+    items.sortedBy { when (match(it)) {
+        BookMatch.SAME_NAME_AUTHOR -> 0
+        BookMatch.NAME_ONLY_AUTHOR_MISSING -> 1
+        BookMatch.REJECT -> 2
+    } }
 }

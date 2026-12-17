@@ -25,7 +25,7 @@ object PreloadPolicy {
         val remainingMs: Long = 0L,
         /** 后面还有几集可预载。 */
         val upcomingCount: Int = 0,
-        /** 预载缓存可用字节，<=0=未知/无空间。 */
+        /** 预载缓存可用字节；<=0=未知或无空间，一律不预载（调用方须喂真实值）。 */
         val cacheFreeBytes: Long = 0L,
         /** 短剧模式（单集短、滑动切换）：预载窗口更大、单集配额更小。 */
         val shortDrama: Boolean = false,
@@ -41,8 +41,8 @@ object PreloadPolicy {
         if (input.upcomingCount <= 0) return Decision(0, 0, "后面没有可预载的集")
         if (input.dataSaver) return Decision(0, 0, "省流模式已开启，不预载")
         if (input.network == Network.OFFLINE) return Decision(0, 0, "当前无网络，不预载")
-        if (input.cacheFreeBytes in 1 until 8 * MB) return Decision(0, 0, "预载缓存空间不足")
-        if (!input.charging && input.batteryPercent in 0..15) {
+        if (input.cacheFreeBytes < 8 * MB) return Decision(0, 0, "预载缓存空间不足或未知，不预载")
+        if (!input.charging && input.batteryPercent.coerceAtMost(100) in 0..15) {
             return Decision(0, 0, "电量低，不预载")
         }
         // 还剩很久才播完时预载纯属浪费带宽，等接近结尾再说（短剧集短，放宽）。
@@ -60,9 +60,7 @@ object PreloadPolicy {
             Network.OFFLINE -> return Decision(0, 0, "当前无网络，不预载")
         }
         val cappedCount = count.coerceAtMost(input.upcomingCount)
-        val cappedEach = if (input.cacheFreeBytes > 0) {
-            minOf(each, input.cacheFreeBytes / cappedCount.coerceAtLeast(1))
-        } else each
+        val cappedEach = minOf(each, input.cacheFreeBytes / cappedCount.coerceAtLeast(1))
         if (cappedEach < 2 * MB) return Decision(0, 0, "预载缓存空间不足")
         return Decision(cappedCount, cappedEach, reason)
     }

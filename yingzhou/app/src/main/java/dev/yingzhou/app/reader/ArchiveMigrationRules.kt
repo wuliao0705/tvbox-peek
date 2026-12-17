@@ -35,7 +35,15 @@ fun isOnShelf(candidate: ShelfIdentity, shelf: Collection<ShelfIdentity>): Boole
     if (shelf.isEmpty()) return false
     val mine = shelfIdentityKeys(candidate)
     if (mine.isEmpty()) return false
-    return shelf.any { shelfIdentityKeys(it).intersect(mine).isNotEmpty() }
+    val myAuthor = normIdentity(candidate.author)
+    return shelf.any { other ->
+        // 双方作者都明确且不同：同源同名也不能标在架（同名不同书）。
+        val otherAuthor = normIdentity(other.author)
+        if (myAuthor.isNotEmpty() && otherAuthor.isNotEmpty() && myAuthor != otherAuthor) {
+            candidate.sourceId.isNotBlank() && candidate.vodId.isNotBlank() &&
+                candidate.sourceId == other.sourceId && candidate.vodId == other.vodId
+        } else shelfIdentityKeys(other).intersect(mine).isNotEmpty()
+    }
 }
 
 /** 校验结果副标题：成功/失败一句话，超长截断，空结果不出副标题。 */

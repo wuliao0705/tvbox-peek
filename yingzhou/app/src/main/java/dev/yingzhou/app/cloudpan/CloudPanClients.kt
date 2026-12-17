@@ -183,3 +183,121 @@ object SubtitleMatcher {
         }
     }
 }
+
+/**
+ * WebDAV 目录浏览（PROPFIND Depth:1）：此前 WebDAV 只能粘贴文件路径直播，
+ * 粘目录路径会把目录 URL 塞给 Exo 报错，用户无从选文件（B 组报告明列缺口）。
+ * 现在与 AList 同形状：列目录 -> 原生选文件 -> 带鉴权头直链 + 同目录字幕。
+ * multistatus 解析为纯逻辑（不依赖 XmlPullParser，JVM 单测可跑），
+ * 兼容 D:/d:/无前缀等各家命名空间写法与 URL 编码 href。
+ */
+class WebDavClient(
+    private val server: String,
+    private val username: String,
+    private val password: String,
+    private val http: OkHttpClient = AListClient.defaultClient(),
+) {
+    /** 列目录子项（不含目录自身）；path 为相对 WebDAV 根的路径。 */
+    suspend fun list(path: String): List<CloudPanFile> {
+        val xml = propfind(path)
+        return parseMultiStatus(xml, path, serverPathPrefix(server))
+    }
+
+    private suspend fun propfind(path: String): String = withContext(Dispatchers.IO) {
+        val (url, headers) = WebDavLink.build(server, username, password, path)
+        val body = """<?xml version="1.0" encoding="utf-8"?>
+            <propfind xmlns="DAV:"><prop><displayname/><getcontentlength/>
+            <getlastmodified/><resourcetype/></prop></propfind>"""
+            .toRequestBody("application/xml; charset=utf-8".toMediaType())
+        val builder = Request.Builder().url(url)
+            .header("Depth", "1").header("Content-Type", "application/xml; charset=utf-8")
+            .method("PROPFIND", body)
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        try {
+            http.newCall(builder.build()).execute().use { response ->
+                val text = response.body.stringBounded(4 * 1024 * 1024)
+                when {
+                    response.code == 401 || response.code == 403 -> throw CloudPanException(
+                        CloudPanDiagnosis.CONFIG_INVALID, "WebDAV 账号被拒绝（HTTP ${response.code}）")
+                    response.code == 404 -> throw CloudPanException(
+                        CloudPanDiagnosis.SHARE_EXPIRED, "WebDAV 路径不存在：$path")
+                    response.code == 429 -> throw CloudPanException(
+                        CloudPanDiagnosis.RATE_LIMITED, "WebDAV 服务限流")
+                    response.code == 405 || response.code == 501 -> throw CloudPanException(
+                        CloudPanDiagnosis.UNSUPPORTED_DIRECT,
+                        "该 WebDAV 服务不支持目录浏览（HTTP ${response.code}），请粘贴具体文件路径播放")
+                    !response.isSuccessful -> throw CloudPanException(
+                        CloudPanDiagnosis.NETWORK, "WebDAV 返回 HTTP ${response.code}")
+                    else -> text
+                }
+            }
+        } catch (e: IOException) {
+            throw CloudPanException(CloudPanDiagnosis.NETWORK, e.message.orEmpty().take(80))
+        }
+    }
+
+    companion object {
+        private val responseBlock = Regex("(?is)<(?:[A-Za-z0-9_-]+:)?response(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z0-9_-]+:)?response>")
+
+        private fun tag(block: String, name: String): String =
+            Regex("(?is)<(?:[A-Za-z0-9_-]+:)?$name(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z0-9_-]+:)?$name>")
+                .find(block)?.groupValues?.get(1)?.trim().orEmpty()
+
+        private fun unescapeXml(text: String): String = text
+            .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+            .replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")
+
+        /**
+         * 解析 multistatus：href 可能是绝对 URL、绝对路径或相对路径，
+         * 统一归一为相对根路径；目录自身（与 parentPath 同路径）剔除。
+         * serverPathPrefix 为 WebDAV 服务地址里的路径前缀（如 /dav），
+         * href 带此前缀时剥掉，与用户粘贴的相对路径口径一致。
+         */
+        fun parseMultiStatus(xml: String, parentPath: String, serverPathPrefix: String = ""): List<CloudPanFile> {
+            val parent = AListClient.normalizePath(parentPath).trimEnd('/').ifBlank { "/" }
+            val prefix = serverPathPrefix.trim().trimEnd('/')
+            return responseBlock.findAll(xml).mapNotNull { match ->
+                val block = match.groupValues[1]
+                val rawHref = unescapeXml(tag(block, "href"))
+                if (rawHref.isBlank()) return@mapNotNull null
+                var hrefPath = rawHref.substringBefore('?').substringBefore('#')
+                // 绝对 URL 只取路径部分
+                val schemeAt = hrefPath.indexOf("://")
+                if (schemeAt >= 0) {
+                    val slash = hrefPath.indexOf('/', schemeAt + 3)
+                    hrefPath = if (slash >= 0) hrefPath.substring(slash) else "/"
+                }
+                hrefPath = runCatching { java.net.URLDecoder.decode(hrefPath, "UTF-8") }
+                    .getOrDefault(hrefPath)
+                if (!hrefPath.startsWith("/"))
+                    hrefPath = parent.trimEnd('/') + "/" + hrefPath
+                if (prefix.isNotBlank() && (hrefPath == prefix || hrefPath.startsWith("$prefix/")))
+                    hrefPath = hrefPath.removePrefix(prefix).ifBlank { "/" }
+                val path = AListClient.normalizePath(hrefPath)
+                val trimmed = path.trimEnd('/').ifBlank { "/" }
+                if (trimmed == parent) return@mapNotNull null // 目录自身
+                val isDir = Regex("(?is)<(?:[A-Za-z0-9_-]+:)?collection\\s*/>")
+                    .containsMatchIn(block) || hrefPath.endsWith("/")
+                val display = unescapeXml(tag(block, "displayname"))
+                val name = display.ifBlank { trimmed.substringAfterLast('/') }
+                if (name.isBlank()) return@mapNotNull null
+                CloudPanFile(
+                    name = name,
+                    path = trimmed,
+                    size = tag(block, "getcontentlength").toLongOrNull() ?: 0L,
+                    isDir = isDir,
+                    modified = tag(block, "getlastmodified"),
+                )
+            }.toList()
+        }
+
+        /** 服务地址的路径前缀（如 https://host/dav -> /dav），无则空。 */
+        fun serverPathPrefix(server: String): String {
+            val base = server.trim().trimEnd('/')
+            val schemeAt = base.indexOf("://")
+            if (schemeAt < 0) return ""
+            val slash = base.indexOf('/', schemeAt + 3)
+            return if (slash >= 0) base.substring(slash) else ""
+        }
+    }
+}

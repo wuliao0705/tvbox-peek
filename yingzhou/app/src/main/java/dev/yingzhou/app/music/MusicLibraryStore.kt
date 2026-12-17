@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
@@ -61,6 +63,15 @@ class MusicLibraryStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("music_library_v1", Context.MODE_PRIVATE)
 
+    /**
+     * 本地库变更代次：收藏/歌单/历史/封面回写后 +1。列表行、详情页
+     * 等多入口收集它刷新收藏态，旧版各入口 remember(song.key) 各记
+     * 各的，在详情取消收藏回列表红心还在（跨入口不一致）。
+     */
+    private val _changes = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = _changes
+    private fun bump() { _changes.value += 1 }
+
     // ---- 收藏 ----
     @Synchronized fun favorites(): List<MusicSong> =
         MusicSongJson.decodeList(prefs.getString(KEY_FAVORITES, "[]") ?: "[]")
@@ -74,6 +85,7 @@ class MusicLibraryStore(context: Context) {
         val next = if (exists) current.filterNot { it.key == song.key }
         else listOf(song) + current
         prefs.edit().putString(KEY_FAVORITES, MusicSongJson.encodeList(next)).apply()
+        bump()
         return !exists
     }
 
@@ -99,11 +111,13 @@ class MusicLibraryStore(context: Context) {
                 .put("songs", JSONArray(MusicSongJson.encodeList(p.songs))))
         }
         prefs.edit().putString(KEY_PLAYLISTS, arr.toString()).apply()
+        bump()
     }
 
     @Synchronized fun createPlaylist(title: String): UserPlaylist {
         val playlist = UserPlaylist(
-            id = "user:${System.currentTimeMillis()}", title = title.trim(),
+            id = "user:${System.currentTimeMillis()}:${(0..999999).random()}",
+            title = title.trim(),
             createdAt = System.currentTimeMillis())
         savePlaylists(playlists() + playlist)
         return playlist
@@ -131,8 +145,19 @@ class MusicLibraryStore(context: Context) {
         MusicSongJson.decodeList(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
 
     @Synchronized fun recordPlayed(song: MusicSong) {
-        val next = (listOf(song) + history().filterNot { it.key == song.key }).take(100)
+        // 空封面依次从 raw picUrl、历史/收藏/歌单已有真图补回，
+        // 不把空封面写进最近播放（旧版只查历史+收藏，漏 raw 与歌单）。
+        val recovered = MusicCover.normalize(song.cover)
+            .ifBlank { MusicCover.fromRaw(song.raw) }
+            .ifBlank {
+                (history() + favorites() + playlists().flatMap { it.songs })
+                    .firstOrNull { it.key == song.key && it.cover.isNotBlank() }
+                    ?.let { MusicCover.normalize(it.cover) }.orEmpty()
+            }
+        val kept = if (recovered.isNotBlank()) song.copy(cover = recovered) else song
+        val next = (listOf(kept) + history().filterNot { it.key == song.key }).take(100)
         prefs.edit().putString(KEY_HISTORY, MusicSongJson.encodeList(next)).apply()
+        bump()
     }
 
     @Synchronized fun searchHistory(): List<String> {
@@ -162,6 +187,7 @@ class MusicLibraryStore(context: Context) {
                 KEY_LYRIC_SPACING, LyricSettings.DEFAULT_LINE_SPACING),
             autoScroll = prefs.getBoolean(KEY_LYRIC_AUTO_SCROLL, true),
             showTranslation = prefs.getBoolean(KEY_LYRIC_TRANSLATION, true),
+            offsetMs = prefs.getLong(KEY_LYRIC_OFFSET, 0L),
         ).clamped()
         set(value) {
             val s = value.clamped()
@@ -170,6 +196,7 @@ class MusicLibraryStore(context: Context) {
                 .putFloat(KEY_LYRIC_SPACING, s.lineSpacing)
                 .putBoolean(KEY_LYRIC_AUTO_SCROLL, s.autoScroll)
                 .putBoolean(KEY_LYRIC_TRANSLATION, s.showTranslation)
+                .putLong(KEY_LYRIC_OFFSET, s.offsetMs)
                 .apply()
         }
 
@@ -213,8 +240,10 @@ class MusicLibraryStore(context: Context) {
     fun setUserVariables(pluginId: String, values: Map<String, String>) {
         val o = JSONObject()
         values.forEach { (k, v) -> if (v.isNotBlank()) o.put(k, v) }
-        prefs.edit().putString(KEY_VARS_PREFIX + pluginId,
-            if (o.length() == 0) "" else encrypt(o.toString())).apply()
+        // 加密失败（Keystore 异常）不崩 UI：存空并由上层提示重填。
+        val stored = if (o.length() == 0) ""
+            else runCatching { encrypt(o.toString()) }.getOrDefault("")
+        prefs.edit().putString(KEY_VARS_PREFIX + pluginId, stored).apply()
     }
 
     fun userVariablesJson(pluginId: String): String =
@@ -263,6 +292,7 @@ class MusicLibraryStore(context: Context) {
         const val KEY_LYRIC_SPACING = "lyric_line_spacing"
         const val KEY_LYRIC_AUTO_SCROLL = "lyric_auto_scroll"
         const val KEY_LYRIC_TRANSLATION = "lyric_show_translation"
+        const val KEY_LYRIC_OFFSET = "lyric_offset_ms"
         const val KEY_VARS_PREFIX = "user_vars:"
         const val KEY_ALIAS = "yingzhou_music_vars"
     }

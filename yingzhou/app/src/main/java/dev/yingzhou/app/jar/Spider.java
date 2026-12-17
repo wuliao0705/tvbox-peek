@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import okhttp3.OkHttpClient;
 import okhttp3.Dns;
+import com.google.gson.JsonArray;
 
 /**
  * Host side of the CatVod spider contract, with FongMi CatVodSpider semantics:
@@ -25,6 +26,12 @@ public class Spider {
     protected SpiderApi spiderApi;
     public Spider() {}
     public void initApi(SpiderApi api) { this.spiderApi = api; }
+    // Host-service delegators: some jars call these on the Spider base instead of
+    // spiderApi.*; without them such jars die with NoSuchMethodError.
+    public String multiReq(JsonArray requests) { return spiderApi.multiReq(requests); }
+    public String webParse(String url, String headers) { return spiderApi.webParse(url, headers); }
+    public String getAddress(boolean local) { return spiderApi.getAddress(local); }
+    public String getPort() { return spiderApi.getPort(); }
     public void init(Context context) throws Exception {}
     public void init(Context context, String extend) throws Exception { init(context); }
     public static OkHttpClient client() { return HostNetwork.CLIENT; }

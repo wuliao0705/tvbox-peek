@@ -17,8 +17,14 @@ enum class PushMode(val label: String) { DIRECT("直链"), PARSE("解析"), INTE
 enum class InterfaceAction { MEDIA_JSON, IMPORT_CONFIG }
 
 object PushPayloadCodec {
-    private val media = Regex("(?i)\\.(m3u8|mpd|mp4|m4v|mkv|webm|mov|mp3|m4a|aac|flac|ogg|wav)(?:[?#]|$)")
-    fun isMedia(url: String) = media.containsMatchIn(url)
+    /**
+     * 直链判定与嗅探同一口径（SniffCandidateRules）：扩展名之外认
+     * m.php?data= 伪装 HLS、/hls/、type=m3u8；.ts 分片与广告/统计不算。
+     * 此前只认扩展名，parse 接口回伪装清单会被当网页送嗅探白等 20 秒。
+     */
+    fun isMedia(url: String): Boolean =
+        SniffCandidateRules.isCandidate(url) ||
+            url.trim().startsWith("content://") || url.trim().startsWith("file://")
     fun decode(input: String): PushPayload {
         val text = input.trim().removePrefix("\uFEFF")
         require(text.isNotEmpty()) { "请输入播放地址" }
@@ -28,7 +34,11 @@ object PushPayloadCodec {
         require(!root.has("sites") && !root.has("spider")) { "这是接口配置，请选择“导入配置”" }
         val obj = unwrap(root)
         fun string(name: String): String = obj.get(name)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-        val raw = string("url").ifBlank { string("playUrl") }
+        // 部分解析/py 源 url 是数组（多清晰度）或 parse 是布尔 true，旧版直接判无 url/parse=0。
+        val raw = string("url").ifBlank { string("playUrl") }.ifBlank {
+            obj.get("url")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.firstOrNull { it.isJsonPrimitive }?.asString.orEmpty()
+        }
         require(raw.isNotBlank()) { "接口没有返回可播放的 url" }
         val headers = linkedMapOf<String, String>()
         listOf("headers", "header").forEach { name ->
@@ -42,7 +52,27 @@ object PushPayloadCodec {
             }
         }
         return PushPayload(validateUrl(decodeAddress(raw)), string("title").ifBlank { string("name") },
-            string("format").ifBlank { string("type") }, headers, string("parse").toIntOrNull() ?: 0)
+            string("format").ifBlank { string("type") }, headers, parseFlag(obj),
+            subtitle = listOf("subtitle", "subt").firstNotNullOfOrNull { n ->
+                string(n).trim().takeIf { it.isNotEmpty() && it != "null" } }.orEmpty())
+    }
+    /** parse 形态兼容：1/"1"/true/"true" 都算需解析；jx 同义字段一并认。 */
+    private fun parseFlag(obj: JsonObject): Int {
+        for (name in listOf("parse", "jx")) {
+            val value = obj.get(name) ?: continue
+            if (!value.isJsonPrimitive) continue
+            val prim = value.asJsonPrimitive
+            when {
+                prim.isBoolean -> if (prim.asBoolean) return 1
+                prim.isNumber -> if (prim.asInt != 0) return prim.asInt
+                prim.isString -> {
+                    val text = prim.asString.trim().lowercase()
+                    if (text == "true") return 1
+                    text.toIntOrNull()?.let { if (it != 0) return it }
+                }
+            }
+        }
+        return 0
     }
     private fun unwrap(root: JsonObject): JsonObject {
         if (root.has("url") || root.has("playUrl")) return root
@@ -71,7 +101,7 @@ object PushPayloadCodec {
     fun validateUrl(value: String): String {
         require(value.length <= 65536 && value.none { it == '\r' || it == '\n' }) { "播放地址格式无效" }
         val uri = runCatching { URI(value) }.getOrNull()
-        require(uri?.scheme?.lowercase() in setOf("http", "https", "content", "magnet")) { "支持 HTTP(S)、本地文件和 magnet 地址" }
+        require(uri?.scheme?.lowercase() in setOf("http", "https", "content", "file", "magnet")) { "支持 HTTP(S)、本地文件和 magnet 地址" }
         if (uri?.scheme?.lowercase() in setOf("http", "https", "content"))
             require(!uri?.host.isNullOrBlank() && uri?.rawUserInfo == null) { "播放地址缺少主机名或包含不支持的账号信息" }
         return value

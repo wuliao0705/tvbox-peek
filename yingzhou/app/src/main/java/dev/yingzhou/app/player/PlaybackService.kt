@@ -427,7 +427,7 @@ class PlaybackService : MediaSessionService() {
             synchronized(library) {
                 val old = library.findHistory(item.sourceId, item.vodId) ?: return
                 if (old.episodeUrl != item.episodeToken || old.groupIndex != item.groupIndex || old.episodeIndex != item.episodeIndex) return
-                library.updateProgress(item.sourceId, item.vodId, pos, duration.takeIf { it > 0 } ?: old.durationMs)
+                library.updateProgress(item.sourceId, item.vodId, pos, duration.takeIf { it > 0 } ?: old.durationMs, item.groupIndex, item.episodeIndex)
                 savedPosition = pos; savedDuration = duration
                 lastSaveMs = SystemClock.elapsedRealtime()
             }

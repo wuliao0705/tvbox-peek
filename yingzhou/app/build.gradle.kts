@@ -26,8 +26,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 53
-        versionName = "0.16.19"
+        versionCode = 56
+        versionName = "0.16.22"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         resourceConfigurations += setOf("en", "zh")
@@ -38,8 +38,70 @@ android {
         }
     }
 
+    // 固定签名（覆盖装）：CI 每次 runner 新生成 debug 密钥会导致签名每版都变、
+    // 必须卸载重装。固定 keystore 不进仓：CI 由 workflow 从 GitHub secret
+    // YINGZHOU_KEYSTORE_B64 解码到 RUNNER_TEMP 并设 YINGZHOU_KEYSTORE_PATH /
+    // YINGZHOU_KEYSTORE_PASSWORD（key 口令与 store 口令同值、alias 固定 yingzhou）；
+    // 本地从工程外的 fixed-signing/ 读（cloud-repo 的 ../、push-staging/yingzhou 的 ../../）。
+    // 两处都没有时回退默认 debug 签名仅供本地调试；CI workflow 缺 secret 会直接失败，
+    // 不会静默产出随机签名包。keystore 本体与口令文件永不提交（.gitignore 已拦）。
+    val localFixedDir = listOf("../fixed-signing", "../../fixed-signing")
+        .map { rootProject.file(it) }
+        .firstOrNull { it.resolve("yingzhou-fixed.keystore").isFile }
+    fun localFixedPass(key: String): String? = localFixedDir?.resolve("keystore.pass")
+        ?.takeIf { it.isFile }?.readLines()
+        ?.firstOrNull { it.startsWith("$key=") }?.substringAfter("=")?.trim()
+    val fixedStoreFile = System.getenv("YINGZHOU_KEYSTORE_PATH")
+        ?.takeIf { it.isNotBlank() }?.let { file(it) }
+        ?: localFixedDir?.resolve("yingzhou-fixed.keystore")
+    // trim：用户粘贴 secret 时带上首尾换行/空格不应导致签名口令对不上。
+    val fixedStorePassword = System.getenv("YINGZHOU_KEYSTORE_PASSWORD")
+        ?.trim()?.takeIf { it.isNotBlank() } ?: localFixedPass("KEYSTORE_PASSWORD")
+    val fixedKeyAlias = System.getenv("YINGZHOU_KEY_ALIAS")
+        ?.trim()?.takeIf { it.isNotBlank() } ?: localFixedPass("KEY_ALIAS") ?: "yingzhou"
+    val fixedKeyPassword = System.getenv("YINGZHOU_KEY_PASSWORD")
+        ?.trim()?.takeIf { it.isNotBlank() } ?: localFixedPass("KEY_PASSWORD") ?: fixedStorePassword
+    val hasFixedSigning = fixedStoreFile?.isFile == true && !fixedStorePassword.isNullOrBlank()
+    // CI 绝不静默回退随机 debug 签名（那正是每版要卸载重装的根因）：
+    // workflow 已先查 secret，这里再兜一层，secret 填错/解码出空文件也当场失败。
+    if (System.getenv("CI") != null && !hasFixedSigning) {
+        throw GradleException(
+            "固定签名缺失：CI 必须提供 secret YINGZHOU_KEYSTORE_B64 与 " +
+            "YINGZHOU_KEYSTORE_PASSWORD，拒绝产出随机签名包（会迫使用户卸载重装）。")
+    }
+    if (System.getenv("YINGZHOU_KEYSTORE_PATH")?.isNotBlank() == true &&
+        fixedStoreFile?.isFile != true) {
+        throw GradleException("YINGZHOU_KEYSTORE_PATH 指向的文件不存在，固定签名无法还原。")
+    }
+    // 残缺材料不静默回退随机 debug 签名：有 keystore 没口令、或有口令文件没
+    // keystore，都当场报错；只有完全没有材料时本地 debug 才回退默认签名。
+    if (!hasFixedSigning && (localFixedDir != null ||
+            System.getenv("YINGZHOU_KEYSTORE_PATH")?.isNotBlank() == true ||
+            System.getenv("YINGZHOU_KEYSTORE_PASSWORD")?.isNotBlank() == true)) {
+        throw GradleException(
+            "固定签名材料残缺（keystore 与口令须成对提供），拒绝回退随机签名。")
+    }
+    if (listOf("../fixed-signing", "../../fixed-signing").map { rootProject.file(it) }
+            .any { it.resolve("keystore.pass").isFile &&
+                !it.resolve("yingzhou-fixed.keystore").isFile }) {
+        throw GradleException("fixed-signing 有口令文件但缺 keystore，材料残缺。")
+    }
+
+    signingConfigs {
+        if (hasFixedSigning) {
+            create("fixed") {
+                storeFile = fixedStoreFile
+                storePassword = fixedStorePassword
+                keyAlias = fixedKeyAlias
+                keyPassword = fixedKeyPassword
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasFixedSigning) signingConfig = signingConfigs.getByName("fixed")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -47,6 +109,8 @@ android {
             )
         }
         debug {
+            // 与 release 同一固定签名，CI 的 assembleDebug 包可直接覆盖装旧版。
+            if (hasFixedSigning) signingConfig = signingConfigs.getByName("fixed")
             applicationIdSuffix = ".debug"
         }
     }

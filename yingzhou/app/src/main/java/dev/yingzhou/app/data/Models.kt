@@ -71,12 +71,20 @@ data class PageData(
     val filters: List<VodFilter>? = null,
     val diagnostic: String = "",
 ) {
-    /** 是否还有下一页。优先用 pageCount；其次用 limit（本页满即可能还有）；否则列表非空即视为还有。 */
-    fun hasNext(): Boolean = when {
-        pageCount > 0 -> page < pageCount
+    /**
+     * 是否还有下一页。[requestedPage] 是调用方实际请求的页码：源回显的
+     * [page] 不可信（常恒回 1 或回总数），拿它比 pageCount 会提前停页
+     * 或跳页，分页游标一律以请求页为准。优先 pageCount，其次 limit
+     * （本页满即可能还有），否则列表非空即视为还有。
+     */
+    fun hasNext(requestedPage: Int): Boolean = when {
+        pageCount > 0 -> requestedPage.coerceAtLeast(1) < pageCount
         limit > 0 -> list.size >= limit
         else -> list.isNotEmpty()
     }
+
+    /** 无请求页上下文时的兼容口径（回显页）；有游标的调用方用带参版。 */
+    fun hasNext(): Boolean = hasNext(page)
 }
 
 /** 播放地址解析结果：playerContent 的返回值。 */

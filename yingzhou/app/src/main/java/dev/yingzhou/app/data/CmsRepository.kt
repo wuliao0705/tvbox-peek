@@ -29,7 +29,7 @@ class CmsRepository(private val settings: SettingsStore) {
     fun home(): HomeData {
         val json = request(mapOf("ac" to "list", "pg" to "1"))
         val classes = ArrayList<VodClass>()
-        json.optJSONArray("class")?.let { arr ->
+        (json.optJSONArray("class") ?: json.optJSONArray("type"))?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 classes.add(
@@ -107,8 +107,14 @@ class CmsRepository(private val settings: SettingsStore) {
         if (body.isBlank()) {
             throw YingzhouException("CMS 返回空响应", "请求：$url")
         }
+        // 真实 CMS 常带 BOM 或 JSONP 回调壳 callback({...});，不剥直接解析失败。
+        val jsonText = body.trim().removePrefix("\uFEFF").trim().let { t ->
+            val open = t.indexOf('{'); val close = t.lastIndexOf('}')
+            if (open > 0 && close > open && t.take(open).all { it.isLetterOrDigit() || it in "_$.(" })
+                t.substring(open, close + 1) else t
+        }
         return try {
-            JSONObject(body)
+            JSONObject(jsonText)
         } catch (e: Exception) {
             throw YingzhouException(
                 "CMS 返回的不是合法 JSON",
@@ -118,7 +124,7 @@ class CmsRepository(private val settings: SettingsStore) {
     }
 
     private fun parseVodList(json: JSONObject): List<Vod> {
-        val arr: JSONArray = json.optJSONArray("list") ?: return emptyList()
+        val arr: JSONArray = json.optJSONArray("list") ?: json.optJSONArray("data") ?: return emptyList()
         val out = ArrayList<Vod>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue

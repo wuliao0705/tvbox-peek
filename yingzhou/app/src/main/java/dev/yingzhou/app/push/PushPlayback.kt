@@ -42,12 +42,21 @@ object PushPlayback {
                     currentCoroutineContext().ensureActive()
                     check(!service.isStopped) { "播放服务已停止，请重试" }
                     service.accept(item)
+                    // 交接确认：活动媒体确实是本次请求才算成功，
+                    // 不能 accept 后就假装成功、把后续失败吞掉还写成功历史。
+                    val active = service.activeItem()
+                        ?: error("播放服务未接受媒体，请重试")
+                    check(active.sourceId == source) { "播放服务活动媒体与本次推送不一致，请重试" }
+                    accepted = active
                     handedOff = true
-                    accepted = service.activeItem() ?: error("播放服务未接受媒体")
-                    PlaybackNavigation.requestActive()
+                    runCatching { PlaybackNavigation.requestActive() }
                 } finally { connection.close() }
             }
-        } catch (e: Throwable) { if (!handedOff) { release(key); throw e } }
+        } catch (e: Throwable) {
+            // 未确认交接才释放租约；异常一律上抛，不假装已交给播放器。
+            if (!handedOff) release(key)
+            throw e
+        }
         // Persist the decoded payload plus original token, never a short-lived torrent HTTP endpoint.
         withContext(NonCancellable + Dispatchers.IO) {
             val obj = JSONObject().put("id", id).put("token", token).put("mode", mode.name).put("title", title)

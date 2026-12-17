@@ -34,7 +34,8 @@ object SkipSegmentRules {
             SkipSegment(SkipKind.INTRO, 0, positionMs) else null
 
     fun markOutro(positionMs: Long, durationMs: Long): SkipSegment? =
-        if (positionMs > 0 && durationMs > positionMs && durationMs - positionMs >= MIN_SEGMENT_MS)
+        if (positionMs > 0 && durationMs > positionMs && durationMs != Long.MAX_VALUE &&
+            durationMs - positionMs >= MIN_SEGMENT_MS)
             SkipSegment(SkipKind.OUTRO, positionMs, durationMs) else null
 
     /**
@@ -44,10 +45,10 @@ object SkipSegmentRules {
      */
     fun skipTarget(config: SeriesSkipConfig, positionMs: Long): Long? {
         if (!config.autoSkip) return null
-        val seg = config.segments().firstOrNull { positionMs >= it.startMs && positionMs < it.endMs }
-            ?: return null
-        if (seg.endMs - seg.startMs < MIN_SEGMENT_MS) return null
-        return seg.endMs
+        val marks = SegmentPlaybackPolicy.fromSkipConfig(config)
+            .filter { it.endMs == Long.MAX_VALUE || it.endMs - it.startMs >= MIN_SEGMENT_MS }
+        val action = SegmentPlaybackPolicy.decide(marks, positionMs)
+        return (action as? SegmentPlaybackPolicy.Action.Seek)?.toMs
     }
 
     /** 配置序列化（单行，存 SharedPreferences 即可）：introStart-introEnd|outroStart-outroEnd|auto */

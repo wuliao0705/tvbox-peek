@@ -20,13 +20,20 @@ import java.util.concurrent.ConcurrentHashMap
 class JarSourceRepository(private val context: Context, private val subscriptions: SubscriptionRepository,
     private val bridge: PythonBridge) {
     private data class Holder(val loader: DexClassLoader, val file: File)
-    private data class Instance(val spider: Any, val holder: Holder, val sourceKey: String)
+    private data class Instance(val spider: Any, val holder: Holder, val sourceKey: String) {
+        // 同一 spider 实例非线程安全（Guard 内层状态），内容调用串行；代理不走此锁。
+        val callLock = kotlinx.coroutines.sync.Mutex()
+    }
     private val holders = ConcurrentHashMap<String, Holder>()
     private val instances = ConcurrentHashMap<String, Instance>()
     private fun gatewayBase(): String = bridge.gatewayPort.takeIf { it > 0 }?.let { "http://127.0.0.1:$it" }.orEmpty()
     private suspend fun instance(site: SubscriptionSite): Instance = withContext(Dispatchers.IO) {
         val file = subscriptions.jarFile(site)
-        val key = "jar:${site.id}:${file.nameWithoutExtension}"
+        // 指纹含类名/ext/headers：同站改 ext 或换类时不能复用旧实例（aiwex 更新形态）。
+        val fingerprint = SubscriptionParser.hash(
+            file.name + "\u0000" + site.key + "\u0000" + site.api + "\u0000" +
+                resolvedExtend(site) + "\u0000" + site.headers.toSortedMap().toString()).take(24)
+        val key = "jar:${site.id}:$fingerprint"
         instances[key] ?: synchronized(instances) {
             instances[key] ?: guarded(site, "load") {
                 val holder = holders[file.name] ?: run {
@@ -34,7 +41,8 @@ class JarSourceRepository(private val context: Context, private val subscription
                     require(file.canonicalFile.parentFile == trusted) { "JAR不在可信私有目录" }
                     check(file.setReadOnly()) { "动态代码只读策略失败" }
                     val optimized = File(context.codeCacheDir,"catvod").apply { mkdirs() }
-                    val loader = DexClassLoader(file.absolutePath, optimized.absolutePath, null, context.classLoader)
+                    val loader = DexClassLoader(file.absolutePath, optimized.absolutePath,
+                        JarNativeAssets.extract(context, file), context.classLoader)
                     val h = Holder(loader,file)
                     // Missing Init is allowed; an existing but failing Init is an explicit runtime error.
                     val init = try { loader.loadClass("com.github.catvod.spider.Init") } catch (_: ClassNotFoundException) { null }
@@ -49,14 +57,17 @@ class JarSourceRepository(private val context: Context, private val subscription
                     override fun getAddress(local: Boolean): String = gatewayBase().ifBlank { error("媒体代理尚未就绪") }
                     override fun getPort(): String = bridge.gatewayPort.toString()
                     override fun log(message: String) = SpiderDebug.log(message)
-                    override fun multiReq(requests: JsonArray): String = throw UnsupportedOperationException("此JAR依赖SpiderApi.multiReq，当前宿主未提供该服务")
-                    override fun webParse(url: String, headers: String): String = throw UnsupportedOperationException("此JAR依赖网页嗅探，当前宿主未提供该服务")
+                    override fun multiReq(requests: JsonArray): String = SpiderHostServices.multiReq(requests)
+                    override fun webParse(url: String, headers: String): String = SpiderHostServices.webParse(context, url, headers)
                 }
                 // Also reaches the inner spider Guard jars delegate to; must precede init().
                 SpiderBridge.bindHost(spider, site.key, api)
                 val init = spiderClass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java,String::class.java)) }
                 if (init != null) init.invoke(spider,context.applicationContext, resolvedExtend(site))
                 else spiderClass.getMethod("init",Context::class.java).invoke(spider,context.applicationContext)
+                // Guard 内层也可能在 init() 里才创建：init 后再绑一次（幂等），
+                // 否则内层 siteKey/spiderApi 为空，detailContent 等委托调用全空。
+                SpiderBridge.bindHost(spider, site.key, api)
                 val value = Instance(spider,holder,key)
                 JarProxyRegistry.bind(key) { params -> guarded(site,"proxy") { proxy(value,params) } }
                 // Keep each selected site bound; only evict old generations of the same site.
@@ -84,7 +95,8 @@ class JarSourceRepository(private val context: Context, private val subscription
     private suspend fun call(site: SubscriptionSite, name: String, vararg args: Any): Pair<JSONObject,Instance> {
         val instance = instance(site)
         return withContext(Dispatchers.IO) {
-            guarded(site,name) {
+            instance.callLock.lock()
+            try { guarded(site,name) {
                 val methods = instance.spider.javaClass.methods.filter { it.name == name && it.parameterCount == args.size }
                 val method = methods.firstOrNull { m -> m.parameterTypes.indices.all { i ->
                     m.parameterTypes[i].isAssignableFrom(args[i].javaClass) || (m.parameterTypes[i] == Boolean::class.javaPrimitiveType && args[i] is Boolean)
@@ -94,7 +106,7 @@ class JarSourceRepository(private val context: Context, private val subscription
                 if (method == null) return@guarded JSONObject() to instance
                 val result = method.invoke(instance.spider,*args)?.toString()
                 SpiderBridge.parseResult(result) to instance
-            }
+            } } finally { instance.callLock.unlock() }
         }
     }
     private fun normalizer(instance: Instance): (String)->String = { JarProxyRegistry.normalize(it,instance.sourceKey,gatewayBase()) }
