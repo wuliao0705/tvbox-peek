@@ -201,8 +201,7 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                     if (!split) Box(Modifier.fillMaxSize().background(gradient))
                     // 顶部压暗：海报延展感 + 指示/胶囊区与图面分层。
                     if (!split) Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(64.dp)
-                        .background(Brush.verticalGradient(
-                            shade.copy(alpha = dim * .34f), Color.Transparent)))
+                        .background(Brush.verticalGradient(listOf(shade.copy(alpha = dim * .34f), Color.Transparent))))
                     val block = if (split) Alignment.CenterEnd else Alignment.BottomStart
                     Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(textPadding),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -43,7 +43,7 @@ internal fun ReaderInteractionSheet(
             Spacer(Modifier.height(12.dp))
             ScrollableTabRow(selectedTabIndex = selected, edgePadding = 0.dp) {
                 tabs.forEachIndexed { index, label ->
-                    Tab(selected = selected == index, onClick = { tab = index }, text = { Text(label) })
+                    Tab(selected = selected == index, onClick = { tab = index }, text = { Text(label.first) })
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
