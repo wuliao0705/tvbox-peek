@@ -87,4 +87,23 @@ class AdapterDiagnosticsTest {
         assertTrue(config.sites.first { it.key == "pan" }.needsPanConfig)
         assertTrue(config.sites.first { it.key == "pan" }.usabilityNote.contains("网盘"))
     }
+
+    @Test fun cspWithoutSpiderIsNotDefaultAndHeaderStringParses() {
+        // meijia 实测形态：无 spider 字段，csp 站与 py 站并存。
+        val config = SubscriptionParser.parse("https://example.com/cfg.json", """
+            {"sites":[
+              {"key":"csp","name":"柠檬","type":3,"api":"csp_Nmvod"},
+              {"key":"py","name":"热热","type":3,"api":"https://example.com/a.py"}
+            ]}
+        """.trimIndent())
+        val csp = config.sites.first { it.key == "csp" }
+        assertTrue(csp.missingSpider)
+        assertTrue(csp.usabilityNote.contains("未带 spider"))
+        assertEquals("py", config.sites.minByOrNull { it.defaultRank }?.key)
+        // 咕噜 py：header 是 JSON 字符串，不是对象。
+        val headers = SubscriptionParser.headers(
+            "{\"User-Agent\":\"UA-X\",\"Referer\":\"https://host/\"}")
+        assertEquals("UA-X", headers["User-Agent"])
+        assertEquals("https://host/", headers["Referer"])
+    }
 }

@@ -148,6 +148,12 @@ class SubscriptionTransportTest {
         assertTrue(SubscriptionTransport.isConnectionInterruption(
             SocketException("Connection reset"), "连接"))
         assertTrue(SubscriptionTransport.isConnectionInterruption(EOFException(), "读取"))
+        // 正文截断：OkHttp 抛 ProtocolException unexpected end of stream，须换策略重试
+        assertTrue(SubscriptionTransport.isConnectionInterruption(
+            java.net.ProtocolException("unexpected end of stream"), "读取"))
+        // 通用 SSLException（无 EOF 链）在握手阶段也换引擎兜底。
+        assertTrue(SubscriptionTransport.isConnectionInterruption(
+            javax.net.ssl.SSLException("handshake aborted"), "TLS"))
         // 证书/域名校验失败绝不降级重试。
         val certFailure = SSLHandshakeException("cert").apply { initCause(CertificateException()) }
         assertFalse(SubscriptionTransport.isConnectionInterruption(certFailure, "TLS"))

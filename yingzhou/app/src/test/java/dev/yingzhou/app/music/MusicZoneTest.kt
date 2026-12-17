@@ -1,6 +1,7 @@
 package dev.yingzhou.app.music
 
 import dev.yingzhou.app.ui.NavTabs
+import dev.yingzhou.app.ui.music.formatDuration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -84,5 +85,14 @@ class MusicZoneTest {
         assertEquals(setOf("music"), NavTabs.parseHidden("music,home"))
         assertEquals("home", NavTabs.resolveSelected("music", setOf("music")))
         assertEquals("music", NavTabs.resolveSelected("music", emptySet()))
+    }
+
+    @Test fun formatDurationMs() {
+        assertEquals("0:00", formatDuration(0))
+        assertEquals("0:00", formatDuration(-5_000))
+        assertEquals("3:05", formatDuration(185_000))
+        assertEquals("59:59", formatDuration(3_599_000))
+        assertEquals("1:00:00", formatDuration(3_600_000))
+        assertEquals("1:02:03", formatDuration(3_723_000))
     }
 }

@@ -76,7 +76,9 @@ internal fun StudioSwitch(
         labels.forEachIndexed { index, label ->
             val checked = selected == index
             Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                .selectable(checked, role = Role.RadioButton, onClick = { onSelect(index) }).padding(vertical = 4.dp),
+                .selectable(checked, role = Role.RadioButton, onClick = { onSelect(index) })
+                .semantics { stateDescription = if (checked) "已选中" else "未选中" }
+                .padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.matchParentSize().background(if (checked) colors.surface else Color.Transparent,
                     RoundedCornerShape(8.dp)))

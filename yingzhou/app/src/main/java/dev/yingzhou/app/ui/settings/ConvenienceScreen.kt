@@ -320,6 +320,7 @@ private fun FileHubSection(onMessage: (String) -> Unit) {
                 runCatching {
                     val text = dev.yingzhou.app.data.DataBackup.export(
                         AppGraph.library.history(), AppGraph.library.favorites(),
+                        dev.yingzhou.app.follow.FollowStore(context).list(),
                         System.currentTimeMillis())
                     context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
                         ?: error("文件未打开")
@@ -350,9 +351,10 @@ private fun FileHubSection(onMessage: (String) -> Unit) {
             val bundle = text?.let { dev.yingzhou.app.data.DataBackup.parse(it) }
             if (bundle == null) onMessage("备份文件格式不正确")
             else {
-                bundle.history.forEach { AppGraph.library.upsertHistory(it) }
-                bundle.favorites.forEach { AppGraph.library.addFavorite(it) }
-                onMessage("已从文件恢复：历史 ${bundle.history.size} 条 · 收藏 ${bundle.favorites.size} 条")
+                val ok = AppGraph.library.mergeImport(bundle.history, bundle.favorites)
+                val follows = dev.yingzhou.app.follow.FollowStore(context).importAll(bundle.follows)
+                onMessage(if (ok) "已从文件恢复：历史 ${bundle.history.size} 条 · 收藏 ${bundle.favorites.size} 条 · 追剧 $follows 条"
+                    else "恢复未落盘，请重试")
             }
         }
     }

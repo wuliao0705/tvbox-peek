@@ -199,4 +199,27 @@ class TitleDetailRulesTest {
         assertTrue(TitleDetailRepository.parseDoubanReviews(null).isEmpty())
         assertTrue(TitleDetailRepository.parseDoubanReviews("{bad").isEmpty())
     }
+
+    @Test fun personWorksParseDedupeAndSort() {
+        val data = com.google.gson.JsonParser.parseString(
+            """{"id":7,"name":"演员甲","combined_credits":{
+              "cast":[
+                {"title":"旧片","release_date":"2020-01-01","media_type":"movie",
+                 "character":"主角","poster_path":"/a.jpg","vote_average":8.1,"popularity":10.0},
+                {"name":"热剧","first_air_date":"2025-02-03","media_type":"tv",
+                 "character":"配角","popularity":99.0},
+                {"title":"旧片","release_date":"2020-06-01","media_type":"movie",
+                 "character":"主角","popularity":50.0},
+                {"title":"","popularity":1000.0}],
+              "crew":[{"title":"导演作","release_date":"2024-01-01","media_type":"movie",
+                 "job":"Director","popularity":20.0}]}}""").asJsonObject
+        val person = TitleDetailRepository.parseTmdbPerson(data) { path, _ ->
+            if (path.isBlank()) "" else "https://img.example$path"
+        }!!
+        assertEquals(listOf("热剧", "导演作", "旧片"), person.works.map { it.title })
+        assertEquals("2025", person.works[0].year)
+        assertEquals("配角", person.works[0].character)
+        assertEquals("Director", person.works[1].character)
+        assertEquals("https://img.example/a.jpg", person.works[2].poster)
+    }
 }

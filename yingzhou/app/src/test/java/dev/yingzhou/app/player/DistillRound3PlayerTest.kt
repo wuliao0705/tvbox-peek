@@ -65,21 +65,21 @@ class DistillRound3PlayerTest {
 
     @Test fun preloadPolicy() {
         val wifi = PreloadPolicy.decide(
-            PreloadPolicy.Input(PreloadPolicy.Network.WIFI, remainingMs = 60_000, upcomingCount = 5, shortDrama = true),
+            PreloadPolicy.Input(PreloadPolicy.Network.WIFI, remainingMs = 60_000, upcomingCount = 5, cacheFreeBytes = 512L*1024*1024, shortDrama = true),
         )
         assertTrue(wifi.enabled)
         assertEquals(3, wifi.count)
         // 计量网络默认不偷流量；允许后也只 1 集。
         assertFalse(
             PreloadPolicy.decide(
-                PreloadPolicy.Input(PreloadPolicy.Network.METERED, remainingMs = 60_000, upcomingCount = 5),
+                PreloadPolicy.Input(PreloadPolicy.Network.METERED, remainingMs = 60_000, upcomingCount = 5, cacheFreeBytes = 512L*1024*1024),
             ).enabled,
         )
         assertEquals(
             1,
             PreloadPolicy.decide(
                 PreloadPolicy.Input(
-                    PreloadPolicy.Network.METERED, allowMetered = true, remainingMs = 60_000, upcomingCount = 5,
+                    PreloadPolicy.Network.METERED, allowMetered = true, remainingMs = 60_000, upcomingCount = 5, cacheFreeBytes = 512L*1024*1024,
                 ),
             ).count,
         )

@@ -19,7 +19,8 @@ import kotlinx.coroutines.launch
 
 /**
  * 设置页 TMDB 区（推荐页底部弹层复用同一组件，避免两套表单漂移）：
- * 集成开关 / 内联播放 / 样式一·二 / 站源匹配 / Access Token（加密存、不回显）/
+ * 集成开关 / 内联播放 / 样式一·二 / Access Token（加密存、不回显）/
+ * 推荐找源不自动搜索（打开详情只载资料，点「找源播放」才找），故无「站源匹配」开关。
  * 获取教程与官网申请入口 / 代理（官方·Proxy1·Proxy2·自定义）/ 保存·清除·探活。
  * [onSaved] 在保存或清除后回调最新配置，供推荐页立即换仓生效。
  */
@@ -98,15 +99,6 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             checked = config.inlinePlayer,
             onCheckedChange = { config = config.copy(inlinePlayer = it) },
             icon = "play-circle",
-        )
-        SettingsDivider()
-        SettingsSwitchRow(
-            "站源匹配",
-            if (config.sourceMatch) "打开推荐详情自动按片名匹配站源找源"
-            else "打开详情不自动找源，手动点「找源播放」",
-            checked = config.sourceMatch,
-            onCheckedChange = { config = config.copy(sourceMatch = it) },
-            icon = "search",
         )
         SettingsDivider()
         SettingsSwitchRow(
@@ -295,7 +287,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                                     onSaved(config)
                                 }
                                 .onFailure {
-                                    message = false to "保存失败：${it.message ?: it.javaClass.simpleName}"
+                                    message = false to dev.yingzhou.app.diagnostics.HumanError.describe(it, "保存失败")
                                 }
                         }
                     },

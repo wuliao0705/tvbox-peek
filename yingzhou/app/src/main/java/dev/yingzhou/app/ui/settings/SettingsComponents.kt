@@ -9,6 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.SvgIcon
@@ -32,7 +35,8 @@ internal fun SettingsSection(
             if (title.isNotBlank() || description != null) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { heading() })
                 description?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -59,7 +63,10 @@ internal fun SettingsNavigationRow(
     icon: String? = null,
 ) {
     Surface(onClick = onClick, enabled = enabled, color = androidx.compose.ui.graphics.Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth()) {
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            if (!enabled) stateDescription = "暂不可用"
+        }) {
         Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsRowIcon(icon)
@@ -89,7 +96,9 @@ internal fun SettingsSwitchRow(
     icon: String? = null,
 ) {
     Row(Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch,
-        onValueChange = onCheckedChange).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        onValueChange = onCheckedChange)
+        .semantics(mergeDescendants = true) { stateDescription = if (checked) "已开启" else "已关闭" }
+        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsRowIcon(icon)
         SettingsRowText(title, subtitle, Modifier.weight(1f))
@@ -100,6 +109,7 @@ internal fun SettingsSwitchRow(
 @Composable
 internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .semantics(mergeDescendants = true) { stateDescription = if (selected) "已选中" else "未选中" }
         .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {

@@ -35,7 +35,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
     val library by remember(context) { ThemeLibrary.get(context) }.state.collectAsState()
     val current = library.themes.firstOrNull { it.key == library.active }
     val appearance by remember(context) { AppearanceStore.get(context) }.state.collectAsState()
-    val actualDark = appearanceIsDark(appearance.themeMode, isSystemInDarkTheme())
+    val actualDark = dev.yingzhou.app.ui.appearance.appearanceIsDarkAt(appearance.themeMode, isSystemInDarkTheme(), java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     val snack = remember { SnackbarHostState() }
     var full by rememberSaveable { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }

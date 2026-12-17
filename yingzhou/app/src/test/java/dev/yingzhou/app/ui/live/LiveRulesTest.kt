@@ -64,8 +64,26 @@ class LiveRulesTest {
         assertTrue(LiveRules.nearEnd(55, 60))
         assertFalse(LiveRules.nearEnd(10, 60))
         assertFalse(LiveRules.nearEnd(0, 0))
-        assertEquals("example.com",
+        assertEquals("example.com:8080",
             LiveRules.hostLabel("https://example.com:8080/live.m3u?token=secret"))
         assertEquals("not a url", LiveRules.hostLabel("not a url"))
+        // 解析不出 host 时不摊 token
+        assertEquals("example.com/live", LiveRules.hostLabel("example.com/live?token=secret"))
+    }
+
+    @Test fun normalizeQualityAndFullwidth() {
+        assertEquals(LiveRules.normalizeName("湖南卫视"), LiveRules.normalizeName("湖南卫视HD"))
+        assertEquals(LiveRules.normalizeName("湖南卫视"), LiveRules.normalizeName("湖南卫视（高清）"))
+        assertEquals(LiveRules.normalizeName("CCTV-1"), LiveRules.normalizeName("ＣＣＴＶ-１"))
+        val merged = LiveRules.mergeLines(
+            listOf(vod("湖南卫视", "http://a/1"), vod("湖南卫视HD", "http://b/1")), true)
+        assertEquals(1, merged.size); assertEquals(2, merged[0].lines)
+    }
+
+    @Test fun matchesQueryAcrossFields() {
+        assertTrue(LiveRules.matchesQuery("CCTV-1 综合", "央视", "cctv1", "cctv 1"))
+        assertTrue(LiveRules.matchesQuery("湖南卫视", "卫视", "", "卫视"))
+        assertTrue(LiveRules.matchesQuery("湖南卫视", "卫视", "hunan", "hunan"))
+        assertFalse(LiveRules.matchesQuery("湖南卫视", "卫视", "", "东方"))
     }
 }

@@ -70,7 +70,7 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
         scope.launch {
             runCatching { block() }
                 .onSuccess { message = it; success(it) }
-                .onFailure { message = it.message ?: "操作失败" }
+                .onFailure { message = dev.yingzhou.app.diagnostics.HumanError.describe(it, "操作失败") }
             busy = false
         }
     }
@@ -79,8 +79,10 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
         val error = draft.validate()
         if (error != null) { message = error; return }
         act({}) {
-            val contents = ThemeArchive.read(draft.toJson().toByteArray(Charsets.UTF_8))
-            val item = library.importContents(contents)
+            // 解包/解析/入库走 IO：act 的作用域在主线程，16MiB 包解析会卡界面。
+            val item = withContext(Dispatchers.IO) {
+                library.importContents(ThemeArchive.read(draft.toJson().toByteArray(Charsets.UTF_8)))
+            }
             if (apply) {
                 library.apply(item.key)
                 "已保存并应用「${draft.name}」，全 App 配色/布局/字体/圆角已跟随"
@@ -93,8 +95,10 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
         if (uri != null) act({}) {
             val error = draft.validate()
             check(error == null) { error ?: "主题无效" }
-            val manifest = ThemeManifest.parse(draft.toJson().toByteArray(Charsets.UTF_8))
-            val bytes = ThemeArchive.write(manifest, emptyMap())
+            val bytes = withContext(Dispatchers.IO) {
+                ThemeArchive.write(
+                    ThemeManifest.parse(draft.toJson().toByteArray(Charsets.UTF_8)), emptyMap())
+            }
             withContext(Dispatchers.IO) {
                 context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
                     ?: error("导出失败")
@@ -110,7 +114,7 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                     ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE)
                 } ?: error("文件读取失败")
             }
-            val contents = ThemeArchive.read(bytes)
+            val contents = withContext(Dispatchers.IO) { ThemeArchive.read(bytes) }
             // 导入编辑一律另存副本，保存不会与原主题同 ID 混在库里分不清。
             draft = ThemeDraft.fromManifest(contents.manifest).copyAsNew()
             if (contents.manifest.wallpaper != null)
@@ -269,7 +273,7 @@ fun ThemeMakerScreen(onBack: () -> Unit) {
                                 val manifest = ThemeManifest.parse(importText.toByteArray(Charsets.UTF_8))
                                 draft = ThemeDraft.fromManifest(manifest).copyAsNew()
                                 message = "已导入 ${manifest.name} 副本，可继续编辑"
-                            }.onFailure { message = it.message ?: "导入失败" }
+                            }.onFailure { message = dev.yingzhou.app.diagnostics.HumanError.describe(it, "导入失败") }
                         }, enabled = importText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
                             Text("导入编辑")
                         }

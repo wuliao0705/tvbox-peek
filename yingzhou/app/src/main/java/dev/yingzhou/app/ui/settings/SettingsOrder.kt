@@ -35,7 +35,9 @@ class SettingsOrderStore(context: Context) {
         .getSharedPreferences("settings_order", Context.MODE_PRIVATE)
 
     fun read(): List<String> = SettingsOrder.normalize(
-        prefs.getString("order", "").orEmpty().split(',').filter { it.isNotBlank() })
+        // 类型损坏时 getString 抛 ClassCast，设置页不能因此打不开。
+        runCatching { prefs.getString("order", "") }.getOrNull().orEmpty()
+            .split(',').filter { it.isNotBlank() })
 
     fun write(order: List<String>) {
         prefs.edit().putString("order", SettingsOrder.normalize(order).joinToString(",")).apply()

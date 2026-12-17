@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PlaybackUiRulesTest {
     @Test fun carouselHasBothNeighborsAtInitialAndLogicalEnd() {
-        for (count in listOf(2, 3, 10, 100)) {
+        for (count in listOf(2, 3, 10, 100, 101, 150)) {
             val first = CarouselWindow.initial(count)
             assertTrue(first > 0)
             assertTrue(first + count < CarouselWindow.pages(count))

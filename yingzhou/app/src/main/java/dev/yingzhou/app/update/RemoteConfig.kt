@@ -61,13 +61,24 @@ object RemoteConfigParser {
 
     fun isAllowedUrl(url: String): Boolean {
         val trimmed = url.trim()
-        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return false
+        if (trimmed.length > 2048) return false
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return false
         if (!trimmed.startsWith("https://", ignoreCase = true)) return false
         val authority = trimmed.substring(8).substringBefore('/')
-        if ('@' in authority) return false
+        if ('@' in authority || '%' in authority) return false
         val host = authority.substringBefore(':').lowercase().trimEnd('.')
-        return host in allowedHosts
+        // 只允许默认 443：github.com:8443 之类非标端口一律拒绝。
+        val port = authority.substringAfter(':', "")
+        if (port.isNotEmpty() && port != "443") return false
+        if (host !in allowedHosts) return false
+        // 下载地址必须是 .apk 文件本身，不接受跳转页/目录。
+        val path = trimmed.substring(8).substringAfter('/', "").substringBefore('?').substringBefore('#')
+        return path.lowercase().endsWith(".apk")
     }
+
+    /** 展示文本净化：去控制字符、限长；notes/killMessage 不在 checksum 内，靠此兜底。 */
+    fun sanitizeDisplay(text: String, max: Int): String =
+        text.filter { !it.isISOControl() || it == '\n' }.trim().take(max)
 
     /** 规范串：字段固定顺序拼接，checksum 对它计算。签名工具须用同一规则。 */
     fun canonical(
@@ -91,36 +102,54 @@ object RemoteConfigParser {
      * 解析并校验。任一校验失败返回 null（调用方按“无配置”处理，绝不拉闸）。
      * [lastSeenConfigVersion] 本地已见最大版本，小于它视为回滚重放，拒绝。
      */
-    fun parse(jsonText: String, lastSeenConfigVersion: Long): RemoteConfig? {
+    fun parse(jsonText: String, lastSeenConfigVersion: Long, nowSec: Long = 0): RemoteConfig? {
+        if (jsonText.length > 1024 * 1024) return null
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
-        if (root.optInt("schema", -1) != 1) return null
+        // 类型必须严格：optBoolean 会把字符串 "yes" 读成 false，足以误拉闸。
+        if (root.opt("schema") !is Number || root.optInt("schema", -1) != 1) return null
+        if (root.opt("configVersion") !is Number) return null
         val configVersion = root.optLong("configVersion", -1)
         if (configVersion < 0 || configVersion < lastSeenConfigVersion) return null
+        if (root.has("issuedAt") && root.opt("issuedAt") !is Number) return null
+        if (root.has("expiresAt") && root.opt("expiresAt") !is Number) return null
         val issuedAt = root.optLong("issuedAt", 0)
         val expiresAt = root.optLong("expiresAt", 0)
-        if (!root.has("enabled")) return null
+        if (issuedAt < 0 || expiresAt < 0) return null
+        // 签发时间远在未来（时钟/伪造）或有效期倒挂/超长，一律拒绝不拉闸。
+        if (nowSec > 0 && issuedAt > nowSec + 7 * 24 * 3600) return null
+        if (expiresAt in 1..issuedAt) return null
+        if (issuedAt > 0 && expiresAt > issuedAt + 400L * 24 * 3600) return null
+        if (root.opt("enabled") !is Boolean) return null
         val enabled = root.optBoolean("enabled", true)
-        val killMessage = root.optString("killMessage", "")
+        val rawKillMessage = root.optString("killMessage", "")
+        val killMessage = sanitizeDisplay(rawKillMessage, 500)
+        if (root.has("minVersionCode") && root.opt("minVersionCode") !is Number) return null
         val minVersionCode = root.optInt("minVersionCode", 0)
+        if (minVersionCode < 0) return null
         val latest = root.optJSONObject("latest")?.let { o ->
             val apkUrl = o.optString("apkUrl", "")
             if (!isAllowedUrl(apkUrl)) return null
             if (o.optInt("versionCode", 0) <= 0) return null
             val sha = o.optString("sha256", "")
             if (sha.isNotBlank() && !Regex("[0-9a-fA-F]{64}").matches(sha)) return null
+            if (o.has("force") && o.opt("force") !is Boolean) return null
+            val versionName = o.optString("versionName", "").trim()
+            if (!Regex("[0-9]+(\\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?").matches(versionName)) return null
             LatestRelease(
                 versionCode = o.optInt("versionCode", 0),
-                versionName = o.optString("versionName", ""),
+                versionName = versionName,
                 apkUrl = apkUrl,
-                sha256 = o.optString("sha256", ""),
-                notes = o.optString("notes", ""),
+                sha256 = sha,
+                notes = sanitizeDisplay(o.optString("notes", ""), 2000),
                 force = o.optBoolean("force", false),
             )
         }
+        // minVersionCode 高于最新版会造成强制更新死循环（更完仍低于门槛）。
+        if (latest != null && minVersionCode > latest.versionCode) return null
         val checksum = root.optString("checksum", "")
         if (checksum.isBlank()) return null
         val expect = sha256Hex(
-            canonical(configVersion, issuedAt, expiresAt, enabled, killMessage, minVersionCode, latest)
+            canonical(configVersion, issuedAt, expiresAt, enabled, rawKillMessage, minVersionCode, latest)
         )
         if (!checksum.equals(expect, ignoreCase = true)) return null
         return RemoteConfig(configVersion, issuedAt, expiresAt, enabled, killMessage, minVersionCode, latest)
@@ -136,15 +165,18 @@ sealed interface UpdateDecision {
 
 object UpdateDecider {
     fun decide(config: RemoteConfig?, currentVersionCode: Int, nowSec: Long): UpdateDecision {
-        if (config == null || config.isExpired(nowSec)) return UpdateDecision.Ok
-        if (config.shouldKill(nowSec)) {
+        if (config == null) return UpdateDecision.Ok
+        // 过期配置不再拉闸、也不再强制，但仍可提示可选更新（与类注释一致）。
+        val expired = config.isExpired(nowSec)
+        if (!expired && config.shouldKill(nowSec)) {
             return UpdateDecision.Killed(
                 config.killMessage.ifBlank { "映舟暂时停用维护，请稍后再试。" }
             )
         }
         val latest = config.latest ?: return UpdateDecision.Ok
+        if (currentVersionCode <= 0) return UpdateDecision.Ok // 版本读不到时不误判
         if (latest.versionCode <= currentVersionCode) return UpdateDecision.Ok
-        val forced = latest.force || currentVersionCode < config.minVersionCode
+        val forced = !expired && (latest.force || currentVersionCode < config.minVersionCode)
         return UpdateDecision.UpdateAvailable(latest, forced)
     }
 }

@@ -64,7 +64,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message?.take(220) ?: "操作未完成，请重试"
+                error = dev.yingzhou.app.diagnostics.HumanError.describe(e, "操作未完成")
                 return@launch
             } finally {
                 busy = false
@@ -121,7 +121,8 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         }
     }
     StudioFrame(nav, snack, busy, actions = {
-        TextButton(onClick = openPicker, enabled = ready) {
+        TextButton(onClick = openPicker, enabled = ready,
+            modifier = Modifier.heightIn(min = 48.dp)) {
             Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
             Spacer(Modifier.width(4.dp))
             Text("导入", fontSize = 14.sp)
@@ -140,7 +141,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             }
         }
     }) {
-        LazyVerticalGrid(columns = GridCells.Fixed(2), state = grid, modifier = Modifier.fillMaxSize(),
+        LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 160.dp), state = grid, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {

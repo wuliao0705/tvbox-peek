@@ -136,6 +136,19 @@ class PlaybackChainRulesTest {
         assertEquals("mp4", PlaybackChainRules.inferFormat("https://c.example.com/v.mp4", ""))
     }
 
+    @Test fun guluPhpHlsEndpointIsDirectHls() {
+        // 咕噜新咕噜4K：m.php?data= 返回 HLS（Content-Type image/png），
+        // 此前被当网页送解析 + 中继后缀 /media，Exo 报容器不支持；PeekPro 直播可播。
+        val u = "https://xfyvideo.online/m.php?data=abc123"
+        assertTrue(PlaybackChainRules.isDirectMediaUrl(u))
+        assertFalse(PlaybackChainRules.looksLikeWebPage(u))
+        assertEquals("m3u8", PlaybackChainRules.inferFormat(u))
+        // picovr 带 Referer 403：宿主剥掉且不补同源
+        val h = PlaybackChainRules.normalizeHeaders(
+            "https://v6-forum.picovr.com/v.mp4", mapOf("Referer" to "http://103.45.132.22:19987/"))
+        assertFalse(h.keys.any { it.equals("referer", true) })
+    }
+
     @Test fun humanErrorReasons() {
         assertTrue(PlaybackErrorText.humanReason("ERROR_CODE_IO_BAD_HTTP_STATUS", 403).contains("防盗链"))
         assertTrue(PlaybackErrorText.humanReason("ERROR_CODE_IO_BAD_HTTP_STATUS", 404).contains("失效"))

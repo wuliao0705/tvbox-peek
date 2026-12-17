@@ -17,6 +17,33 @@ class HtmlZoneTest {
         assertTrue(HtmlBridgeScript.JS.contains("panCheck"))
         assertTrue(HtmlBridgeScript.JS.contains("panLogin"))
         assertTrue(HtmlBridgeScript.JS.contains("panStatus"))
+        // pan.login 支持对象参数；setChrome/ctrl 真接原生不再空转。
+        assertTrue(HtmlBridgeScript.JS.contains("type.provider"))
+        assertTrue(HtmlBridgeScript.JS.contains("setChrome"))
+        // fm.res 真接网关 /webResource（不再原样返回垫片），ext.log/preload 真落原生。
+        assertTrue(HtmlBridgeScript.JS.contains("YingzhouHtml.res"))
+        assertTrue(HtmlBridgeScript.JS.contains("extLog"))
+        assertTrue(HtmlBridgeScript.JS.contains("preloadArtwork"))
+        assertTrue(HtmlBridgeScript.JS.contains("cacheKey"))
+    }
+
+    @Test fun bridgeInjectCarriesPageIdForCacheIsolation() {
+        val out = HtmlBridgeScript.inject("<html><head></head></html>", "builtin:panlian")
+        assertTrue(out.contains("window.__yzPageId=\"builtin:panlian\""))
+        assertTrue(out.indexOf("__yzPageId") < out.indexOf("window.fm=fm"))
+        val noHead = HtmlBridgeScript.inject("<!DOCTYPE html><html><body>x</body></html>")
+        assertTrue(noHead.startsWith("<!DOCTYPE html>"))
+        assertTrue(noHead.indexOf("window.fm=fm") > noHead.indexOf("<!DOCTYPE html>"))
+    }
+
+    @Test fun linkLoaderPrefetchRules() {
+        assertTrue(HtmlLinkLoader.shouldPrefetch("https://example.com/page.html"))
+        assertFalse(HtmlLinkLoader.shouldPrefetch("file:///sdcard/page.html"))
+        assertTrue(HtmlLinkLoader.isHtmlContentType("text/html; charset=utf-8"))
+        assertTrue(HtmlLinkLoader.isHtmlContentType(null))
+        assertFalse(HtmlLinkLoader.isHtmlContentType("application/json"))
+        assertFalse(HtmlLinkLoader.isHtmlContentType("text/plain"))
+        assertFalse(HtmlLinkLoader.isHtmlContentType("video/mp4"))
     }
 
     @Test fun builtinPagesCoverUserZip() {
@@ -133,6 +160,15 @@ class HtmlZoneTest {
         assertEquals(CloudPanProvider.QUARK, HtmlPanCheckRules.providerOfType("quark"))
         assertEquals(CloudPanProvider.PAN115, HtmlPanCheckRules.providerOfType("115"))
         assertEquals(CloudPanProvider.MOBILE139, HtmlPanCheckRules.providerOfType("mobile"))
+        assertEquals(CloudPanProvider.GUANGYA, HtmlPanCheckRules.providerOfType("guangyapan"))
+        assertEquals(CloudPanProvider.TIANYI, HtmlPanCheckRules.providerOfType("cloud189"))
+        assertEquals(CloudPanProvider.ALIST, HtmlPanCheckRules.providerOfType("openlist"))
+        // 光鸭分享域名能被识别，不再落到 UNKNOWN 假装不支持
+        assertEquals(
+            CloudPanProvider.GUANGYA,
+            dev.yingzhou.app.cloudpan.CloudPanLinkParser
+                .parse("https://www.guangyapan.com/s/abc123")?.provider,
+        )
         assertEquals(CloudPanProvider.UNKNOWN, HtmlPanCheckRules.providerOfType("http"))
         CloudPanProvider.entries.forEach { provider ->
             if (provider != CloudPanProvider.UNKNOWN) {

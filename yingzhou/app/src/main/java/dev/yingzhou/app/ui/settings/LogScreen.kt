@@ -91,7 +91,7 @@ fun LogScreen(onBack: () -> Unit) {
                         ?: error("文件未打开")
                 }
                 if (pendingExport == ExportKind.READABLE) "诊断报告已导出" else "JSONL 日志已导出"
-            }.getOrElse { "导出失败：${it.javaClass.simpleName}" }
+            }.getOrElse { dev.yingzhou.app.diagnostics.HumanError.describe(it, "导出失败") }
         }
     }
     fun launchExport(kind: ExportKind) {
@@ -140,7 +140,7 @@ fun LogScreen(onBack: () -> Unit) {
                                 Intent(Intent.ACTION_SEND).setType("text/plain")
                                     .putExtra(Intent.EXTRA_SUBJECT, "映舟诊断日志")
                                     .putExtra(Intent.EXTRA_TEXT, body), "分享诊断报告"))
-                        }.onFailure { message = "分享失败：${it.javaClass.simpleName}" }
+                        }.onFailure { message = dev.yingzhou.app.diagnostics.HumanError.describe(it, "分享失败") }
                     })
                 }
             }
@@ -224,7 +224,7 @@ fun LogScreen(onBack: () -> Unit) {
             }
             }
             item(key = "search") {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 singleLine = true, placeholder = { Text("筛选关键词 / 类别 / 错误码（如 403）") },
                 leadingIcon = { SvgIcon("search", null) },
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) {

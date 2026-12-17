@@ -126,4 +126,23 @@ class MagnetPlayTest {
         assertEquals("1.5 KB", TorrentCacheManager.formatBytes(1536))
         assertEquals("2.00 GB", TorrentCacheManager.formatBytes(2L * 1024 * 1024 * 1024))
     }
+
+    @Test fun `磁力细节加号不解空格冲突hash拒绝尾标点`() {
+        val h = "0123456789abcdef0123456789abcdef01234567"
+        val info = MagnetLink.parse("magnet:?xt=urn:btih:$h&dn=A+B%20C&xl=-5&tr=udp://a/announce&tr=udp://a/announce")!!
+        assertEquals("A+B C", info.displayName)
+        assertEquals(0L, info.exactLength)
+        assertEquals(1, info.trackers.size)
+        // 两个不同 v1 hash 是拼坏链接
+        val other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        assertEquals(null, MagnetLink.parse("magnet:?xt=urn:btih:$h&xt=urn:btih:$other"))
+        // 整段文案尾标点不进链接
+        assertEquals("magnet:?xt=urn:btih:$h",
+            MagnetLink.extract("看这个（magnet:?xt=urn:btih:$h）。"))
+        // tracker 补在 fragment 之前
+        val withTr = MagnetLink.withPublicTrackers("magnet:?xt=urn:btih:$h#frag")
+        assertTrue(withTr.indexOf("&tr=") < withTr.indexOf("#frag"))
+        assertTrue(MagnetLink.errorMessage("").isNotBlank())
+        assertTrue(MagnetLink.errorMessage("thunder://!!!").isNotBlank())
+    }
 }

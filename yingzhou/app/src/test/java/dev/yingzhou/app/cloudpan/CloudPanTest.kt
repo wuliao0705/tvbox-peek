@@ -113,4 +113,19 @@ assertEquals(CloudPanDiagnosis.CONFIG_INVALID, AListClient.diagnose("token is in
 assertEquals(CloudPanDiagnosis.SHARE_EXPIRED, AListClient.diagnose("object not found").diagnosis)
 assertEquals(CloudPanDiagnosis.NEED_EXTRACT_CODE, AListClient.diagnose("password required").diagnosis)
 }
+
+@Test
+fun `提取码补链fragment与尾标点与媒体扩展`() {
+val share = CloudPanLinkParser.parse("【电影】https://pan.quark.cn/s/q123#frag 提取码: ab12")!!
+assertEquals("ab12", share.extractCode)
+val url = CloudPanLinkParser.urlWithExtractCode(share)
+assertTrue(url.indexOf("pwd=ab12") in 1 until url.indexOf("#frag"))
+// 链接后提取码优先于标题里的密码字样
+val share2 = CloudPanLinkParser.parse("密码:zzzz 剧情 https://pan.quark.cn/s/q9 提取码: wxyz")!!
+assertEquals("wxyz", share2.extractCode)
+assertTrue(CloudPanFile("a.iso", "/a.iso").isVideo)
+assertTrue(CloudPanFile("a.opus", "/a.opus").isAudio)
+assertTrue(CloudPanFile("a.sup", "/a.sup").isSubtitle)
+assertEquals(CloudPanProvider.QUARK, CloudPanProvider.fromHost("pan.quark.cn."))
+}
 }

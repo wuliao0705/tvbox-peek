@@ -100,4 +100,78 @@ class TmdbDetailRulesTest {
         assertEquals("TMDB 详情 · 未配置",
             TitleDetailRules.tmdbEntryLabel(TitleDetailRules.TmdbEntryState.NOT_CONFIGURED, null))
     }
+
+    @Test
+    fun `图片候选链去空去重保序`() {
+        assertEquals(
+            listOf("https://image.tmdb.org/a.jpg", "https://img9.doubanio.com/b.jpg"),
+            TitleDetailRules.imageCandidates(
+                " https://image.tmdb.org/a.jpg ", "", "https://image.tmdb.org/a.jpg",
+                "https://img9.doubanio.com/b.jpg"),
+        )
+        assertEquals(emptyList<String>(), TitleDetailRules.imageCandidates("", "  "))
+    }
+
+    @Test
+    fun `后续季年份不假阴性且同名异片按倾向评分`() {
+        // 第3季站点年份2024、TMDB首播2020：可信；电影版同名淘汰。
+        assertTrue(TitleDetailRules.tmdbYearOk(2024, 2020, 3, "tv"))
+        assertTrue(!TitleDetailRules.tmdbYearOk(2024, 2020, 1, "tv"))
+        assertTrue(!TitleDetailRules.tmdbYearOk(2024, 2026, 3, "tv"))
+        val tvScore = TitleDetailRules.tmdbMatchScore(
+            "兰香如故", listOf("兰香如故"), "tv", 2024, 2020, 3, preferTv = true)
+        val movieScore = TitleDetailRules.tmdbMatchScore(
+            "兰香如故", listOf("兰香如故"), "movie", 2024, 2024, 3, preferTv = true)
+        assertTrue(tvScore >= 0)
+        assertEquals(-1, movieScore)
+        // 年份精确+媒体倾向胜过年份差1的同名条目。
+        val exact = TitleDetailRules.tmdbMatchScore(
+            "片", listOf("片"), "movie", 2024, 2024, null, preferTv = false)
+        val offByOne = TitleDetailRules.tmdbMatchScore(
+            "片", listOf("片"), "movie", 2024, 2023, null, preferTv = false)
+        assertTrue(exact > offByOne)
+        assertEquals(-1, TitleDetailRules.tmdbMatchScore(
+            "片", listOf("另一部"), "movie", 2024, 2024, null, preferTv = false))
+    }
+
+    @Test
+    fun `enrich缓存键区分类型与配置且全空短缓存`() {
+        val movie = Vod(vodName = "同名", vodYear = "2024", typeName = "电影")
+        val tv = Vod(vodName = "同名", vodYear = "2024", typeName = "电视剧")
+        val config = DiscoverConfig(token = "a")
+        assertTrue(TitleDetailRepository.enrichCacheKey(movie, config) !=
+            TitleDetailRepository.enrichCacheKey(tv, config))
+        assertTrue(TitleDetailRepository.enrichCacheKey(movie, config) !=
+            TitleDetailRepository.enrichCacheKey(movie, config.copy(token = "b")))
+        assertTrue(TitleDetailRepository.enrichCacheKey(movie, config) !=
+            TitleDetailRepository.enrichCacheKey(movie, config.copy(tmdbEnabled = false)))
+        assertEquals(300_000L, TitleDetailRepository.cacheTtlMs(null, null))
+        assertTrue(TitleDetailRepository.cacheTtlMs(
+            ExternalDetail(source = "豆瓣"), null) > 300_000L)
+    }
+
+    @Test
+    fun `空分区引导三态分开`() {
+        assertTrue(TitleDetailRules.tmdbEmptyHint(
+            TitleDetailRules.TmdbEntryState.NOT_CONFIGURED, "季集").contains("设置"))
+        assertTrue(TitleDetailRules.tmdbEmptyHint(
+            TitleDetailRules.TmdbEntryState.NOT_MATCHED, "演职人员").contains("未匹配"))
+        assertTrue(TitleDetailRules.tmdbEmptyHint(
+            TitleDetailRules.TmdbEntryState.MATCHED, "剧照").contains("暂未提供"))
+    }
+
+    @Test
+    fun `补齐进行中不误报未匹配`() {
+        val unmatched = TitleDetailRules.merge(Vod(vodName = "无名"), null, null)
+        // enrich 还在路上：LOADING，不是 NOT_MATCHED。
+        assertEquals(TitleDetailRules.TmdbEntryState.LOADING,
+            TitleDetailRules.tmdbEntryState(unmatched, tmdbConfigured = true, enriching = true))
+        // 未配置不等待补齐。
+        assertEquals(TitleDetailRules.TmdbEntryState.NOT_CONFIGURED,
+            TitleDetailRules.tmdbEntryState(unmatched, tmdbConfigured = false, enriching = true))
+        assertTrue(TitleDetailRules.tmdbEntryLabel(
+            TitleDetailRules.TmdbEntryState.LOADING, null).contains("匹配中"))
+        assertTrue(TitleDetailRules.tmdbEmptyHint(
+            TitleDetailRules.TmdbEntryState.LOADING, "季集").contains("正在匹配"))
+    }
 }

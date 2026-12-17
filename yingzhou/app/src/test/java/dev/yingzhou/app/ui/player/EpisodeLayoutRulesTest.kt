@@ -21,6 +21,13 @@ class EpisodeLayoutRulesTest {
         // 越界段钳到最后一段，不崩。
         assertEquals(30..46, EpisodeLayoutRules.segmentRange(47, 99))
         assertTrue(EpisodeLayoutRules.segmentRange(0, 0).isEmpty())
+        // 31 集第二段只有第 31 集；极端总数不溢出。
+        assertEquals(2, EpisodeLayoutRules.segmentCount(31))
+        assertEquals(30..30, EpisodeLayoutRules.segmentRange(31, 1))
+        assertEquals("31–31", EpisodeLayoutRules.segmentLabel(31, 1))
+        assertEquals(71_582_789, EpisodeLayoutRules.segmentCount(Int.MAX_VALUE))
+        assertEquals(2_147_483_640..2_147_483_646,
+            EpisodeLayoutRules.segmentRange(Int.MAX_VALUE, Int.MAX_VALUE))
     }
 
     @Test fun numericEpisodesUseCellsLongTitlesUseRows() {
@@ -29,6 +36,26 @@ class EpisodeLayoutRulesTest {
         assertTrue(EpisodeLayoutRules.useRows(listOf("852P")))
         assertTrue(EpisodeLayoutRules.useRows(listOf("01 开场", "02 发展")))
         assertTrue(EpisodeLayoutRules.useRows(listOf("第1集", "番外篇")))
+    }
+
+    @Test fun autoExpandOnlyWhenSelectedInSegmentBeyondPreview() {
+        // 续播第95集浏览第1段不展开；浏览第4段且在预览外才展开。
+        assertFalse(EpisodeLayoutRules.shouldAutoExpand(94, 0..29, 12))
+        assertFalse(EpisodeLayoutRules.shouldAutoExpand(94, 90..119, 12)) // 段内第5集在预览内
+        assertTrue(EpisodeLayoutRules.shouldAutoExpand(109, 90..119, 12))
+        assertTrue(EpisodeLayoutRules.shouldAutoExpand(19, 0..29, 12)) // 同段后到
+        assertFalse(EpisodeLayoutRules.shouldAutoExpand(11, 0..29, 12))
+        assertTrue(EpisodeLayoutRules.shouldAutoExpand(6, 0..29, 6)) // 长标题预览6
+    }
+
+    @Test fun scrollTargetLocatesCurrentOrSegmentHead() {
+        assertEquals(28, EpisodeLayoutRules.scrollTarget(true, 28, 0..29))
+        assertEquals(3, EpisodeLayoutRules.gridRowTarget(true, 28, 0..29)) // 八列：28/8=3
+        assertEquals(0, EpisodeLayoutRules.gridRowTarget(true, 5, 0..29))
+        // 浏览非播放段/非播放线路回段首，不继承上段滚动位。
+        assertEquals(0, EpisodeLayoutRules.scrollTarget(true, 24, 30..59))
+        assertEquals(0, EpisodeLayoutRules.scrollTarget(false, 28, 0..29))
+        assertEquals(0, EpisodeLayoutRules.gridRowTarget(false, 28, 0..29))
     }
 
     @Test fun cellLabelCompactsOnlyNumeric() {

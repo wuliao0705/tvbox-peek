@@ -159,6 +159,8 @@ fun CloudPanWebLoginDialog(
                         }
                     },
                     onRelease = { view ->
+                        // 登录态持久化：离开登录页前落盘 Cookie，进程被杀也不丢。
+                        runCatching { CookieManager.getInstance().flush() }
                         view.stopLoading()
                         view.destroy()
                         if (webView == view) webView = null

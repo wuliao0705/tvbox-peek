@@ -40,7 +40,8 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudPanScreen(onBack: () -> Unit) {
+fun CloudPanScreen(onBack: () -> Unit, focusProvider: CloudPanProvider? = null,
+    focusRequestId: Long = 0L) {
     val context = LocalContext.current
     val store = remember { CloudPanStore(context) }
     val meta = remember { CloudPanLoginMetaStore(context) }
@@ -52,6 +53,41 @@ fun CloudPanScreen(onBack: () -> Unit) {
     var testingAll by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun refresh() { states = meta.states(store) }
+    // HTML 专区 fm.pan.login(type) 定位：直达该家登录对话框，不让用户在列表里找。
+    // key 只含 focusProvider，重组/关对话框不会反复重开。
+    LaunchedEffect(focusProvider, focusRequestId) {
+        if (focusRequestId == 0L) return@LaunchedEffect
+        if (focusProvider == null) { loginTarget = null; return@LaunchedEffect }
+        val spec = CloudPanLoginSpecs.of(focusProvider)
+        loginTarget = spec
+        result = when {
+            spec == null -> "${focusProvider.label}暂未提供登录入口，请在列表中手动选择"
+            store.isConfigured(focusProvider) ->
+                "HTML 页面请求打开${focusProvider.label}登录；本机已有配置，可按需重新登录"
+            else -> "HTML 页面请求打开${focusProvider.label}登录；保存后返回页面重新点播"
+        }
+    }
+    fun logout(provider: CloudPanProvider) {
+        store.clearProvider(provider); meta.clear(provider)
+        // 同步过期该网盘在 WebView 里的 Cookie，否则下次打开登录页
+        // 自动捕获会把旧登录态「复活」回凭据库，退出等于没退。
+        runCatching {
+            val jar = android.webkit.CookieManager.getInstance()
+            val urls = (CloudPanWebLoginSpecs.of(provider)?.cookieUrls.orEmpty() +
+                listOfNotNull(CloudPanLoginSpecs.of(provider)?.webUrl?.takeIf { it.isNotBlank() }))
+                .distinct()
+            urls.forEach { url ->
+                jar.getCookie(url).orEmpty().split(';').forEach { part ->
+                    val name = part.substringBefore('=').trim()
+                    if (name.isNotBlank()) {
+                        jar.setCookie(url, "$name=; Max-Age=0; Path=/")
+                    }
+                }
+            }
+            jar.flush()
+        }
+        result = "已退出${provider.label}，本机凭据与网页登录态已清除"; refresh()
+    }
     val loggedIn = states.count { it.status != CloudPanLoginStatus.NOT_LOGGED_IN }
     val dueCount = states.count { it.testDue(System.currentTimeMillis()) }
 
@@ -95,7 +131,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurface)
                     }
                     Text("登录一次，凭据加密存本机、不回显，并自动分发给需要该网盘的源；" +
-                        "推送播放「网盘」模式粘贴分享链接或 AList 路径即可观看。" +
+                        "推送播放「网盘」模式粘贴 AList/WebDAV 文件路径即可观看；分享链接需先转存到自己账号（粘贴后会给转存引导），不能免登录直连。" +
                         if (dueCount > 0) "有 $dueCount 家超过一天未测试，建议一键测试。" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -131,10 +167,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                     CloudPanLoginRow(state, testing = testing == state.provider,
                         onLogin = { loginTarget = CloudPanLoginSpecs.of(state.provider) },
                         onTest = { testOne(state.provider) },
-                        onLogout = {
-                            store.clearProvider(state.provider); meta.clear(state.provider)
-                            result = "已退出${state.provider.label}，本机凭据已删除"; refresh()
-                        })
+                        onLogout = { logout(state.provider) })
                 }
             }
 
@@ -170,11 +203,13 @@ fun CloudPanScreen(onBack: () -> Unit) {
     }
 
     loginTarget?.let { spec ->
+        key(spec.provider) {
         CloudPanLoginDialog(spec, store,
             onDismiss = { loginTarget = null },
             onSaved = { message ->
                 loginTarget = null; result = message; refresh()
             })
+        }
     }
 }
 

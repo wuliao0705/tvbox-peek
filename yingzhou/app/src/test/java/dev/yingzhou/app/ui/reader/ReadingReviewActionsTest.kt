@@ -57,4 +57,14 @@ class ReadingReviewActionsTest {
         // Fragments without a head still get the CSP prepended.
         assertTrue(sourcePageHtml("<p>片段</p>").startsWith("<meta http-equiv="))
     }
+
+    @Test fun webViewResultScriptKeepsExpressionAndReturnForms() {
+        // Expression-style JS (no return) must go through eval completion value;
+        // statement-style JS with return must keep the function-body fallback.
+        val expression = webViewResultScript("document.title")
+        assertTrue(expression.contains("eval(\"document.title\")"))
+        val statement = webViewResultScript("var x = 1; return x;")
+        assertTrue(statement.contains("return x;"))
+        assertTrue(statement.contains("catch(e2)"))
+    }
 }

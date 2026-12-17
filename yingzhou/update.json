@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "configVersion": 30,
-  "issuedAt": 1797444549,
-  "expiresAt": 1805220549,
+  "configVersion": 33,
+  "issuedAt": 1797450515,
+  "expiresAt": 1805226515,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 0,
   "latest": {
-    "versionCode": 53,
-    "versionName": "0.16.19",
+    "versionCode": 56,
+    "versionName": "0.16.22",
     "apkUrl": "https://github.com/wuliao0705/tvbox-peek/releases/latest/download/yingzhou.apk",
     "sha256": "",
-    "notes": "真机反馈全修：TMDB详情/加密接口TLS/听歌详情歌词封面/HTML桥/删播放地址选集新布局/阅读Archive爱丽丝SSL半屏/JAR detailContent/推荐不自动搜索",
+    "notes": "阅读Archive集中攻坚：换源执行/退出试读/全书搜索、半屏修、发现大卡信息行、引擎长尾(imageDecode/checkKeyWord/customButton布尔/concurrentRate/下载误判/聚合逐章)",
     "force": false
   },
-  "checksum": "683ca214995bfe1f7c2a4d1e0eeaa93f499e04fea299f823ea557ccf57d96f5b"
+  "checksum": "2a0b2752770d3e1809632bb074b5ae3a9fadf67bdb49a31419aa0392d527e76b"
 }

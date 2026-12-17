@@ -59,4 +59,11 @@ class PlayUrlParserTest {
         assertEquals(2, groups[0].episodes.size)
         assertEquals("第2集", groups[0].episodes[1].name)
     }
+
+    @Test
+    fun `协议相对与磁力裸地址`() {
+        val g = PlayUrlParser.parse("线路", "//cdn.example.com/a b.m3u8#magnet:?xt=urn:btih:abc")
+        assertEquals("https://cdn.example.com/a%20b.m3u8", g[0].episodes[0].url)
+        assertEquals("magnet:?xt=urn:btih:abc", g[0].episodes[1].url)
+    }
 }
