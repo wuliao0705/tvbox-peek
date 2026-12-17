@@ -121,6 +121,11 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         0f to MaterialTheme.colorScheme.primary.copy(alpha = .20f),
         .45f to MaterialTheme.colorScheme.primary.copy(alpha = .08f),
         1f to Color.Transparent)))
+    // 夜航水痕：右上三道斜线拖过氛围层，与货架头/主视觉编号同源。
+    NightWake(
+        Modifier.align(Alignment.TopEnd).padding(top = 54.dp, end = 10.dp).width(150.dp).height(34.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = .5f),
+    )
     val columns = if (d.active && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 &&
         layout.cardStyle !in setOf("list", "landscape")) d.n("wideColumns").roundToInt() else layout.effectiveColumns
     LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
@@ -132,9 +137,14 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         horizontalArrangement = Arrangement.spacedBy(d.n("columnGapDp").dp), verticalArrangement = Arrangement.spacedBy(d.n("rowGapDp").dp)) {
         // 站点胶囊 + 搜索圆钮独立成行位于 Hero 之上，不再浮压海报顶部（用户：顶部遮挡）。
         item(key = "site-capsule-row", span = { GridItemSpan(maxLineSpan) }) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                HomeSiteCapsule(source, group, onClick = { showSites = true })
-                Spacer(Modifier.weight(1f))
+            // 夜航页眉：大字排版占左上，站源胶囊沉到标题下；
+            // 搜索（最高频）宽胶囊落右下、贴近主视觉的拇指热区。
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NightMasthead(kicker = "YINGZHOU · 夜航", title = "今夜看什么", titleSize = 30)
+                    HomeSiteCapsule(source, group, onClick = { showSites = true })
+                }
+                Spacer(Modifier.width(10.dp))
                 HomeSearchCircle(onClick = onOpenSearch)
             }
         }
@@ -181,24 +191,21 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             val byTitle = rawRails.associateBy { it.title }
             railLayout.applyDynamic(rawRails.map { it.title }).mapNotNull { byTitle[it] }
         }
-        items(rails, key = { "rail:" + it.typeId + ":" + it.title },
-            span = { GridItemSpan(maxLineSpan) }, contentType = { "rail" }) { section ->
-            HomeSectionRail(section, onOpenDetail,
+        itemsIndexed(rails, key = { _, it -> "rail:" + it.typeId + ":" + it.title },
+            span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "rail" }) { railIndex, section ->
+            HomeSectionRail(section, onOpenDetail, index = railIndex,
                 onOpenAll = if (section.typeId.isNotBlank() && !preview) {
                     { filtersVisible = true; vm.openCategory(section.typeId, section.title) }
                 } else null)
         }
         if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty() && blockShown("featured"))
             item(key = "featured-header", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(width = 4.dp, height = 18.dp).clip(RoundedCornerShape(YzRadius.chip))
-                        .background(yzAccentBrush(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)))
-                    Spacer(Modifier.width(8.dp))
-                    Text("为你精选", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-                    Text("${content.size} 部", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                NightShelfHeader(
+                    index = rails.size,
+                    title = "为你精选",
+                    meta = "${content.size} 部 · 向下继续航行",
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         val state = if (mode == HomeViewModel.Mode.CATEGORY) page else home
         when (state) {
@@ -209,9 +216,18 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 itemsIndexed(content, key = { index, vod -> "vod:$index:${vod.vodId.ifBlank { vod.vodName }.take(96)}" },
                     span = { index, _ -> GridItemSpan(if (layout.cardStyle == "magazine" && index % 6 == 0) maxLineSpan else 1) },
                     contentType = { _, _ -> "poster" }) { index, vod ->
-                    if (d.active || layout.cardStyle in setOf("square", "overlay", "magazine")) {
-                        StudioCard(vod, layout, layout.cardStyle == "magazine" && index % 6 == 0, Modifier) { onOpenDetail(vod) }
-                    } else VodCard(vod, { onOpenDetail(vod) })
+                    // 海报错落：非首列逐列下沉，像船队错位航行；编号牌只给前九张领航。
+                    val magazineLead = layout.cardStyle == "magazine" && index % 6 == 0
+                    val stagger = if (magazineLead || columns <= 1) 0.dp
+                        else ((index % columns) * 9).dp
+                    Box(Modifier.padding(top = stagger)) {
+                        if (d.active || layout.cardStyle in setOf("square", "overlay", "magazine")) {
+                            StudioCard(vod, layout, magazineLead, Modifier) { onOpenDetail(vod) }
+                        } else VodCard(vod, { onOpenDetail(vod) })
+                        if (!magazineLead && index < 9) {
+                            NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(6.dp))
+                        }
+                    }
                 }
                 if (more) item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载下一页…", Modifier.height(72.dp)) }
                 if (pagingError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {

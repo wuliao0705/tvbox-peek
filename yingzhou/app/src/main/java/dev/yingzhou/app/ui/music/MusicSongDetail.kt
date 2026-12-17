@@ -245,23 +245,35 @@ fun MusicSongDetailScreen(
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                     val discSize = minOf(maxWidth * 0.76f, maxHeight * 0.48f)
                     Column(
-                        Modifier.fillMaxSize().padding(horizontal = 28.dp),
+                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(song.title, style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            listOf(song.artist, song.album)
-                                .filter { it.isNotBlank() }.joinToString(" · ")
-                                .ifBlank { "未知歌手" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        // 夜航大字排版：队列编号眉题 + 歌名 30sp 左排，
+                        // 唱片仍居中，文字不再居中小字漂浮。
+                        Column(Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("NO." + (state.index + 1).toString().padStart(2, '0') +
+                                " / " + state.queue.size.toString().padStart(2, '0'),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    letterSpacing = 2.sp),
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = .65f),
+                                maxLines = 1)
+                            Text(song.title,
+                                style = MaterialTheme.typography.headlineMedium
+                                    .copy(fontSize = 30.sp, lineHeight = 34.sp),
+                                fontWeight = FontWeight.Black, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOf(song.artist, song.album)
+                                    .filter { it.isNotBlank() }.joinToString(" · ")
+                                    .ifBlank { "未知歌手" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Spacer(Modifier.height(18.dp))
                         VinylDisc(
                             candidates = coverCandidates,
@@ -289,15 +301,19 @@ fun MusicSongDetailScreen(
                         Surface(
                             Modifier.fillMaxWidth()
                                 .clickable { showLyrics = true },
-                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
+                            shape = MusicBow,
                             color = MaterialTheme.colorScheme
                                 .surfaceContainerLow.copy(alpha = 0.85f),
                         ) {
+                            Box {
+                                MusicWaterLines(Modifier.fillMaxWidth()
+                                    .height(40.dp).align(Alignment.BottomEnd),
+                                    MaterialTheme.colorScheme.primary)
                             Column(
-                                Modifier.padding(horizontal = 18.dp,
-                                    vertical = 12.dp),
+                                Modifier.padding(horizontal = 20.dp,
+                                    vertical = 14.dp),
                                 horizontalAlignment =
-                                    Alignment.CenterHorizontally,
+                                    Alignment.Start,
                                 verticalArrangement =
                                     Arrangement.spacedBy(3.dp),
                             ) {
@@ -311,12 +327,13 @@ fun MusicSongDetailScreen(
                                             "点唱片看歌词"
                                         else -> "暂无歌词 · 点唱片进歌词页"
                                     },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.titleMedium
+                                        .copy(fontSize = 19.sp),
+                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
+                                    textAlign = TextAlign.Start,
                                 )
                                 Text(
                                     subLine.ifBlank { " " },
@@ -325,8 +342,9 @@ fun MusicSongDetailScreen(
                                         .onSurfaceVariant.copy(alpha = 0.75f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
+                                    textAlign = TextAlign.Start,
                                 )
+                            }
                             }
                         }
                     }
@@ -336,10 +354,39 @@ fun MusicSongDetailScreen(
 
             // ---- 功能行（酷我式）：只接真功能；音质只显示当前档，
             // 不假装可在此切换（优先音质在音乐专区里设）。 ----
+            // 按频率排（左低频→右高频贴拇指）：歌词设置/音质/队列/收藏/歌词。
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                PlayerFunction(
+                    icon = "settings",
+                    label = "歌词设置",
+                    active = showLyricSettings,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    // 打开设置同时切到歌词页，字号/行距改动当场可见。
+                    showLyricSettings = !showLyricSettings
+                    if (showLyricSettings) showLyrics = true
+                }
+
+                PlayerFunction(
+                    icon = "hd",
+                    label = qualityLabel(state.quality),
+                    active = state.quality.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    onMessage(
+                        if (state.quality.isBlank()) "取链后显示当前音质"
+                        else "当前音质 ${qualityLabel(state.quality)}" +
+                            "，优先音质在音乐专区设置")
+                }
+                PlayerFunction(
+                    icon = "list",
+                    label = "队列 ${state.queue.size}",
+                    active = showQueue,
+                    modifier = Modifier.weight(1f),
+                ) { showQueue = !showQueue }
                 PlayerFunction(
                     icon = if (favorite) "heart-filled" else "heart",
                     label = if (favorite) "已收藏" else "收藏",
@@ -355,33 +402,6 @@ fun MusicSongDetailScreen(
                     active = showLyrics,
                     modifier = Modifier.weight(1f),
                 ) { showQueue = false; showLyrics = !showLyrics }
-                PlayerFunction(
-                    icon = "list",
-                    label = "队列 ${state.queue.size}",
-                    active = showQueue,
-                    modifier = Modifier.weight(1f),
-                ) { showQueue = !showQueue }
-                PlayerFunction(
-                    icon = "hd",
-                    label = qualityLabel(state.quality),
-                    active = state.quality.isNotBlank(),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    onMessage(
-                        if (state.quality.isBlank()) "取链后显示当前音质"
-                        else "当前音质 ${qualityLabel(state.quality)}" +
-                            "，优先音质在音乐专区设置")
-                }
-                PlayerFunction(
-                    icon = "settings",
-                    label = "歌词设置",
-                    active = showLyricSettings,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    // 打开设置同时切到歌词页，字号/行距改动当场可见。
-                    showLyricSettings = !showLyricSettings
-                    if (showLyricSettings) showLyrics = true
-                }
             }
 
             if (state.error.isNotBlank()) {
@@ -487,7 +507,7 @@ fun MusicSongDetailScreen(
                     }
                     FilledIconButton(
                         onClick = { player.togglePlay() },
-                        modifier = Modifier.size(72.dp), shape = CircleShape,
+                        modifier = Modifier.size(78.dp), shape = CircleShape,
                     ) {
                         if (state.isLoading && state.wantPlay) {
                             CircularProgressIndicator(
@@ -583,11 +603,14 @@ private fun PlayerFunction(
     val tint = if (active) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
+        modifier.clip(MusicBowSmall)
             .background(if (active) MaterialTheme.colorScheme
-                .primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+                .primaryContainer.copy(alpha = 0.65f)
+                else MaterialTheme.colorScheme
+                    .surfaceContainerLow.copy(alpha = 0.55f))
             .clickable { onClick() }
-            .padding(vertical = 7.dp),
+            .heightIn(min = 58.dp)
+            .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {

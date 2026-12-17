@@ -60,9 +60,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.data.LoadState
 import dev.yingzhou.app.data.PlayGroup
@@ -76,6 +78,14 @@ import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.player.EpisodeLayoutRules
 import dev.yingzhou.app.ui.player.PlayerSourceRow
 import dev.yingzhou.app.ui.player.SourceSearchResult
+
+/** 「映舟·夜航」详情页私有船头形：播放键/选集格/次行动同母题，不进共享设计。 */
+private val detailPlayBow = RoundedCornerShape(
+    topStart = 30.dp, topEnd = 10.dp, bottomEnd = 30.dp, bottomStart = 10.dp)
+private val detailCellBow = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
+private val detailSlimBow = RoundedCornerShape(
+    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
 
 /**
  * 站源详情页。
@@ -295,78 +305,22 @@ fun DetailScreen(
                         }
 
                         item(key = "play", contentType = "play-actions") {
+                            // 按键按频率×拇指热区重排：播放最高频——右置、最高、最宽，
+                            // 落在右拇指自然弧内；收藏次频贴邻其左同高；
+                            // 找片源/分享低频降为第二行矮键（找片源宽于分享）。
+                            // 选集紧随其后（见下方 episodes），TMDB 入口再往后。
                             Column(
                                 Modifier.fillMaxWidth()
                                     .padding(
                                         horizontal = dev.yingzhou.app.ui.YzSpace.page,
-                                        vertical = 12.dp,
+                                        vertical = 10.dp,
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Button(
-                                    onClick = playSelected,
-                                    enabled = playEpisode != null,
-                                    modifier = Modifier.fillMaxWidth()
-                                        .heightIn(min = 56.dp),
-                                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-                                    elevation = ButtonDefaults.buttonElevation(
-                                        defaultElevation = 6.dp,
-                                        pressedElevation = 2.dp,
-                                    ),
-                                    contentPadding = PaddingValues(
-                                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
-                                        vertical = 12.dp,
-                                    ),
-                                ) {
-                                    Icon(
-                                        appGlyph("play"),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-
-                                    val action = when {
-                                        playEpisode == null -> "暂无可播集"
-                                        continuing -> "继续播放"
-                                        advancing -> "播放下一集"
-                                        else -> "立即播放"
-                                    }
-
-                                    val includeName = playEpisode != null &&
-                                        (episodes.size > 1 ||
-                                            continuing || advancing)
-
-                                    Text(
-                                        if (includeName) {
-                                            "$action · $playTitle"
-                                        } else {
-                                            action
-                                        },
-                                        modifier = Modifier.weight(
-                                            1f,
-                                            fill = false,
-                                        ),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-
-                                    if (progressText.isNotBlank()) {
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            progressText,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-
                                 Row(
                                     Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(
-                                        8.dp,
-                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     DetailSecondaryAction(
                                         glyph = if (isFavorite) {
@@ -376,26 +330,145 @@ fun DetailScreen(
                                         },
                                         label = if (isFavorite) "已收藏" else "收藏",
                                         active = isFavorite,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.width(82.dp),
+                                        minHeight = 64.dp,
                                         onClick = vm::toggleFavorite,
                                     )
-
+                                    Button(
+                                        onClick = playSelected,
+                                        enabled = playEpisode != null,
+                                        modifier = Modifier.weight(1f)
+                                            .heightIn(min = 64.dp),
+                                        shape = detailPlayBow,
+                                        elevation = ButtonDefaults.buttonElevation(
+                                            defaultElevation = 8.dp,
+                                            pressedElevation = 2.dp,
+                                        ),
+                                        contentPadding = PaddingValues(
+                                            horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                                            vertical = 12.dp,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            appGlyph("play"),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        val action = when {
+                                            playEpisode == null -> "暂无可播集"
+                                            continuing -> "继续播放"
+                                            advancing -> "播放下一集"
+                                            else -> "立即播放"
+                                        }
+                                        val includeName = playEpisode != null &&
+                                            (episodes.size > 1 ||
+                                                continuing || advancing)
+                                        Text(
+                                            if (includeName) {
+                                                "$action · $playTitle"
+                                            } else {
+                                                action
+                                            },
+                                            modifier = Modifier.weight(
+                                                1f,
+                                                fill = false,
+                                            ),
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (progressText.isNotBlank()) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                progressText,
+                                                fontFamily = FontFamily.Monospace,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     DetailSecondaryAction(
                                         glyph = "search",
                                         label = "找片源",
                                         enabled = searchName.isNotBlank(),
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1.35f),
+                                        minHeight = 44.dp,
                                         onClick = { manualSearch(searchName) },
                                     )
-
                                     DetailSecondaryAction(
                                         glyph = "share",
                                         label = "分享",
                                         enabled = searchName.isNotBlank(),
                                         modifier = Modifier.weight(1f),
+                                        minHeight = 44.dp,
                                         onClick = share,
                                     )
                                 }
+                            }
+                        }
+
+                        if (groups.isNotEmpty()) {
+                            item(
+                                key = "episodes",
+                                contentType = "episode-selector",
+                            ) {
+                                HorizontalDivider(
+                                    Modifier.padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 6.dp,
+                                    ),
+                                    color = MaterialTheme.colorScheme
+                                        .outlineVariant.copy(alpha = .35f),
+                                )
+
+                                DetailEpisodeSection(
+                                    groups = groups,
+                                    selectedGroup = selected,
+                                    selectedEpisode = playIndex
+                                        ?: selectedEpisode,
+                                    selectedTag = when {
+                                        continuing -> "续播"
+                                        advancing -> "下一集"
+                                        else -> null
+                                    },
+                                    progressText = progressText,
+                                    onSelectGroup = vm::selectGroup,
+                                    onPick = { index ->
+                                        if (episodes.getOrNull(index)
+                                                ?.url?.isNotBlank() == true
+                                        ) {
+                                            onPlay(vodId, selected, index)
+                                        }
+                                    },
+                                    onReload = reload,
+                                    canSearch = searchName.isNotBlank(),
+                                    onFindSource = {
+                                        manualSearch(searchName)
+                                    },
+                                )
+                            }
+                        } else {
+                            item(
+                                key = "no-play",
+                                contentType = "empty-episodes",
+                            ) {
+                                DetailNoPlayState(
+                                    title = "该条目暂无可播集",
+                                    message = "数据源未返回播放线路，可重新加载或找其他片源。",
+                                    onReload = reload,
+                                    canSearch = searchName.isNotBlank(),
+                                    onFindSource = {
+                                        manualSearch(searchName)
+                                    },
+                                )
                             }
                         }
 
@@ -412,11 +485,14 @@ fun DetailScreen(
                                 Modifier.fillMaxWidth()
                                     .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                             ) {
+                                // TMDB/豆瓣资料是低频入口：选集之后才出现，矮行船头形，
+                                // 不再与播放键同宽同高抢拇指热区。
                                 OutlinedButton(
                                     onClick = { showTmdb = true },
                                     modifier = Modifier.fillMaxWidth()
-                                        .heightIn(min = 52.dp),
-                                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
+                                        .padding(top = 14.dp)
+                                        .heightIn(min = 48.dp),
+                                    shape = detailSlimBow,
                                     contentPadding = PaddingValues(
                                         horizontal = dev.yingzhou.app.ui.YzSpace.page,
                                         vertical = 12.dp,
@@ -491,64 +567,6 @@ fun DetailScreen(
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        if (groups.isNotEmpty()) {
-                            item(
-                                key = "episodes",
-                                contentType = "episode-selector",
-                            ) {
-                                HorizontalDivider(
-                                    Modifier.padding(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        top = 16.dp,
-                                    ),
-                                    color = MaterialTheme.colorScheme
-                                        .outlineVariant.copy(alpha = .35f),
-                                )
-
-                                DetailEpisodeSection(
-                                    groups = groups,
-                                    selectedGroup = selected,
-                                    selectedEpisode = playIndex
-                                        ?: selectedEpisode,
-                                    selectedTag = when {
-                                        continuing -> "续播"
-                                        advancing -> "下一集"
-                                        else -> null
-                                    },
-                                    progressText = progressText,
-                                    onSelectGroup = vm::selectGroup,
-                                    onPick = { index ->
-                                        if (episodes.getOrNull(index)
-                                                ?.url?.isNotBlank() == true
-                                        ) {
-                                            onPlay(vodId, selected, index)
-                                        }
-                                    },
-                                    onReload = reload,
-                                    canSearch = searchName.isNotBlank(),
-                                    onFindSource = {
-                                        manualSearch(searchName)
-                                    },
-                                )
-                            }
-                        } else {
-                            item(
-                                key = "no-play",
-                                contentType = "empty-episodes",
-                            ) {
-                                DetailNoPlayState(
-                                    title = "该条目暂无可播集",
-                                    message = "数据源未返回播放线路，可重新加载或找其他片源。",
-                                    onReload = reload,
-                                    canSearch = searchName.isNotBlank(),
-                                    onFindSource = {
-                                        manualSearch(searchName)
-                                    },
-                                )
                             }
                         }
 
@@ -685,9 +703,9 @@ private fun HeaderButton(
     IconButton(
         onClick = onClick,
         modifier = Modifier.size(48.dp)
-            .clip(CircleShape)
+            .clip(detailCellBow)
             .background(Color.Black.copy(alpha = .42f))
-            .border(1.dp, Color.White.copy(alpha = .28f), CircleShape),
+            .border(1.dp, Color.White.copy(alpha = .28f), detailCellBow),
     ) {
         Icon(
             appGlyph(glyph),
@@ -737,7 +755,7 @@ private fun DetailLoadingSkeleton() {
                     Box(
                         Modifier.width(104.dp)
                             .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
+                            .clip(detailPlayBow)
                             .background(placeholder),
                     )
 
@@ -819,14 +837,15 @@ private fun DetailSecondaryAction(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     enabled: Boolean = true,
+    minHeight: androidx.compose.ui.unit.Dp = 48.dp,
     onClick: () -> Unit,
 ) {
     FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp)
+        modifier = modifier.heightIn(min = minHeight)
             .semantics { this.selected = active },
-        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
+        shape = detailSlimBow,
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
     ) {
         Icon(
@@ -1198,7 +1217,7 @@ private fun DetailEpisodeSection(
                             onClick = { expanded = !expanded },
                             modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
+                            shape = detailSlimBow,
                         ) {
                             Text(
                                 if (expanded) {
@@ -1291,10 +1310,10 @@ private fun DetailSegmentSelector(
 
                 Box(
                     Modifier.heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                        .clip(detailCellBow)
                         .background(
                             if (active) {
-                                MaterialTheme.colorScheme.secondaryContainer
+                                MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant
                                     .copy(alpha = .55f)
@@ -1311,14 +1330,15 @@ private fun DetailSegmentSelector(
                 ) {
                     Text(
                         label,
+                        fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (active) {
-                            FontWeight.SemiBold
+                            FontWeight.Bold
                         } else {
                             FontWeight.Medium
                         },
                         color = if (active) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -1370,7 +1390,7 @@ private fun DetailEpisodeChoice(
 
     Box(
         modifier.heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
+            .clip(detailCellBow)
             .background(
                 if (selected) Brush.horizontalGradient(listOf(
                     MaterialTheme.colorScheme.primary,
@@ -1407,11 +1427,12 @@ private fun DetailEpisodeChoice(
             ) {
                 Text(
                     label,
-                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 16.sp,
                     fontWeight = if (selected) {
                         FontWeight.Bold
                     } else {
-                        FontWeight.Medium
+                        FontWeight.SemiBold
                     },
                     color = foreground,
                     maxLines = 1,
@@ -1430,8 +1451,21 @@ private fun DetailEpisodeChoice(
         } else {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // 编号索引徽标：行式选集靠等宽序号扫读，不靠标题猜集数。
+                Text(
+                    String.format(java.util.Locale.ROOT, "%02d", originalIndex + 1),
+                    fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold, color = foreground,
+                    modifier = Modifier.clip(detailCellBow)
+                        .background(
+                            if (selected) Color.White.copy(alpha = .22f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                                .copy(alpha = .8f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    maxLines = 1,
+                )
                 Text(
                     label,
                     modifier = Modifier.weight(1f, fill = false),

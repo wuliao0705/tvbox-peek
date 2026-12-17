@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -27,10 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.ui.unit.Dp
@@ -44,9 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 全 App 设计令牌（沉浸升级）：页边距 18、区块间距拉开，圆角整体放大一档——
- * 大圆角 + 大留白是沉浸感的骨架，卡片浮在氛围背景上靠圆角与间距分层，
- * 不靠描边色块。页面只用这里的数值，避免各写一套造成土味参差。
+ * 全 App 设计令牌「映舟·夜航」：签名形状是船头不对称圆角（左上大圆角、
+ * 右下小切角，见 [YzShape]），签名纹理是斜向水痕/航迹（见 Immersive 背景
+ * 与 [YzWakeMark]），签名排版是超大负字距标题 + 大写宽字距英文眉题 + 编号。
+ * 按键位置按拇指热区重排：高频动作靠右下/居中放大，低频靠边收窄，
+ * 页头动作下沉到标题基线行（见 SectionChrome），底栏格宽按频率加权
+ * （见 GlassBottomBar）。页面只用这里的令牌，避免各写一套造成土味参差。
  */
 object YzSpace {
     /** 页面左右边距：页头、区块标题、内容列表三者必须同值，左缘才对齐。 */
@@ -65,6 +67,10 @@ object YzSpace {
     val chipGap = 8.dp
     /** 列表行纵向间距。 */
     val rowGap = 12.dp
+    /** 主/次行动并排时的间距（拇指防误触下限）。 */
+    val actionGap = 12.dp
+    /** 页头动作与标题的间距：动作贴右缘，标题让位不挤压。 */
+    val headerActionGap = 12.dp
 }
 
 /**
@@ -94,6 +100,105 @@ object YzRadius {
 }
 
 /**
+ * 签名形状「船头 prow」：左上大圆角（船头迎水面）、右上中圆角、
+ * 右下小切角（船尾收口）、左下中大圆角。对角不对称是全 App 的识别点：
+ * 卡片/海报/按钮/选中态/dock 同源，静默态保留对称胶囊作对照，
+ * 选中/主行动一切到 prow 形，用户不用读字就知道「这是当前/主行动」。
+ * 方向恒向右（前进方向），不做镜像版，避免识别点被稀释。
+ */
+object YzShape {
+    /** 主视觉/大卡：左上 28 大圆角、右下 6 小切角。 */
+    val prow = RoundedCornerShape(
+        topStart = 28.dp, topEnd = 10.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
+    /** 玻璃卡/分组卡。 */
+    val prowCard = RoundedCornerShape(
+        topStart = 24.dp, topEnd = 10.dp, bottomEnd = 6.dp, bottomStart = 16.dp)
+    /** 海报/封面占位：竖幅上左上圆角收一档，不吃掉画面。 */
+    val prowPoster = RoundedCornerShape(
+        topStart = 18.dp, topEnd = 7.dp, bottomEnd = 5.dp, bottomStart = 12.dp)
+    /** 主/次按钮（高 52）：左缘近胶囊、右缘切角收口。 */
+    val prowButton = RoundedCornerShape(
+        topStart = 20.dp, topEnd = 9.dp, bottomEnd = 6.dp, bottomStart = 16.dp)
+    /** chip 选中/分段选中/图标座/快捷键座等中型控件。 */
+    val prowControl = RoundedCornerShape(
+        topStart = 16.dp, topEnd = 7.dp, bottomEnd = 5.dp, bottomStart = 12.dp)
+    /** 状态图标座（72dp 大座）。 */
+    val prowSeat = RoundedCornerShape(
+        topStart = 26.dp, topEnd = 10.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
+    /** 编号徽标/角标等微型标签。 */
+    val prowBadge = RoundedCornerShape(
+        topStart = 8.dp, topEnd = 3.dp, bottomEnd = 2.dp, bottomStart = 6.dp)
+    /** 浮层/sheet。 */
+    val prowSheet = RoundedCornerShape(
+        topStart = 32.dp, topEnd = 14.dp, bottomEnd = 8.dp, bottomStart = 22.dp)
+
+    /**
+     * dock 船头形：以底栏样式基准圆角派生，liquid 最张扬、minimal 最收敛，
+     * 三种样式同识别点不同强度，不出现两套 dock 语言。
+     */
+    fun prowDock(radiusDp: Int): RoundedCornerShape {
+        val r = radiusDp.coerceIn(10, 28)
+        return RoundedCornerShape(
+            topStart = (r + 8).dp, topEnd = (r * .55f).dp,
+            bottomEnd = 7.dp, bottomStart = (r * .78f).dp)
+    }
+}
+
+/** 水痕斜切标记：页头/区块/分组标题的统一锚点，斜向平行四边形感靠旋转实现。 */
+@Composable
+fun YzWakeMark(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    height: Dp = 18.dp,
+) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        modifier.width(5.dp).height(height).rotate(18f)
+            .clip(YzShape.prowBadge)
+            .background(yzAccentBrush(color, c.tertiary)),
+    )
+}
+
+/** 编号徽标：区块/页头索引感（01、02…），与底栏顺序同源编号时一眼对位。 */
+@Composable
+fun YzIndexBadge(index: Int, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        modifier.clip(YzShape.prowBadge)
+            .background(c.primaryContainer.copy(alpha = .72f))
+            .border(1.dp, c.primary.copy(alpha = .28f), YzShape.prowBadge)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            index.toString().padStart(2, '0'),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+            fontWeight = FontWeight.Bold,
+            color = c.onPrimaryContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 英文眉题：大写 + 宽字距，夜航排版的签名小字；中文眉题同样适用（只加字距）。 */
+@Composable
+fun YzEyebrow(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
+    Text(
+        text.uppercase(),
+        modifier = modifier,
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.2.sp),
+        fontWeight = FontWeight.Bold,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
  * 透明度令牌：玻璃、描边、发丝线、禁用态全 App 同值。
  * 日夜差异只在玻璃透度（夜间背景深、需更实才可读），其余共用。
  */
@@ -110,6 +215,12 @@ object YzAlpha {
     val disabled = .38f
     /** 海报上叠字/角标的压暗底。 */
     val scrim = .58f
+    /** 背景水痕线：日间极淡、夜间略显，克制不抢字。 */
+    val wakeLight = .055f
+    val wakeDark = .09f
+    /** 航迹光带（宽而淡的斜向光）。 */
+    val wakeBandLight = .045f
+    val wakeBandDark = .075f
 }
 
 /** 阴影阶梯：卡片轻浮、浮层/dock 高浮；颜色由调用方取主色低透明。 */
@@ -118,8 +229,13 @@ object YzElevation {
     val raised = 8.dp
 }
 
-/** 区块标题：标题左、弱化副题/动作右，层级靠字重与留白，不靠色块。 */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 区块标题「夜航索引」：编号徽标/水痕斜切锚点 + 标题（副题下沉到标题下，
+ * 不再与标题同行抢宽截断）+ 右置动作。动作是区块内最高频按键（查看全部类），
+ * 固定贴右缘、prow 形、48 触摸高，拇指顺滚动方向自然落点；
+ * 标题与动作之间留水痕发丝线把视线引向动作。index/eyebrow 可选，
+ * 传编号时与页头/底栏同源编号，滚动中一眼知道自己在第几区块。
+ */
 @Composable
 fun YzSectionHeader(
     title: String,
@@ -127,72 +243,101 @@ fun YzSectionHeader(
     subtitle: String = "",
     actionLabel: String = "",
     onAction: (() -> Unit)? = null,
+    index: Int? = null,
+    eyebrow: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().padding(horizontal = YzSpace.page),
+        modifier.fillMaxWidth().padding(start = YzSpace.page, end = YzSpace.rowGap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap),
     ) {
-        // 区块锚点：主色渐变小竖条，与页头强调线同源，滚动中一眼定位新区块。
-        Box(
-            Modifier.width(4.dp).height(18.dp).clip(RoundedCornerShape(YzRadius.chip))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(colors.primary, lerp(colors.primary, colors.tertiary, .65f)))),
-        )
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (subtitle.isNotBlank()) {
+        if (index != null) YzIndexBadge(index) else YzWakeMark(height = 20.dp)
+        // 标题占自由宽 3/4、水痕引线 1/4：长标题不被引线挤到截断。
+        Column(Modifier.weight(3f, fill = false)) {
+            if (eyebrow.isNotBlank()) YzEyebrow(eyebrow)
             Text(
-                subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    letterSpacing = (-0.15).sp),
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        // 水痕引线：标题到动作之间的渐隐发丝线，弱化时不抢字。
+        Box(
+            Modifier.weight(1f).height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            colors.primary.copy(alpha = .38f),
+                            colors.outlineVariant.copy(alpha = YzAlpha.hairline),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
         if (actionLabel.isNotBlank() && onAction != null) {
-            Text(
-                actionLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(RoundedCornerShape(YzRadius.chip))
+            Row(
+                Modifier.heightIn(min = YzIcon.touch)
+                    .clip(YzShape.prowControl)
+                    .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+                    .border(1.dp, colors.outlineVariant.copy(alpha = YzAlpha.border),
+                        YzShape.prowControl)
                     .clickable(onClick = onAction)
-                    .minimumInteractiveComponentSize().padding(horizontal = YzSpace.rowGap, vertical = YzSpace.itemGap),
-            )
+                    .padding(start = 14.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    actionLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                    maxLines = 1,
+                )
+                SvgIcon("chevron", null, Modifier.size(16.dp), tint = colors.primary)
+            }
         }
     }
 }
 
-/** 克制标签：静默底色小字，选中才上强调色，不用描边大胶囊堆叠。 */
+/** 克制标签：未选中静默胶囊、选中切船头形+强调渐变，形状即选中信号。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null, enabled: Boolean = true, icon: String? = null) {
     val c = MaterialTheme.colorScheme
     val ink = if (selected) c.onPrimary else c.onSurfaceVariant
+    // 夜航签名：选中切船头形、未选中留胶囊，形状本身就是选中信号；
+    // 左缘大圆角侧多留内边距，右缘切角侧收紧，文字视觉居中。
+    val shape = if (selected) YzShape.prowControl else RoundedCornerShape(YzRadius.chip)
     Box(
         modifier
             .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
-            .clip(RoundedCornerShape(YzRadius.chip))
+            .clip(shape)
             .background(
                 if (selected) yzSelectedBrush(c.primary)
                 else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
             .border(1.dp,
                 if (selected) Color.White.copy(alpha = .28f)
                 else c.outlineVariant.copy(alpha = YzAlpha.border),
-                RoundedCornerShape(YzRadius.chip))
+                shape)
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
-            .heightIn(min = 36.dp)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .heightIn(min = 38.dp)
+            .padding(start = if (selected) 16.dp else 14.dp,
+                end = if (selected) 12.dp else 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
@@ -202,7 +347,7 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -235,17 +380,21 @@ fun YzQuickAction(
 ) {
     val c = MaterialTheme.colorScheme
     Column(
-        modifier.clip(RoundedCornerShape(YzRadius.card))
+        modifier.clip(YzShape.prowCard)
+            .then(if (selected) Modifier.background(
+                c.primaryContainer.copy(alpha = .50f)) else Modifier)
             .clickable(onClick = onClick)
             .semantics { contentDescription = description }
-            .heightIn(min = if (compact) 52.dp else 60.dp)
+            .heightIn(min = if (compact) 56.dp else 68.dp)
             .padding(vertical = if (compact) 6.dp else 8.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
     ) {
-        val seat = RoundedCornerShape(if (compact) YzRadius.small else YzRadius.control)
+        // 图标座恒船头形（宫格入口是主界面高频键，座放大一档拇指好落）；
+        // 选中再上渐变面 + 标签下航迹线，未选中静默玻璃作对照。
+        val seat = YzShape.prowControl
         Box(
-            Modifier.size(if (compact) 36.dp else 44.dp).clip(seat)
+            Modifier.size(if (compact) 38.dp else 46.dp).clip(seat)
                 .background(
                     if (selected) yzSelectedBrush(c.primary)
                     else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
@@ -261,10 +410,17 @@ fun YzQuickAction(
             label,
             style = if (compact) MaterialTheme.typography.labelSmall
                 else MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) c.onSurface else c.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        // 航迹线预留高：选中/未选中同高，切换不跳动。
+        Box(
+            Modifier.width(20.dp).height(3.dp).clip(YzShape.prowBadge)
+                .then(if (selected) Modifier.background(
+                    Brush.horizontalGradient(listOf(c.primary, c.tertiary.copy(alpha = .25f))))
+                    else Modifier),
         )
     }
 }
@@ -303,10 +459,13 @@ fun YzTextTabs(
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     color = if (active) c.onSurface else c.onSurfaceVariant,
                 )
+                // 航迹下划线：左锚起笔、向右渐隐拖尾（船行水痕），不再居中对称小胶囊。
                 if (active) Box(
-                    Modifier.align(Alignment.BottomCenter).width(26.dp).height(3.5.dp)
-                        .clip(RoundedCornerShape(YzRadius.chip))
-                        .background(yzAccentBrush(c.primary, c.tertiary)),
+                    Modifier.align(Alignment.BottomStart).width(34.dp).height(4.dp)
+                        .clip(YzShape.prowBadge)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(c.primary, c.tertiary.copy(alpha = .30f)))),
                 )
             }
         }
@@ -333,7 +492,7 @@ fun YzRating(score: String, modifier: Modifier = Modifier, tint: Color? = null) 
     }
 }
 
-/** 统一图标钮：48 触摸目标 + 22 图标 + 无障碍描述必填，杜绝 32/36dp 小钮误触。 */
+/** 统一图标钮：48 触摸目标 + 22 图标 + 船头玻璃座 + 无障碍描述必填，杜绝小钮误触。 */
 @Composable
 fun YzIconButton(
     icon: String,
@@ -347,12 +506,15 @@ fun YzIconButton(
     val c = MaterialTheme.colorScheme
     val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
     Box(
-        modifier.size(YzIcon.touch).clip(CircleShape)
-            // 极淡玻璃盘：在氛围背景与海报上都立得住，又不抢内容。
+        modifier.size(YzIcon.touch).clip(YzShape.prowControl)
+            // 船头玻璃座：在氛围背景与海报上都立得住，页头动作同形可识别。
             .background(
-                if (selected) c.primaryContainer.copy(alpha = .72f)
-                else c.surfaceContainerHigh.copy(alpha = .42f))
-            .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape)
+                if (selected) c.primaryContainer.copy(alpha = .78f)
+                else c.surfaceContainerHigh.copy(alpha = .48f))
+            .border(1.dp,
+                if (selected) c.primary.copy(alpha = .40f)
+                else c.outlineVariant.copy(alpha = YzAlpha.hairline),
+                YzShape.prowControl)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -365,20 +527,26 @@ fun YzIconButton(
 /** 分组小标题：设置/列表页的层级锚点，弱化小字 + 留白，不加色块。 */
 @Composable
 fun YzGroupLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        modifier = modifier.padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = .6.sp),
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    Row(
+        modifier.padding(start = YzSpace.page, end = YzSpace.page, top = 10.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        YzWakeMark(height = 14.dp)
+        Text(
+            text.uppercase(),
+            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
  * 玻璃卡：全 App 内容卡的唯一面（分组/状态/列表卡共用）。
- * 渐变玻璃面 + 发丝描边 + 主色微阴影，浮在氛围背景上；
+ * 船头形 + 斜向玻璃面 + 顶缘水痕光 + 主色微阴影，浮在氛围背景上；
  * onClick 非空时整卡可点。页面不再自绘 clip+background+border 三件套。
  */
 @Composable
@@ -390,7 +558,7 @@ fun YzGlassCard(
     content: @Composable () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(YzRadius.card)
+    val shape = YzShape.prowCard
     Box(
         modifier
             .shadow(YzElevation.card, shape, clip = false,
@@ -399,13 +567,24 @@ fun YzGlassCard(
             .clip(shape)
             .background(yzCardBrush(c.surfaceContainerHigh, c.surfaceContainer))
             .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.border), shape)
-            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(contentPadding),
-    ) { content() }
+            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier),
+    ) {
+        // 顶缘水痕光：船头大圆角侧起笔向右渐隐，每张卡同识别点；
+        // 内边距太小时不画，避免压住内容。
+        if (contentPadding >= 12.dp) Box(
+            Modifier.align(Alignment.TopStart)
+                .padding(start = 22.dp).width(46.dp).height(3.dp)
+                .clip(YzShape.prowBadge)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(c.primary.copy(alpha = .55f), Color.Transparent))),
+        )
+        Box(Modifier.padding(contentPadding)) { content() }
+    }
 }
 
 /**
- * 分段控件：玻璃轨道 + 选中胶囊（与 chip 同选中渐变）。
+ * 分段控件：船头玻璃轨道 + 船头选中段（与 chip 同选中渐变），段高 48。
  * 二至四选一的互斥切换用它；多选筛选仍用 YzChip，页签仍用 YzTextTabs。
  */
 @Composable
@@ -419,7 +598,8 @@ fun YzSegmented(
     fillWidth: Boolean = true,
 ) {
     val c = MaterialTheme.colorScheme
-    val track = RoundedCornerShape(YzRadius.chip)
+    // 轨道船头形、选中段船头形，未选中段无面：形状层级与 chip 同语言。
+    val track = YzShape.prowButton
     Row(
         modifier.clip(track)
             .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
@@ -432,11 +612,11 @@ fun YzSegmented(
             val active = index == selected
             Box(
                 Modifier.then(if (fillWidth) Modifier.weight(1f) else Modifier)
-                    .heightIn(min = 44.dp)
-                    .clip(track)
+                    .heightIn(min = YzIcon.touch)
+                    .clip(YzShape.prowControl)
                     .then(if (active) Modifier.background(yzSelectedBrush(c.primary)) else Modifier)
                     .selectable(active, role = Role.RadioButton, onClick = { onSelect(index) })
-                    .padding(horizontal = YzSpace.rowGap, vertical = YzSpace.itemGap),
+                    .padding(start = 14.dp, end = 12.dp, vertical = YzSpace.itemGap),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
@@ -461,7 +641,11 @@ fun YzSegmented(
     }
 }
 
-/** 主按钮：选中渐变胶囊 + 48 触摸目标，全 App 主行动同形。 */
+/**
+ * 主按钮：船头形选中渐变 + 52 高（比次按钮同高、靠形状与渐变分级）。
+ * 图标进半透船头小座锚在左侧，标签居中偏左、尾随图标贴右缘，
+ * 形成「座—字—向」的方向感，不再是居中一坨的通用胶囊。
+ */
 @Composable
 fun YzPrimaryButton(
     label: String,
@@ -469,54 +653,77 @@ fun YzPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: String? = null,
+    trailingIcon: String? = null,
 ) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(YzRadius.chip)
+    val shape = YzShape.prowButton
     Box(
-        modifier.heightIn(min = YzIcon.touch).clip(shape)
+        modifier.heightIn(min = 52.dp).clip(shape)
             .background(if (enabled) yzSelectedBrush(c.primary)
                 else Brush.horizontalGradient(listOf(
                     c.surfaceContainerHigh.copy(alpha = .6f),
                     c.surfaceContainer.copy(alpha = .6f))))
+            .border(1.dp,
+                if (enabled) Color.White.copy(alpha = .24f)
+                else c.outlineVariant.copy(alpha = YzAlpha.border), shape)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = YzSpace.rowGap),
+            .padding(start = 14.dp, end = 16.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (icon != null) SvgIcon(icon, null, Modifier.size(YzIcon.inline),
-                tint = if (enabled) c.onPrimary else c.onSurfaceVariant.copy(alpha = YzAlpha.disabled))
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (icon != null) Box(
+                Modifier.size(30.dp).clip(YzShape.prowBadge)
+                    .background(Color.White.copy(alpha = if (enabled) .18f else .06f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                SvgIcon(icon, null, Modifier.size(YzIcon.inline),
+                    tint = if (enabled) c.onPrimary
+                        else c.onSurfaceVariant.copy(alpha = YzAlpha.disabled))
+            }
             Text(label, style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = if (enabled) c.onPrimary
                     else c.onSurfaceVariant.copy(alpha = YzAlpha.disabled),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (trailingIcon != null) SvgIcon(trailingIcon, null,
+                Modifier.size(16.dp),
+                tint = if (enabled) c.onPrimary.copy(alpha = .85f)
+                    else c.onSurfaceVariant.copy(alpha = YzAlpha.disabled))
         }
     }
 }
 
-/** 次按钮（tonal）：静默玻璃胶囊 + 主色字，状态卡重试/空态行动共用。 */
+/** 次按钮（tonal）：静默玻璃船头形 + 主色字，与主按钮同高同形、靠面色分级。 */
 @Composable
 fun YzTonalButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    icon: String? = null,
 ) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(YzRadius.chip)
+    val shape = YzShape.prowButton
     Box(
-        modifier.heightIn(min = YzIcon.touch).clip(shape)
+        modifier.heightIn(min = 52.dp).clip(shape)
             .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
             .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.border), shape)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = YzSpace.rowGap),
+            .padding(start = 18.dp, end = 16.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = if (enabled) c.primary else c.onSurfaceVariant.copy(alpha = YzAlpha.disabled),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (icon != null) SvgIcon(icon, null, Modifier.size(YzIcon.inline),
+                tint = if (enabled) c.primary
+                    else c.onSurfaceVariant.copy(alpha = YzAlpha.disabled))
+            Text(label, style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) c.primary
+                    else c.onSurfaceVariant.copy(alpha = YzAlpha.disabled),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -531,9 +738,9 @@ fun YzGhostButton(
     val c = MaterialTheme.colorScheme
     Box(
         modifier.heightIn(min = YzIcon.touch)
-            .clip(RoundedCornerShape(YzRadius.chip))
+            .clip(YzShape.prowControl)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = YzSpace.cardPadding, vertical = YzSpace.rowGap),
+            .padding(start = 16.dp, end = 12.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge,
@@ -544,7 +751,40 @@ fun YzGhostButton(
 }
 
 /**
- * 发丝分隔线：两端渐隐，与页头收尾线同源。
+ * 拇指行动条：页面底部主/次行动的统一落位——主行动恒在右侧且更宽
+ * （右手拇指热区 + 频率最高），次行动左侧收窄，间距防误触。
+ * 无次行动时主行动整宽（最大触摸面）。调用方只给文案与回调，
+ * 不再各页自排「取消/确定」左右顺序与宽度比。
+ */
+@Composable
+fun YzThumbActionBar(
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    modifier: Modifier = Modifier,
+    secondaryLabel: String = "",
+    onSecondary: (() -> Unit)? = null,
+    primaryIcon: String? = null,
+    primaryEnabled: Boolean = true,
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .padding(horizontal = YzSpace.page, vertical = YzSpace.rowGap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(YzSpace.actionGap),
+    ) {
+        if (secondaryLabel.isNotBlank() && onSecondary != null) {
+            YzTonalButton(secondaryLabel, onSecondary, Modifier.weight(1f))
+            YzPrimaryButton(primaryLabel, onPrimary, Modifier.weight(1.4f),
+                enabled = primaryEnabled, icon = primaryIcon)
+        } else {
+            YzPrimaryButton(primaryLabel, onPrimary, Modifier.weight(1f),
+                enabled = primaryEnabled, icon = primaryIcon)
+        }
+    }
+}
+
+/**
+ * 水痕分隔线：左端主色起笔、向右渐隐拖尾，与页头收尾线同源。
  * 取代各页 HorizontalDivider 自配 alpha/粗细（0.5/1dp、.35/.4/.45 混用）。
  */
 @Composable
@@ -555,7 +795,7 @@ fun YzHairline(modifier: Modifier = Modifier) {
             .background(
                 Brush.horizontalGradient(
                     listOf(
-                        Color.Transparent,
+                        c.primary.copy(alpha = .42f),
                         c.outlineVariant.copy(alpha = YzAlpha.hairline + .15f),
                         Color.Transparent,
                     ),
@@ -564,7 +804,7 @@ fun YzHairline(modifier: Modifier = Modifier) {
     )
 }
 
-/** 图标钮 ImageVector 版：与 glyph 版同玻璃圆盘，供已持有 ImageVector 的调用方。 */
+/** 图标钮 ImageVector 版：与 glyph 版同船头玻璃座，供已持有 ImageVector 的调用方。 */
 @Composable
 fun YzIconButton(
     image: ImageVector,
@@ -578,11 +818,14 @@ fun YzIconButton(
     val c = MaterialTheme.colorScheme
     val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
     Box(
-        modifier.size(YzIcon.touch).clip(CircleShape)
+        modifier.size(YzIcon.touch).clip(YzShape.prowControl)
             .background(
-                if (selected) c.primaryContainer.copy(alpha = .72f)
-                else c.surfaceContainerHigh.copy(alpha = .42f))
-            .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape)
+                if (selected) c.primaryContainer.copy(alpha = .78f)
+                else c.surfaceContainerHigh.copy(alpha = .48f))
+            .border(1.dp,
+                if (selected) c.primary.copy(alpha = .40f)
+                else c.outlineVariant.copy(alpha = YzAlpha.hairline),
+                YzShape.prowControl)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,

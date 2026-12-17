@@ -60,9 +60,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.recommendation.CastMember
@@ -80,6 +82,14 @@ import dev.yingzhou.app.ui.settings.TmdbSettingsSection
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
+
+/** 「映舟·夜航」TMDB 页私有船头形（与详情页同母题、本文件自备）。 */
+private val tmdbBowPoster = RoundedCornerShape(
+    topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
+private val tmdbBowCard = RoundedCornerShape(
+    topStart = 26.dp, topEnd = 8.dp, bottomEnd = 26.dp, bottomStart = 8.dp)
+private val tmdbBowChip = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
 
 /**
  * TMDB 资料页。
@@ -199,33 +209,17 @@ internal fun TmdbDetailOverlay(
                 }
 
                 item(key = "actions", contentType = "tmdb-actions") {
+                    // 按频率×拇指热区：播放右置放大、收藏贴邻同高；
+                    // 搜同名/分享/返回详情低频降为第二行矮键，返回最靠外。
                     Column(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(
-                            onClick = onPlay,
-                            modifier = Modifier.fillMaxWidth()
-                                .heightIn(min = 56.dp),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Icon(
-                                appGlyph("play"),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "播放",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             TmdbIconAction(
                                 glyph = if (isFavorite) {
@@ -234,15 +228,38 @@ internal fun TmdbDetailOverlay(
                                     "heart"
                                 },
                                 label = if (isFavorite) "已收藏" else "收藏",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.width(82.dp),
                                 active = isFavorite,
+                                tall = true,
                                 onClick = onToggleFavorite,
                             )
-
+                            Button(
+                                onClick = onPlay,
+                                modifier = Modifier.weight(1f)
+                                    .heightIn(min = 64.dp),
+                                shape = tmdbBowCard,
+                            ) {
+                                Icon(
+                                    appGlyph("play"),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "播放",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             TmdbIconAction(
                                 glyph = "search",
                                 label = "搜同名",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1.2f),
                                 enabled = searchName.isNotBlank(),
                                 onClick = {
                                     if (searchName.isNotBlank()) {
@@ -250,7 +267,6 @@ internal fun TmdbDetailOverlay(
                                     }
                                 },
                             )
-
                             TmdbIconAction(
                                 glyph = "share",
                                 label = "分享",
@@ -711,7 +727,7 @@ private fun TmdbHero(
         Box(Modifier.fillMaxWidth()) {
             Box(
                 Modifier.fillMaxWidth()
-                    .height(272.dp)
+                    .height(304.dp)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -754,7 +770,7 @@ private fun TmdbHero(
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier.size(48.dp)
-                            .clip(CircleShape)
+                            .clip(tmdbBowChip)
                             .background(Color.Black.copy(alpha = .45f)),
                     ) {
                         Icon(
@@ -767,12 +783,13 @@ private fun TmdbHero(
                     Spacer(Modifier.weight(1f))
 
                     Text(
-                        "TMDB",
-                        Modifier.clip(RoundedCornerShape(999.dp))
+                        "TMDB · 资料舱",
+                        Modifier.clip(tmdbBowChip)
                             .background(Color.Black.copy(alpha = .55f))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -780,16 +797,16 @@ private fun TmdbHero(
 
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 196.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 216.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                val posterShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)
+                val posterShape = tmdbBowPoster
 
                 Box(
-                    Modifier.width(112.dp)
-                        .aspectRatio(2f / 3f)
-                        .shadow(4.dp, posterShape)
+                    Modifier.width(124.dp)
+                        .aspectRatio(2f / 3f).rotate(-1.6f)
+                        .shadow(14.dp, posterShape)
                         .clip(posterShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .then(
@@ -824,12 +841,19 @@ private fun TmdbHero(
                 }
 
                 Column(
-                    Modifier.weight(1f).padding(top = 80.dp),
+                    Modifier.weight(1f).padding(top = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
+                        "YZ · TMDB", fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp, letterSpacing = 2.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
                         title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        fontSize = 26.sp, lineHeight = 32.sp,
+                        letterSpacing = (-.4).sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
@@ -916,7 +940,7 @@ private fun TmdbHero(
                     Text(
                         genre,
                         Modifier.widthIn(max = 180.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(tmdbBowChip)
                             .background(
                                 MaterialTheme.colorScheme.surfaceVariant
                                     .copy(alpha = .65f),
@@ -939,16 +963,17 @@ private fun TmdbRatingBadge(rating: RatingInfo) {
 
     val accent = ratingAccent(rating.source)
     Row(
-        Modifier.clip(RoundedCornerShape(12.dp))
+        Modifier.clip(tmdbBowCard)
             .background(accent.copy(alpha = .14f))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             detailRatingText(rating.score),
-            style = MaterialTheme.typography.headlineSmall,
+            fontFamily = FontFamily.Monospace, fontSize = 30.sp,
+            lineHeight = 32.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
         )
@@ -978,11 +1003,15 @@ private fun TmdbIconAction(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     enabled: Boolean = true,
+    tall: Boolean = false,
     onClick: () -> Unit,
 ) {
     Column(
-        modifier.heightIn(min = 72.dp)
-            .clip(RoundedCornerShape(12.dp))
+        modifier.heightIn(min = if (tall) 64.dp else 56.dp)
+            .clip(tmdbBowChip)
+            .background(
+                if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f))
             .semantics(mergeDescendants = true) {
                 this.selected = active
             }
@@ -996,8 +1025,8 @@ private fun TmdbIconAction(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(
-            Modifier.size(40.dp)
-                .clip(CircleShape)
+            Modifier.size(if (tall) 36.dp else 32.dp)
+                .clip(tmdbBowChip)
                 .background(
                     if (active) {
                         MaterialTheme.colorScheme.primaryContainer
@@ -1405,7 +1434,7 @@ private fun TmdbSeasonsSection(
                 Box(
                     Modifier.heightIn(min = 48.dp)
                         .widthIn(max = 240.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(tmdbBowPoster)
                         .background(
                             if (active) {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -1575,7 +1604,7 @@ private fun TmdbSectionRetry(
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tmdbBowPoster)
             .background(
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f),
             )
@@ -1639,7 +1668,7 @@ private fun TmdbEpisodeSkeleton() {
                     Box(
                         Modifier.fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(tmdbBowPoster)
                             .background(placeholder),
                     )
 
@@ -1691,7 +1720,7 @@ private fun TmdbEpisodeCard(
 
     Column(
         Modifier.width(176.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tmdbBowPoster)
             .clickable(
                 role = Role.Button,
                 onClickLabel = "查看剧集详情",
@@ -1757,7 +1786,7 @@ private fun TmdbEpisodeArtwork(
     Box(
         Modifier.fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tmdbBowPoster)
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
@@ -1817,7 +1846,7 @@ private fun TmdbArtworkBadge(
 ) {
     Text(
         text,
-        modifier.clip(RoundedCornerShape(8.dp))
+        modifier.clip(tmdbBowChip)
             .background(Color.Black.copy(alpha = .64f))
             .padding(horizontal = 8.dp, vertical = 4.dp),
         color = Color.White,

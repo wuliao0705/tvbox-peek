@@ -9,14 +9,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -24,12 +25,32 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.ui.appearance.bottomBarSpec
 
 /**
+ * 按键频率权重（夜航拇指热区）：高频入口格宽放大、低频收窄靠边。
+ * 首页/短剧/阅读是主界面最高频，加宽到 1.14–1.22 倍；HTML/设置低频
+ * 收窄到 .94 倍（常规屏仍 ≥48 触摸宽）；专区内同理（书架/剧场最宽）。
+ * 「返回主页」标签四字需宽且是退出逃生口，贴右缘（右拇指落点）不收窄。
+ * 逻辑顺序与索引不变（肌肉记忆 + 调用方 index 映射），只重排格宽与落位。
+ */
+private val NAV_FREQUENCY_WEIGHT = mapOf(
+    "home" to 1.22f, "drama" to 1.14f, "reading" to 1.14f,
+    "recommend" to 1.04f, "music" to 1.04f, "live" to .98f,
+    "html" to .94f, "settings" to .94f,
+    "书架" to 1.18f, "发现" to 1.10f, "书源" to .98f,
+    "剧场" to 1.20f, "追剧" to 1.06f, "推荐" to 1.06f,
+    "榜单" to 1.02f, "歌单" to 1.08f, "我的" to 1.00f,
+    "返回主页" to 1.10f, "返回" to .96f,
+)
+
+/**
  * Shared navigation for all workspaces. System inset is supplied once by the owning screen.
- * 居中紧凑 dock（用户定：底部导航栏居中，主页/阅读/短剧/音乐共用同一组件）：不再整宽等分，
- * 每键取自然格宽聚簇居中，两侧留白透出内容；项数越少 dock 越窄、仍居中。
+ * 居中紧凑 dock（用户定：底部导航栏居中，主页/阅读/短剧/音乐共用同一组件）：
+ * 船头形 dock + 频率加权格宽 + 选中航迹线，高频键更宽更好落、低频键收窄靠边，
+ * 两侧留白透出内容；项数越少 dock 越窄、仍居中。与页头编号同源
+ * （首页 01…设置 08，见 SectionChrome），底栏位置与页头编号一眼对位。
  */
 @Composable
 fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
@@ -42,18 +63,32 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         "reading" to ("阅读" to "book"),
         "music" to ("音乐" to "headphones"), "html" to ("HTML" to "globe"),
         "settings" to ("设置" to "settings"))
-    val items = if (drama) listOf("推荐" to "compass", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
+    // 三元组：频率权重 key / 标签 / 图标。专区项以标签为 key 查权重。
+    val items: List<Triple<String, String, String>> = when {
+        drama -> listOf(
+            Triple("推荐", "推荐", "compass"), Triple("剧场", "剧场", "film"),
+            Triple("追剧", "追剧", "bookmark"), Triple("返回", "返回主页", "arrow"))
         // 阅读搜索不在底栏：点搜索进独立搜索界面（无底栏），底栏只留书架/发现/书源/返回主页。
-        else if (reading) listOf("书架" to "bookmark", "发现" to "compass", "书源" to "source", "返回主页" to "arrow")
+        reading -> listOf(
+            Triple("书架", "书架", "bookmark"), Triple("发现", "发现", "compass"),
+            Triple("书源", "书源", "source"), Triple("返回主页", "返回主页", "arrow"))
         // 音乐与主页同 dock：四页签取 MusicZoneTab 的标签/图标（顺序即 ordinal），
         // 末位「返回主页」与阅读/短剧同口径（分隔线 + 箭头，退出动作不是页签）。
-        else if (music) dev.yingzhou.app.music.MusicZoneTab.entries.map { it.label to it.icon } +
-            ("返回主页" to "arrow")
-        else if (rootFive) NavTabs.visible(hiddenRoot).map { key -> rootItems.first { it.first == key }.second }
-        else listOf("首页" to "home", "短剧" to "film", "阅读" to "book", "设置" to "settings")
+        music -> dev.yingzhou.app.music.MusicZoneTab.entries.map {
+            Triple(it.label, it.label, it.icon)
+        } + Triple("返回主页", "返回主页", "arrow")
+        rootFive -> NavTabs.visible(hiddenRoot).map { key ->
+            val (label, icon) = rootItems.first { it.first == key }.second
+            Triple(key, label, icon)
+        }
+        else -> listOf(
+            Triple("home", "首页", "home"), Triple("drama", "短剧", "film"),
+            Triple("reading", "阅读", "book"), Triple("settings", "设置", "settings"))
+    }
     val c = MaterialTheme.colorScheme
     val spec = bottomBarSpec(style)
-    val shape = RoundedCornerShape(spec.radiusDp.dp)
+    // 船头 dock：左上大圆角、右下小切角，样式基准圆角派生（liquid 最张扬）。
+    val shape = YzShape.prowDock(spec.radiusDp)
     val wallpaper = dev.yingzhou.app.ui.appearance.LocalWallpaperActive.current
     val dark = LocalThemeDark.current
     val treat = dev.yingzhou.app.ui.appearance.bottomBarTreatment(dark, style, wallpaper)
@@ -78,11 +113,21 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         .padding(start = 12.dp, end = 12.dp, bottom = NavLift.dp), contentAlignment = Alignment.Center) {
         val scale = LocalDensity.current.fontScale
-        val cell = navDockCellDp(maxWidth.value, items.size, scale).dp
-        val width = cell * items.size + 8.dp
+        val baseCell = navDockCellDp(maxWidth.value, items.size, scale)
+        // 频率加权格宽：总宽按权重和放大（高频键真实变宽），超可用宽时等比收窄不溢出。
+        val weights = items.map { NAV_FREQUENCY_WEIGHT[it.first] ?: 1f }
+        val desiredCells = baseCell * weights.sum()
+        val availableCells = (maxWidth.value - 24f - 8f).coerceAtLeast(0f)
+        val shrink = if (desiredCells > availableCells && desiredCells > 0f)
+            availableCells / desiredCells else 1f
+        val cellWidths = weights.map { (baseCell * it * shrink).dp }
+        val width = cellWidths.fold(8.dp) { acc, w -> acc + w }
         val height = navigationHeight(scale).coerceAtLeast(spec.heightDp).dp
         val index = selectedIndex.coerceIn(items.indices)
-        val x by animateDpAsState(cell * index, spring(dampingRatio = .94f, stiffness = 520f), label = "navSelection")
+        val targetX = cellWidths.take(index).fold(0.dp) { acc, w -> acc + w }
+        val x by animateDpAsState(targetX, spring(dampingRatio = .94f, stiffness = 520f), label = "navSelection")
+        val selWidth by animateDpAsState(cellWidths[index],
+            spring(dampingRatio = .94f, stiffness = 520f), label = "navSelectionWidth")
         val lift = if (style == "minimal") spec.elevationDp else spec.elevationDp + 8
         Box(Modifier.width(width).height(height)
             .shadow(lift.dp, shape, clip = false,
@@ -91,22 +136,39 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
             .clip(shape).background(glass)
             .border(1.dp, if (dark) Color.White.copy(alpha = .20f) else c.outlineVariant.copy(alpha = .55f), shape)
             .padding(horizontal = 4.dp, vertical = spec.insetDp.dp)) {
-            if (style == "minimal") Box(Modifier.align(Alignment.BottomStart).offset(x + (cell - 18.dp) / 2)
-                .width(18.dp).height(2.dp).background(c.primary, RoundedCornerShape(2.dp)))
-            else if (style == "frosted") Box(Modifier.offset(x).width(cell).fillMaxHeight().padding(horizontal = 3.dp)
-                .background(c.primary.copy(alpha = treat.selectedContainerAlpha), RoundedCornerShape(YzRadius.control)))
-            else NavigationGlassSelection(Modifier.offset(x).width(cell).fillMaxHeight().padding(horizontal = 3.dp),
-                tint = c.primary, dark = dark,
-                motion = if (cell.value > 0f) (index - x.value / cell.value).coerceIn(-1f, 1f) else 0f)
-            // 顶部高光线恒白色（旧 onSurface 日间是暗线、夜间是亮线，效果相反）；
+            if (style == "minimal") Box(Modifier.align(Alignment.BottomStart)
+                .offset(x + (selWidth - 22.dp) / 2)
+                .width(22.dp).height(3.dp)
+                .clip(YzShape.prowBadge)
+                .background(Brush.horizontalGradient(
+                    listOf(c.primary, c.tertiary.copy(alpha = .30f)))))
+            else if (style == "frosted") Box(Modifier.offset(x).width(selWidth).fillMaxHeight()
+                .padding(horizontal = 3.dp)
+                .clip(YzShape.prowControl)
+                .background(c.primary.copy(alpha = treat.selectedContainerAlpha))
+                .border(1.dp, c.primary.copy(alpha = .32f), YzShape.prowControl))
+            else {
+                NavigationGlassSelection(Modifier.offset(x).width(selWidth).fillMaxHeight().padding(horizontal = 3.dp),
+                    tint = c.primary, dark = dark,
+                    motion = if (cellWidths[index].value > 0f)
+                        ((targetX - x).value / cellWidths[index].value).coerceIn(-1f, 1f) else 0f)
+                // 选中船头描边：玻璃透镜外再套签名形边框，选中位形状可读。
+                Box(Modifier.offset(x).width(selWidth).fillMaxHeight()
+                    .padding(horizontal = 3.dp)
+                    .border(1.dp, c.primary.copy(alpha = if (dark) .42f else .34f),
+                        YzShape.prowControl))
+            }
+            // 顶部水痕高光：船头侧起笔向右渐隐（旧版居中对称白线），
             // 玻璃更透后高光同步加强，dock 上沿的受光感才立得住。
             val highlight = if (style == "minimal") 0f
                 else maxOf(treat.highlightAlpha, if (dark) .30f else .78f)
-            if (highlight > 0f) Box(Modifier.align(Alignment.TopCenter)
-                .fillMaxWidth(.94f).height(1.dp)
-                .background(Color.White.copy(alpha = highlight), RoundedCornerShape(1.dp)))
+            if (highlight > 0f) Box(Modifier.align(Alignment.TopStart)
+                .padding(start = 30.dp).fillMaxWidth(.42f).height(1.dp)
+                .clip(YzShape.prowBadge)
+                .background(Brush.horizontalGradient(listOf(
+                    Color.White.copy(alpha = highlight), Color.Transparent))))
             Row(Modifier.fillMaxSize().selectableGroup()) {
-                items.forEachIndexed { itemIndex, (title, name) ->
+                items.forEachIndexed { itemIndex, (_, title, name) ->
                     val selected = itemIndex == index
                     val color by animateColorAsState(
                         if (selected) c.primary else c.onSurface.copy(alpha = treat.unselectedAlpha),
@@ -115,29 +177,40 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                     val displayTitle = if (returnHome && drama) "返回" else title
                     val glyphName = if (returnHome) "arrow"
                         else if (selected && "$name-filled" in YingzhouGlyphs.names) "$name-filled" else name
-                    val glyphScale by animateFloatAsState(if (selected) 1.08f else 1f,
+                    val glyphScale by animateFloatAsState(if (selected) 1.12f else 1f,
                         spring(dampingRatio = .8f, stiffness = 520f), label = "navGlyph")
-                    val glyph: @Composable () -> Unit = {
-                        Icon(appGlyph(glyphName), null,
-                            Modifier.size(YzIcon.standard).scale(glyphScale), tint = color)
-                    }
-                    // 紧凑竖排：图标上、标签下，每键同宽聚簇，不再横排平铺拉长。
+                    // 紧凑竖排：图标上、标签下、航迹线托底（预留高，切换不跳动）。
                     val slot: @Composable () -> Unit = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            glyph()
+                            Icon(appGlyph(glyphName), null,
+                                Modifier.size(YzIcon.standard).scale(glyphScale), tint = color)
                             Text(displayTitle, color = color,
-                                style = MaterialTheme.typography.labelSmall.copy(shadow = null),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    shadow = null,
+                                    letterSpacing = if (selected) .6.sp else .2.sp),
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1)
+                            Box(Modifier.width(20.dp).height(3.dp)
+                                .clip(YzShape.prowBadge)
+                                .then(if (selected && style != "minimal")
+                                    Modifier.background(Brush.horizontalGradient(
+                                        listOf(c.primary, c.tertiary.copy(alpha = .25f))))
+                                    else Modifier))
                         }
                     }
-                    // 「返回主页」是退出动作不是页签：细分隔线与前三键分开，避免误触当页签。
-                    if (returnHome) Box(Modifier.width(1.dp).fillMaxHeight(.52f)
-                        .align(Alignment.CenterVertically)
-                        .background(c.outlineVariant.copy(alpha = treat.borderAlpha), RoundedCornerShape(1.dp)))
-                    Box(Modifier.width(if (returnHome) cell - 1.dp else cell).fillMaxHeight()
-                        .clip(RoundedCornerShape(YzRadius.control))
+                    // 「返回主页」是退出动作不是页签：斜切水痕分隔与前键分开，
+                    // 贴右缘拇指落点，避免误触当页签又方便逃生。
+                    if (returnHome) Box(Modifier.width(2.dp).fillMaxHeight(.52f)
+                        .align(Alignment.CenterVertically).rotate(12f)
+                        .clip(YzShape.prowBadge)
+                        .background(Brush.verticalGradient(listOf(
+                            Color.Transparent,
+                            c.outlineVariant.copy(alpha = (treat.borderAlpha + .18f).coerceAtMost(1f)),
+                            Color.Transparent))))
+                    Box(Modifier.width(if (returnHome) cellWidths[itemIndex] - 2.dp
+                            else cellWidths[itemIndex]).fillMaxHeight()
+                        .clip(YzShape.prowControl)
                         .semantics { contentDescription = if (returnHome) "返回主页" else title }
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(itemIndex) }),
                         contentAlignment = Alignment.Center) { slot() }

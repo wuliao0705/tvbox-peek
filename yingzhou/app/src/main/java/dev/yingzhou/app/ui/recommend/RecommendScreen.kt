@@ -33,10 +33,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import dev.yingzhou.app.recommendation.*
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.home.NightIndexBadge
+import dev.yingzhou.app.ui.home.NightSailCardShape
+import dev.yingzhou.app.ui.home.NightSailHeroShape
+import dev.yingzhou.app.ui.home.NightSailKeyShape
+import dev.yingzhou.app.ui.home.NightShelfHeader
+import dev.yingzhou.app.ui.home.NightWake
+import dev.yingzhou.app.ui.home.nightIndexText
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -192,7 +200,7 @@ internal fun RecommendScreen(
                             onValueChange = { vm.onQueryChange(it) },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 56.dp),
+                                .heightIn(min = 62.dp),
                             singleLine = true,
                             placeholder = {
                                 Text(
@@ -220,7 +228,7 @@ internal fun RecommendScreen(
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
+                            shape = NightSailCardShape,
                             keyboardOptions = KeyboardOptions(
                                 imeAction = ImeAction.Search,
                             ),
@@ -238,13 +246,15 @@ internal fun RecommendScreen(
                                 focusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                             ),
                         )
+                        // 搜索主行动右置加高加宽，落拇指热区；船头形与首页搜索胶囊同形。
                         Button(
                             onClick = { vm.submitSearch() },
                             enabled = query.isNotBlank() && !state.searching,
-                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
-                            modifier = Modifier.heightIn(min = 56.dp),
+                            shape = NightSailKeyShape,
+                            modifier = Modifier.heightIn(min = 62.dp),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                         ) {
-                            Text(if (state.searching) "搜索中" else "搜索")
+                            Text(if (state.searching) "搜索中" else "搜索", fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -372,71 +382,45 @@ internal fun RecommendScreen(
                 }
 
                 if (state.submittedQuery.isNotBlank()) {
-                    items(
+                    itemsIndexed(
                         items = state.search,
-                        key = { "search:${it.key.ifBlank { it.title }}" },
-                        contentType = { "title-row" },
-                    ) { item ->
-                        TitleRow(item) { vm.open(item) }
+                        key = { _, it -> "search:${it.key.ifBlank { it.title }}" },
+                        contentType = { _, _ -> "title-row" },
+                    ) { index, item ->
+                        TitleRow(item, index) { vm.open(item) }
                     }
 
                     if (state.searchHasMore || state.searchLoadingMore) {
                         item(key = "search-more") {
-                            TextButton(
+                            // 「更多」整宽大键落列表尾拇指区，不再是弱文字钮。
+                            dev.yingzhou.app.ui.YzTonalButton(
+                                label = if (state.searchLoadingMore) "加载中…" else "加载更多结果",
                                 onClick = { vm.loadMoreSearch() },
                                 enabled = !state.searchLoadingMore,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    if (state.searchLoadingMore) {
-                                        "加载中…"
-                                    } else {
-                                        "加载更多结果"
-                                    },
-                                )
-                            }
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
 
                 if (state.submittedQuery.isBlank()) {
-                    orderedShelves.forEach { shelf ->
+                    orderedShelves.forEachIndexed { shelfIndex, shelf ->
                         item(key = "shelf:${shelfStableKey(shelf)}") {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(Modifier.size(width = 4.dp, height = 18.dp)
-                                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
-                                    .background(dev.yingzhou.app.ui.yzAccentBrush(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.tertiary)))
+                            // 夜航货架头：编号+大字标题+水痕，条数作副题。
+                            NightShelfHeader(
+                                index = shelfIndex,
+                                title = shelf.title.ifBlank { "未命名货架" },
+                                meta = "${shelf.items.size} 条",
+                            )
+                            if (shelf.error.isNotBlank()) {
                                 Text(
-                                    shelf.title.ifBlank { "未命名货架" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    shelf.error,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
+                                    modifier = Modifier.padding(top = 2.dp),
                                 )
-                                Text(
-                                    "${shelf.items.size} 条",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (shelf.error.isNotBlank()) {
-                                    Text(
-                                        shelf.error,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
                             }
 
                             if (shelf.items.isEmpty()) {
@@ -472,21 +456,26 @@ internal fun RecommendScreen(
                                 }
                             }
 
+                            // 海报大小错落：首张放大领航，其余奇偶下沉错位。
                             LazyRow(
                                 Modifier.padding(top = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
                             ) {
-                                items(
+                                itemsIndexed(
                                     items = shelf.items,
-                                    key = { "shelf-item:${it.key.ifBlank { it.title }}" },
-                                    contentType = { "shelf-card" },
-                                ) { title ->
+                                    key = { _, it -> "shelf-item:${it.key.ifBlank { it.title }}" },
+                                    contentType = { _, _ -> "shelf-card" },
+                                ) { itemIndex, title ->
+                                    val stagger = Modifier.padding(
+                                        top = when { itemIndex == 0 -> 0.dp; itemIndex % 2 == 0 -> 14.dp; else -> 6.dp },
+                                    )
                                     if (state.tmdbStyle == TmdbStyle.STYLE2) {
-                                        WideTitleCard(title) { vm.open(title) }
+                                        WideTitleCard(title, itemIndex, stagger) { vm.open(title) }
                                     } else {
                                         PosterCard(
                                             title,
-                                            Modifier.width(112.dp),
+                                            stagger.width(if (itemIndex == 0) 134.dp else 112.dp),
+                                            index = itemIndex,
                                         ) { vm.open(title) }
                                     }
                                 }
@@ -495,15 +484,13 @@ internal fun RecommendScreen(
                     }
 
                     item(key = "refresh-recommend") {
-                        TextButton(
+                        // 刷新落页尾整宽大键（拇指区），与「加载更多」同形。
+                        dev.yingzhou.app.ui.YzTonalButton(
+                            label = if (state.refreshing) "正在更新…" else "刷新推荐",
                             onClick = { vm.load(true) },
                             enabled = !state.refreshing,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text(if (state.refreshing) "正在更新…" else "刷新推荐")
-                        }
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -561,10 +548,10 @@ private fun HeroCard(
     Box(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 256.dp)
-            .height(256.dp)
-            .shadow(12.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.hero))
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.hero))
+            .heightIn(min = 300.dp)
+            .height(300.dp)
+            .shadow(12.dp, NightSailHeroShape)
+            .clip(NightSailHeroShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(
                 role = Role.Button,
@@ -603,17 +590,40 @@ private fun HeroCard(
                     ),
                 ),
         )
+        // 编号索引幽灵大字右上 + 水痕，与首页主视觉同口径。
+        Column(
+            Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 18.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            Text(
+                nightIndexText(0),
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White.copy(alpha = .55f),
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+            NightWake(Modifier.width(46.dp).height(9.dp), color = Color.White)
+        }
         Column(
             Modifier
                 .align(Alignment.BottomStart)
+                .fillMaxWidth()
                 .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(
-                label,
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
+                "今日首选 · NIGHT SAIL",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = .85f),
                 fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                maxLines = 1,
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -635,7 +645,26 @@ private fun HeroCard(
                     color = Color.White.copy(.84f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                Spacer(Modifier.weight(1f))
+                // 主行动右下拇指区：船头胶囊「查看详情」，与整卡点击同一回调。
+                Box(
+                    Modifier.heightIn(min = 48.dp)
+                        .clip(NightSailKeyShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable(role = Role.Button, onClick = click)
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "查看详情",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -645,6 +674,7 @@ private fun HeroCard(
 private fun PosterCard(
     title: DiscoverTitle,
     modifier: Modifier = Modifier,
+    index: Int = -1,
     click: () -> Unit,
 ) {
     val label = title.title.ifBlank { "未命名影视" }
@@ -663,8 +693,8 @@ private fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .shadow(6.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
-                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                .shadow(6.dp, NightSailCardShape)
+                .clip(NightSailCardShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -694,12 +724,15 @@ private fun PosterCard(
                         ),
                     ),
             )
+            if (index >= 0) {
+                NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
             discoverDisplayRating(title.rating)
                 .takeIf { it.isNotBlank() }
                 ?.let { rating ->
                     Box(
                         Modifier
-                            .align(Alignment.TopStart)
+                            .align(if (index >= 0) Alignment.TopEnd else Alignment.TopStart)
                             .padding(6.dp)
                             .background(
                                 Color.Black.copy(.58f),
@@ -752,15 +785,17 @@ private fun PosterCard(
 @Composable
 private fun WideTitleCard(
     title: DiscoverTitle,
+    index: Int = -1,
+    modifier: Modifier = Modifier,
     click: () -> Unit,
 ) {
     val label = title.title.ifBlank { "未命名影视" }
     Box(
-        Modifier
-            .width(244.dp)
+        modifier
+            .width(if (index == 0) 272.dp else 244.dp)
             .aspectRatio(16f / 9f)
-            .shadow(8.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+            .shadow(8.dp, NightSailCardShape)
+            .clip(NightSailCardShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(
                 role = Role.Button,
@@ -798,6 +833,9 @@ private fun WideTitleCard(
                     ),
                 ),
         )
+        if (index >= 0) {
+            NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(8.dp))
+        }
         Column(
             Modifier
                 .align(Alignment.BottomStart)
@@ -844,6 +882,7 @@ private fun WideTitleCard(
 @Composable
 private fun TitleRow(
     title: DiscoverTitle,
+    index: Int = -1,
     click: () -> Unit,
 ) {
     val label = title.title.ifBlank { "未命名影视" }
@@ -860,15 +899,21 @@ private fun TitleRow(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (index >= 0) {
+            Text(
+                nightIndexText(index),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = .45f),
+                maxLines = 1,
+                modifier = Modifier.width(36.dp),
+            )
+        }
         Box(
             Modifier
                 .width(56.dp)
                 .aspectRatio(2f / 3f)
-                .clip(
-                    RoundedCornerShape(
-                        dev.yingzhou.app.ui.YzRadius.poster,
-                    ),
-                )
+                .clip(NightSailCardShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {

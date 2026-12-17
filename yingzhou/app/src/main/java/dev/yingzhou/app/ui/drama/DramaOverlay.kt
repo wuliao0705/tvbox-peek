@@ -13,12 +13,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.*
+
+/** 「映舟·夜航」短剧私有船头形：信息舱/选集舱/右轨键同母题。 */
+private val dramaBowCard = RoundedCornerShape(
+    topStart = 28.dp, topEnd = 10.dp, bottomEnd = 28.dp, bottomStart = 10.dp)
+private val dramaBowChip = RoundedCornerShape(
+    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
+private val dramaBowDisc = RoundedCornerShape(
+    topStart = 20.dp, topEnd = 8.dp, bottomEnd = 20.dp, bottomStart = 8.dp)
 
 @Composable
 internal fun BoxScope.DramaOverlay(
@@ -36,9 +45,9 @@ internal fun BoxScope.DramaOverlay(
     val failure = session.error.ifEmpty { if (item != null && state.error != null) "本集播放失败" else "" }
     if (failure.isNotEmpty()) {
         Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp)
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            .clip(dramaBowCard)
             .background(Color.Black.copy(.62f))
-            .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            .border(1.dp, Color.White.copy(alpha = .14f), dramaBowCard)
             .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(failure, color = Color.White, style = MaterialTheme.typography.bodyMedium)
@@ -47,11 +56,10 @@ internal fun BoxScope.DramaOverlay(
     } else if (session.loading || state.resolvingNext) {
         CircularProgressIndicator(Modifier.size(34.dp).align(Alignment.Center), strokeWidth = 2.dp, color = Color.White)
     } else if (item != null && !state.playing) {
-        Box(Modifier.align(Alignment.Center).size(80.dp)
-            .clip(androidx.compose.foundation.shape.CircleShape)
+        Box(Modifier.align(Alignment.Center).size(84.dp)
+            .clip(dramaBowCard)
             .background(Color.Black.copy(alpha = .38f))
-            .border(1.dp, Color.White.copy(alpha = .18f),
-                androidx.compose.foundation.shape.CircleShape),
+            .border(1.dp, Color.White.copy(alpha = .22f), dramaBowCard),
             contentAlignment = Alignment.Center) {
             Icon(dev.yingzhou.app.ui.appGlyph("play"), "已暂停", Modifier.size(40.dp),
                 tint = Color.White.copy(.92f))
@@ -59,7 +67,12 @@ internal fun BoxScope.DramaOverlay(
     }
 
     if (clean) {
-        IconButton({ onClean(false) }, Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
+        // 清屏恢复键落右下拇指区（旧版右上，单手够不着）。
+        IconButton({ onClean(false) },
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                .padding(16.dp).size(52.dp).clip(dramaBowDisc)
+                .background(Color.Black.copy(alpha = .34f))
+                .border(1.dp, Color.White.copy(alpha = .18f), dramaBowDisc)) {
             Icon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "恢复控件", tint = Color.White.copy(.9f))
         }
         return
@@ -88,14 +101,22 @@ internal fun BoxScope.DramaOverlay(
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 10.dp, bottom = 6.dp)) {
                     if (!compact && !detail?.vodRemarks.isNullOrBlank()) Text(detail!!.vodRemarks,
-                        Modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                        Modifier.clip(dramaBowChip)
                             .background(Spark.copy(alpha = .18f))
-                            .border(1.dp, Spark.copy(alpha = .35f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+                            .border(1.dp, Spark.copy(alpha = .35f), dramaBowChip)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         color = Color(0xffffc4b8), style = MaterialTheme.typography.labelMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(detail?.vodName.orEmpty(), Modifier.padding(vertical = 7.dp), fontWeight = FontWeight.Bold,
-                        fontSize = if (compact) 17.sp else 22.sp, lineHeight = 28.sp,
+                    if (line != null) Text(
+                        "EP " + String.format(java.util.Locale.ROOT, "%02d", session.episode + 1) +
+                            " / " + line.episodes.size,
+                        fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                        letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, color = Spark,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text(detail?.vodName.orEmpty(), Modifier.padding(vertical = 5.dp), fontWeight = FontWeight.Bold,
+                        fontSize = if (compact) 18.sp else 25.sp,
+                        lineHeight = if (compact) 24.sp else 31.sp,
+                        letterSpacing = (-.3).sp,
                         maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     if (!compact && !detail?.vodContent.isNullOrBlank()) Text(detail!!.vodContent.trim(),
                         maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .92f))
@@ -107,7 +128,7 @@ internal fun BoxScope.DramaOverlay(
                             modifier = Modifier.padding(bottom = 6.dp)) {
                             items(related, key = { it.vodId }) { season ->
                                 Surface(onClick = { onOpenRelated(season) }, color = Color.White.copy(.14f),
-                                    contentColor = Color.White, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip),
+                                    contentColor = Color.White, shape = dramaBowChip,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .18f))) {
                                     Text(DramaRules.seasonLabel(season),
                                         Modifier.heightIn(min = 40.dp).padding(horizontal = 13.dp, vertical = 10.dp),
@@ -117,14 +138,22 @@ internal fun BoxScope.DramaOverlay(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        if (line != null) Surface(onClick = picker, color = Color.White.copy(.14f),
-                            contentColor = Color.White, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .18f)),
+                        // 选集是信息层最高频键：左下宽舱、高 54，拇指横扫即达。
+                        if (line != null) Surface(onClick = picker, color = Color.White.copy(.16f),
+                            contentColor = Color.White, shape = dramaBowCard,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Spark.copy(alpha = .45f)),
                             modifier = Modifier.weight(1f, false)) {
-                            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(dev.yingzhou.app.ui.appGlyph("list"), null, Modifier.size(16.dp))
-                                Text(" ${line.episodes.getOrNull(session.episode)?.name ?: "选集"} / ${line.episodes.size} 集",
-                                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(dev.yingzhou.app.ui.appGlyph("list"), null, Modifier.size(18.dp), tint = Spark)
+                                Text(" ${line.episodes.getOrNull(session.episode)?.name ?: "选集"}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(" / ${line.episodes.size} 集",
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = .75f),
+                                    maxLines = 1)
                             }
                         }
                         if (!continuous && line != null) TextButton(series,
@@ -136,10 +165,9 @@ internal fun BoxScope.DramaOverlay(
                         }
                     }
                 }
+                // 右轨按频率自上而下递增、最高频沉到右下拇指热区：
+                // 弹幕样式（低频）→ 倍速 → 弹幕开关 → 追剧（最高频、最大）。
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    DramaButton(dev.yingzhou.app.ui.appGlyph("bookmark"), if (session.favorite) "已追" else "追剧", session.favorite, session::toggleFollow)
-                    DramaButton(dev.yingzhou.app.ui.appGlyph(if (comments) "danmaku" else "danmaku-off"),
-                        if (comments) "弹幕开" else "弹幕关", comments, onComments)
                     DramaButton(dev.yingzhou.app.ui.appGlyph("equalizer"), "弹幕样式", false, onDanmakuSettings)
                     Box {
                         var expanded by remember { mutableStateOf(false) }
@@ -150,20 +178,24 @@ internal fun BoxScope.DramaOverlay(
                                 onClick = { expanded = false; onSpeed(value) })
                         }
                     }
+                    DramaButton(dev.yingzhou.app.ui.appGlyph(if (comments) "danmaku" else "danmaku-off"),
+                        if (comments) "弹幕开" else "弹幕关", comments, onComments)
+                    DramaButton(dev.yingzhou.app.ui.appGlyph("bookmark"), if (session.favorite) "已追" else "追剧",
+                        session.favorite, session::toggleFollow, emphasized = true)
                 }
             }
             if (item != null && state.durationMs > 0L) key(item.identity) {
                 var scrub by remember { mutableStateOf<Float?>(null) }
                 val position = scrub ?: state.positionMs.toFloat() / state.durationMs
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(clock((position * state.durationMs).toLong()), style = MaterialTheme.typography.labelSmall)
+                    Text(clock((position * state.durationMs).toLong()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
                     Slider(position.coerceIn(0f, 1f), { scrub = it }, Modifier.weight(1f).padding(horizontal = 10.dp),
                         onValueChangeFinished = {
                             if (item === service.activeItem()) scrub?.let { service.kernel.seekTo((it * state.durationMs).toLong()) }
                             scrub = null
                         }, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Spark,
                             inactiveTrackColor = Color.White.copy(.3f)))
-                    Text(clock(state.durationMs), style = MaterialTheme.typography.labelSmall)
+                    Text(clock(state.durationMs), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -173,17 +205,20 @@ internal fun BoxScope.DramaOverlay(
 private fun clock(ms: Long): String = "${ms.coerceAtLeast(0) / 60000}:${(ms.coerceAtLeast(0) / 1000 % 60).toString().padStart(2, '0')}"
 
 @Composable
-private fun DramaButton(icon: ImageVector, label: String, selected: Boolean, action: () -> Unit) {
+private fun DramaButton(icon: ImageVector, label: String, selected: Boolean, action: () -> Unit,
+    emphasized: Boolean = false) {
     Column(Modifier.widthIn(min = 56.dp).heightIn(min = 56.dp).clickable(onClick = action)
         .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .background(if (selected) Spark.copy(alpha = .20f) else Color.Black.copy(alpha = .34f))
-            .border(1.dp, if (selected) Spark.copy(alpha = .55f) else Color.White.copy(alpha = .16f),
-                androidx.compose.foundation.shape.CircleShape),
+        Box(Modifier.size(if (emphasized) 56.dp else 48.dp).clip(dramaBowDisc)
+            .background(if (selected || emphasized) Spark.copy(alpha = if (selected) .26f else .16f)
+                else Color.Black.copy(alpha = .34f))
+            .border(1.dp, if (selected || emphasized) Spark.copy(alpha = .60f)
+                else Color.White.copy(alpha = .16f), dramaBowDisc),
             contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(24.dp), tint = if (selected) Spark else Color.White)
+            Icon(icon, null, Modifier.size(if (emphasized) 27.dp else 24.dp),
+                tint = if (selected) Spark else Color.White)
         }
         Text(label, style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

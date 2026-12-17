@@ -60,7 +60,7 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
         val initial = remember(posters.size) { CarouselWindow.initial(posters.size) }
         val pager = rememberPagerState(initialPage = initial, pageCount = { CarouselWindow.pages(posters.size) })
         CarouselAutoPlayEffect(pager, posters.size)
-        BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(spec.radiusDp.dp))) {
+        BoxWithConstraints(Modifier.fillMaxWidth().clip(nightSailShape(spec.radiusDp.dp))) {
             val portrait = spec.heroStyle == "portrait" || spec.heroStyle == "coverflow"
             val layered = portrait || spec.heroStyle == "stacked"
             val flat = spec.heroStyle == "flat"
@@ -90,7 +90,8 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                     beyondViewportPageCount = 2, modifier = Modifier.fillMaxWidth().height(height)) { index ->
                     val vod = posters[CarouselWindow.index(index, posters.size)]
                     val displayName = vod.vodName.ifBlank { "未知片名" }
-                    val shape = RoundedCornerShape(spec.radiusDp.dp)
+                    // 夜航船头形：主题半径派生对角，轮播卡与货架海报同形。
+                    val shape = nightSailShape(spec.radiusDp.dp)
                     // 偏移只在放置/图层阶段读，拖动时不逐帧重组页内容。
                     Box(Modifier.fillMaxWidth().height(height).carouselPageZIndex(pager, index)
                         .graphicsLayer {
@@ -111,10 +112,17 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                             0f to Color.Black.copy(alpha = .22f), .30f to Color.Transparent,
                             .58f to Color.Transparent, .82f to Color(0xFF080E10).copy(alpha = .52f),
                             1f to Color(0xFF080E10).copy(alpha = .86f))))
+                        // 编号索引压左上，与 Cinema Hero 同口径。
+                        Column(Modifier.align(Alignment.TopStart).padding(top = 12.dp, start = 16.dp)) {
+                            Text(nightIndexText(CarouselWindow.index(index, posters.size)),
+                                fontSize = 26.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold,
+                                color = Color.White.copy(alpha = .55f), maxLines = 1)
+                            NightWake(Modifier.width(38.dp).height(8.dp), color = Color.White)
+                        }
                         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = (19f * spec.fontScale).sp, lineHeight = (24f * spec.fontScale).sp),
-                                fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = (24f * spec.fontScale).sp, lineHeight = (29f * spec.fontScale).sp),
+                                fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (vod.vodRemarks.isNotBlank()) Text(vod.vodRemarks, color = Color.White.copy(alpha = .88f),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = (11f * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -126,8 +134,8 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                             contentDescription =
                                 "第${CarouselWindow.index(pager.currentPage, posters.size) + 1}张，共${posters.size}张"
                         }
-                        .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .55f))
-                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                        .clip(NightSailKeyShape).background(Color.Black.copy(alpha = .55f))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
                     color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.labelSmall)
             }
         }

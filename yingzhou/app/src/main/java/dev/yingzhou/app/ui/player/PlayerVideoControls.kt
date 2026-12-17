@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.BatteryManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -20,12 +21,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,6 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,6 +49,35 @@ import androidx.media3.common.Player
 import dev.yingzhou.app.player.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+
+/** 「映舟·夜航」播放层私有形：船头 dock（左上/右下大圆）+ 水痕进度。 */
+private val playerBowDock = RoundedCornerShape(
+    topStart = 30.dp, topEnd = 12.dp, bottomEnd = 30.dp, bottomStart = 12.dp)
+private val playerBowChip = RoundedCornerShape(
+    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
+private val playerBowDisc = RoundedCornerShape(
+    topStart = 26.dp, topEnd = 10.dp, bottomEnd = 26.dp, bottomStart = 10.dp)
+
+/** 玻璃 dock 面：深玻璃渐变 + 发丝边，控制键聚成一舱而非平铺在画面上。 */
+private fun Modifier.playerGlassDock(): Modifier = this
+    .clip(playerBowDock)
+    .background(Brush.linearGradient(listOf(
+        Color.White.copy(alpha = .16f), Color.Black.copy(alpha = .52f),
+        Color.Black.copy(alpha = .66f))))
+    .border(1.dp, Color.White.copy(alpha = .22f), playerBowDock)
+
+/** dock 顶缘水痕斜线：三道斜切短线靠右，夜航识别点。 */
+@Composable
+private fun PlayerWaterlines(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        listOf(.55f to .97f, .68f to .97f, .81f to .97f).forEachIndexed { i, (a, b) ->
+            drawLine(Color.White.copy(alpha = .5f - i * .13f),
+                Offset(w * a, h), Offset(w * b, 0f),
+                strokeWidth = 2.4f - i * .6f, cap = StrokeCap.Round)
+        }
+    }
+}
 
 /** Compact transport controls; advanced features have exactly one function-panel entry. */
 @Composable
@@ -197,7 +233,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             Modifier.align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(top = 56.dp)
-                .background(Color.Black.copy(alpha = .68f), MaterialTheme.shapes.small)
+                .background(Color.Black.copy(alpha = .68f), playerBowChip)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text("$gestureLabel ${PlaybackLoadingRules.percentLabel(gestureFraction)}",
@@ -207,12 +243,15 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         }
         if (seekHint.isNotBlank()) Text(seekHint, color = Color.White, fontSize = 13.sp,
             modifier = Modifier.align(Alignment.Center)
-                .background(Color.Black.copy(alpha = .6f), MaterialTheme.shapes.small).padding(horizontal = 12.dp, vertical = 8.dp))
+                .background(Color.Black.copy(alpha = .6f), playerBowChip).padding(horizontal = 12.dp, vertical = 8.dp))
         if (boosting) Text("${PlaybackSpeedRules.label(hold)} 加速中", color = Color.White, fontSize = 12.sp,
             modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .padding(8.dp).background(Color.Black.copy(alpha = .6f), MaterialTheme.shapes.small).padding(8.dp))
+                .padding(8.dp).background(Color.Black.copy(alpha = .6f), playerBowChip).padding(8.dp))
+        // 锁定后解锁键落右下拇指区（旧版屏幕中右，单手够不着）。
         if (visible && locked) TransportIcon(dev.yingzhou.app.ui.appGlyph("lock"), "解锁控件", { locked = false; interaction++ },
-            Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(12.dp))
+            Modifier.align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .padding(16.dp), target = 56.dp, disc = true)
         if (feedback != null && (!visible || locked)) PlaybackFeedback(feedback, feedbackLoading,
             Modifier.align(Alignment.Center).padding(horizontal = 24.dp))
         if (visible && !locked) {
@@ -231,16 +270,13 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             clock.takeIf { display.showClock }, battery.takeIf { display.showBattery }).filter { it.isNotBlank() }
                         if (compactFeedback && feedback != null) Text(feedback, color = Color.White, fontSize = 11.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        else if (info.isNotEmpty()) Text(info.joinToString("  "), color = Color.White.copy(alpha = .8f),
+                        else if (info.isNotEmpty()) Text(info.joinToString("  "), color = Color.White.copy(alpha = .8f), fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    // 功能键右靠聚簇成胶囊，不平铺占顶栏。
-                    Row(Modifier.background(Color.Black.copy(alpha = .38f),
-                        androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
-                        .padding(horizontal = 2.dp),
+                    // 顶栏只留低频「功能」：弹幕是高频键，已下沉到底部 dock
+                    // 右拇指热区（见下），顶栏不再放常用键让人够。
+                    Row(Modifier.playerGlassDock().padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) }, target = 44.dp, textLabel = "弹幕")
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 44.dp, textLabel = "功能")
                     }
                 }
@@ -255,7 +291,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         TransportIcon(if (playing) dev.yingzhou.app.ui.appGlyph("pause") else dev.yingzhou.app.ui.appGlyph("play"),
                             if (playing) "暂停" else "播放", {
                                 action { if (player.playWhenReady) player.pause() else player.play() }
-                            }, iconSize = if (fullscreen) 38.dp else 34.dp, target = 64.dp, disc = true)
+                            }, iconSize = if (fullscreen) 40.dp else 36.dp, target = 72.dp, disc = true)
                         Spacer(Modifier.width(if (fullscreen) 32.dp else 20.dp))
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("next"), "下一集", { action(onNext) },
                             enabled = canNext, iconSize = 26.dp)
@@ -268,9 +304,12 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     val delta = if (deltaSec == 0L) "" else
                         "  ${if (deltaSec > 0) "+" else "-"}${kotlin.math.abs(deltaSec)}秒"
                     Text("${videoTime(target)} / ${videoTime(duration)}$delta",
-                        color = Color.White, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = Color.White, fontSize = 21.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
-                            .background(Color.Black.copy(alpha = .72f), MaterialTheme.shapes.medium)
+                            .background(Color.Black.copy(alpha = .72f), playerBowChip)
+                            .border(1.dp, Color.White.copy(alpha = .22f), playerBowChip)
                             .padding(horizontal = 18.dp, vertical = 10.dp))
                 }
                 // 进度独占一行全宽（旧版与 6 个图标同排，竖屏被挤到拉不动）。
@@ -279,7 +318,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     val preview = seek?.let { seekPosition(it, duration) } ?: position
                     val elapsed = videoTime(preview)
                     val total = videoTime(duration)
-                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     if (display.showProgress) {
                         PlaybackSeekBar(
                             fraction = seek ?: progressFraction(position, duration),
@@ -298,43 +337,61 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                         )
                     } else Spacer(Modifier.weight(1f))
-                    if (display.showTime) Text(total, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                    if (display.showTime) Text(total, color = Color.White.copy(alpha = .75f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
                 }
-                if (!fullscreen) Row(Modifier.fillMaxWidth().height(56.dp)
-                    .background(Color.Black.copy(alpha = .38f),
-                        androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.dock))
-                    .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    // 功能键全带文字标签；弹幕顶栏已有，此处不重复占位。
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 52.dp, textLabel = "选集")
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = 52.dp, textLabel = "线路")
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 52.dp, textLabel = "倍速")
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
-                        if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
-                        target = 52.dp, dimmed = !subtitlesOn, textLabel = "字幕")
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) }, target = 52.dp, textLabel = "全屏")
+                if (!fullscreen) Box(Modifier.fillMaxWidth()) {
+                    PlayerWaterlines(Modifier.align(Alignment.TopEnd)
+                        .size(width = 120.dp, height = 12.dp).padding(end = 14.dp))
+                    Row(Modifier.fillMaxWidth().height(60.dp).playerGlassDock()
+                        .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        // 按频率向右拇指递增：线路/字幕低频靠左，倍速/弹幕居中，
+                        // 选集次高、全屏最高频且最右放大强调——拇指不用横穿屏幕。
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = 50.dp, textLabel = "线路")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
+                            if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
+                            target = 50.dp, dimmed = !subtitlesOn, textLabel = "字幕")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 52.dp, textLabel = "倍速")
+                        TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) },
+                            target = 52.dp, dimmed = !display.showDanmaku, textLabel = "弹幕")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 54.dp, textLabel = "选集")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) },
+                            target = 58.dp, textLabel = "全屏", emphasized = true)
+                    }
                 }
-                if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.widthIn(max = 220.dp).padding(horizontal = 10.dp)) {
-                        Text(item?.episodeName.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item?.episodeName.orEmpty(), color = Color.White, fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item?.vod?.vodRemarks.orEmpty(), color = Color.White.copy(alpha = .7f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.weight(1f))
-                    // 全屏功能键右靠聚簇胶囊，不再平铺整排。
-                    Row(Modifier.background(Color.Black.copy(alpha = .38f),
-                        androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
-                        .padding(horizontal = 2.dp)
-                        .horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        // 全屏底排按常用排：选集/倍速/比例在前，低频的定时/锁定靠后。
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 52.dp, textLabel = "选集")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 52.dp, textLabel = "倍速")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) }, target = 52.dp, textLabel = "比例")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) }, target = 52.dp, textLabel = "重载")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) }, target = 52.dp, textLabel = "定时")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ }, target = 52.dp, textLabel = "锁定")
+                    // 全屏双拇指在下角：低频（定时/重载/比例/锁定）靠左内侧，
+                    // 高频（弹幕/倍速/选集）向右递增，退出全屏最右放大强调。
+                    Box {
+                        PlayerWaterlines(Modifier.align(Alignment.TopEnd)
+                            .size(width = 120.dp, height = 12.dp).padding(end = 14.dp))
+                        Row(Modifier.playerGlassDock().padding(horizontal = 4.dp)
+                            .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            TransportIcon(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", { action(onTimer) }, target = 50.dp, textLabel = "定时")
+                            TransportIcon(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", { action(onReload) }, target = 50.dp, textLabel = "重载")
+                            TransportIcon(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", { action(onRatio) }, target = 50.dp, textLabel = "比例")
+                            TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ }, target = 50.dp, textLabel = "锁定")
+                            TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                                if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) },
+                                target = 52.dp, dimmed = !display.showDanmaku, textLabel = "弹幕")
+                            TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 52.dp, textLabel = "倍速")
+                            TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 54.dp, textLabel = "选集")
+                        }
                     }
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) }, target = 52.dp, textLabel = "退出")
+                    Spacer(Modifier.width(6.dp))
+                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) },
+                        target = 58.dp, textLabel = "退出", emphasized = true)
                 }
             }
         }
@@ -371,12 +428,12 @@ private fun PlaybackSeekBar(
             stateDescription = description
         },
         thumb = {
-            Box(Modifier.wrapContentSize().size(if (active) 26.dp else 20.dp).then(if (focused) Modifier.graphicsLayer {
+            Box(Modifier.wrapContentSize().size(if (active) 28.dp else 21.dp).then(if (focused) Modifier.graphicsLayer {
                 scaleX = 1.35f
                 scaleY = 1.35f
             } else Modifier).background(
-                Color.White.copy(alpha = if (enabled) 1f else .5f), CircleShape
-            ).border(2.dp, Color.Black.copy(alpha = .35f), CircleShape))
+                Color.White.copy(alpha = if (enabled) 1f else .5f), playerBowChip
+            ).border(2.dp, Color.Black.copy(alpha = .35f), playerBowChip))
         },
         track = { ProgressLine(fraction, Modifier.wrapContentHeight().height(if (active) 8.dp else 6.dp)) }
     )
@@ -384,8 +441,12 @@ private fun PlaybackSeekBar(
 
 @Composable
 private fun ProgressLine(fraction: Float, modifier: Modifier) {
-    Box(modifier.fillMaxWidth().background(Color.White.copy(alpha = .28f), CircleShape)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color.White.copy(alpha = .92f), CircleShape))
+    // 水痕进度：轨道船头形，已播段白→透渐变如船尾水痕。
+    Box(modifier.fillMaxWidth().clip(playerBowChip)
+        .background(Color.White.copy(alpha = .26f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).clip(playerBowChip)
+            .background(Brush.horizontalGradient(listOf(
+                Color.White.copy(alpha = .72f), Color.White))))
     }
 }
 
@@ -393,23 +454,34 @@ private fun ProgressLine(fraction: Float, modifier: Modifier) {
 private fun TransportIcon(
     icon: ImageVector, label: String, click: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, iconSize: Dp = 22.dp, target: Dp = 48.dp, angle: Float = 0f,
-    dimmed: Boolean = false, textLabel: String? = null, disc: Boolean = false
+    dimmed: Boolean = false, textLabel: String? = null, disc: Boolean = false,
+    emphasized: Boolean = false
 ) {
     val tint = Color.White.copy(alpha = when { !enabled -> .36f; dimmed -> .45f; else -> 1f })
     if (textLabel == null) {
         IconButton(onClick = click, enabled = enabled, modifier = modifier.size(target)
-            .then(if (disc) Modifier.background(Color.Black.copy(alpha = .42f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = .35f), CircleShape)
+            .then(if (disc) Modifier.background(
+                    Brush.linearGradient(listOf(
+                        Color.White.copy(alpha = .20f), Color.Black.copy(alpha = .48f))),
+                    playerBowDisc)
+                .border(1.dp, Color.White.copy(alpha = .38f), playerBowDisc)
                 else Modifier)) {
             Icon(icon, label, Modifier.size(iconSize).rotate(angle), tint = tint)
         }
     } else {
         // 图标+文字：用户不用猜功能键是干什么的。
         IconButton(onClick = click, enabled = enabled,
-            modifier = modifier.width(target).height(52.dp)) {
+            modifier = modifier.width(target).height(54.dp)
+                .then(if (emphasized) Modifier.clip(playerBowChip)
+                    .background(Color.White.copy(alpha = .20f))
+                    .border(1.dp, Color.White.copy(alpha = .34f), playerBowChip)
+                    else Modifier)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icon, label, Modifier.size(21.dp).rotate(angle), tint = tint)
-                Text(textLabel, color = tint, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+                Icon(icon, label, Modifier.size(if (emphasized) 24.dp else 21.dp)
+                    .rotate(angle), tint = tint)
+                Text(textLabel, color = tint, fontSize = 10.sp, lineHeight = 12.sp,
+                    fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1)
             }
         }
     }
@@ -417,7 +489,7 @@ private fun TransportIcon(
 
 @Composable
 private fun PlaybackFeedback(text: String, loading: Boolean, modifier: Modifier = Modifier) {
-    Row(modifier.heightIn(min = 32.dp).background(Color.Black.copy(alpha = .68f), androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
+    Row(modifier.heightIn(min = 32.dp).background(Color.Black.copy(alpha = .68f), playerBowChip)
         .padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         if (loading) {

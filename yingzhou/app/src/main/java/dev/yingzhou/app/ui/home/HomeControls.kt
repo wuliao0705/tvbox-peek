@@ -56,7 +56,8 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val ink = remember(configuredInk, background) {
         configuredInk.legibleOn(background)
     }
-    val shape = remember(d) { RoundedCornerShape(d.n("tagRadiusDp").dp) }
+    // 夜航：分类胶囊船头形（主题半径派生对角一大一小）。
+    val shape = remember(d) { nightSailShape(d.n("tagRadiusDp").dp) }
     Surface(onClick=onClick, modifier=Modifier.widthIn(min=48.dp,max=240.dp)
         .semantics {
             this.selected = selected
@@ -124,7 +125,8 @@ private fun Modifier.homeToolbarScrollHint(
 /**
  * 首页快捷入口：右靠胶囊聚簇（筛选/历史/收藏/接口/刷新/直播/推送），全部可见、不用猜图标。
  * 用户定：下方功能键多位于右方、不要平铺——不再整宽等分拉开，每键自然宽收进
- * 右侧一枚胶囊，左侧留白；搜索只留顶部圆钮一处，筛选在分类模式下占簇首并带选中态。
+ * 右侧一枚胶囊，左侧水痕索引；搜索只留页眉宽胶囊一处，键序低频左、高频右，
+ * 筛选在分类模式下占簇尾（最右拇指位）并带选中态。
  */
 @Composable
 fun HomeSourceToolbar(source: String, group: String, count: Int,
@@ -167,34 +169,43 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
             Spacer(Modifier.height(4.dp))
         }
         // 右靠聚簇：自然格宽不超过 52dp，窄屏保持 48dp 触控区并允许横滑。
+        // 按键重排（拇指热区）：低频靠左、高频靠右——推送/直播/接口/刷新在左，
+        // 收藏/历史贴右端，分类模式下「筛选」占最右（当下最高频）。
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val keyCount = 5 + (if (hasFilters) 1 else 0) + (if (liveVisible) 1 else 0)
             val cell = minOf(52.dp, (maxWidth - 8.dp) / keyCount).coerceAtLeast(48.dp)
             val actionModifier = Modifier.width(cell).heightIn(min = 48.dp)
+            // 左侧留白不再空着：水痕斜线 + 「快捷」索引小字，与货架编号同源。
+            Column(Modifier.align(Alignment.CenterStart).padding(start = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("快捷", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+                    color = c.onSurfaceVariant)
+                NightWake(Modifier.width(40.dp).height(8.dp), color = c.primary.copy(alpha = .7f))
+            }
             Row(Modifier.align(Alignment.CenterEnd)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
                 .background(toolbarFill)
                 .homeToolbarScrollHint(toolbarScroll, toolbarBackground)
                 .horizontalScroll(toolbarScroll)
                 .padding(horizontal = 4.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                // 左→右：推送（最低频）→ 直播 → 接口 → 刷新 → 收藏 → 历史 → 筛选（最右拇指位）。
+                dev.yingzhou.app.ui.YzQuickAction("push", "推送", onPush, actionModifier,
+                    description = "推送播放", compact = true)
+                if (liveVisible) dev.yingzhou.app.ui.YzQuickAction("live", "直播", onLive, actionModifier,
+                    description = "直播专区", compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("interfaces", "接口", onInterface, actionModifier,
+                    description = "切换接口：$groupName", compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("refresh", "刷新", onRefresh, actionModifier,
+                    description = "刷新当前站源", compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("heart", "收藏", onFavorites, actionModifier, compact = true)
+                dev.yingzhou.app.ui.YzQuickAction("history", "历史", onHistory, actionModifier, compact = true)
                 if (hasFilters) dev.yingzhou.app.ui.YzQuickAction(
                     "filter", "筛选", onToggleFilter, actionModifier.semantics {
                         selected = filterVisible
                     }, selected = filterVisible,
                     description = if (filterVisible) "收起二级分类" else "展开二级分类", compact = true)
-                // 按常用排：历史/收藏/接口/刷新在前，直播/推送低频靠后，不堆键。
-                dev.yingzhou.app.ui.YzQuickAction("history", "历史", onHistory, actionModifier, compact = true)
-                dev.yingzhou.app.ui.YzQuickAction("heart", "收藏", onFavorites, actionModifier, compact = true)
-                dev.yingzhou.app.ui.YzQuickAction("interfaces", "接口", onInterface, actionModifier,
-                    description = "切换接口：$groupName", compact = true)
-                dev.yingzhou.app.ui.YzQuickAction("refresh", "刷新", onRefresh, actionModifier,
-                    description = "刷新当前站源", compact = true)
-                if (liveVisible) dev.yingzhou.app.ui.YzQuickAction("live", "直播", onLive, actionModifier,
-                    description = "直播专区", compact = true)
-                dev.yingzhou.app.ui.YzQuickAction("push", "推送", onPush, actionModifier,
-                    description = "推送播放", compact = true)
             }
         }
     }

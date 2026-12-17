@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,11 +40,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.ui.selection.episodeDisplayLabel
+
+/** 「映舟·夜航」选集私有船头形：集格/线路/分段同母题。 */
+private val episodeBowCell = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
+private val episodeBowChip = RoundedCornerShape(
+    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
 
 /**
  * 选集新布局（用户反馈旧版「大按钮网格没变样」后重做）：
@@ -148,10 +157,15 @@ fun PlayerEpisodePanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    "选集", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("01", fontFamily = FontFamily.Monospace, fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold, color = colors.primary)
+                    Text(
+                        "选集", fontSize = 19.sp, lineHeight = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Text(
                     "共 ${episodes.size} 集" +
                         episodes.getOrNull(selectedEpisode)
@@ -278,7 +292,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
             val selected = index == segment
             Surface(
                 onClick = { onSegment(index) },
-                shape = RoundedCornerShape(999.dp),
+                shape = episodeBowChip,
                 color = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -289,7 +303,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.height(32.dp).semantics {
+                modifier = Modifier.height(40.dp).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
                 },
@@ -300,6 +314,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 ) {
                     Text(
                         EpisodeLayoutRules.segmentLabel(total, index),
+                        fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
@@ -326,7 +341,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
             val isSelected = index == selected
             Surface(
                 onClick = { onSelect(index) },
-                shape = RoundedCornerShape(999.dp),
+                shape = episodeBowChip,
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
@@ -337,7 +352,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.height(34.dp).semantics { this.selected = isSelected },
+                modifier = Modifier.height(42.dp).semantics { this.selected = isSelected },
             ) {
                 Row(
                     Modifier.padding(horizontal = 12.dp),
@@ -374,14 +389,16 @@ internal fun EpisodeCell(
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick, enabled = enabled,
-        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
+        shape = episodeBowCell,
+        border = if (selected) androidx.compose.foundation.BorderStroke(
+            1.dp, colors.onPrimary.copy(alpha = .45f)) else null,
         color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
         contentColor = when {
             selected -> colors.onPrimary
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.height(40.dp).semantics {
+        modifier = modifier.height(44.dp).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()
@@ -391,8 +408,9 @@ internal fun EpisodeCell(
         Box(contentAlignment = Alignment.Center) {
             Text(
                 EpisodeLayoutRules.cellLabel(name, index),
+                fontFamily = FontFamily.Monospace, fontSize = 15.sp,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -410,7 +428,7 @@ internal fun EpisodeRow(
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick, enabled = enabled,
-        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
+        shape = episodeBowCell,
         color = if (selected) {
             colors.primaryContainer
         } else {
@@ -433,7 +451,7 @@ internal fun EpisodeRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = episodeBowCell,
                 color = if (selected) {
                     colors.primary
                 } else {
@@ -444,9 +462,10 @@ internal fun EpisodeRow(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
-                        "${index + 1}",
+                        String.format(java.util.Locale.ROOT, "%02d", index + 1),
+                        fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
@@ -486,7 +505,7 @@ internal fun EpisodeChip(
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick, enabled = enabled,
-        shape = RoundedCornerShape(999.dp),
+        shape = episodeBowChip,
         color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
         contentColor = when {
             selected -> colors.onPrimary

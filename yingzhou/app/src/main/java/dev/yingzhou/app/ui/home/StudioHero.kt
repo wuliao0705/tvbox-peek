@@ -104,8 +104,9 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
         }
     }
     val elevated = d.n("heroShadowDp").dp
+    // 夜航船头形：主题 hero 半径派生对角一大一小。
     val curve = remember(d, spec.radiusDp) {
-        RoundedCornerShape(d.n("heroRadiusDp",spec.radiusDp.toFloat()).dp)
+        nightSailShape(d.n("heroRadiusDp",spec.radiusDp.toFloat()).dp)
     }
     val layered = mode == "portrait" || mode == "stacked" || mode == "deck"
     val ink = d.tint("heroInk", Color.White)
@@ -202,6 +203,12 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                     // 顶部压暗：海报延展感 + 指示/胶囊区与图面分层。
                     if (!split) Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(64.dp)
                         .background(Brush.verticalGradient(listOf(shade.copy(alpha = dim * .34f), Color.Transparent))))
+                    if (!split) Column(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp),
+                        horizontalAlignment = Alignment.End) {
+                        Text(nightIndexText(index), fontSize = 30.sp, lineHeight = 30.sp,
+                            fontWeight = FontWeight.ExtraBold, color = ink.copy(alpha = .5f), maxLines = 1)
+                        NightWake(Modifier.width(40.dp).height(9.dp), color = ink)
+                    }
                     val block = if (split) Alignment.CenterEnd else Alignment.BottomStart
                     Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(textPadding),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -225,7 +232,10 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
             Modifier.fillMaxWidth()
                 .heightIn(min = 22.dp)
                 .clearAndSetSemantics { },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+            Text("${nightIndexText(active)} / ${count.toString().padStart(2, '0')}",
+                fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                color = c.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
             when (d.s("indicator")) {
                 "dots" -> StudioHeroDots(active, count)
                 "bar" -> BoxWithConstraints(

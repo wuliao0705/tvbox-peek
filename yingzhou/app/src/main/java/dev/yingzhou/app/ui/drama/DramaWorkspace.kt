@@ -132,11 +132,11 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                     }
                     items(catalog.sites, key = { it.key }) { candidate ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)
-                            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp))
                             .background(if (candidate == site) Spark.copy(alpha = .13f)
                                 else Color.White.copy(alpha = .05f))
                             .border(1.dp, if (candidate == site) Spark.copy(alpha = .45f)
-                                else Color.White.copy(alpha = .08f), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+                                else Color.White.copy(alpha = .08f), RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp))
                             .clickable {
                             sources = false
                             if (candidate != site) {
@@ -145,7 +145,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                             }
                         }.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp))
                                 .background(Color.White.copy(alpha = .07f)),
                                 contentAlignment = Alignment.Center) {
                                 Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(20.dp),
@@ -165,7 +165,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                     item {
                         if (catalog.note.isNotEmpty()) Text(catalog.note, Modifier.padding(vertical = 10.dp), color = Pearl)
                         Button({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 52.dp),
-                            enabled = !catalog.importing, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
+                            enabled = !catalog.importing, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp)) {
                             Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(if (catalog.importing) "导入中…" else "导入本地 PY")

@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.detail
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -42,13 +44,17 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
@@ -205,6 +211,44 @@ internal fun detailProviderLabel(provider: String): String =
     }
 
 /**
+ * 「映舟·夜航」详情私有形状（不进共享 YzDesign）：船头不对称圆角——
+ * 左上/右下大圆、右上/左下收尖，对角呼应；海报、评分卡、剧照共用同一母题，
+ * 与全 App 对称圆角拉开识别度。水痕斜线只作氛围，不承载信息。
+ */
+private val detailBowPoster = RoundedCornerShape(
+    topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
+private val detailBowCard = RoundedCornerShape(
+    topStart = 26.dp, topEnd = 8.dp, bottomEnd = 26.dp, bottomStart = 8.dp)
+private val detailBowChip = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+
+/** 水痕斜线：三道错落的斜切短线，压在头图/评分卡角落作夜航水纹。 */
+@Composable
+private fun DetailWaterlines(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        listOf(.08f to .92f, .30f to .70f, .52f to .48f).forEachIndexed { i, (a, b) ->
+            drawLine(color.copy(alpha = .55f - i * .16f),
+                Offset(w * a, h), Offset(w * b, 0f),
+                strokeWidth = (3.5f - i).coerceAtLeast(1.2f), cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** 分区舱位编号：按分区身份固定编号（选集01/简介02/演职03…），跨页同号。 */
+private fun detailSectionIndex(title: String, glyph: String?): String = when {
+    title.contains("选集") || title.contains("季集") || glyph == "list" -> "01"
+    title.contains("简介") || glyph == "book" -> "02"
+    title.contains("演职") || title.contains("演员") || title.contains("主创") || glyph == "user" -> "03"
+    title.contains("剧照") || glyph == "image" -> "04"
+    title.contains("预告") || glyph == "play-circle" -> "05"
+    title.contains("评") || glyph == "danmaku" -> "06"
+    title.contains("相关") || glyph == "film" -> "07"
+    title.contains("播放源") || glyph == "source" -> "01"
+    else -> "00"
+}
+
+/**
  * 豆瓣样式详情信息区：大图头图 + 海报标题 + 评分 + 简介 + 演员/剧照/预告/短评。
  * 先用站点数据即时渲染，外部补齐（豆瓣/TMDB）到达后原地替换；失败静默保持站点数据。
  * 颜色全部走 MaterialTheme，图标走 appGlyph；无数据的分区直接隐藏，不占位造假。
@@ -242,7 +286,7 @@ internal fun TitleDetailHeader(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(if (wideStyle) 336.dp else 272.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (wideStyle) 372.dp else 304.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> DetailFallbackImage(
                         TitleDetailRules.imageCandidates(detail.backdrop, detail.poster, vod.vodPic),
@@ -279,9 +323,13 @@ internal fun TitleDetailHeader(
                         )
                     )
                 )
+                DetailWaterlines(
+                    Color.White,
+                    Modifier.align(Alignment.BottomEnd).size(width = 150.dp, height = 92.dp)
+                        .padding(end = 6.dp, bottom = 54.dp))
                 overlay()
             }
-            Spacer(Modifier.height(64.dp))
+            Spacer(Modifier.height(72.dp))
         }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -292,11 +340,10 @@ internal fun TitleDetailHeader(
             val posterCandidates = TitleDetailRules.imageCandidates(
                 detail.poster, vod.vodPic, detail.backdrop)
             Box(
-                Modifier.width(124.dp).aspectRatio(2f / 3f)
-                    .shadow(14.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
-                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
-                    .border(1.dp, Color.White.copy(alpha = .22f),
-                        RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                Modifier.width(132.dp).aspectRatio(2f / 3f).rotate(-1.6f)
+                    .shadow(16.dp, detailBowPoster)
+                    .clip(detailBowPoster)
+                    .border(1.dp, Color.White.copy(alpha = .30f), detailBowPoster)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     // 无海报时不可点（旧版点开是空白查看器）；有海报带无障碍标签。
                     .then(if (posterCandidates.isNotEmpty()) Modifier.clickable(
@@ -316,10 +363,22 @@ internal fun TitleDetailHeader(
             }
             Column(
                 Modifier.weight(1f).padding(bottom = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                // 夜航眉题：编号索引 + 斜切短线，大字标题压阵（不再是豆瓣式小标题）。
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("YZ · DETAIL", fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp, letterSpacing = 2.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary)
+                    Box(Modifier.width(26.dp).height(2.dp).rotate(-18f)
+                        .clip(detailBowChip)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .65f)))
+                }
                 Text(
-                    vod.vodName, style = MaterialTheme.typography.headlineMedium,
+                    vod.vodName, fontSize = 27.sp, lineHeight = 33.sp,
+                    letterSpacing = (-.4).sp,
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 // 元信息统一清洗：占位词（未知/null/0000）不展示，年份/时长归一。
@@ -340,8 +399,12 @@ internal fun TitleDetailHeader(
                 )
                 if (cleanDetailMeta(vod.vodRemarks).isNotBlank()) Text(
                     vod.vodRemarks.trim(), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(detailBowChip)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .8f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
                 )
                 if (sourceName.isNotBlank()) Text(
                     "当前源：$sourceName", style = MaterialTheme.typography.labelSmall,
@@ -386,36 +449,44 @@ internal fun ratingAccent(source: String): Color = when {
 
 @Composable
 private fun RatingBlock(rating: RatingInfo) {
-    // 评分徽章：来源色竖条 + 大分数 + 星级/来源人数，豆瓣与 TMDB 一眼分开。
+    // 夜航评分舱：船头形卡 + 等宽大分数压阵，来源/星级/人数分三层，
+    // 豆瓣与 TMDB 各占一舱、来源色只作舱口斜线，不再是平常徽章。
     val accent = ratingAccent(rating.source)
-    Row(
-        Modifier.shadow(3.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
-            .border(1.dp, accent.copy(alpha = .35f),
-                RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Box(
+        Modifier.widthIn(min = 172.dp)
+            .shadow(5.dp, detailBowCard)
+            .clip(detailBowCard)
+            .background(Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .78f),
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .62f))))
+            .border(1.dp, accent.copy(alpha = .42f), detailBowCard)
+            .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 11.dp),
     ) {
-        Box(Modifier.size(width = 4.dp, height = 36.dp)
-            .clip(RoundedCornerShape(999.dp)).background(accent))
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                String.format(Locale.ROOT, "%.1f", rating.score),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold, color = accent,
-            )
-            Column(Modifier.padding(bottom = 4.dp)) {
-                StarRow(rating.score / 2.0)
+        DetailWaterlines(accent,
+            Modifier.align(Alignment.TopEnd).size(width = 62.dp, height = 34.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(rating.source.uppercase(Locale.ROOT),
+                fontFamily = FontFamily.Monospace, fontSize = 10.sp,
+                letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, color = accent,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    // 来源必标注：「豆瓣 · 12.3万人评」/「TMDB评分」，不出现无主分数。
-                    if (rating.count > 0) "${rating.source} · ${formatCount(rating.count)}人评"
-                    else "${rating.source}评分",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    String.format(Locale.ROOT, "%.1f", rating.score),
+                    fontFamily = FontFamily.Monospace, fontSize = 34.sp,
+                    lineHeight = 36.sp, fontWeight = FontWeight.Bold, color = accent,
                 )
+                Column(Modifier.padding(bottom = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    StarRow(rating.score / 2.0)
+                    Text(
+                        if (rating.count > 0) "${formatCount(rating.count)}人评"
+                        else "暂无人数",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -446,23 +517,33 @@ private fun formatCount(count: Int): String = when {
 internal fun DetailSectionTitle(
     title: String, glyph: String? = null, compact: Boolean = false,
 ) {
-    // 豆瓣式分区标题：accent 竖条 + 大标题层级。compact 供选集区收紧占高。
+    // 夜航分区头：等宽舱位编号 + 大字标题 + 向右渐隐的水痕线，
+    // 滚动中靠编号定位，不再是竖条+小标题的平常排版。
+    val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(
             start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page,
-            top = if (compact) 14.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 4.dp, bottom = if (compact) 6.dp else 12.dp),
+            top = if (compact) 16.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
+            bottom = if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(width = 4.dp, height = 18.dp)
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
-            .background(dev.yingzhou.app.ui.yzAccentBrush(
-                MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)))
+        Text(detailSectionIndex(title, glyph),
+            fontFamily = FontFamily.Monospace,
+            fontSize = if (compact) 15.sp else 17.sp, fontWeight = FontWeight.Bold,
+            color = c.primary.copy(alpha = .85f), maxLines = 1)
         Text(
             title,
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            fontSize = if (compact) 17.sp else 19.sp, lineHeight = 24.sp,
+            letterSpacing = (-.2).sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
+        Box(Modifier.weight(1f).height(10.dp)) {
+            DetailWaterlines(c.primary, Modifier.fillMaxSize())
+        }
+        if (glyph != null) Icon(appGlyph(glyph), contentDescription = null,
+            modifier = Modifier.size(17.dp), tint = c.onSurfaceVariant.copy(alpha = .7f))
     }
 }
 
@@ -498,7 +579,7 @@ internal fun DetailEmptySection(title: String, hint: String, glyph: String? = nu
     DetailSectionTitle(title, glyph)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            .clip(detailBowCard)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .5f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -581,7 +662,7 @@ internal fun DetailCastSection(
         contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(people, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { _, person ->
+        itemsIndexed(people, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { personIndex, person ->
             Column(
                 Modifier.width(80.dp)
                     .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small))
@@ -596,8 +677,10 @@ internal fun DetailCastSection(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(
-                    Modifier.size(64.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    Modifier.size(width = 68.dp, height = 78.dp).clip(detailBowPoster)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f),
+                            detailBowPoster),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -605,6 +688,12 @@ internal fun DetailCastSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     DetailFallbackImage(listOf(person.photo), person.name, Modifier.fillMaxSize())
+                    Text(String.format(Locale.ROOT, "%02d", personIndex + 1),
+                        fontFamily = FontFamily.Monospace, fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold, color = Color.White,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                            .clip(detailBowChip).background(Color.Black.copy(alpha = .55f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp))
                 }
                 Text(
                     person.name, style = MaterialTheme.typography.bodySmall,
@@ -637,8 +726,8 @@ internal fun DetailStillsSection(
         itemsIndexed(stills, key = { index, still -> index.toString() + "|" + still.thumb }) { index, still ->
             Box(
                 Modifier.width(160.dp).aspectRatio(16f / 9f)
-                    .shadow(4.dp, RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
-                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                    .shadow(5.dp, detailBowPoster)
+                    .clip(detailBowPoster)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { viewing = index },
                 contentAlignment = Alignment.Center,
@@ -722,7 +811,7 @@ internal fun DetailTrailersSection(
             ) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                        .clip(detailBowPoster)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1118,7 +1207,7 @@ internal fun DetailRelatedSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                        .clip(detailBowPoster)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {

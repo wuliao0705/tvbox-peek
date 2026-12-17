@@ -42,23 +42,25 @@ internal fun SettingsSection(
             Modifier.padding(start = YzSpace.page, end = YzSpace.page, top = 18.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (title.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Spacer(Modifier.width(4.dp).height(18.dp)
-                    .clip(RoundedCornerShape(YzRadius.chip))
-                    .background(Brush.verticalGradient(listOf(
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // 夜航锚点：船头形小块替代竖条，标题升一档大字。
+                Spacer(Modifier.width(14.dp).height(22.dp)
+                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 3.dp,
+                        bottomEnd = 12.dp, bottomStart = 3.dp))
+                    .background(Brush.linearGradient(listOf(
                         MaterialTheme.colorScheme.primary,
                         androidx.compose.ui.graphics.lerp(
                             MaterialTheme.colorScheme.primary,
                             MaterialTheme.colorScheme.tertiary, .65f)))))
-                Text(title, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
+                Text(title, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() })
             }
             description?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 11.dp))
+                    modifier = Modifier.padding(start = 24.dp))
             }
         }
         content()
@@ -70,7 +72,7 @@ internal fun SettingsSection(
 @Composable
 internal fun SettingsDivider() {
     // Inset to the text column (18 page + 36 icon chip + 12 gap), not the card edge.
-    HorizontalDivider(Modifier.padding(start = 66.dp, end = YzSpace.page),
+    HorizontalDivider(Modifier.padding(start = 72.dp, end = YzSpace.page),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .30f))
 }
 
@@ -87,14 +89,14 @@ internal fun SettingsNavigationRow(
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
             if (!enabled) stateDescription = "暂不可用"
         }) {
-        Row(Modifier.heightIn(min = 62.dp).padding(horizontal = YzSpace.page, vertical = 11.dp),
+        Row(Modifier.heightIn(min = 70.dp).padding(start = YzSpace.page, end = 10.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsRowIcon(icon)
             SettingsRowText(title, subtitle, Modifier.weight(1f))
-            Box(Modifier.size(28.dp).clip(RoundedCornerShape(999.dp))
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(999.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f)),
                 contentAlignment = Alignment.Center) {
-                SvgIcon("chevron", null, Modifier.size(16.dp),
+                SvgIcon("chevron", null, Modifier.size(19.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -122,7 +124,7 @@ internal fun SettingsSwitchRow(
     Row(Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch,
         onValueChange = onCheckedChange)
         .semantics(mergeDescendants = true) { stateDescription = if (checked) "已开启" else "已关闭" }
-        .heightIn(min = 62.dp).padding(horizontal = YzSpace.page, vertical = 11.dp),
+        .heightIn(min = 70.dp).padding(horizontal = YzSpace.page, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsRowIcon(icon)
         SettingsRowText(title, subtitle, Modifier.weight(1f))
@@ -134,7 +136,7 @@ internal fun SettingsSwitchRow(
 internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
         .semantics(mergeDescendants = true) { stateDescription = if (selected) "已选中" else "未选中" }
-        .heightIn(min = 62.dp).padding(horizontal = YzSpace.page, vertical = 11.dp),
+        .heightIn(min = 70.dp).padding(horizontal = YzSpace.page, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             RadioButton(selected = selected, onClick = null)
@@ -146,15 +148,15 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
 /** 玻璃图标托：36dp 中性微渐变圆角块托住图标，所有行文字同一列对齐。 */
 @Composable
 internal fun SettingsRowIcon(icon: String?) {
-    Box(Modifier.size(36.dp).clip(RoundedCornerShape(YzRadius.control))
-        .background(Brush.verticalGradient(listOf(
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .82f),
+    Box(Modifier.size(42.dp).clip(NightBowSmall)
+        .background(Brush.linearGradient(listOf(
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
             MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .60f),
         )))
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
-            RoundedCornerShape(YzRadius.control)),
+            NightBowSmall),
         contentAlignment = Alignment.Center) {
-        if (icon != null) SvgIcon(icon, null, Modifier.size(20.dp),
+        if (icon != null) SvgIcon(icon, null, Modifier.size(21.dp),
             tint = MaterialTheme.colorScheme.onSurface)
     }
 }

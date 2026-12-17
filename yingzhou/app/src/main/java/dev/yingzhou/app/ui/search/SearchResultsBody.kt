@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -25,6 +26,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.home.NightSailCardShape
+import dev.yingzhou.app.ui.home.NightSailKeyShape
+import dev.yingzhou.app.ui.home.NightSailPanelShape
+import dev.yingzhou.app.ui.home.NightShelfHeader
+import dev.yingzhou.app.ui.home.NightWake
 import dev.yingzhou.app.ui.medialist.*
 import dev.yingzhou.app.ui.player.*
 
@@ -63,12 +69,32 @@ internal fun SearchResultsBody(
             .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.keyword.ifBlank { "搜索结果" }, Modifier.weight(1f),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface)
-                if (onEdit != null) MediaAction(dev.yingzhou.app.ui.appGlyph("edit"), "修改关键词和来源", enabled = !state.opening, onClick = onEdit)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(state.keyword.ifBlank { "搜索结果" },
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    NightWake(Modifier.width(56.dp).height(9.dp),
+                        color = MaterialTheme.colorScheme.primary)
+                }
+                // 「改词」高频带文字胶囊落右端拇指区，不再是小图标猜用途。
+                if (onEdit != null) Row(
+                    Modifier.heightIn(min = 48.dp)
+                        .clip(NightSailKeyShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .8f))
+                        .then(if (!state.opening) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onEdit) else Modifier)
+                        .semantics { contentDescription = "修改关键词和来源" }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("edit"), null, Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurface)
+                    Text("改词", style = MaterialTheme.typography.labelLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(when {
@@ -101,7 +127,7 @@ internal fun SearchResultsBody(
                     }) },
                 )
                 Spacer(Modifier.weight(1f))
-                // 筛选是带文字的开关，不再只剩一个图标猜用途。
+                // 按键重排：布局切换低频靠左，筛选高频靠右端拇指区、带文字。
                 FilterChip(selected = showFilter || filtering,
                     onClick = { showFilter = !showFilter },
                     label = { Text(if (filtering) "筛选中" else "筛选") },
@@ -140,23 +166,20 @@ internal fun SearchResultsBody(
                     SearchSkeletonCard(layout)
                 }
             }
-            visibleGroups.forEach { (group, visible) ->
+            visibleGroups.forEachIndexed { groupIndex, (group, visible) ->
                 val source = group.source
                 item(key = "group:${source.id}", span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth()
                         .padding(top = 12.dp, bottom = 4.dp)) {
+                        // 夜航编号组头：来源序号+大字名，加载指示靠右。
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.size(width = 4.dp, height = 18.dp)
-                                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
-                                .background(dev.yingzhou.app.ui.yzAccentBrush(
-                                    MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)))
-                            Text(searchSourceLabel(source).ifBlank { source.name },
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.weight(1f)) {
+                                NightShelfHeader(
+                                    index = groupIndex,
+                                    title = searchSourceLabel(source).ifBlank { source.name },
+                                )
+                            }
                             if (group.loading) CircularProgressIndicator(
                                 Modifier.size(18.dp), strokeWidth = 2.dp)
                         }
@@ -262,14 +285,14 @@ private fun SearchStateCard(
     onSecondary: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+        .clip(NightSailPanelShape)
         .background(panelColor)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant
             .copy(alpha = dev.yingzhou.app.ui.YzAlpha.border),
-            RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
+            NightSailPanelShape)
         .padding(dev.yingzhou.app.ui.YzSpace.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall,
+        Text(title, style = MaterialTheme.typography.titleLarge,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             color = if (error) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurface)
@@ -302,7 +325,7 @@ private fun SearchSkeletonCard(layout: SearchResultLayout) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(64.dp).aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                .clip(NightSailCardShape)
                 .background(block))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth(.8f).height(14.dp)
@@ -316,7 +339,7 @@ private fun SearchSkeletonCard(layout: SearchResultLayout) {
     } else {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+                .clip(NightSailCardShape)
                 .background(block))
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth(.82f).height(12.dp)
@@ -366,7 +389,7 @@ private fun SearchResultCard(
                 contentDescription = listOf(vod.vodName, score ?: "", meta, sourceLabel)
                     .filter { it.isNotBlank() }.joinToString("，")
             },
-        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
+        shape = NightSailPanelShape,
         color = panelColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 1.dp, shadowElevation = 3.dp) {

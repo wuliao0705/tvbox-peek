@@ -169,7 +169,8 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
     val d = spec.detail
     val c = MaterialTheme.colorScheme
     val radius = d.n("cardRadius",spec.radiusDp.toFloat()).dp
-    val shape = remember(radius) { RoundedCornerShape(radius) }
+    // 夜航船头形卡：主题 card 半径派生对角。
+    val shape = remember(radius) { nightSailShape(radius) }
     val base = d.tint("cardFill", c.surface)
     val fill = if (d.has("cardFill")) base.copy(alpha = d.n("cardOpacity")) else Color.Transparent
     val pad = d.n("cardPaddingDp").dp

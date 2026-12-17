@@ -67,12 +67,12 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             val range = EpisodeLayoutRules.segmentRange(episodes.size, segment)
             Row(Modifier.fillMaxWidth().padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("选集", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("01 · 选集", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Text("共 ${episodes.size} 集" + episodes.getOrNull(episode)?.let { " · 正在播放 ${it.name}" }.orEmpty(),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton(onClick = onAllEpisodes, modifier = Modifier.heightIn(min = 48.dp)) { Text("全部选集") }
+                TextButton(onClick = onAllEpisodes, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)) { Text("全部选集", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
             }
             EpisodeSegmentRow(episodes.size, segment) { segment = it }
             if (episodes.isEmpty()) Box(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)) {
@@ -128,7 +128,7 @@ internal fun PlayerMediaPlaceholder(vod: Vod, dimmed: Boolean, modifier: Modifie
 
 @Composable
 internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
-    Surface(modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)), color = MaterialTheme.colorScheme.surfaceVariant) {
+    Surface(modifier.clip(RoundedCornerShape(topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)), color = MaterialTheme.colorScheme.surfaceVariant) {
         Box(contentAlignment = Alignment.Center) {
             Text(vod.vodName.take(2), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (vod.vodPic.isNotBlank()) AsyncImage(vod.vodPic, contentDescription = "${vod.vodName}封面",

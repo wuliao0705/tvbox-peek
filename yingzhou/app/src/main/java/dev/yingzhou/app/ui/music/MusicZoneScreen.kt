@@ -1,7 +1,9 @@
 package dev.yingzhou.app.ui.music
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,10 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.music.MusicPlayer
 import dev.yingzhou.app.music.MusicPlaylist
 import dev.yingzhou.app.music.MusicRecommend
@@ -43,6 +47,27 @@ import dev.yingzhou.app.ui.appearance.ZoneHeaderPill
 import dev.yingzhou.app.ui.appearance.ZoneLoadingRow
 import dev.yingzhou.app.ui.appearance.yzGlassCard
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+/** 映舟·夜航船头形：左上/右下大弧、另两角收尖；镜像版给错落的另一列。 */
+internal val MusicBow = RoundedCornerShape(topStart = 40.dp, topEnd = 12.dp,
+    bottomEnd = 40.dp, bottomStart = 12.dp)
+internal val MusicBowMirror = RoundedCornerShape(topStart = 12.dp, topEnd = 40.dp,
+    bottomEnd = 12.dp, bottomStart = 40.dp)
+internal val MusicBowSmall = RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp,
+    bottomEnd = 20.dp, bottomStart = 6.dp)
+
+/** 水痕斜线：三道渐隐斜线沉在卡面右下。 */
+@Composable
+internal fun MusicWaterLines(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier) {
+        for (i in 0..2) {
+            val y = size.height * (0.35f + i * 0.28f)
+            drawLine(color.copy(alpha = 0.20f - i * 0.05f),
+                Offset(size.width * (0.18f + i * 0.16f), y),
+                Offset(size.width, y - size.height * 0.30f), strokeWidth = 2.5f)
+        }
+    }
+}
 
 private val QUALITIES = listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")
 
@@ -285,9 +310,10 @@ private fun MusicZoneTopBar(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            YzIconButton("search", "搜索歌曲", onClick = onSearch)
-            YzIconButton("source", "音源管理", onClick = onSources)
+            // 按频率排：返回主页/音源低频靠左，搜索高频贴右缘拇指热区。
             ZoneHeaderPill("返回主页", "arrow", onExit)
+            YzIconButton("source", "音源管理", onClick = onSources)
+            YzIconButton("search", "搜索歌曲", onClick = onSearch)
         }
     }
 }
@@ -438,14 +464,14 @@ private fun DiscoverTab(
                 if (loading) "每日推荐还在加载，稍等一下"
                 else "暂无可推荐的歌曲，先导入音源或听几首歌")
         },
+        MusicShortcut("heart", "我的收藏", "${favorites.size} 首", 1, onOpenFavorites),
+        MusicShortcut("history", "最近播放", "${history.size} 首", 2, onOpenHistory),
         MusicShortcut("chart", "排行榜",
             if (chartCount > 0) "$chartCount 个榜单"
             else if (loading) "加载中…" else "暂无榜单", 1, onOpenCharts),
         MusicShortcut("grid", "推荐歌单",
             if (sheets.isNotEmpty()) "${sheets.size} 个歌单"
             else if (loading) "加载中…" else "暂无歌单", 2, onOpenSheets),
-        MusicShortcut("heart", "我的收藏", "${favorites.size} 首", 1, onOpenFavorites),
-        MusicShortcut("history", "最近播放", "${history.size} 首", 2, onOpenHistory),
         MusicShortcut("source", "音源",
             if (enabledSourceCount > 0) "$enabledSourceCount 个已启用"
             else "未导入，点此导入", 0, onGoSources),
@@ -521,7 +547,7 @@ private fun DiscoverTab(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(4) {
                         Box(Modifier.width(118.dp).aspectRatio(1f)
-                            .clip(RoundedCornerShape(YzRadius.poster))
+                            .clip(MusicBowSmall)
                             .background(MaterialTheme.colorScheme.surfaceContainerLow))
                     }
                 }
@@ -533,7 +559,7 @@ private fun DiscoverTab(
                 MusicSectionTitle(
                     "推荐歌单", "来自已导入音源",
                     actionLabel = if (sheets.size > 6) "全部" else "",
-                    onAction = onOpenSheets,
+                    onAction = onOpenSheets, index = "01",
                 )
             }
             items(sheets.take(6).chunked(3),
@@ -557,7 +583,7 @@ private fun DiscoverTab(
                     "排行榜",
                     chartSheet?.let { "正在看：${it.title}" } ?: "各音源榜单",
                     actionLabel = if (groups.isNotEmpty()) "全部榜单" else "",
-                    onAction = onOpenCharts,
+                    onAction = onOpenCharts, index = "02",
                 )
             }
             if (chartSongs.isNotEmpty()) {
@@ -617,6 +643,7 @@ private fun DiscoverTab(
                     "为你推荐",
                     MusicRecommend.subtitle(
                         hasLocalRecommend, chartSheet?.title.orEmpty()),
+                    index = "03",
                 )
             }
             item(key = "recommend-row") {
@@ -643,7 +670,7 @@ private fun DiscoverTab(
             item(key = "history-title") {
                 MusicSectionTitle(
                     "最近播放", "接着上次听",
-                    actionLabel = "全部", onAction = onOpenHistory,
+                    actionLabel = "全部", onAction = onOpenHistory, index = "04",
                 )
             }
             item(key = "history-list") {
@@ -664,19 +691,21 @@ private fun DiscoverTab(
 private fun MusicSectionTitle(
     title: String, subtitle: String = "",
     actionLabel: String = "", onAction: (() -> Unit)? = null,
+    index: String = "",
 ) {
     // 与主页 YzSectionHeader 同一层级：渐变锚点条 + titleMedium 粗体 +
     // 弱化副题同行 + 主色动作；页边距已由列表 contentPadding 给，不重复垫。
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap)) {
-        Box(Modifier.width(4.dp).height(18.dp)
-            .clip(RoundedCornerShape(YzRadius.chip))
-            .background(Brush.verticalGradient(listOf(
-                colors.primary,
-                androidx.compose.ui.graphics.lerp(colors.primary, colors.tertiary, .65f)))))
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold, maxLines = 1,
+        // 夜航编号索引：01/02/03 大字领起区块，替代千篇一律的竖条。
+        if (index.isNotBlank()) Text(index,
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp),
+            fontWeight = FontWeight.Black, color = colors.primary.copy(alpha = .45f),
+            maxLines = 1)
+        Text(title,
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+            fontWeight = FontWeight.Black, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotBlank()) Text(subtitle,
             style = MaterialTheme.typography.labelMedium,
@@ -724,8 +753,12 @@ private data class MusicShortcut(
 private fun ShortcutGrid(shortcuts: List<MusicShortcut>) {
     Row(Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween) {
-        shortcuts.forEach { shortcut ->
-            Box(Modifier.weight(1f)) { ShortcutCell(shortcut) }
+        shortcuts.forEachIndexed { index, shortcut ->
+            // 奇数格下沉 10dp，水面错落，不再一排齐平图标。
+            Box(Modifier.weight(1f)
+                .padding(top = if (index % 2 == 1) 10.dp else 0.dp)) {
+                ShortcutCell(shortcut)
+            }
         }
     }
 }
@@ -741,19 +774,23 @@ private fun ShortcutCell(shortcut: MusicShortcut) {
             MaterialTheme.colorScheme.onTertiaryContainer
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(YzRadius.poster))
+        Modifier.fillMaxWidth().clip(MusicBowSmall)
             .clickable { shortcut.onClick() }
             .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(46.dp).clip(CircleShape).background(container),
+        Box(Modifier.size(50.dp).clip(MusicBowSmall).background(container)
+            .border(1.dp, onContainer.copy(alpha = .18f), MusicBowSmall),
             contentAlignment = Alignment.Center) {
             SvgIcon(shortcut.icon, "${shortcut.label}，${shortcut.sub}",
-                Modifier.size(23.dp), tint = onContainer)
+                Modifier.size(24.dp), tint = onContainer)
         }
         Text(shortcut.label, style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium, maxLines = 1,
+            fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Text(shortcut.sub, style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
     }
 }
@@ -766,13 +803,16 @@ private fun MusicHeroBanner(
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(YzRadius.hero))
+        Modifier.fillMaxWidth().clip(MusicBow)
             .background(Brush.linearGradient(listOf(
                 MaterialTheme.colorScheme.primaryContainer,
                 MaterialTheme.colorScheme.tertiaryContainer,
-            ))).clickable { onClick() }
-            .padding(18.dp),
+            ))).clickable { onClick() },
     ) {
+        MusicWaterLines(Modifier.fillMaxWidth().height(84.dp)
+            .align(Alignment.BottomEnd),
+            MaterialTheme.colorScheme.onPrimaryContainer)
+        Box(Modifier.padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f),
@@ -782,8 +822,9 @@ private fun MusicHeroBanner(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                         .copy(alpha = 0.75f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(title, style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                Text(title,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 27.sp),
+                    fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (subtitle.isNotBlank()) {
@@ -796,7 +837,8 @@ private fun MusicHeroBanner(
                 Row(
                     Modifier.clip(RoundedCornerShape(YzRadius.chip))
                         .background(MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -808,12 +850,13 @@ private fun MusicHeroBanner(
                         color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
-            Box(Modifier.size(104.dp).clip(RoundedCornerShape(YzRadius.card))
+            Box(Modifier.size(112.dp).clip(MusicBowSmall)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center) {
                 MusicCoverImage(coverCandidates, title,
                     Modifier.fillMaxSize(), placeholderSize = 40.dp)
             }
+        }
         }
     }
 }
@@ -830,25 +873,23 @@ private fun RankedSongRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(YzRadius.control))
-            .background(if (isCurrent)
-                MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+        Modifier.fillMaxWidth().clip(MusicBowSmall)
+            .background(if (isCurrent) Brush.linearGradient(listOf(
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f),
+                    MaterialTheme.colorScheme.surfaceContainerHigh))
+                else Brush.linearGradient(listOf(
+                    Color.Transparent, Color.Transparent)))
             .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .heightIn(min = 70.dp)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(32.dp).clip(CircleShape)
-            .background(if (rank <= 3) when (rank) {
-                1 -> MaterialTheme.colorScheme.primaryContainer
-                2 -> MaterialTheme.colorScheme.secondaryContainer
-                else -> MaterialTheme.colorScheme.tertiaryContainer
-            } else Color.Transparent),
-            contentAlignment = Alignment.Center) {
-            Text("$rank", style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold, color = rankColor)
-        }
-        Box(Modifier.size(46.dp).clip(RoundedCornerShape(8.dp))
+        Text(rank.toString().padStart(2, '0'),
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp),
+            fontWeight = FontWeight.Black, color = rankColor,
+            modifier = Modifier.width(42.dp))
+        Box(Modifier.size(54.dp).clip(MusicBowSmall)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center) {
             MusicCoverImage(
@@ -1047,7 +1088,7 @@ private fun RecommendSongCard(song: MusicSong, onClick: () -> Unit) {
     Column(Modifier.width(104.dp).clickable { onClick() },
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)
-            .clip(RoundedCornerShape(YzRadius.poster))
+            .clip(MusicBowSmall)
             .background(Brush.linearGradient(listOf(
                 MaterialTheme.colorScheme.primaryContainer,
                 MaterialTheme.colorScheme.tertiaryContainer,
@@ -1058,7 +1099,7 @@ private fun RecommendSongCard(song: MusicSong, onClick: () -> Unit) {
                     dev.yingzhou.app.music.MusicCover.fromRaw(song.raw)),
                 song.title, Modifier.fillMaxSize(), placeholderSize = 36.dp)
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                .size(30.dp).clip(CircleShape)
+                .size(36.dp).clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center) {
                 SvgIcon("play", "播放", Modifier.size(16.dp),
@@ -1091,7 +1132,7 @@ private fun PlaylistCard(
     Column(Modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier.width(132.dp))
         .clickable { onClick() },
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(YzRadius.poster))
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MusicBowSmall)
             .background(Brush.linearGradient(gradient)),
             contentAlignment = Alignment.Center) {
             if (sheet.cover.isNotBlank()) {
@@ -1118,7 +1159,7 @@ private fun PlaylistCard(
             }
             // 角标是「打开歌单」不是播放：点卡进详情，播放全部在详情里。
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                .size(30.dp).clip(CircleShape)
+                .size(36.dp).clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center) {
                 SvgIcon("list", "打开${sheet.title}", Modifier.size(16.dp),
@@ -1327,11 +1368,11 @@ private fun LibraryTab(
             key = { row -> row.joinToString { it.id } }) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { playlist ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(YzRadius.poster))
+                    Column(Modifier.weight(1f).clip(MusicBowSmall)
                         .clickable { onOpenPlaylist(playlist) },
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.fillMaxWidth().aspectRatio(1.35f)
-                            .clip(RoundedCornerShape(YzRadius.poster))
+                            .clip(MusicBowSmall)
                             .background(Brush.linearGradient(listOf(
                                 MaterialTheme.colorScheme
                                     .secondaryContainer,
@@ -1344,7 +1385,7 @@ private fun LibraryTab(
                                 playlist.title, Modifier.fillMaxSize(),
                                 placeholderSize = 32.dp)
                             Box(Modifier.align(Alignment.BottomEnd)
-                                .padding(8.dp).size(30.dp).clip(CircleShape)
+                                .padding(8.dp).size(36.dp).clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary),
                                 contentAlignment = Alignment.Center) {
                                 SvgIcon("list", "打开${playlist.title}",
@@ -1406,15 +1447,18 @@ private fun MusicListHero(
     onBack: () -> Unit, onPlayAll: (() -> Unit)?,
 ) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-        .clip(RoundedCornerShape(YzRadius.hero))
+        .clip(MusicBow)
         .background(Brush.linearGradient(listOf(
             MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.tertiaryContainer)))
-        .padding(16.dp)) {
+            MaterialTheme.colorScheme.tertiaryContainer)))) {
+        MusicWaterLines(Modifier.fillMaxWidth().height(80.dp)
+            .align(Alignment.BottomEnd),
+            MaterialTheme.colorScheme.onPrimaryContainer)
+        Box(Modifier.padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(78.dp).clip(RoundedCornerShape(YzRadius.poster))
+                Box(Modifier.size(88.dp).clip(MusicBowSmall)
                     .background(MaterialTheme.colorScheme
                         .surfaceContainerHigh),
                     contentAlignment = Alignment.Center) {
@@ -1441,35 +1485,40 @@ private fun MusicListHero(
                             .copy(alpha = 0.75f))
                 }
             }
+            // 按键按频率排：返回低频靠左，播放全部拉满右下拇指热区、高 52。
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (onPlayAll != null) {
-                    Row(Modifier.clip(RoundedCornerShape(YzRadius.chip))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable { onPlayAll() }
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        SvgIcon("play", null, Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onPrimary)
-                        Text("播放全部",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary)
-                    }
-                }
-                TextButton(onClick = onBack) {
+                TextButton(onClick = onBack,
+                    modifier = Modifier.heightIn(min = 52.dp)) {
                     SvgIcon("arrow", null, Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.width(4.dp))
                     Text("返回", color = MaterialTheme.colorScheme
                         .onPrimaryContainer)
                 }
+                if (onPlayAll != null) {
+                    Row(Modifier.weight(1f)
+                        .clip(RoundedCornerShape(YzRadius.chip))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable { onPlayAll() }
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center) {
+                        SvgIcon("play", null, Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(Modifier.width(7.dp))
+                        Text("播放全部",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
             }
+        }
         }
     }
 }
-
 @Composable
 private fun SheetDetail(
     repository: MusicRepository, player: MusicPlayer, sheet: MusicPlaylist,
@@ -1636,14 +1685,17 @@ fun SongRow(
                 repository.coverCandidates(song) }.getOrDefault(emptyList())
         }
     }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(YzRadius.control))
-        .background(if (isCurrent) MaterialTheme.colorScheme.surfaceContainerHigh
-                    else Color.Transparent)
+    Row(Modifier.fillMaxWidth().clip(MusicBowSmall)
+        .background(if (isCurrent) Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f),
+                MaterialTheme.colorScheme.surfaceContainerHigh))
+            else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)))
         .clickable { onPlay(); onOpenDetail?.invoke() }
-        .padding(horizontal = 8.dp, vertical = 8.dp),
+        .heightIn(min = 72.dp)
+        .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+        Box(Modifier.size(56.dp).clip(MusicBowSmall)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center) {
             MusicCoverImage(
@@ -1681,16 +1733,6 @@ fun SongRow(
             Text(formatDuration(song.durationSec * 1000L),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = {
-            favorite = repository.library.toggleFavorite(song)
-            onFavoriteChanged?.invoke(favorite)
-            onMessage(if (favorite) "已收藏" else "已取消收藏")
-        }) {
-            SvgIcon(if (favorite) "heart-filled" else "heart",
-                if (favorite) "取消收藏" else "收藏", Modifier.size(22.dp),
-                tint = if (favorite) MaterialTheme.colorScheme.primary
-                       else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box {
             IconButton(onClick = { showMenu = true }) {
@@ -1739,6 +1781,16 @@ fun SongRow(
                 }
             }
         }
+        IconButton(onClick = {
+            favorite = repository.library.toggleFavorite(song)
+            onFavoriteChanged?.invoke(favorite)
+            onMessage(if (favorite) "已收藏" else "已取消收藏")
+        }) {
+            SvgIcon(if (favorite) "heart-filled" else "heart",
+                if (favorite) "取消收藏" else "收藏", Modifier.size(22.dp),
+                tint = if (favorite) MaterialTheme.colorScheme.primary
+                       else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -1748,12 +1800,20 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
     val state by player.state.collectAsStateWithLifecycle()
     val song = state.current ?: return
     // 迷你条与底栏 dock 同为悬浮玻璃面（YzRadius.dock），不再是实色 Card。
-    Box(modifier.fillMaxWidth().yzGlassCard(YzRadius.dock).clickable { onOpen() }) {
+    Box(modifier.fillMaxWidth().clip(MusicBow)
+        .background(Brush.linearGradient(listOf(
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .95f))))
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+            MusicBow)
+        .clickable { onOpen() }) {
+        MusicWaterLines(Modifier.fillMaxWidth().height(44.dp)
+            .align(Alignment.BottomEnd), MaterialTheme.colorScheme.primary)
         Column {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(46.dp).clip(CircleShape)
+                Box(Modifier.size(54.dp).clip(MusicBowSmall)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center) {
                     MusicCoverImage(
@@ -1766,7 +1826,10 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(state.error.ifBlank { song.artist },
+                    // 底栏带当前歌词行：有歌词显歌词，无则退歌手，错误优先。
+                    Text(state.error.ifBlank {
+                        state.lyricLines.getOrNull(state.lyricIndex)?.text
+                            ?.takeIf { it.isNotBlank() } ?: song.artist },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (state.error.isNotBlank())
                             MaterialTheme.colorScheme.error
@@ -1779,7 +1842,7 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
                 }
                 // 圆形主色暂停钮（酷狗式），加载中转圈不换位。
                 FilledIconButton(onClick = { player.togglePlay() },
-                    modifier = Modifier.size(48.dp), shape = CircleShape) {
+                    modifier = Modifier.size(56.dp), shape = CircleShape) {
                     if (state.isLoading && state.wantPlay) {
                         CircularProgressIndicator(Modifier.size(22.dp),
                             color = MaterialTheme.colorScheme.onPrimary,

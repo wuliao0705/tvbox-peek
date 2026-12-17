@@ -125,7 +125,9 @@ internal fun PlayerSearchForm(
             val keyword = boundedSearchKeyword(value)
             if (keyword != form.keyword) onChange(form.copy(keyword = keyword))
         }, "片名 / 演员 / 导演",
-            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
+            // 大搜索框：加高到 64dp，提交键在框内右端拇指区（共享件既有布局）。
+            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)
+                .heightIn(min = 64.dp),
             onSubmit = {
                 if (canSubmit) {
                     dismissInput()
@@ -186,12 +188,18 @@ internal fun PlayerSearchForm(
                 )
             }
 
+            // 按键重排（拇指热区）：刷新来源低频靠左，快速开关居中，
+            // 「已选 N 个」上下文动作靠右端。
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                MediaAction(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新来源", enabled, onClick = {
+                    dismissInput()
+                    onRefresh()
+                })
                 Row(
                     Modifier.weight(1f)
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(NightSailCardShape)
                         .background(
                             if (form.quick) {
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
@@ -234,10 +242,6 @@ internal fun PlayerSearchForm(
                         )
                     }
                 }
-                MediaAction(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新来源", enabled, onClick = {
-                    dismissInput()
-                    onRefresh()
-                })
             }
         }
     }

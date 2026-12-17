@@ -242,9 +242,8 @@ fun YingzhouTheme(
         Density(density.density, density.fontScale * appearance.fontScale * themeFontScale)
     }
     // 主题圆角全 App 生效：以 YzRadius 阶梯为基准整体平移，
-    // 无主题（radius=14）时 M3 shapes 与设计令牌逐档相等
-    // （8/12/14/18/24），原生 Card/Button/Dialog 与自绘玻璃卡同圆角；
-    // 换主题只平移阶梯，不再出现两套圆角并存。
+    // M3 shapes 五档全船头化（见 yzShapes），原生 Card/Dialog
+    // 与自绘玻璃卡同签名形；换主题只平移基准，不出现两套形状并存。
     val radius = (selected?.home?.radiusDp ?: 14).coerceIn(8, 20)
     CompositionLocalProvider(LocalDensity provides scaledDensity,
         LocalThemeDark provides surfaceDark,
@@ -269,23 +268,24 @@ internal fun yingzhouTypography(wallpaperRequested: Boolean, dark: Boolean): Typ
         color = if (dark) Color.Black.copy(alpha = .52f) else Color.White.copy(alpha = .55f),
         offset = androidx.compose.ui.geometry.Offset(0f, .6f), blurRadius = 2f) else null
     return Typography(
-        // 全层级写死字号/行高（display 原为 M3 默认 57/45/36，与其余层级断档）：
-        // 32/28/24 -> 标题 19/15.5/14.5 -> 正文 15/13.5/12.5 -> 标签 13/11.5/11。
-        displayLarge = base.displayLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-        displayMedium = base.displayMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-        displaySmall = base.displaySmall.copy(fontFamily = family, shadow = textShadow, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-        headlineLarge = base.headlineLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-        headlineMedium = base.headlineMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-        headlineSmall = base.headlineSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-        titleLarge = base.titleLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.1).sp),
-        titleMedium = base.titleMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-        titleSmall = base.titleSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        // 夜航排版：display 加大加粗负字距（超大标题是签名），标题档同步收紧字距，
+        // 标签档反向拉开字距（眉题/编号的大写宽字距小字靠它）。
+        // 层级：36/32/27 -> 标题 25/22/20/19/16/14.5 -> 正文 15/13.5/12.5 -> 标签 13/11.5/11。
+        displayLarge = base.displayLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 36.sp, lineHeight = 41.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, letterSpacing = (-0.9).sp),
+        displayMedium = base.displayMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, letterSpacing = (-0.8).sp),
+        displaySmall = base.displaySmall.copy(fontFamily = family, shadow = textShadow, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, letterSpacing = (-0.6).sp),
+        headlineLarge = base.headlineLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = (-0.5).sp),
+        headlineMedium = base.headlineMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = (-0.4).sp),
+        headlineSmall = base.headlineSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = (-0.3).sp),
+        titleLarge = base.titleLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = (-0.25).sp),
+        titleMedium = base.titleMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = (-0.15).sp),
+        titleSmall = base.titleSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = (-0.1).sp),
         bodyLarge = base.bodyLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 15.sp, lineHeight = 22.sp),
         bodyMedium = base.bodyMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 13.5.sp, lineHeight = 20.sp),
         bodySmall = base.bodySmall.copy(fontFamily = family, shadow = textShadow, fontSize = 12.5.sp, lineHeight = 18.sp),
-        labelLarge = base.labelLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-        labelMedium = base.labelMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-        labelSmall = base.labelSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+        labelLarge = base.labelLarge.copy(fontFamily = family, shadow = textShadow, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = .2.sp),
+        labelMedium = base.labelMedium.copy(fontFamily = family, shadow = textShadow, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = .5.sp),
+        labelSmall = base.labelSmall.copy(fontFamily = family, shadow = textShadow, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = .4.sp),
     )
 }
 
@@ -307,13 +307,22 @@ internal fun yzShapeRadiiDp(radius: Int): List<Int> = listOf(
     radius + 10,
 )
 
+/**
+ * M3 shapes 船头化：五档全切 prow 不对称圆角（左上大、右下小切），
+ * 原生 Card/Dialog/Menu/TextField 与自绘玻璃卡同签名形；
+ * 主题 radius 只平移基准档，不改变不对称比例。
+ */
 internal fun yzShapes(radius: Int): Shapes {
     val r = yzShapeRadiiDp(radius)
+    fun prow(base: Int) = RoundedCornerShape(
+        topStart = (base + 6).dp, topEnd = (base * .55f).dp,
+        bottomEnd = (base * .32f).coerceAtLeast(3f).dp,
+        bottomStart = (base * .82f).dp)
     return Shapes(
-        extraSmall = RoundedCornerShape(r[0].dp),
-        small = RoundedCornerShape(r[1].dp),
-        medium = RoundedCornerShape(r[2].dp),
-        large = RoundedCornerShape(r[3].dp),
-        extraLarge = RoundedCornerShape(r[4].dp),
+        extraSmall = prow(r[0]),
+        small = prow(r[1]),
+        medium = prow(r[2]),
+        large = prow(r[3]),
+        extraLarge = prow(r[4]),
     )
 }

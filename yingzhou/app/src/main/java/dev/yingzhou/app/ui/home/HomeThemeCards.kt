@@ -36,14 +36,15 @@ fun HomeThemeScope(spec: HomeLayoutSpec, content: @Composable () -> Unit) {
 @Composable
 fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spec = LocalHomeLayout.current
-    val shape = RoundedCornerShape(spec.radiusDp.dp)
+    // 夜航船头形海报：主题半径派生对角。
+    val shape = nightSailShape(spec.radiusDp.dp)
     val colors = MaterialTheme.colorScheme
     val outline = if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .34f), shape) else Modifier
     val title = MaterialTheme.typography.bodySmall.let { it.copy(fontSize = it.fontSize * spec.fontScale, lineHeight = it.lineHeight * spec.fontScale, fontWeight = FontWeight.Medium) }
     val displayName = vod.vodName.trim().ifBlank { "未知片名" }
     val remark = vod.vodRemarks.trim().ifBlank { vod.subtitle.trim() }
     if (spec.cardStyle == "list") {
-        val listShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster)
+        val listShape = NightSailCardShape
         val listOutline = if (spec.borderWidthDp > 0f) {
             Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .34f), listShape)
         } else {
@@ -84,7 +85,7 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
                     style = MaterialTheme.typography.labelSmall.copy(shadow = androidx.compose.ui.graphics.Shadow.None),
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.78f)
-                        .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .58f))
+                        .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 3.dp, bottomEnd = 10.dp, bottomStart = 3.dp)).background(Color.Black.copy(alpha = .58f))
                         .padding(horizontal = 6.dp, vertical = 2.dp))
             }
             Text(displayName, Modifier.fillMaxWidth().padding(top = 8.dp), style = title,

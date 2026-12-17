@@ -44,9 +44,11 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.recommendation.CastMember
 import dev.yingzhou.app.recommendation.PersonLookupFailure
 import dev.yingzhou.app.recommendation.PersonLookupResult
@@ -188,6 +190,12 @@ internal fun PersonDetailOverlay(
 }
 
 /** 头图：大头像沉浸铺满 + 渐变收边 + 玻璃信息卡压底（姓名/角色/领域/生卒/作品数）。 */
+/** 「映舟·夜航」人物页私有船头形。 */
+private val personBowPoster = RoundedCornerShape(
+    topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
+private val personBowChip = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+
 @Composable
 private fun PersonHero(
     member: CastMember, person: TmdbPersonDetail?, resolvedByName: Boolean,
@@ -223,9 +231,9 @@ private fun PersonHero(
             // 返回钮：玻璃圆盘 + 48 触摸目标（与 YzIconButton 同形，头图上加深底保可读）。
             Box(
                 Modifier.statusBarsPadding().padding(YzSpace.page).size(YzIcon.touch)
-                    .clip(CircleShape)
+                    .clip(personBowChip)
                     .background(Color.Black.copy(alpha = .34f))
-                    .border(1.dp, Color.White.copy(alpha = .28f), CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = .28f), personBowChip)
                     .clickable(onClick = onBack)
                     .semantics { contentDescription = "返回" },
                 contentAlignment = Alignment.Center,
@@ -240,9 +248,12 @@ private fun PersonHero(
                 .padding(bottom = YzSpace.heroGap),
             verticalArrangement = Arrangement.spacedBy(YzSpace.itemGap),
         ) {
+            Text("YZ · PERSON", fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp, letterSpacing = 2.sp,
+                fontWeight = FontWeight.Bold, color = colors.primary)
             Text(
                 person?.name?.ifBlank { member.name } ?: member.name,
-                style = MaterialTheme.typography.headlineMedium,
+                fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-.4).sp,
                 fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             val sub = listOf(
@@ -385,7 +396,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personSections(
                 key = { index, photo -> "$index:$photo" }) { _, photo ->
                 Box(
                     Modifier.width(128.dp).aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(YzRadius.poster))
+                        .clip(personBowPoster)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -409,17 +420,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personSections(
 @Composable
 private fun PersonWorkCard(work: PersonWork, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(RoundedCornerShape(YzRadius.poster)).clickable(onClick = onClick)
+        modifier.clip(personBowPoster).clickable(onClick = onClick)
             .semantics { contentDescription = "作品 ${work.title}，点开在站源搜索" },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(YzRadius.poster))
+                .clip(personBowPoster)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp,
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = YzAlpha.hairline),
-                    RoundedCornerShape(YzRadius.poster)),
+                    personBowPoster),
             contentAlignment = Alignment.Center,
         ) {
             Text(work.title.take(2), color = MaterialTheme.colorScheme.onSurfaceVariant,

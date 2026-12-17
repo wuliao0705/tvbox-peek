@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,9 +34,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
- * 全 App 状态面（加载/错误/空）：同一张玻璃状态卡、同一图标光晕座、同一按钮，
+ * 全 App 状态面（加载/错误/空）：同一张船头玻璃状态卡、同一船头图标座、
+ * 整宽主行动（拇指最大触摸面），
  * 页面只传文案与行动，不再自绘。fill=false 时只占内容高（嵌列表/分区内），
  * fill=true 时占满并居中。颜色全部取主题，日夜/换主题自动跟随。
  */
@@ -76,17 +76,17 @@ private fun YzStateShell(
     }
 }
 
-/** 状态图标座：主色光晕圆 + 发丝描边，空/错/载共用（错态换 error 色）。 */
+/** 状态图标座：船头形光晕座 + 发丝描边，空/错/载共用（错态换 error 色）。 */
 @Composable
 private fun YzStateIconSeat(icon: ImageVector, tint: Color, glow: Color) {
     Box(
-        Modifier.size(72.dp).clip(CircleShape)
+        Modifier.size(72.dp).clip(YzShape.prowSeat)
             .background(
                 Brush.radialGradient(
                     listOf(glow.copy(alpha = .22f), glow.copy(alpha = .06f)),
                 ),
             )
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = YzAlpha.hairline), YzShape.prowSeat),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp), tint = tint)
@@ -116,13 +116,13 @@ fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier, f
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             Box(
-                Modifier.size(72.dp).clip(CircleShape)
+                Modifier.size(72.dp).clip(YzShape.prowSeat)
                     .background(
                         Brush.radialGradient(
                             listOf(c.primary.copy(alpha = .22f), c.primary.copy(alpha = .06f)),
                         ),
                     )
-                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape),
+                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), YzShape.prowSeat),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(
@@ -171,7 +171,8 @@ fun ErrorBlock(
         }
         if (onRetry != null) {
             Spacer(Modifier.height(YzSpace.heroGap))
-            YzTonalButton("重试", onRetry)
+            // 行动整宽落位：状态卡内最高频按键给最大触摸面，拇指不用瞄准。
+            YzPrimaryButton("重试", onRetry, Modifier.fillMaxWidth())
         }
     }
 }
@@ -203,10 +204,10 @@ fun EmptyBlock(
                 textAlign = TextAlign.Center,
             )
         }
-        // 空态自带下一步入口：用户不必自己猜去哪添加/导入。
+        // 空态自带下一步入口：整宽主行动，用户不必自己猜去哪添加/导入。
         if (actionLabel.isNotBlank() && onAction != null) {
             Spacer(Modifier.height(YzSpace.heroGap))
-            YzTonalButton(actionLabel, onAction)
+            YzPrimaryButton(actionLabel, onAction, Modifier.fillMaxWidth())
         }
     }
 }
@@ -231,13 +232,13 @@ fun InlineEmptyState(
             horizontalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
         ) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape)
+                Modifier.size(46.dp).clip(YzShape.prowControl)
                     .background(
                         Brush.radialGradient(
                             listOf(c.primary.copy(alpha = .20f), c.primary.copy(alpha = .05f)),
                         ),
                     )
-                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape),
+                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), YzShape.prowControl),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.standard),
@@ -262,7 +263,7 @@ fun InlineEmptyState(
 @Composable
 fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(YzRadius.poster)
+    val shape = YzShape.prowPoster
     Box(
         modifier
             .clip(shape)
@@ -274,6 +275,8 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
+            YzWakeMark(height = 16.dp, color = c.primary.copy(alpha = .55f))
+            Spacer(Modifier.height(YzSpace.tight))
             Icon(
                 appGlyph("film"),
                 contentDescription = null,
@@ -297,13 +300,16 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
 @Composable
 fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
     if (value.isBlank()) return
-    Row(modifier.fillMaxWidth().padding(vertical = YzSpace.tight)) {
+    Row(modifier.fillMaxWidth().padding(vertical = YzSpace.tight),
+        verticalAlignment = Alignment.Top) {
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(56.dp),
+            modifier = Modifier.width(64.dp).padding(top = 2.dp),
         )
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f))
     }
 }

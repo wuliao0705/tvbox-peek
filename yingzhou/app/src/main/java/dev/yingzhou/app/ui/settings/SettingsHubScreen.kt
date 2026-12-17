@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -23,9 +25,34 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.diagnostics.AppLog
+
+/** 映舟·夜航：船头形——左上/右下大弧、另两角收尖，像船头劈开水面。 */
+internal val NightBow = RoundedCornerShape(topStart = 38.dp, topEnd = 10.dp,
+    bottomEnd = 38.dp, bottomStart = 10.dp)
+internal val NightBowSmall = RoundedCornerShape(topStart = 18.dp, topEnd = 5.dp,
+    bottomEnd = 18.dp, bottomStart = 5.dp)
+internal val NightBowSmallMirror = RoundedCornerShape(topStart = 5.dp, topEnd = 18.dp,
+    bottomEnd = 5.dp, bottomStart = 18.dp)
+internal val NightBowMirror = RoundedCornerShape(topStart = 10.dp, topEnd = 38.dp,
+    bottomEnd = 10.dp, bottomStart = 38.dp)
+
+/** 水痕斜线：三道渐隐斜线压在卡面右下，不抢文字。 */
+@Composable
+internal fun NightWaterLines(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier) {
+        for (i in 0..2) {
+            val y = size.height * (0.35f + i * 0.28f)
+            drawLine(color.copy(alpha = 0.20f - i * 0.05f),
+                Offset(size.width * (0.18f + i * 0.16f), y),
+                Offset(size.width, y - size.height * 0.30f), strokeWidth = 2.5f)
+        }
+    }
+}
 
 /**
  * 设置首屏只放六大分类（内容/播放/外观/工具/数据/关于）+ 搜索：
@@ -164,16 +191,22 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 } else {
                     items(order.chunked(2), key = { it.joinToString("-") }) { rowKeys ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            rowKeys.forEach { key ->
-                                val category = SettingsCatalog.category(key) ?: return@forEach
-                                CategoryTile(category, status = when (key) {
+                            rowKeys.forEachIndexed { col, key ->
+                                val category = SettingsCatalog.category(key) ?: return@forEachIndexed
+                                // 错落：右列整列下沉 20dp，六磁贴不再横平竖直排队；
+                                // 编号按用户排序后的真实位次（01–06）大字压卡面。
+                                CategoryTile(category,
+                                    index = order.indexOf(key) + 1,
+                                    mirror = col == 1,
+                                    status = when (key) {
                                     "content" -> if (interfaces.configs.isEmpty()) "还没有接口配置"
                                         else "${interfaces.configs.size} 个接口配置"
                                     "appearance" -> if (hiddenZones == 0) "全部区块显示中"
                                         else "已隐藏 $hiddenZones 个区块"
                                     "about" -> "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME
                                     else -> "${SettingsCatalog.entriesIn(key).size} 项"
-                                }, modifier = Modifier.weight(1f),
+                                }, modifier = Modifier.weight(1f)
+                                    .padding(top = if (col == 1) 20.dp else 0.dp),
                                     onClick = { selected = key })
                             }
                             if (rowKeys.size == 1) Spacer(Modifier.weight(1f))
@@ -302,37 +335,57 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     }
 }
 
-/** 分类磁贴：玻璃渐变 + 图标托 + 一行实时状态，首屏一屏看完六类。 */
+/**
+ * 分类磁贴（夜航）：船头不对称圆角（左右列镜像）、编号大字水印、
+ * 水痕斜线沉底、标题大字、状态收成底部胶囊。首屏一屏看完六类。
+ */
 @Composable
-private fun CategoryTile(category: SettingsCategory, status: String,
-    modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)
-    Column(modifier.clip(shape)
-        .background(Brush.verticalGradient(listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = .34f),
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .92f),
-        )))
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), shape)
+private fun CategoryTile(category: SettingsCategory, index: Int, mirror: Boolean,
+    status: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = if (mirror) NightBowMirror else NightBow
+    val c = MaterialTheme.colorScheme
+    Box(modifier.clip(shape)
+        .background(Brush.linearGradient(listOf(
+            c.primaryContainer.copy(alpha = .42f),
+            c.surfaceContainerLow.copy(alpha = .94f))))
+        .border(1.dp, c.outlineVariant.copy(alpha = .45f), shape)
         .clickable(onClick = onClick)
-        .heightIn(min = 138.dp).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f))
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .22f),
-                RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control)),
-            contentAlignment = Alignment.Center) {
-            dev.yingzhou.app.ui.SvgIcon(category.icon, null, Modifier.size(23.dp),
-                tint = MaterialTheme.colorScheme.primary)
+        .heightIn(min = 168.dp)) {
+        NightWaterLines(Modifier.fillMaxWidth().height(72.dp)
+            .align(Alignment.BottomEnd), c.primary)
+        Text(index.toString().padStart(2, '0'),
+            style = MaterialTheme.typography.displayMedium.copy(
+                fontSize = 52.sp, fontWeight = FontWeight.Black),
+            color = c.primary.copy(alpha = .14f), maxLines = 1,
+            modifier = Modifier.align(Alignment.TopEnd)
+                .padding(end = 10.dp, top = 2.dp))
+        Column(Modifier.fillMaxWidth().heightIn(min = 168.dp).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(46.dp).clip(if (mirror) NightBowSmall else NightBowSmallMirror)
+                .background(c.primary.copy(alpha = .16f))
+                .border(1.dp, c.primary.copy(alpha = .25f),
+                    if (mirror) NightBowSmall else NightBowSmallMirror),
+                contentAlignment = Alignment.Center) {
+                dev.yingzhou.app.ui.SvgIcon(category.icon, null, Modifier.size(24.dp),
+                    tint = c.primary)
+            }
+            Text(category.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                fontWeight = FontWeight.Black, maxLines = 1)
+            Text(category.subtitle, style = MaterialTheme.typography.bodySmall,
+                color = c.onSurfaceVariant, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            // 状态胶囊贴卡底：扫读落点统一，拇指点按区也压在下半卡。
+            Box(Modifier.clip(RoundedCornerShape(999.dp))
+                .background(c.primary.copy(alpha = .13f))
+                .padding(horizontal = 10.dp, vertical = 5.dp)) {
+                Text(status, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold, color = c.primary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
         }
-        Text(category.title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
-        Text(category.subtitle, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f))
-        Text(status, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary, maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -411,6 +464,10 @@ private fun BackupSection() {
             }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("导出备份文件")
             }
+            OutlinedButton(onClick = { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("从备份文件恢复")
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = {
                     clipboard.setText(AnnotatedString(backupText()))
@@ -427,10 +484,6 @@ private fun BackupSection() {
                             "分享映舟备份"))
                     }.onFailure { message = dev.yingzhou.app.diagnostics.HumanError.describe(it, "分享失败") }
                 }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("分享备份") }
-            }
-            OutlinedButton(onClick = { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("从备份文件恢复")
             }
             OutlinedTextField(value = importText, onValueChange = { importText = it },
                 label = { Text("或粘贴备份 JSON 恢复") }, minLines = 2, maxLines = 5,

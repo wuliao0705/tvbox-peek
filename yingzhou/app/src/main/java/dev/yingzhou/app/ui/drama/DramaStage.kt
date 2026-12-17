@@ -218,11 +218,13 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
                 player.addListener(listener); onDispose { player.removeListener(listener) }
             }
             KernelVideoSurface(service.kernel, Modifier.fillMaxSize())
-            if (buffering) Box(Modifier.align(Alignment.Center).size(72.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
+            if (buffering) Box(Modifier.align(Alignment.Center).size(76.dp)
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 10.dp,
+                    bottomEnd = 26.dp, bottomStart = 10.dp))
                 .background(Color.Black.copy(alpha = .36f))
-                .border(1.dp, Color.White.copy(alpha = .16f),
-                    androidx.compose.foundation.shape.CircleShape),
+                .border(1.dp, Color.White.copy(alpha = .20f),
+                    RoundedCornerShape(topStart = 26.dp, topEnd = 10.dp,
+                        bottomEnd = 26.dp, bottomStart = 10.dp)),
                 contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(32.dp), color = Spark, strokeWidth = 2.dp)
             }
