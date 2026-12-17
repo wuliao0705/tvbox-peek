@@ -10,7 +10,9 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** Explicit source actions only. The current page keeps its exact source id throughout. */
 data class ReadingPage(val id: Long, val sourceId: String, val url: String, val title: String,
-    val html: String = "", val webJs: String = "", val config: String = "", val evalOnly: Boolean = false)
+    val html: String = "", val webJs: String = "", val config: String = "", val evalOnly: Boolean = false,
+    /** Non-zero when a Rhino call is blocked waiting for this page (startBrowserAwait/webView/getVerificationCode). */
+    val awaitId: Long = 0, val awaitType: String = "")
 object ReadingActions {
     private val ids = AtomicLong()
     private val history = java.util.ArrayDeque<ReadingPage>()
@@ -44,7 +46,82 @@ object ReadingActions {
         if (current?.id == id) {
             val source = current.sourceId
             _page.value = if (history.isEmpty()) null else history.removeLast()
+            // Closing an awaited page cancels the blocked script call with
+            // the type's empty value instead of leaving it hanging.
+            if (current.awaitId != 0L) completeAwaitLocked(current, null)
             if (notify && _page.value == null) changed(source)
+        }
+    }
+
+    // ---- Synchronous UI await (startBrowserAwait / webView / getVerificationCode) ----
+    private class AwaitSlot(val pageId: Long) {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        @Volatile var value: Any? = null
+    }
+    private val awaitSlot = java.util.concurrent.atomic.AtomicReference<AwaitSlot?>(null)
+    @Volatile var lastAwaitSource: String = ""
+        private set
+    @Volatile var lastAwaitAt: Long = 0
+        private set
+
+    /**
+     * Called on the Rhino IO thread; blocks until the user finishes the page.
+     * Single-flight: a second source asking while one page is open fails fast
+     * (honest error to its script) instead of stacking dialogs or deadlocking
+     * batch work. Ten-minute cap; interruption cancels and closes the page.
+     */
+    fun awaitUi(sourceId: String, type: String, url: String, title: String,
+                html: String, webJs: String, config: String): Any? {
+        lastAwaitSource = sourceId; lastAwaitAt = System.currentTimeMillis()
+        val pageId = ids.incrementAndGet()
+        val slot = AwaitSlot(pageId)
+        if (!awaitSlot.compareAndSet(null, slot))
+            throw IllegalStateException("已有书源验证窗口打开，请先完成或关闭它再重试")
+        try {
+            val page = ReadingPage(pageId, sourceId, url,
+                title.takeIf { it.isNotBlank() && !it.contains('<') }?.take(80) ?: when (type) {
+                    "getVerificationCode" -> "输入验证码"
+                    "webView", "webview" -> "书源验证"
+                    else -> "书源阅读空间"
+                },
+                html.take(1_200_000), webJs.take(100_000), config.take(4000),
+                evalOnly = type in setOf("webView", "webview", "webViewGetSource"),
+                awaitId = pageId, awaitType = type)
+            synchronized(this) { open(page) }
+            val done = try {
+                slot.latch.await(10, java.util.concurrent.TimeUnit.MINUTES)
+            } catch (e: InterruptedException) {
+                dismiss(pageId, notify = false)
+                throw e
+            }
+            if (!done) {
+                dismiss(pageId, notify = false)
+                message("书源验证等待超时，已取消本次操作")
+                return if (type == "startBrowserAwait") false else ""
+            }
+            return slot.value ?: if (type == "startBrowserAwait") false else ""
+        } finally {
+            awaitSlot.compareAndSet(slot, null)
+        }
+    }
+
+    /** UI completion: resolve the blocked script with [value] and close the page. */
+    @Synchronized fun completeAwait(pageId: Long, value: Any?) {
+        val current = _page.value
+        if (current?.id == pageId && current.awaitId != 0L) {
+            _page.value = if (history.isEmpty()) null else history.removeLast()
+            completeAwaitLocked(current, value)
+        } else {
+            // Page already replaced/closed; still release a matching waiter.
+            awaitSlot.get()?.takeIf { it.pageId == pageId }?.let {
+                it.value = value; it.latch.countDown()
+            }
+        }
+    }
+
+    private fun completeAwaitLocked(page: ReadingPage, value: Any?) {
+        awaitSlot.get()?.takeIf { it.pageId == page.id }?.let {
+            it.value = value; it.latch.countDown()
         }
     }
     @Synchronized private fun open(page: ReadingPage) {
@@ -130,18 +207,25 @@ object ReadingActions {
         require(entry.isNotBlank()) { "书源未声明登录入口" }
         val base = definition.optString("bookSourceUrl")
         val target = SourceLoginRules.url(entry, base)
+        val awaitMark = lastAwaitAt
         val data = if (target != null) JSONObject().put("value", target) else {
             // action() normally evaluates loginUrl before the requested action. Remove it here
             // and evaluate its completion value once, supporting both login() and JS-returned URLs.
             ReadingAccountStore.register(sourceId, base)
             runInterruptible(Dispatchers.IO) {
                 dev.yingzhou.app.reader.legado.runtime.LegadoRuntime(sourceId, SourceLoginRules.withoutEntry(definition),
-                    BookRules.runtimeState, BookRules.runtimeTransport).action(SourceLoginRules.script(entry), context)
+                    BookRules.runtimeState, BookRules.runtimeTransport).also { runtime ->
+                    runtime.setUiAwaitHandler { id, type, url, title, html, webJs, config ->
+                        awaitUi(id, type, url, title, html, webJs, config)
+                    }
+                }.action(SourceLoginRules.script(entry), context)
             }
         }
         SourceLoginRules.url(data.optString("value"), base)?.let { resolved ->
             val events = data.optJSONArray("events") ?: org.json.JSONArray().also { data.put("events", it) }
-            if (events.length() == 0) events.put(JSONObject().put("type", "startBrowser").put("url", resolved).put("title", "书源登录"))
+            // 脚本已用 startBrowserAwait 自己开过页并等完，不再补开登录页。
+            val alreadyAwaited = lastAwaitSource == sourceId && lastAwaitAt > awaitMark
+            if (events.length() == 0 && !alreadyAwaited) events.put(JSONObject().put("type", "startBrowser").put("url", resolved).put("title", "书源登录"))
         }
         accept(sourceId, data)
         data

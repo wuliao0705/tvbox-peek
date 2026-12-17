@@ -42,8 +42,15 @@ fun mergedBookKey(name: String, author: String): String? {
  * 组序＝首次出现序（先返回的源靠前），组内主条＝完整度最高者（同分取先到）。
  */
 fun <T> mergeSearchHits(hits: List<SearchHit<T>>): List<MergedSearchHit<T>> {
-    val deduped = hits.filter { it.bookId.isNotBlank() }
-        .distinctBy { "${it.sourceId}\u0000${it.bookId}" }
+    // 同源同 id 去重保留首次位置，但内容取完整度最高者（续页常返回更全的记录）。
+    val byId = linkedMapOf<String, SearchHit<T>>()
+    for (hit in hits) {
+        if (hit.bookId.isBlank()) continue
+        val key = "${hit.sourceId}\u0000${hit.bookId}"
+        val old = byId[key]
+        if (old == null || hit.richness > old.richness) byId[key] = hit
+    }
+    val deduped = byId.values.toList()
     val groups = linkedMapOf<String, MutableList<SearchHit<T>>>()
     var anonymous = 0
     for (hit in deduped) {

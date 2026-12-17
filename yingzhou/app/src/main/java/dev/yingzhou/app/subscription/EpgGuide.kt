@@ -16,17 +16,24 @@ class EpgGuide private constructor(
     private val byChannel: Map<String, List<EpgProgramme>>,
     private val names: Map<String, String>,
 ) {
+    // 频道清单建一次供 EpgChannelMatcher 保守匹配（同名多候选不串台）。
+    private val guideChannels: List<EpgChannelMatcher.GuideChannel> =
+        (byChannel.keys + names.keys).distinct().map {
+            EpgChannelMatcher.GuideChannel(it, names[it].orEmpty())
+        }
+
     val channelCount: Int get() = byChannel.size
     val programmeCount: Int get() = byChannel.values.sumOf { it.size }
 
-    /** 按 tvg-id 精确对齐，失败再按频道名（去空格/大小写）对齐。 */
+    /** tvg-id 精确对齐优先；名称只在唯一命中时对齐，歧义返回空待人工绑定。 */
     fun programmesFor(tvgId: String, channelName: String): List<EpgProgramme> {
-        byChannel[tvgId]?.let { return it }
-        val key = normalize(channelName)
-        val id = names.entries.firstOrNull { normalize(it.value) == key }?.key
-            ?: byChannel.keys.firstOrNull { normalize(it) == key }
-        return id?.let { byChannel[it] }.orEmpty()
+        val match = EpgChannelMatcher.match(tvgId, channelName, guideChannels)
+        return match.channelId?.let { byChannel[it] }.orEmpty()
     }
+
+    /** 匹配诊断（待复核列表用）：歧义时给出候选频道 id。 */
+    fun matchChannel(tvgId: String, channelName: String): EpgChannelMatcher.Match =
+        EpgChannelMatcher.match(tvgId, channelName, guideChannels)
 
     /**
      * 按节目名搜节目单（直播专区「搜节目」）：只返回未结束的节目，
@@ -62,7 +69,6 @@ class EpgGuide private constructor(
     }
 
     companion object {
-        private fun normalize(value: String) = value.lowercase().replace(Regex("[\\s\\-_]"), "")
 
         /** XMLTV 时间：yyyyMMddHHmmss +0800（时区可缺省按 +0800）。 */
         fun parseXmltvTime(value: String): Long? {

@@ -22,6 +22,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -31,23 +32,27 @@ import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import dev.yingzhou.app.themes.ThemeColors
 import dev.yingzhou.app.themes.ThemeLibrary
 import dev.yingzhou.app.themes.ThemeManifest
 
 /** Navigation and day/night mode are shared by every destination, including home previews. */
-internal val LocalThemeNavigation = staticCompositionLocalOf { "liquid" }
-internal val LocalThemeDark = staticCompositionLocalOf { false }
+internal val LocalThemeNavigation = compositionLocalOf { "liquid" }
+internal val LocalThemeDark = compositionLocalOf { false }
 
 /** Selected package supplies colors only; personal wallpaper, font and day/night remain user-owned. */
 internal fun yingzhouThemeColorScheme(theme: ThemeManifest?, dark: Boolean,
-    wallpaperRequested: Boolean = false): androidx.compose.material3.ColorScheme {
+    wallpaperRequested: Boolean = false,
+    fallbackPalette: String = "ocean",
+    customColors: Map<String, Long> = emptyMap()): androidx.compose.material3.ColorScheme {
     // Wallpaper display is disabled app-wide; ignore any wallpaper request so
     // every page resolves to the solid theme palette.
     val wallpaper = false
-    val requested = ThemeColors.apply(yingzhouColorScheme(theme?.palette ?: "ocean", dark),
-        (if (dark) theme?.dark else theme?.light).orEmpty())
+    // 无活动主题时用外观里保存的基础配色与自定义配色（原只认 ocean，设置不生效）。
+    val requested = ThemeColors.apply(
+        yingzhouColorScheme(theme?.palette ?: fallbackPalette, dark),
+        (if (dark) theme?.dark else theme?.light) ?: customColors)
     fun mix(a: Color, b: Long, amount: Float) = Color(dev.yingzhou.app.ui.appearance.blendInk(
         a.toArgb().toLong(), b, amount).toInt())
     fun ink(a: Color, on: Color, minimum: Double = 7.0) = Color(dev.yingzhou.app.ui.appearance.legibleInk(
@@ -61,47 +66,91 @@ internal fun yingzhouThemeColorScheme(theme: ThemeManifest?, dark: Boolean,
     val limit = if (wallpaper) Color(panelLimit(dark, background.toArgb().toLong(),
         surface.toArgb().toLong(), variant.toArgb().toLong()).toInt()) else surface
     val text = ink(requested.onSurface, limit, if (wallpaper) 6.5 else 7.0)
-    val secondaryText = ink(mix(requested.onSurfaceVariant, text.toArgb().toLong(), .22f),
-        limit, if (wallpaper) 5.0 else 7.0)
-    val primary = ink(requested.primary, limit, if (wallpaper) 4.6 else 5.0)
-    val error = ink(requested.error, limit, 4.6)
+    // 次级文字只守可读下限（夜间 5.4 / 日间 5.0），不再混向正文色并强拉到 7:1：
+    // 旧做法把 onSurfaceVariant 拉得与正文几乎同亮，标题/副题层级一起消失。
+    // 同时对 surface/variant/background 三种落点都验，chip 与卡片上不掉对比。
+    fun inkAll(a: Color, minimum: Double): Color {
+        var result = a
+        for (on in listOf(surface, variant, background)) result = ink(result, on, minimum)
+        return result
+    }
+    val secondaryText = inkAll(requested.onSurfaceVariant, if (dark) 5.4 else 5.0)
+    val primary = inkAll(requested.primary, 4.6)
+    val error = inkAll(requested.error, 4.6)
     val primaryContainer = if (wallpaper) mix(surface, requested.primary.toArgb().toLong(), .14f) else requested.primaryContainer
+    val ladder = dev.yingzhou.app.ui.appearance.surfaceLadder(dark,
+        background.toArgb().toLong(), surface.toArgb().toLong(), variant.toArgb().toLong(),
+        primary.toArgb().toLong(), text.toArgb().toLong(),
+        requested.outline.toArgb().toLong(), requested.outlineVariant.toArgb().toLong())
+    // secondary 带主色相（旧值等于次级灰字，选中态与普通文字分不开）；
+    // secondaryContainer 是 variant 掺主色的浅容器，不再与 chip 底同色。
+    val secondary = inkAll(mix(primary, secondaryText.toArgb().toLong(), .38f), 4.6)
+    val secondaryContainer = mix(variant, primary.toArgb().toLong(), if (dark) .18f else .14f)
+    val inverseSurface = mix(text, primary.toArgb().toLong(), .08f)
     return requested.copy(background = background, surface = surface, surfaceVariant = variant,
         onBackground = if (wallpaper) text else ink(requested.onBackground, background), onSurface = text, onSurfaceVariant = secondaryText,
-        primary = primary, onPrimary = ink(requested.onPrimary, primary),
-        primaryContainer = primaryContainer, onPrimaryContainer = ink(requested.onPrimaryContainer, primaryContainer),
-        error = error, onError = ink(requested.onError, error),
-        secondary = secondaryText, onSecondary = surface, secondaryContainer = variant, onSecondaryContainer = text,
-        outline = mix(surface, text.toArgb().toLong(), if (dark) .31f else .29f),
-        outlineVariant = mix(surface, text.toArgb().toLong(), if (dark) .13f else .11f),
-        surfaceBright = variant, surfaceDim = background, surfaceTint = Color.Transparent,
-        surfaceContainerLowest = background, surfaceContainerLow = surface, surfaceContainer = surface,
-        surfaceContainerHigh = variant, surfaceContainerHighest = variant)
+        primary = primary, onPrimary = ink(requested.onPrimary, primary, 4.6),
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = ink(requested.onPrimaryContainer, primaryContainer, if (dark) 5.4 else 5.0),
+        error = error, onError = ink(requested.onError, error, 4.6),
+        onErrorContainer = ink(requested.onErrorContainer, requested.errorContainer, if (dark) 5.4 else 5.0),
+        secondary = secondary, onSecondary = ink(surface, secondary, 4.6),
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = ink(text, secondaryContainer, if (dark) 5.4 else 5.0),
+        tertiary = inkAll(requested.tertiary, 4.6),
+        onTertiary = ink(requested.onTertiary, inkAll(requested.tertiary, 4.6), 4.6),
+        onTertiaryContainer = ink(requested.onTertiaryContainer, requested.tertiaryContainer,
+            if (dark) 5.4 else 5.0),
+        outline = Color(ladder.outline.toInt()), outlineVariant = Color(ladder.outlineVariant.toInt()),
+        surfaceBright = Color(ladder.bright.toInt()), surfaceDim = Color(ladder.dim.toInt()),
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = Color(ladder.lowest.toInt()),
+        surfaceContainerLow = Color(ladder.low.toInt()),
+        surfaceContainer = Color(ladder.container.toInt()),
+        surfaceContainerHigh = Color(ladder.high.toInt()),
+        surfaceContainerHighest = Color(ladder.highest.toInt()),
+        inverseSurface = inverseSurface,
+        inverseOnSurface = ink(background, inverseSurface, 7.0),
+        inversePrimary = ink(primary, inverseSurface, 4.6))
 }
 
 /** Resolve the entire scheme together; do not retain a teal base under a new primary. */
 internal fun yingzhouColorScheme(palette: String, dark: Boolean): androidx.compose.material3.ColorScheme {
     val p = dev.yingzhou.app.ui.appearance.appearancePalette(palette, dark)
     val base = if (dark) darkColorScheme() else lightColorScheme()
+    val ladder = dev.yingzhou.app.ui.appearance.surfaceLadder(dark, p.background, p.surface,
+        p.surfaceVariant, p.primary, p.onSurface, p.outline, p.outlineVariant)
+    fun mix(a: Long, b: Long, amount: Float) =
+        Color(dev.yingzhou.app.ui.appearance.blendInk(a, b, amount).toInt())
     return base.copy(
         primary = Color(p.primary), onPrimary = Color(p.onPrimary),
         primaryContainer = Color(p.primaryContainer), onPrimaryContainer = Color(p.onPrimaryContainer),
-        secondary = Color(p.onSurfaceVariant), onSecondary = Color(p.surface),
-        secondaryContainer = Color(p.surfaceVariant), onSecondaryContainer = Color(p.onSurface),
+        secondary = mix(p.primary, p.onSurfaceVariant, .38f), onSecondary = Color(p.surface),
+        secondaryContainer = mix(p.surfaceVariant, p.primary, if (dark) .18f else .14f),
+        onSecondaryContainer = Color(p.onSurface),
         tertiary = Color(p.primary), onTertiary = Color(p.onPrimary),
-        tertiaryContainer = Color(p.primaryContainer), onTertiaryContainer = Color(p.onPrimaryContainer),
+        tertiaryContainer = mix(p.primaryContainer, p.surfaceVariant, .3f),
+        onTertiaryContainer = Color(p.onPrimaryContainer),
+        // error 系显式给值：旧实现漏设，落到 M3 基线紫红，与任何主题都不搭。
+        error = Color(if (dark) 0xFFFFB4A8 else 0xFFB3261E),
+        onError = Color(if (dark) 0xFF5F1410 else 0xFFFFFFFF),
+        errorContainer = Color(if (dark) 0xFF7A271E else 0xFFF9DEDC),
+        onErrorContainer = Color(if (dark) 0xFFFFDAD4 else 0xFF410E0B),
+        scrim = Color(if (dark) 0xFF05070A else 0xFF10151D),
         background = Color(p.background), onBackground = Color(p.onBackground),
         surface = Color(p.surface), onSurface = Color(p.onSurface),
         surfaceVariant = Color(p.surfaceVariant), onSurfaceVariant = Color(p.onSurfaceVariant),
-        surfaceTint = Color(p.primary), outline = Color(p.outline), outlineVariant = Color(p.outlineVariant),
-        inverseSurface = Color(if (dark) 0xFFEAF0FB else 0xFF1C2940),
-        inverseOnSurface = Color(if (dark) 0xFF172033 else 0xFFF1F5FF),
+        surfaceTint = Color.Transparent,
+        outline = Color(ladder.outline.toInt()), outlineVariant = Color(ladder.outlineVariant.toInt()),
+        inverseSurface = mix(p.onSurface, p.primary, .08f),
+        inverseOnSurface = Color(p.background),
         inversePrimary = Color(dev.yingzhou.app.ui.appearance.appearancePalette(palette, !dark).primary),
-        surfaceBright = Color(if (dark) p.surfaceVariant else p.surface),
-        surfaceDim = Color(if (dark) p.background else p.surfaceVariant),
-        surfaceContainerLowest = Color(p.background), surfaceContainerLow = Color(p.surface),
-        surfaceContainer = Color(p.surface), surfaceContainerHigh = Color(p.surfaceVariant),
-        surfaceContainerHighest = Color(p.surfaceVariant),
+        surfaceBright = Color(ladder.bright.toInt()), surfaceDim = Color(ladder.dim.toInt()),
+        surfaceContainerLowest = Color(ladder.lowest.toInt()),
+        surfaceContainerLow = Color(ladder.low.toInt()),
+        surfaceContainer = Color(ladder.container.toInt()),
+        surfaceContainerHigh = Color(ladder.high.toInt()),
+        surfaceContainerHighest = Color(ladder.highest.toInt()),
     )
 }
 
@@ -114,24 +163,57 @@ fun YingzhouTheme(
     val appearance by remember(context) { AppearanceStore.get(context) }.state.collectAsState()
     val library by remember(context) { ThemeLibrary.get(context) }.state.collectAsState()
     val selected = library.themes.firstOrNull { it.key == library.active }?.manifest
-    val dark = dev.yingzhou.app.ui.appearance.appearanceIsDark(appearance.themeMode, darkTheme)
+    // 定时模式：到点自动翻转（应用开着跨过 19:00/07:00 也生效，不必重启）。
+    var scheduleTick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    if (appearance.themeMode == "schedule") {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(
+                    dev.yingzhou.app.ui.appearance.millisUntilScheduleFlip(System.currentTimeMillis()) + 500)
+                scheduleTick++
+            }
+        }
+    }
+    val dark = scheduleTick.let {
+        dev.yingzhou.app.ui.appearance.appearanceIsDarkAt(
+            appearance.themeMode, darkTheme,
+            java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    }
     // Selection is read at the app root, so settings/reading never revert to a separate palette.
     // A package's preferred mode does not override the user's automatic/manual day/night setting.
     // Wallpaper config is retained in the store but never displayed: solid
     // background on every page, day/night follows the user's setting only.
     val wallpaper = false
     val surfaceDark = dark
-    val colors = remember(selected, surfaceDark, wallpaper, appearance.accent) {
-        val base = yingzhouThemeColorScheme(selected, surfaceDark, wallpaper)
+    val colors = remember(selected, surfaceDark, wallpaper, appearance.accent,
+        appearance.palette, appearance.customLight, appearance.customDark) {
+        val base = yingzhouThemeColorScheme(selected, surfaceDark, wallpaper,
+            fallbackPalette = appearance.palette,
+            customColors = ThemeColors.decode(
+                if (surfaceDark) appearance.customDark else appearance.customLight))
         // 强调色：用户选定后覆盖主色系，主题其余配色保留。
         if (appearance.accent.isBlank()) base else {
             val p = dev.yingzhou.app.ui.appearance.appearancePalette(appearance.accent, surfaceDark)
-            base.copy(primary = Color(p.primary), onPrimary = Color(p.onPrimary),
+            // 强调色覆盖后重新校验对比度（浅色琥珀+白字约4.24:1 不达标）。
+            val accentPrimary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+                p.primary, base.surface.toArgb().toLong(), 4.6).toInt())
+            val accentOnPrimary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+                p.onPrimary, accentPrimary.toArgb().toLong(), 4.6).toInt())
+            val accentOnContainer = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+                p.onPrimaryContainer, p.primaryContainer, if (surfaceDark) 5.4 else 5.0).toInt())
+            base.copy(primary = accentPrimary, onPrimary = accentOnPrimary,
                 primaryContainer = Color(p.primaryContainer),
-                onPrimaryContainer = Color(p.onPrimaryContainer),
-                tertiary = Color(p.primary), onTertiary = Color(p.onPrimary),
+                onPrimaryContainer = accentOnContainer,
+                secondary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+                    dev.yingzhou.app.ui.appearance.blendInk(accentPrimary.toArgb().toLong(),
+                        base.onSurfaceVariant.toArgb().toLong(), .38f),
+                    base.surface.toArgb().toLong(), 4.6).toInt()),
+                secondaryContainer = Color(dev.yingzhou.app.ui.appearance.blendInk(
+                    base.surfaceVariant.toArgb().toLong(), accentPrimary.toArgb().toLong(),
+                    if (surfaceDark) .18f else .14f).toInt()),
+                tertiary = accentPrimary, onTertiary = accentOnPrimary,
                 tertiaryContainer = Color(p.primaryContainer),
-                onTertiaryContainer = Color(p.onPrimaryContainer))
+                onTertiaryContainer = accentOnContainer)
         }
     }
     val view = LocalView.current
@@ -140,8 +222,12 @@ fun YingzhouTheme(
             context.activityOrNull()?.window?.let { window ->
                 window.statusBarColor = colors.background.toArgb()
                 window.navigationBarColor = colors.background.toArgb()
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !surfaceDark
-                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !surfaceDark
+                // 系统栏图标明暗按实际背景亮度判定：主题把背景改成深色时，
+                // 即使处于浅色模式也不能用深色图标（会看不见）。
+                val bgLuminance = colors.background.luminance()
+                val lightBars = bgLuminance > 0.5f
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightBars
+                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = lightBars
             }
         }
     }
@@ -160,7 +246,7 @@ fun YingzhouTheme(
         LocalThemeDark provides surfaceDark,
         // 液态玻璃关时底栏退回实色极简样式。
         LocalThemeNavigation provides (if (appearance.glassEnabled)
-            (selected?.navigation ?: "liquid") else "minimal"),
+            (selected?.navigation ?: appearance.bottomBarStyle) else "minimal"),
         LocalPanelAlpha provides 1f,
         LocalWallpaperActive provides wallpaper) {
         CompositionLocalProvider(LocalTextStyle provides type.bodyMedium) {

@@ -1,6 +1,10 @@
 package dev.yingzhou.app.ui.appearance
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -21,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private val modes = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")
+private val modes = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色", "schedule" to "定时")
 private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
 
 /** Typography and color-mode controls. Wallpaper display is disabled
@@ -46,7 +50,7 @@ internal fun AppearanceScreen(nav: StudioNav) {
         store.preview(transform)
         finishPreview()
     }
-    DisposableEffect(store) { onDispose { store.persistPreview() } }
+    DisposableEffect(store) { onDispose { store.persistPreviewAsync() } }
     StudioFrame(nav, snack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 32.dp),
@@ -59,9 +63,8 @@ internal fun AppearanceScreen(nav: StudioNav) {
                 StudioSwitch(modes.map { it.second }, mode) { index ->
                     save { it.copy(themeMode = modes[index].first) }
                 }
-                StudioNote("跟随系统自动切换，也可以固定为浅色或深色。切换时主题浅/深配色、强调色、" +
-                    "液态玻璃底栏、状态栏与导航栏、阅读日夜预设同步适配；壁纸显示已关闭，" +
-                    "保留的壁纸参数夜间自动压暗加遮罩。")
+                StudioNote("跟随系统自动切换，也可以固定浅色/深色，或选「定时」在 19:00–07:00 自动深色。" +
+                    "切换时主题浅/深配色、强调色、液态玻璃底栏、状态栏与导航栏、阅读日夜预设同步适配。")
             }
             DisplayRow("强调色", AppearanceState.ACCENT_OPTIONS
                 .firstOrNull { it.first == state.accent }?.second ?: "跟随主题",
@@ -77,7 +80,10 @@ internal fun AppearanceScreen(nav: StudioNav) {
             }
             DisplayRow("液态玻璃", if (state.glassEnabled) "已开启 · 底栏玻璃质感" else "已关闭 · 实色极简底栏",
                 dev.yingzhou.app.ui.appGlyph("layers")) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                Row(Modifier.fillMaxWidth()
+                    .toggleable(value = state.glassEnabled, role = Role.Switch,
+                        onValueChange = { enabled -> save { it.copy(glassEnabled = enabled) } })
+                    .heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("液态玻璃效果", style = MaterialTheme.typography.bodyLarge,
@@ -86,14 +92,24 @@ internal fun AppearanceScreen(nav: StudioNav) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = state.glassEnabled,
-                        onCheckedChange = { enabled -> save { it.copy(glassEnabled = enabled) } })
+                    Switch(checked = state.glassEnabled, onCheckedChange = null)
                 }
             }
-            DisplayRow("底部导航", "首页与设置常驻，推荐/短剧/阅读/音乐可隐藏",
+            DisplayRow("底部导航", "首页与设置常驻，推荐/短剧/直播/阅读/音乐/HTML 可隐藏或启用",
                 dev.yingzhou.app.ui.appGlyph("grid")) {
                 dev.yingzhou.app.ui.NavTabs.HIDEABLE.forEach { key ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    Row(Modifier.fillMaxWidth()
+                        .toggleable(value = key !in state.hiddenNav, role = Role.Switch,
+                            onValueChange = { shown ->
+                                save {
+                                    it.copy(hiddenNav = if (shown) it.hiddenNav - key else it.hiddenNav + key)
+                                }
+                                // 与设置「区块显示与启用」同一开关：双写旧存储，
+                                // 首页直播入口等旧读取点同步显隐。
+                                dev.yingzhou.app.convenience.ZoneVisibilityStore(context)
+                                    .setVisible(key, shown)
+                            })
+                        .heightIn(min = 56.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("显示「${dev.yingzhou.app.ui.NavTabs.LABELS[key]}」",
@@ -103,10 +119,7 @@ internal fun AppearanceScreen(nav: StudioNav) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = key !in state.hiddenNav,
-                            onCheckedChange = { shown -> save {
-                                it.copy(hiddenNav = if (shown) it.hiddenNav - key else it.hiddenNav + key)
-                            } })
+                        Switch(checked = key !in state.hiddenNav, onCheckedChange = null)
                     }
                 }
                 StudioNote("隐藏后底栏自动收窄；正在看的页面被隐藏时会回到首页。")
@@ -116,7 +129,7 @@ internal fun AppearanceScreen(nav: StudioNav) {
                 Text("阅读与观影，保持清晰舒适", fontSize = (14f * fontDraft / state.fontScale).sp,
                     lineHeight = (21f * fontDraft / state.fontScale).sp,
                     color = MaterialTheme.colorScheme.onSurface)
-                StudioSlider("应用字号", fontDraft, .85f..1.15f, percent(fontDraft),
+                StudioSlider("应用字号", fontDraft, .85f..1.30f, percent(fontDraft),
                     { save { it.copy(fontScale = fontDraft) } }) { fontDraft = it }
                 StudioNote("拖动预览，松手后保存。系统无障碍字号仍然生效。")
             }
@@ -136,7 +149,8 @@ private fun DisplayRow(title: String, summary: String,
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium, color = colors.onSurface)
+                    fontWeight = FontWeight.Medium, color = colors.onSurface,
+                    modifier = Modifier.semantics { heading() })
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }

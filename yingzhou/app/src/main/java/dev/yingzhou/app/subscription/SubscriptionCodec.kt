@@ -89,7 +89,8 @@ object SubscriptionCodec {
         val raw = hexDecode(compact) ?: return null
         val open = indexOf(raw, "$#".toByteArray(Charsets.US_ASCII))
         val close = if (open < 0) -1 else indexOf(raw, "#$".toByteArray(Charsets.US_ASCII), open + 2)
-        if (open != 0 || close <= open + 2 || raw.size - close - 2 - 13 < 16) null else {
+        if (open != 0 || close <= open + 2 || close - open - 2 > 64 ||
+            raw.size - close - 2 - 13 < 16) null else {
             val key = String(raw, open + 2, close - open - 2, Charsets.US_ASCII).lowercase()
             val ivSeed = String(raw, raw.size - 13, 13, Charsets.US_ASCII)
             val cipherBytes = raw.copyOfRange(close + 2, raw.size - 13)
@@ -113,7 +114,11 @@ object SubscriptionCodec {
         if (t.isEmpty()) return false
         if (t.startsWith("{") || t.startsWith("[") || t.startsWith("//") || t.startsWith("/*")) return true
         if (t.startsWith("#EXTM3U", true) || t.startsWith("#EXTINF", true)) return true
-        if (t.startsWith("<")) return true // XML/HTML 由格式层再区分
+        if (t.startsWith("<")) {
+            // HTML 错误页/验证页不是配置：当配置接受会把旧订阅冲掉。
+            val lower = t.take(512).lowercase()
+            return !lower.startsWith("<!doctype html") && !lower.startsWith("<html")
+        }
         if (t.contains("#genre#", true) || t.contains("class Spider")) return true
         return t.lineSequence().take(50).any { line ->
             val split = line.indexOfAny(charArrayOf(',', '，'))

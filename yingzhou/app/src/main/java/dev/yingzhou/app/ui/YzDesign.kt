@@ -110,7 +110,7 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
             .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
             .clip(RoundedCornerShape(YzRadius.chip))
             .background(
-                if (selected) c.primaryContainer else c.surfaceVariant.copy(alpha = .55f))
+                if (selected) c.primaryContainer else c.surfaceVariant.copy(alpha = .82f))
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
             .heightIn(min = 32.dp)
@@ -162,7 +162,7 @@ fun YzQuickAction(
     ) {
         Box(
             Modifier.size(if (compact) 34.dp else 40.dp).clip(CircleShape)
-                .background(if (selected) c.primaryContainer else c.surfaceVariant.copy(alpha = .5f)),
+                .background(if (selected) c.primaryContainer else c.surfaceVariant.copy(alpha = .78f)),
             contentAlignment = Alignment.Center,
         ) {
             SvgIcon(icon, null, Modifier.size(if (compact) 19.dp else YzIcon.standard),

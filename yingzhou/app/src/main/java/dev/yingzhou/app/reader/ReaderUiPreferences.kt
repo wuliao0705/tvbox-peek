@@ -41,12 +41,11 @@ class ReaderUiPreferences internal constructor(
     var searchHistory: List<String>
         get() = parseSearchHistory(prefs.getString("search_history", null))
         set(value) { prefs.edit().putString("search_history",
-            value.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(20)
-                .joinToString("\n")).apply() }
+            sanitizeSearchHistory(value).joinToString("\n")).apply() }
 
     fun recordSearch(keyword: String) {
-        val text = keyword.trim().take(80)
-        if (text.isNotEmpty()) searchHistory = listOf(text) + searchHistory.filter { it != text }
+        val text = sanitizeSearchHistory(listOf(keyword)).firstOrNull() ?: return
+        searchHistory = listOf(text) + searchHistory.filter { !it.equals(text, ignoreCase = true) }
     }
 
     // A previous explicit theme (including blue-white) wins over the new paper default.
@@ -54,8 +53,8 @@ class ReaderUiPreferences internal constructor(
         if (legacy.contains("theme")) it else it.copy(theme = 3)
     }
     var daylight: Int
-        get() = prefs.getInt("daylight", 3)
-        set(value) { if (!InkReaderRules.night(value)) prefs.edit().putInt("daylight", value).apply() }
+        get() = prefs.getInt("daylight", 3).takeIf { it in 0..11 && !InkReaderRules.night(it) } ?: 3
+        set(value) { if (value in 0..11 && !InkReaderRules.night(value)) prefs.edit().putInt("daylight", value).apply() }
     var speed: Int
         get() = prefs.getInt("scroll_dp", 32).coerceIn(12, 72)
         set(value) { prefs.edit().putInt("scroll_dp", value.coerceIn(12, 72)).apply() }
@@ -70,9 +69,9 @@ class ReaderUiPreferences internal constructor(
         val stable = key(item)
         val old = "text_" + ReadingChapterIdentity.legacyHash(item)
         if (!prefs.contains(stable) && prefs.contains(old)) {
-            prefs.edit().putInt(stable, prefs.getInt(old, 0)).putLong("time_$stable", System.currentTimeMillis()).apply()
+            prefs.edit().putInt(stable, prefs.getInt(old, 0).coerceAtLeast(0)).putLong("time_$stable", System.currentTimeMillis()).apply()
         }
-        return if (prefs.contains(stable)) prefs.getInt(stable, 0) else null
+        return if (prefs.contains(stable)) prefs.getInt(stable, 0).coerceAtLeast(0) else null
     }
     /** Plain text and DOM anchors have independent destinations. An existing zero is intentional. */
     internal fun migrateChapter(plan: ReadingResumeRules.Migration) {
@@ -96,7 +95,7 @@ class ReaderUiPreferences internal constructor(
         val key = "rich_" + ReadingChapterIdentity.storageHash(item)
         val old = "rich_" + ReadingChapterIdentity.legacyHash(item)
         if (!prefs.contains(key) && prefs.contains(old)) {
-            prefs.edit().putInt(key, prefs.getInt(old, 0)).putLong("time_$key", System.currentTimeMillis()).apply()
+            prefs.edit().putInt(key, prefs.getInt(old, 0).coerceAtLeast(0)).putLong("time_$key", System.currentTimeMillis()).apply()
         }
         return if (prefs.contains(key)) prefs.getInt(key, 0).coerceAtLeast(0) else null
     }
@@ -121,4 +120,12 @@ enum class ReadingMode(val label: String, val hint: String) {
 }
 
 internal fun parseSearchHistory(raw: String?): List<String> =
-    raw.orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(20)
+    sanitizeSearchHistory(raw.orEmpty().split('\n'))
+
+/** 搜索历史清洗唯一口径：压平换行（存储按行分隔）、单条≤80 且不截断代理对、大小写不敏感去重、≤20 条。 */
+internal fun sanitizeSearchHistory(items: List<String>): List<String> =
+    items.map { it.replace(Regex("[\\r\\n]+"), " ").trim() }
+        .map { s -> if (s.length <= 80) s else s.substring(0, if (Character.isHighSurrogate(s[79])) 79 else 80) }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+        .take(20)

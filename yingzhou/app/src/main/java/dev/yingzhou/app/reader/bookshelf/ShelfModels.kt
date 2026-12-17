@@ -18,6 +18,10 @@ data class ShelfBook(
     val chapterIndex: Int = 0,
     val chapterToken: String = "",
     val chapterName: String = "",
+    /** 更新检测基线：已知目录章数（0=未知）与上次检测结论/时间。旧档缺失按 0/false 读。 */
+    val knownChapters: Int = 0,
+    val hasUpdate: Boolean = false,
+    val lastCheckedAt: Long = 0,
 ) {
     // Avoid accidentally exposing signed URLs, headers, ext or chapter tokens in diagnostics.
     override fun toString(): String = "ShelfBook(key=$key, pinned=$pinned, hasReading=${lastReadAt > 0})"

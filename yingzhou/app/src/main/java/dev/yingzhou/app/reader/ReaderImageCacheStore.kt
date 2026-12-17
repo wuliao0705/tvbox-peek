@@ -32,6 +32,10 @@ internal class ReaderImageCacheStore<T : Any>(
         lateinit var task: Deferred<T>
     }
     private val lock = Any()
+    // 负缓存：刚失败的图片短时不再重复请求（坏图在正文重组/翻页回来时
+    // 反复打源站）；退避 30s 起翻倍封顶 10min，手动重试走 invalidate 清除。
+    private data class Negative(val failures: Int, val untilMs: Long)
+    private val negatives = LinkedHashMap<String, Negative>(16, .75f, true)
     private val values = LinkedHashMap<String, Entry<T>>(16, .75f, true)
     private val bytes = LinkedHashMap<String, Entry<ByteArray>>(16, .75f, true)
     private val flights = mutableMapOf<String, Flight>()
@@ -48,6 +52,10 @@ internal class ReaderImageCacheStore<T : Any>(
             values[key]?.let { e ->
                 if (fresh(e.created)) return@withContext e.value
                 values.remove(key)
+            }
+            negatives[key]?.let { n ->
+                if (clock() < n.untilMs && flights[key] == null)
+                    throw ReaderException("图片刚加载失败，稍后自动重试")
             }
             val f = flights[key] ?: Flight(foreground).also { f ->
                 flights[key] = f
@@ -73,9 +81,24 @@ internal class ReaderImageCacheStore<T : Any>(
                                 if (cached == null) writeBytes(key, raw, created)
                                 put(bytes, key, Entry(raw, raw.size.toLong(), created), byteLimit)
                                 put(values, key, Entry(decoded, weight(decoded), created), bitmapLimit)
+                                negatives.remove(key)
                             }
                             decoded
                         }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        // 真失败（网络/解码）进负缓存；取消不记，免得用户
+                        // 翻页离开一次就被退避挡住。
+                        synchronized(lock) {
+                            val failures = (negatives[key]?.failures ?: 0) + 1
+                            var backoff = 30_000L
+                            repeat((failures - 1).coerceIn(0, 10)) {
+                                backoff = minOf(600_000L, backoff * 2)
+                            }
+                            negatives[key] = Negative(failures, clock() + backoff)
+                            while (negatives.size > 512) negatives.remove(negatives.keys.first())
+                        }
+                        throw e
                     } finally {
                         synchronized(lock) { if (flights[key] === f) flights.remove(key) }
                     }
@@ -102,6 +125,7 @@ internal class ReaderImageCacheStore<T : Any>(
     fun invalidate(key: String) = synchronized(lock) {
         flights.remove(key)?.task?.cancel()
         values.remove(key)
+        negatives.remove(key)
         removeStored(key)
     }
 
@@ -114,6 +138,7 @@ internal class ReaderImageCacheStore<T : Any>(
         detached.forEach { it.task.cancel() }
         values.clear()
         bytes.clear()
+        negatives.clear()
         var removed = 0L
         var remaining = 0L
         var failed = 0

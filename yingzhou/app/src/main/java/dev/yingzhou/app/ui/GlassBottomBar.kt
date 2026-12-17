@@ -38,7 +38,8 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     hiddenRoot: Set<String> = emptySet()) {
     val rootItems = listOf(
         "home" to ("首页" to "home"), "recommend" to ("推荐" to "library"),
-        "drama" to ("短剧" to "film"), "reading" to ("阅读" to "book"),
+        "drama" to ("短剧" to "film"), "live" to ("直播" to "live"),
+        "reading" to ("阅读" to "book"),
         "music" to ("音乐" to "headphones"), "html" to ("HTML" to "globe"),
         "settings" to ("设置" to "settings"))
     val items = if (drama) listOf("推荐" to "compass", "剧场" to "film", "追剧" to "bookmark", "返回主页" to "arrow")
@@ -50,11 +51,15 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     val spec = bottomBarSpec(style)
     val shape = RoundedCornerShape(spec.radiusDp.dp)
     val wallpaper = dev.yingzhou.app.ui.appearance.LocalWallpaperActive.current
-    val base = when (style) {
-        "minimal" -> c.surface.copy(alpha = if (wallpaper) .79f else .98f)
-        "frosted" -> c.surfaceContainerHigh.copy(alpha = if (wallpaper) .83f else .97f)
-        else -> c.surface.copy(alpha = if (wallpaper) .76f else .97f)
-    }
+    val dark = LocalThemeDark.current
+    val treat = dev.yingzhou.app.ui.appearance.bottomBarTreatment(dark, style, wallpaper)
+    // liquid 用 container 级（比卡片 surface 高一档），dock 浮在内容上分得开；
+    // minimal 保持 surface 平贴。frosted 最高一档。
+    val base = (when (style) {
+        "frosted" -> c.surfaceContainerHigh
+        "minimal" -> c.surface
+        else -> c.surfaceContainer
+    }).copy(alpha = treat.baseAlpha)
     BoxWithConstraints(modifier.fillMaxWidth()
         // 两侧挖孔/曲面屏安全区：dock 居中后仍避开 displayCutout，两侧对称留边。
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -66,22 +71,25 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         val index = selectedIndex.coerceIn(items.indices)
         val x by animateDpAsState(cell * index, spring(dampingRatio = .94f, stiffness = 520f), label = "navSelection")
         Box(Modifier.width(width).height(height).shadow(spec.elevationDp.dp, shape, clip = false)
-            .clip(shape).background(base).border(spec.borderDp.dp, c.outlineVariant.copy(alpha = .45f), shape)
+            .clip(shape).background(base).border(spec.borderDp.dp, c.outlineVariant.copy(alpha = treat.borderAlpha), shape)
             .padding(horizontal = 4.dp, vertical = spec.insetDp.dp)) {
             if (style == "minimal") Box(Modifier.align(Alignment.BottomStart).offset(x + (cell - 18.dp) / 2)
                 .width(18.dp).height(2.dp).background(c.primary, RoundedCornerShape(2.dp)))
             else if (style == "frosted") Box(Modifier.offset(x).width(cell).fillMaxHeight().padding(horizontal = 3.dp)
-                .background(c.primary.copy(alpha = .14f), RoundedCornerShape(14.dp)))
+                .background(c.primary.copy(alpha = treat.selectedContainerAlpha), RoundedCornerShape(14.dp)))
             else NavigationGlassSelection(Modifier.offset(x).width(cell).fillMaxHeight().padding(horizontal = 3.dp),
-                tint = c.primary, dark = LocalThemeDark.current,
+                tint = c.primary, dark = dark,
                 motion = if (cell.value > 0f) (index - x.value / cell.value).coerceIn(-1f, 1f) else 0f)
-            // 顶部高光线：玻璃质感靠这一道，不靠加深描边。
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(.92f).height(1.dp)
-                .background(c.onSurface.copy(alpha = .07f), RoundedCornerShape(1.dp)))
+            // 顶部高光线恒白色（旧 onSurface 日间是暗线、夜间是亮线，效果相反）。
+            if (treat.highlightAlpha > 0f) Box(Modifier.align(Alignment.TopCenter)
+                .fillMaxWidth(.92f).height(1.dp)
+                .background(Color.White.copy(alpha = treat.highlightAlpha), RoundedCornerShape(1.dp)))
             Row(Modifier.fillMaxSize().selectableGroup()) {
                 items.forEachIndexed { itemIndex, (title, name) ->
                     val selected = itemIndex == index
-                    val color by animateColorAsState(if (selected) c.primary else c.onSurfaceVariant, label = "navInk")
+                    val color by animateColorAsState(
+                        if (selected) c.primary else c.onSurface.copy(alpha = treat.unselectedAlpha),
+                        label = "navInk")
                     val returnHome = (drama && itemIndex == 3) || (reading && itemIndex == 3)
                     val displayTitle = if (returnHome && drama) "返回" else title
                     val glyphName = if (returnHome) "arrow"
@@ -106,7 +114,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                     // 「返回主页」是退出动作不是页签：细分隔线与前三键分开，避免误触当页签。
                     if (returnHome) Box(Modifier.width(1.dp).fillMaxHeight(.52f)
                         .align(Alignment.CenterVertically)
-                        .background(c.outlineVariant.copy(alpha = .5f), RoundedCornerShape(1.dp)))
+                        .background(c.outlineVariant.copy(alpha = treat.borderAlpha), RoundedCornerShape(1.dp)))
                     Box(Modifier.width(if (returnHome) cell - 1.dp else cell).fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .semantics { contentDescription = if (returnHome) "返回主页" else title }

@@ -31,13 +31,18 @@ object ReadingShelfRules {
     fun bookTags(book: ShelfBook): List<String> =
         listOf(book.vod.typeName, book.vod.vodClass)
             .flatMap { it.split('·', '/', '／', '|', '，', ',', '、', ';', '；') }
-            .map { it.trim() }.filter { it.isNotEmpty() && it.length <= 24 }.distinct()
+            .map { it.trim() }.filter { it.isNotEmpty() && it.length <= 24 }
+            // 与筛选的 ignoreCase 口径一致：Fantasy/fantasy 只留一个标签。
+            .distinctBy { it.lowercase(Locale.ROOT) }
 
     /** 书架现有标签及册数（数量降序、名称升序）；无标签的书不产生空标签。 */
     fun shelfTags(books: List<ShelfBook>): List<Pair<String, Int>> {
-        val counts = linkedMapOf<String, Int>()
-        for (book in books) for (tag in bookTags(book)) counts[tag] = (counts[tag] ?: 0) + 1
-        return counts.entries.map { it.key to it.value }
+        val counts = linkedMapOf<String, Pair<String, Int>>()
+        for (book in books) for (tag in bookTags(book)) {
+            val k = tag.lowercase(Locale.ROOT)
+            counts[k] = (counts[k]?.first ?: tag) to ((counts[k]?.second ?: 0) + 1)
+        }
+        return counts.values
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
     }
 

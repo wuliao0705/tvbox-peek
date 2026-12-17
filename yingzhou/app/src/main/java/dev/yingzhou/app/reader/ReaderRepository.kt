@@ -17,6 +17,14 @@ class ReaderRepository(
     /** Re-run the untouched original chapter token on this exact retained Python slot. */
     suspend fun refresh(item: PlaybackItem): PlaybackItem = ReaderLeaseRegistry.request(item.sourceKey) { refreshDocument(item) }
     private suspend fun refreshDocument(item: PlaybackItem): PlaybackItem {
+        if (item.sourceKind == dev.yingzhou.app.reader.local.LocalBookStore.KIND) {
+            val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                dev.yingzhou.app.reader.local.LocalBookStore.chapterText(
+                    dev.yingzhou.app.YingzhouApp.instance, item.episodeToken)
+            }
+            return item.copy(data = item.data.copy(
+                url = "novel://" + JSONObject().put("content", text), contentType = "text"))
+        }
         if (item.sourceKind == "LEGADO") return item.copy(data = dev.yingzhou.app.reader.legado.BookRules.chapter(
             item.sourceId, item.vodId, item.episodeToken,
             item.groups.getOrNull(item.groupIndex)?.episodes?.getOrNull(item.episodeIndex + 1)?.url.orEmpty()))
@@ -76,6 +84,14 @@ class ReaderRepository(
     // Retained raw-image API for existing callers; UI uses imageBitmap to share download AND decode.
     suspend fun image(item: PlaybackItem, url: String): ByteArray = ReaderLeaseRegistry.request(item.sourceKey) { loadImage(item, url) }
     private suspend fun loadImage(item: PlaybackItem, url: String): ByteArray {
+        // imageDecode 内嵌图本地解码，不走网络也不经代理规范化。
+        if (ReaderProtocol.isEmbeddedImage(url)) {
+            val bytes = try {
+                java.util.Base64.getDecoder().decode(url.substringAfter("base64,"))
+            } catch (_: Exception) { throw ReaderException("内嵌图片数据无效，请刷新本话") }
+            if (!imageMagic(bytes)) throw ReaderException("内嵌内容不是可识别图片，请刷新本话")
+            return bytes
+        }
         val bytes = network.get(normalize(url, item.sourceKey), item.data.header, ReaderNetwork.MAX_IMAGE).bytes
         if (!imageMagic(bytes)) throw ReaderException("返回内容不是可识别图片，请重试")
         return bytes

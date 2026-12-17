@@ -2,57 +2,83 @@ package dev.yingzhou.app.ui.detail
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.data.LoadState
+import dev.yingzhou.app.data.PlayGroup
+import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.player.PlaybackChainRules
+import dev.yingzhou.app.recommendation.DiscoverPreferences
 import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.ui.ErrorBlock
-import dev.yingzhou.app.ui.LoadingBlock
+import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.appGlyph
+import dev.yingzhou.app.ui.player.EpisodeLayoutRules
+import dev.yingzhou.app.ui.player.PlayerSourceRow
+import dev.yingzhou.app.ui.player.SourceSearchResult
 
 /**
- * 独立详情页（豆瓣样式）：点影片先到这里——大图头图 + 海报标题评分 →
- * 立即/继续播放 + 线路/选集（紧随介绍，不埋在演员短评之后）→
- * 简介/演员/剧照/预告/短评/相关推荐。点选集才进播放器。
- * 与播放页共用 TitleDetailSection 分区，资料口径一致。
+ * 站源详情页。
+ * 播放等操作始终使用站源原始线路索引和集索引。
+ * 外部资料补齐不会主动触发站源搜索。
  */
 @Composable
 fun DetailScreen(
@@ -61,7 +87,7 @@ fun DetailScreen(
     onPlay: (vodId: String, groupIndex: Int, episodeIndex: Int) -> Unit,
     onSearchTitle: (String) -> Unit = {},
     vm: DetailViewModel = viewModel(),
-    searchTarget: dev.yingzhou.app.ui.player.SourceSearchResult? = null,
+    searchTarget: SourceSearchResult? = null,
 ) {
     val state by vm.state.collectAsState()
     val groups by vm.groups.collectAsState()
@@ -69,369 +95,1310 @@ fun DetailScreen(
     val selectedEpisode by vm.selectedEpisode.collectAsState()
     val isFavorite by vm.isFavorite.collectAsState()
     val enriched by vm.detail.collectAsState()
+    val enriching by vm.enriching.collectAsState()
     val resume by vm.resume.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var showTmdb by androidx.compose.runtime.remember(vodId) {
-        androidx.compose.runtime.mutableStateOf(false)
+    val context = LocalContext.current
+
+    var showTmdb by rememberSaveable(vodId, searchTarget?.key) {
+        mutableStateOf(false)
     }
-    val tmdbConfigured = androidx.compose.runtime.remember(context) {
-        dev.yingzhou.app.recommendation.DiscoverPreferences(
-            context.applicationContext).read().tmdbActive
+    var showSourceChoice by remember(vodId, searchTarget?.key) {
+        mutableStateOf(false)
+    }
+    var lastSearchNanos by remember(vodId, searchTarget?.key) {
+        mutableStateOf(0L)
+    }
+    var tmdbConfigured by remember(context) {
+        mutableStateOf(
+            DiscoverPreferences(context.applicationContext)
+                .read().tmdbActive,
+        )
     }
 
-    LaunchedEffect(vodId, searchTarget?.key) { vm.load(vodId, searchTarget = searchTarget) }
+    // 这里只加载当前条目及已有的详情资料补齐。
+    LaunchedEffect(vm, vodId, searchTarget?.key) {
+        vm.load(vodId, searchTarget = searchTarget)
+    }
+
+    val reload: () -> Unit = {
+        vm.load(vodId, true, searchTarget)
+    }
+
+    // 所有调用点均来自显式点击，包括相关推荐和无可播集确认框。
+    val manualSearch: (String) -> Unit = { raw ->
+        val query = raw.trim()
+        val now = System.nanoTime()
+        if (query.isNotEmpty() &&
+            (lastSearchNanos == 0L || now - lastSearchNanos >= 700_000_000L)
+        ) {
+            lastSearchNanos = now
+            showTmdb = false
+            showSourceChoice = false
+            onSearchTitle(query)
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
-        when (val s = state) {
-            is LoadState.Idle, is LoadState.Loading -> LoadingBlock("正在加载详情…")
-            is LoadState.Failure -> ErrorBlock(s.message, s.detail, onRetry = { vm.load(vodId, true, searchTarget) })
-            is LoadState.Success<dev.yingzhou.app.data.Vod> -> {
-                val vod = s.data
-                val detail = enriched ?: TitleDetailRules.merge(vod, null, null)
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    item(key = "header") {
-                        TitleDetailHeader(vod, detail) {
-                            Row(
-                                Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                HeaderButton("arrow", "返回", onBack)
-                                Spacer(Modifier.weight(1f))
-                                // 顶部只留返回 + 搜同名（换源找片）；收藏/分享在播放行，不重复堆。
-                                HeaderButton("search", "搜同名影片", { onSearchTitle(vod.vodName) })
-                            }
+        when (val result = state) {
+            is LoadState.Idle, is LoadState.Loading -> {
+                DetailLoadingSkeleton()
+            }
+
+            is LoadState.Failure -> {
+                Box(
+                    Modifier.fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(top = 64.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ErrorBlock(
+                        result.message,
+                        result.detail,
+                        onRetry = reload,
+                    )
+                }
+            }
+
+            is LoadState.Success<Vod> -> {
+                val vod = result.data
+                val detail = remember(vod, enriched) {
+                    enriched ?: TitleDetailRules.merge(vod, null, null)
+                }
+
+                val episodes = groups.getOrNull(selected)?.episodes.orEmpty()
+                val decision = resume
+
+                val playIndex = remember(
+                    episodes,
+                    selectedEpisode,
+                    decision?.episodeIndex,
+                ) {
+                    val preferred = decision?.episodeIndex ?: selectedEpisode
+                    if (preferred in episodes.indices &&
+                        episodes[preferred].url.isNotBlank()
+                    ) {
+                        preferred
+                    } else {
+                        PlaybackChainRules.nearestPlayable(
+                            episodes.map { it.url },
+                            preferred,
+                        )?.takeIf { index ->
+                            index in episodes.indices &&
+                                episodes[index].url.isNotBlank()
                         }
                     }
-                    item(key = "play") {
-                        val episodes = groups.getOrNull(selected)?.episodes.orEmpty()
-                        val resumeIndex = resume?.episodeIndex
-                            ?: dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(
-                                episodes.map { it.url }, selectedEpisode)
-                        val resumeEp = resumeIndex?.let { episodes.getOrNull(it) }
-                        // 主动作播放 + 次动作收藏并排带标签：收藏不再只藏在头图小图标里。
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Button(
-                                onClick = { resumeIndex?.let { onPlay(vodId, selected, it) } },
-                                enabled = resumeEp != null,
-                                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(appGlyph("play"), contentDescription = null,
-                                    modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(when {
-                                    resumeEp == null -> "无播放地址"
-                                    resume?.continuing == true ->
-                                        "继续播放 · ${resumeEp.name} ${dev.yingzhou.app.player.PlaybackChainRules.clock(resume?.positionMs ?: 0L)}"
-                                    resume?.finishedAdvance == true -> "播放下一集 · ${resumeEp.name}"
-                                    episodes.size > 1 -> "立即播放 · ${resumeEp.name}"
-                                    else -> "立即播放"
-                                }, maxLines = 1)
-                            }
-                            androidx.compose.material3.FilledTonalButton(
-                                onClick = vm::toggleFavorite,
-                                modifier = Modifier.heightIn(min = 52.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                            ) {
-                                Icon(appGlyph(if (isFavorite) "heart-filled" else "heart"),
-                                    contentDescription = null, modifier = Modifier.size(20.dp),
-                                    tint = if (isFavorite) MaterialTheme.colorScheme.primary
-                                           else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isFavorite) "已收藏" else "收藏")
-                            }
-                            androidx.compose.material3.FilledTonalIconButton(
-                                onClick = {
-                                    val text = listOf(vod.vodName, vod.vodRemarks, vod.typeName)
-                                        .filter { it.isNotBlank() }.joinToString(" · ")
-                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                                        .setType("text/plain")
-                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, vod.vodName)
-                                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
-                                    runCatching {
-                                        context.startActivity(
-                                            android.content.Intent.createChooser(send, "分享影片"))
-                                    }
-                                },
-                                modifier = Modifier.size(52.dp),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(appGlyph("share"), contentDescription = "分享影片",
-                                    modifier = Modifier.size(20.dp))
-                            }
-                        }
+                }
+
+                val playEpisode = playIndex?.let { episodes.getOrNull(it) }
+                val playTitle = playEpisode?.name?.trim().orEmpty().ifBlank {
+                    if (playIndex != null) "第 ${playIndex + 1} 集" else ""
+                }
+
+                val continuing = decision?.continuing == true &&
+                    playIndex == decision.episodeIndex
+                val advancing = decision?.finishedAdvance == true &&
+                    playIndex == decision.episodeIndex
+
+                val progressText = if (
+                    continuing && (decision?.positionMs ?: 0L) > 0L
+                ) {
+                    PlaybackChainRules.clock(decision?.positionMs ?: 0L)
+                } else {
+                    ""
+                }
+
+                val searchName = vod.vodName.trim().ifBlank {
+                    detail.tmdbTitle.trim().ifBlank {
+                        detail.tmdbOriginalTitle.trim()
                     }
-                    item(key = "tmdb-entry") {
-                        // TMDB 功能键：明确常驻入口，按进去是 TMDB 详情子页
-                        // （大图/季集/演职/人物）；未匹配/未配置也打开说明，不藏键。
-                        val entryState = TitleDetailRules.tmdbEntryState(detail, tmdbConfigured)
-                        val tmdbScore = detail.ratings.firstOrNull { it.source == "TMDB" }?.score
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { showTmdb = true },
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp).heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(appGlyph("film"), contentDescription = null,
-                                modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(TitleDetailRules.tmdbEntryLabel(entryState, tmdbScore),
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                            Icon(appGlyph("next"), contentDescription = null,
-                                modifier = Modifier.size(16.dp))
-                        }
+                }
+
+                val playSelected: () -> Unit = {
+                    if (playIndex != null) {
+                        onPlay(vodId, selected, playIndex)
                     }
-                    if (groups.isNotEmpty()) {
-                        item(key = "groups") {
-                            HorizontalDivider(
-                                Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .3f),
-                            )
-                            DetailSectionTitle("播放线路 · ${groups.size}", "source")
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                itemsIndexed(groups, key = { index, group -> index.toString() + "|" + group.name }) { index, group ->
-                                    val active = index == selected
-                                    Box(
-                                        Modifier.heightIn(min = 40.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(if (active) MaterialTheme.colorScheme.onSurface
-                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
-                                            .selectable(active, role = Role.RadioButton) { vm.selectGroup(index) }
-                                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("${group.name} · ${group.episodes.size}集",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold
-                                                else androidx.compose.ui.text.font.FontWeight.Medium,
-                                            color = if (active) MaterialTheme.colorScheme.surface
-                                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                val share: () -> Unit = {
+                    val text = listOf(
+                        searchName,
+                        vod.vodRemarks,
+                        vod.typeName,
+                    ).map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(" · ")
+
+                    val send = android.content.Intent(
+                        android.content.Intent.ACTION_SEND,
+                    ).setType("text/plain")
+                        .putExtra(
+                            android.content.Intent.EXTRA_SUBJECT,
+                            searchName,
+                        )
+                        .putExtra(
+                            android.content.Intent.EXTRA_TEXT,
+                            text,
+                        )
+
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent.createChooser(
+                                send,
+                                "分享影片",
+                            ),
+                        )
+                    }
+                }
+
+                val entryState = TitleDetailRules.tmdbEntryState(
+                    detail,
+                    tmdbConfigured,
+                    enriching,
+                )
+
+                key(vodId, searchTarget?.key) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize()
+                            .navigationBarsPadding(),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        item(key = "header", contentType = "detail-header") {
+                            TitleDetailHeader(vod, detail) {
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .statusBarsPadding()
+                                        .padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    HeaderButton("arrow", "返回", onBack)
+                                    Spacer(Modifier.weight(1f))
+                                    if (searchName.isNotBlank()) {
+                                        HeaderButton(
+                                            "search",
+                                            "搜同名影片",
+                                        ) {
+                                            manualSearch(searchName)
+                                        }
                                     }
                                 }
                             }
                         }
-                        item(key = "episodes") {
-                            val episodes = groups.getOrNull(selected)?.episodes ?: emptyList()
-                            DetailSectionTitle("选集 · 共 ${episodes.size} 集", "list")
-                            EpisodeWindow(
-                                episodes = episodes,
-                                selectedIndex = selectedEpisode,
-                                groupKey = selected,
-                                onPick = { epIndex -> onPlay(vodId, selected, epIndex) },
-                            )
+
+                        item(key = "play", contentType = "play-actions") {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .padding(
+                                        horizontal = 16.dp,
+                                        vertical = 12.dp,
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = playSelected,
+                                    enabled = playEpisode != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .heightIn(min = 56.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 16.dp,
+                                        vertical = 12.dp,
+                                    ),
+                                ) {
+                                    Icon(
+                                        appGlyph("play"),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+
+                                    val action = when {
+                                        playEpisode == null -> "暂无可播集"
+                                        continuing -> "继续播放"
+                                        advancing -> "播放下一集"
+                                        else -> "立即播放"
+                                    }
+
+                                    val includeName = playEpisode != null &&
+                                        (episodes.size > 1 ||
+                                            continuing || advancing)
+
+                                    Text(
+                                        if (includeName) {
+                                            "$action · $playTitle"
+                                        } else {
+                                            action
+                                        },
+                                        modifier = Modifier.weight(
+                                            1f,
+                                            fill = false,
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+
+                                    if (progressText.isNotBlank()) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            progressText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        8.dp,
+                                    ),
+                                ) {
+                                    DetailSecondaryAction(
+                                        glyph = if (isFavorite) {
+                                            "heart-filled"
+                                        } else {
+                                            "heart"
+                                        },
+                                        label = if (isFavorite) "已收藏" else "收藏",
+                                        active = isFavorite,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = vm::toggleFavorite,
+                                    )
+
+                                    DetailSecondaryAction(
+                                        glyph = "search",
+                                        label = "找片源",
+                                        enabled = searchName.isNotBlank(),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { manualSearch(searchName) },
+                                    )
+
+                                    DetailSecondaryAction(
+                                        glyph = "share",
+                                        label = "分享",
+                                        enabled = searchName.isNotBlank(),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = share,
+                                    )
+                                }
+                            }
                         }
-                    } else {
-                        item(key = "no-play") {
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                dev.yingzhou.app.ui.InlineEmptyState(
-                                    "该条目没有可播放地址",
-                                    "数据源未返回播放线路（vod_play_url 为空），可重试或换一条线路/站源。",
-                                    icon = appGlyph("cloud-off"),
-                                    actionLabel = "重新加载",
-                                    onAction = { vm.load(vodId, true, searchTarget) },
+
+                        item(
+                            key = "tmdb-entry",
+                            contentType = "tmdb-entry",
+                        ) {
+                            val score = detail.ratings.firstOrNull {
+                                it.source.equals("TMDB", ignoreCase = true) &&
+                                    it.score > 0.0 && it.score <= 10.0
+                            }?.score
+
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showTmdb = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                        .heightIn(min = 52.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 16.dp,
+                                        vertical = 12.dp,
+                                    ),
+                                ) {
+                                    Icon(
+                                        appGlyph("film"),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        TitleDetailRules.tmdbEntryLabel(
+                                            entryState,
+                                            score,
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(
+                                        appGlyph("next"),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+
+                                if (entryState ==
+                                    TitleDetailRules.TmdbEntryState.NOT_MATCHED &&
+                                    !enriching
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "暂未匹配到 TMDB 资料",
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                        TextButton(
+                                            onClick = vm::refreshEnriched,
+                                            modifier = Modifier.heightIn(
+                                                min = 48.dp,
+                                            ),
+                                        ) {
+                                            Text("重新匹配")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (groups.isNotEmpty()) {
+                            item(
+                                key = "episodes",
+                                contentType = "episode-selector",
+                            ) {
+                                HorizontalDivider(
+                                    Modifier.padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 16.dp,
+                                    ),
+                                    color = MaterialTheme.colorScheme
+                                        .outlineVariant.copy(alpha = .35f),
+                                )
+
+                                DetailEpisodeSection(
+                                    groups = groups,
+                                    selectedGroup = selected,
+                                    selectedEpisode = playIndex
+                                        ?: selectedEpisode,
+                                    selectedTag = when {
+                                        continuing -> "续播"
+                                        advancing -> "下一集"
+                                        else -> null
+                                    },
+                                    progressText = progressText,
+                                    onSelectGroup = vm::selectGroup,
+                                    onPick = { index ->
+                                        if (episodes.getOrNull(index)
+                                                ?.url?.isNotBlank() == true
+                                        ) {
+                                            onPlay(vodId, selected, index)
+                                        }
+                                    },
+                                    onReload = reload,
+                                    canSearch = searchName.isNotBlank(),
+                                    onFindSource = {
+                                        manualSearch(searchName)
+                                    },
+                                )
+                            }
+                        } else {
+                            item(
+                                key = "no-play",
+                                contentType = "empty-episodes",
+                            ) {
+                                DetailNoPlayState(
+                                    title = "该条目暂无可播集",
+                                    message = "数据源未返回播放线路，可重新加载或找其他片源。",
+                                    onReload = reload,
+                                    canSearch = searchName.isNotBlank(),
+                                    onFindSource = {
+                                        manualSearch(searchName)
+                                    },
                                 )
                             }
                         }
+
+                        item(
+                            key = "overview",
+                            contentType = "overview",
+                        ) {
+                            DetailOverviewSection(detail.overview)
+                        }
+
+                        item(key = "cast", contentType = "cast") {
+                            DetailCastSection(detail.cast)
+                        }
+
+                        item(key = "stills", contentType = "stills") {
+                            DetailStillsSection(detail.stills)
+                        }
+
+                        item(key = "trailers", contentType = "trailers") {
+                            DetailTrailersSection(detail.trailers)
+                        }
+
+                        item(key = "comments", contentType = "comments") {
+                            DetailCommentsSection(detail)
+                        }
+
+                        item(key = "related", contentType = "related") {
+                            DetailRelatedSection(detail, manualSearch)
+                        }
                     }
-                    item(key = "sections") { TitleDetailSections(detail, onSearchTitle) }
+                }
+
+                if (showTmdb) {
+                    TmdbDetailOverlay(
+                        vod = vod,
+                        detail = detail,
+                        tmdbConfigured = tmdbConfigured,
+                        enriching = enriching,
+                        isFavorite = isFavorite,
+                        onToggleFavorite = vm::toggleFavorite,
+                        onPlay = {
+                            if (playIndex != null) {
+                                showTmdb = false
+                                playSelected()
+                            } else {
+                                showSourceChoice = true
+                            }
+                        },
+                        onSearchTitle = manualSearch,
+                        onBack = {
+                            showSourceChoice = false
+                            showTmdb = false
+                        },
+                        onTmdbConfigSaved = {
+                            tmdbConfigured = DiscoverPreferences(
+                                context.applicationContext,
+                            ).read().tmdbActive
+                            vm.refreshEnriched()
+                        },
+                    )
+                }
+
+                if (showSourceChoice && showTmdb) {
+                    AlertDialog(
+                        onDismissRequest = {
+                            showSourceChoice = false
+                        },
+                        title = { Text("当前线路暂无可播集") },
+                        text = {
+                            Text("可以返回详情切换线路，或手动查找其他片源。")
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    manualSearch(searchName)
+                                },
+                                enabled = searchName.isNotBlank(),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("找片源")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    showSourceChoice = false
+                                    showTmdb = false
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("返回选集")
+                            }
+                        },
+                    )
                 }
             }
         }
+
         if (state !is LoadState.Success<*>) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
+                Modifier.fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HeaderButton("arrow", "返回", onBack)
             }
         }
-        val successVod = (state as? LoadState.Success<dev.yingzhou.app.data.Vod>)?.data
-        if (showTmdb && successVod != null) {
-            val episodes = groups.getOrNull(selected)?.episodes.orEmpty()
-            val playIndex = resume?.episodeIndex
-                ?: dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(
-                    episodes.map { it.url }, selectedEpisode)
-            TmdbDetailOverlay(
-                vod = successVod,
-                detail = enriched ?: TitleDetailRules.merge(successVod, null, null),
-                tmdbConfigured = tmdbConfigured,
-                isFavorite = isFavorite,
-                onToggleFavorite = vm::toggleFavorite,
-                onPlay = {
-                    showTmdb = false
-                    playIndex?.let { onPlay(vodId, selected, it) }
-                },
-                onSearchTitle = { showTmdb = false; onSearchTitle(it) },
-                onBack = { showTmdb = false },
-            )
-        }
     }
 }
 
 @Composable
-private fun HeaderButton(glyph: String, description: String, onClick: () -> Unit) {
+private fun HeaderButton(
+    glyph: String,
+    description: String,
+    onClick: () -> Unit,
+) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(48.dp).clip(CircleShape)
-            .background(Color.Black.copy(alpha = .32f)),
+        modifier = Modifier.size(48.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = .42f)),
     ) {
-        Icon(appGlyph(glyph), contentDescription = description, tint = Color.White)
+        Icon(
+            appGlyph(glyph),
+            contentDescription = description,
+            tint = Color.White,
+        )
     }
 }
 
 @Composable
-private fun EpisodeGrid(
-    episodes: List<dev.yingzhou.app.data.Episode>,
-    selectedIndex: Int,
-    onPick: (Int) -> Unit,
-) {
-    if (episodes.isEmpty()) {
-        dev.yingzhou.app.ui.InlineEmptyState(
-            "这条线路没有剧集", "换一条播放线路试试。", icon = appGlyph("list"))
-        return
-    }
-    val maxLabel = episodes.maxOfOrNull { it.name.length } ?: 0
-    val columns = when {
-        maxLabel <= 6 -> 6
-        maxLabel <= 10 -> 4
-        else -> 3
-    }
-    LazyVerticalGridCompat(
-        count = episodes.size,
-        columns = columns,
-        contentPadding = PaddingValues(0.dp),
-    ) { index ->
-        val ep = episodes[index]
-        Box(
-            Modifier
-                .padding(1.5.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    if (index == selectedIndex) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)
-                )
-                .heightIn(min = 40.dp)
-                .semantics { contentDescription = ep.name }
-                .clickable(enabled = ep.url.isNotBlank()) { onPick(index) }
-                .padding(horizontal = 4.dp, vertical = 7.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                ep.name,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                color = when {
-                    ep.url.isBlank() -> MaterialTheme.colorScheme.outline
-                    index == selectedIndex -> MaterialTheme.colorScheme.surface
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-        }
-    }
-}
+private fun DetailLoadingSkeleton() {
+    val surface = MaterialTheme.colorScheme.surface
+    val placeholder = MaterialTheme.colorScheme.surfaceVariant
 
-/** 紧凑网格（用 Row 拼，避免嵌套滚动冲突；短集名六列，大字号退四列）。 */
-@Composable
-private fun LazyVerticalGridCompat(
-    count: Int,
-    columns: Int,
-    contentPadding: PaddingValues,
-    cell: @Composable (Int) -> Unit,
-) {
-    // 紧凑选集：列数按集名长度定，大字号退一档防截断。
-    val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f)
-        (columns - 1).coerceAtLeast(3) else columns
-    Column(Modifier.fillMaxWidth().padding(contentPadding)) {
-        var i = 0
-        while (i < count) {
-            Row(Modifier.fillMaxWidth()) {
-                for (c in 0 until columns) {
-                    val index = i + c
-                    if (index < count) {
-                        Box(Modifier.weight(1f)) { cell(index) }
-                    } else {
-                        Box(Modifier.weight(1f)) {}
-                    }
-                }
-            }
-            i += columns
-        }
-    }
-}
-
-/**
- * 长剧选集分段：超过 90 集时按 90 集一段只渲染当前段（默认含续播集的那段），
- * 段签可点切换；短剧直接全量网格。避免上千集全量拼 Row 卡顿。
- */
-@Composable
-private fun EpisodeWindow(
-    episodes: List<dev.yingzhou.app.data.Episode>,
-    selectedIndex: Int,
-    groupKey: Int,
-    onPick: (Int) -> Unit,
-) {
-    val pageSize = 90
-    if (episodes.size <= pageSize) {
-        Box(Modifier.padding(horizontal = 16.dp)) {
-            EpisodeGrid(episodes, selectedIndex, onPick)
-        }
-        return
-    }
-    var page by androidx.compose.runtime.remember(groupKey, episodes.size) {
-        androidx.compose.runtime.mutableIntStateOf(
-            (selectedIndex.coerceIn(0, episodes.lastIndex)) / pageSize)
-    }
-    val pages = (episodes.size + pageSize - 1) / pageSize
-    val safePage = page.coerceIn(0, pages - 1)
-    Column {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(pages, key = { it }) { index ->
-                val start = index * pageSize + 1
-                val end = minOf(episodes.size, (index + 1) * pageSize)
-                val active = index == safePage
+    LazyColumn(
+        modifier = Modifier.fillMaxSize()
+            .navigationBarsPadding(),
+        userScrollEnabled = false,
+    ) {
+        item(key = "loading-art") {
+            Box(Modifier.fillMaxWidth()) {
                 Box(
-                    Modifier.heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .selectable(active, role = Role.RadioButton) { page = index },
-                    contentAlignment = Alignment.Center,
+                    Modifier.fillMaxWidth()
+                        .height(248.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    placeholder,
+                                    placeholder.copy(alpha = .65f),
+                                    surface,
+                                ),
+                            ),
+                        ),
+                )
+
+                Row(
+                    Modifier.fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 120.dp,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
                     Box(
-                        Modifier.heightIn(min = 36.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (active) MaterialTheme.colorScheme.onSurface
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
+                        Modifier.width(104.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(placeholder),
+                    )
+
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("$start–$end", style = MaterialTheme.typography.labelMedium,
-                            color = if (active) MaterialTheme.colorScheme.surface
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(
+                            Modifier.fillMaxWidth(.85f)
+                                .height(24.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(placeholder),
+                        )
+                        Box(
+                            Modifier.fillMaxWidth(.65f)
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(placeholder),
+                        )
+                        Box(
+                            Modifier.fillMaxWidth(.45f)
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(placeholder),
+                        )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.padding(horizontal = 16.dp)) {
-            val from = safePage * pageSize
-            val slice = episodes.subList(from, minOf(episodes.size, from + pageSize))
-            EpisodeGrid(
-                episodes = slice,
-                selectedIndex = selectedIndex - from,
-                onPick = { onPick(from + it) },
+
+        item(key = "loading-actions") {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(placeholder),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    repeat(3) {
+                        Box(
+                            Modifier.weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(placeholder.copy(alpha = .7f)),
+                        )
+                    }
+                }
+
+                Text(
+                    "正在加载详情…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                repeat(3) { index ->
+                    Box(
+                        Modifier.fillMaxWidth(if (index == 2) .72f else 1f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(placeholder.copy(alpha = .65f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailSecondaryAction(
+    glyph: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp)
+            .semantics { this.selected = active },
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+    ) {
+        Icon(
+            appGlyph(glyph),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = if (active) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            },
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DetailNoPlayState(
+    title: String,
+    message: String,
+    onReload: () -> Unit,
+    canSearch: Boolean,
+    onFindSource: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        InlineEmptyState(
+            title,
+            message,
+            icon = appGlyph("cloud-off"),
+            actionLabel = "重新加载",
+            onAction = onReload,
+        )
+
+        if (canSearch) {
+            TextButton(
+                onClick = onFindSource,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(
+                    appGlyph("search"),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("找其他片源")
+            }
+        }
+    }
+}
+
+private val compactEpisodeName =
+    Regex("""^(?:第\s*)?([0-9]{1,4})(?:\s*[集期话])?$""")
+
+/**
+ * 原始索引是唯一播放依据。
+ * 倒序只改变分段和段内索引的展示顺序。
+ */
+@Composable
+private fun DetailEpisodeSection(
+    groups: List<PlayGroup>,
+    selectedGroup: Int,
+    selectedEpisode: Int,
+    selectedTag: String?,
+    progressText: String,
+    onSelectGroup: (Int) -> Unit,
+    onPick: (Int) -> Unit,
+    onReload: () -> Unit,
+    canSearch: Boolean,
+    onFindSource: () -> Unit,
+) {
+    val episodes = groups.getOrNull(selectedGroup)?.episodes.orEmpty()
+    val total = episodes.size
+
+    val hasPlayable = remember(episodes) {
+        episodes.any { it.url.isNotBlank() }
+    }
+
+    val selectedIndex = selectedEpisode.takeIf {
+        it in episodes.indices && episodes[it].url.isNotBlank()
+    }
+
+    val initialSegment = EpisodeLayoutRules.segmentOf(selectedIndex ?: 0)
+    val firstSegment = EpisodeLayoutRules.segmentOf(0)
+    val lastSegment = EpisodeLayoutRules.segmentOf(
+        (total - 1).coerceAtLeast(0),
+    )
+
+    var descending by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var segment by rememberSaveable(
+        selectedGroup,
+        total,
+        selectedEpisode,
+    ) {
+        mutableIntStateOf(initialSegment)
+    }
+
+    val effectiveSegment = segment.coerceIn(firstSegment, lastSegment)
+
+    Column(Modifier.fillMaxWidth()) {
+        DetailSectionTitle(
+            "选集 · 共 $total 集",
+            "list",
+            compact = true,
+        )
+
+        if (groups.size > 1) {
+            PlayerSourceRow(groups, selectedGroup, onSelectGroup)
+        }
+
+        if (episodes.isEmpty()) {
+            DetailNoPlayState(
+                title = "这条线路没有剧集",
+                message = if (groups.size > 1) {
+                    "换一条播放线路，或重新加载详情。"
+                } else {
+                    "当前线路没有返回剧集信息。"
+                },
+                onReload = onReload,
+                canSearch = canSearch,
+                onFindSource = onFindSource,
             )
+        } else {
+            val range = remember(total, effectiveSegment) {
+                EpisodeLayoutRules.segmentRange(total, effectiveSegment)
+            }
+
+            val orderedIndices = remember(range, descending, total) {
+                val indices = range.filter { it in 0 until total }
+                if (descending) indices.reversed() else indices
+            }
+
+            val useRows = remember(episodes, orderedIndices) {
+                val names = orderedIndices.map { episodes[it].name.trim() }
+                total > 1 && (
+                    EpisodeLayoutRules.useRows(names) ||
+                        names.any { name ->
+                            name.isNotBlank() &&
+                                compactEpisodeName.matchEntire(name) == null
+                        }
+                    )
+            }
+
+            BoxWithConstraints(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                val fontScale = LocalDensity.current.fontScale
+                    .coerceIn(1f, 2f)
+                val cellWidth = 48f * fontScale
+                val columns = (
+                    (maxWidth.value + 8f) / (cellWidth + 8f)
+                    ).toInt().coerceIn(1, 6)
+
+                val previewLimit = if (useRows) 6 else columns * 2
+                val selectedOffset = selectedIndex?.let {
+                    orderedIndices.indexOf(it)
+                } ?: -1
+
+                var expanded by rememberSaveable(
+                    selectedGroup,
+                    effectiveSegment,
+                    descending,
+                    previewLimit,
+                    selectedEpisode,
+                    total,
+                ) {
+                    mutableStateOf(selectedOffset >= previewLimit)
+                }
+
+                val visible = remember(
+                    orderedIndices,
+                    expanded,
+                    previewLimit,
+                ) {
+                    if (expanded) orderedIndices
+                    else orderedIndices.take(previewLimit)
+                }
+
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (total > 1 || selectedTag != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (selectedIndex != null) {
+                                val selectedName = episodes[selectedIndex]
+                                    .name.trim().ifBlank {
+                                        "第 ${selectedIndex + 1} 集"
+                                    }
+
+                                val locator = buildList {
+                                    add(selectedTag ?: "定位")
+                                    add(selectedName)
+                                    if (progressText.isNotBlank()) {
+                                        add(progressText)
+                                    }
+                                }.joinToString(" · ")
+
+                                TextButton(
+                                    onClick = {
+                                        segment = EpisodeLayoutRules
+                                            .segmentOf(selectedIndex)
+                                        expanded = true
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                        .heightIn(min = 48.dp),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 4.dp,
+                                        vertical = 8.dp,
+                                    ),
+                                ) {
+                                    Text(
+                                        locator,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography
+                                            .labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+
+                            if (total > 1) {
+                                TextButton(
+                                    onClick = {
+                                        descending = !descending
+                                        segment = if (descending) {
+                                            lastSegment
+                                        } else {
+                                            firstSegment
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    contentPadding = PaddingValues(
+                                        horizontal = 12.dp,
+                                        vertical = 8.dp,
+                                    ),
+                                ) {
+                                    Text(if (descending) "倒序" else "正序")
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        appGlyph("expand"),
+                                        contentDescription = if (descending) {
+                                            "切换为正序"
+                                        } else {
+                                            "切换为倒序"
+                                        },
+                                        modifier = Modifier.size(16.dp)
+                                            .rotate(
+                                                if (descending) 180f else 0f,
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (lastSegment > firstSegment) {
+                        DetailSegmentSelector(
+                            total = total,
+                            firstSegment = firstSegment,
+                            lastSegment = lastSegment,
+                            selectedSegment = effectiveSegment,
+                            descending = descending,
+                            onSelect = { segment = it },
+                        )
+                    }
+
+                    when {
+                        total == 1 -> {
+                            val episode = episodes.first()
+                            DetailEpisodeChoice(
+                                name = episode.name.trim().ifBlank {
+                                    "正片"
+                                },
+                                originalIndex = 0,
+                                active = selectedIndex == 0,
+                                enabled = episode.url.isNotBlank(),
+                                tag = selectedTag,
+                                compact = false,
+                                modifier = Modifier.widthIn(
+                                    min = 120.dp,
+                                    max = 280.dp,
+                                ),
+                                onClick = { onPick(0) },
+                            )
+                        }
+
+                        useRows -> {
+                            visible.forEach { index ->
+                                key(index) {
+                                    val episode = episodes[index]
+                                    DetailEpisodeChoice(
+                                        name = episode.name.trim().ifBlank {
+                                            "第 ${index + 1} 集"
+                                        },
+                                        originalIndex = index,
+                                        active = index == selectedIndex,
+                                        enabled = episode.url.isNotBlank(),
+                                        tag = selectedTag,
+                                        compact = false,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { onPick(index) },
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            visible.chunked(columns).forEach { rowEpisodes ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                ) {
+                                    rowEpisodes.forEach { index ->
+                                        key(index) {
+                                            val episode = episodes[index]
+                                            val name = episode.name
+                                                .trim()
+                                                .ifBlank {
+                                                    (index + 1).toString()
+                                                }
+
+                                            DetailEpisodeChoice(
+                                                name = name,
+                                                originalIndex = index,
+                                                active = index == selectedIndex,
+                                                enabled = episode.url.isNotBlank(),
+                                                tag = selectedTag,
+                                                compact = true,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { onPick(index) },
+                                            )
+                                        }
+                                    }
+
+                                    repeat(columns - rowEpisodes.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (orderedIndices.size > previewLimit) {
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text(
+                                if (expanded) {
+                                    "收起选集"
+                                } else {
+                                    "展开本段全部 ${orderedIndices.size} 集"
+                                },
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                appGlyph("expand"),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                                    .rotate(if (expanded) 180f else 0f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!hasPlayable) {
+                DetailNoPlayState(
+                    title = "当前线路暂无可播地址",
+                    message = if (groups.size > 1) {
+                        "可以切换其他线路，或重新加载详情。"
+                    } else {
+                        "可以重新加载详情，或查找其他片源。"
+                    },
+                    onReload = onReload,
+                    canSearch = canSearch,
+                    onFindSource = onFindSource,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailSegmentSelector(
+    total: Int,
+    firstSegment: Int,
+    lastSegment: Int,
+    selectedSegment: Int,
+    descending: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    val segments = remember(firstSegment, lastSegment, descending) {
+        val values = (firstSegment..lastSegment).toList()
+        if (descending) values.reversed() else values
+    }
+
+    val target = segments.indexOf(selectedSegment).coerceAtLeast(0)
+    val rowState = rememberLazyListState(
+        initialFirstVisibleItemIndex = target,
+    )
+
+    LaunchedEffect(selectedSegment, descending, total) {
+        if (target in segments.indices) {
+            val info = rowState.layoutInfo
+            val visible = info.visibleItemsInfo.firstOrNull {
+                it.index == target
+            }
+            if (visible == null ||
+                visible.offset < info.viewportStartOffset ||
+                visible.offset + visible.size > info.viewportEndOffset
+            ) {
+                rowState.scrollToItem(target)
+            }
+        }
+    }
+
+    LazyRow(
+        state = rowState,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(
+            items = segments,
+            key = { it },
+            contentType = { "episode-segment" },
+        ) { value ->
+            val range = EpisodeLayoutRules.segmentRange(total, value)
+            if (!range.isEmpty()) {
+                val active = value == selectedSegment
+
+                val label = if (descending) {
+                    "${range.last + 1}–${range.first + 1}"
+                } else {
+                    "${range.first + 1}–${range.last + 1}"
+                }
+
+                Box(
+                    Modifier.heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (active) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = .55f)
+                            },
+                        )
+                        .semantics { this.selected = active }
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "查看第 $label 集",
+                            onClick = { onSelect(value) },
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Medium
+                        },
+                        color = if (active) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailEpisodeChoice(
+    name: String,
+    originalIndex: Int,
+    active: Boolean,
+    enabled: Boolean,
+    tag: String?,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val selected = active && enabled
+    val background = when {
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .32f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .62f)
+    }
+    val foreground = when {
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
+    val label = if (compact) {
+        compactEpisodeName.matchEntire(name)
+            ?.groupValues?.getOrNull(1)
+            ?: name
+    } else {
+        name
+    }
+
+    val stateLabel = when {
+        !enabled -> "不可播"
+        selected && !tag.isNullOrBlank() -> tag
+        else -> ""
+    }
+
+    val spokenName = name.ifBlank { "第 ${originalIndex + 1} 集" }
+
+    Box(
+        modifier.heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(background)
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+                contentDescription = listOf(spokenName, stateLabel)
+                    .filter { it.isNotBlank() }
+                    .joinToString("，")
+            }
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = "播放 $spokenName",
+                onClick = onClick,
+            )
+            .padding(
+                horizontal = if (compact) 4.dp else 12.dp,
+                vertical = 8.dp,
+            ),
+        contentAlignment = if (compact) {
+            Alignment.Center
+        } else {
+            Alignment.CenterStart
+        },
+    ) {
+        if (compact) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) {
+                        FontWeight.Bold
+                    } else {
+                        FontWeight.Medium
+                    },
+                    color = foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (stateLabel.isNotBlank()) {
+                    Text(
+                        stateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = foreground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    label,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Medium
+                    },
+                    color = foreground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (stateLabel.isNotBlank()) {
+                    Text(
+                        stateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = foreground,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

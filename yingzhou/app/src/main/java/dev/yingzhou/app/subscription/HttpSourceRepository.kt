@@ -28,21 +28,28 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository) {
     suspend fun home(site: SubscriptionSite): HomeData = TvBoxJson.home(request(site,
         if (site.kind == AdapterKind.T4) mapOf("filter" to "true") else emptyMap(), emptyMap()))
     suspend fun category(site: SubscriptionSite, tid: String, page: Int, filters: Map<String, String>): PageData {
+        val pg = page.coerceAtLeast(1)
+        val cleanFilters = filters.filterValues { it.isNotBlank() }
         val p = mutableMapOf("ac" to (if (site.kind == AdapterKind.T4) "detail" else "videolist"),
-            "t" to tid, "pg" to page.toString())
+            "t" to tid, "pg" to pg.toString())
         if (site.kind == AdapterKind.T4) {
             p["ext"] = android.util.Base64.encodeToString(
-                JSONObject(filters).toString().toByteArray(), android.util.Base64.NO_WRAP)
+                JSONObject(cleanFilters).toString().toByteArray(), android.util.Base64.NO_WRAP)
             p["filter"] = "true"
+        } else {
+            // CMS 筛选此前被丢弃：选了年份/地区列表不变。MacCMS 以同名参数接收。
+            cleanFilters.forEach { (k, v) -> if (k !in p) p[k] = v }
         }
-        return TvBoxJson.page(request(site, p), page, tid)
+        return TvBoxJson.page(request(site, p), pg, tid)
     }
     suspend fun detail(site: SubscriptionSite, id: String): Vod? =
         TvBoxJson.list(request(site, mapOf("ac" to "detail", "ids" to id),
             mapOf("ac" to "videolist", "ids" to id))).firstOrNull()
-    suspend fun search(site: SubscriptionSite, key: String, page: Int): PageData =
-        TvBoxJson.page(request(site, mapOf("wd" to key, "pg" to page.toString()),
-            mapOf("ac" to "videolist", "wd" to key, "pg" to page.toString())), page)
+    suspend fun search(site: SubscriptionSite, key: String, page: Int): PageData {
+        val pg = page.coerceAtLeast(1)
+        return TvBoxJson.page(request(site, mapOf("wd" to key, "pg" to pg.toString()),
+            mapOf("ac" to "videolist", "wd" to key, "pg" to pg.toString())), pg)
+    }
     suspend fun player(site: SubscriptionSite, flag: String, id: String): PlayerData =
         if (site.kind == AdapterKind.T4)
             TvBoxJson.player(request(site, mapOf("play" to id, "flag" to flag)))

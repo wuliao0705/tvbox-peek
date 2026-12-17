@@ -31,9 +31,15 @@ class SourceLoginActivity : Activity() {
         const val EXTRA_SUCCESS = "success"
         const val EXTRA_HAS_COOKIES = "hasCookies"
         const val EXTRA_EVAL_JS = "evalJs"
-        fun intent(context: Context, sourceId: String, url: String, evalJs: String = ""): Intent =
+        const val EXTRA_EVAL_RESULT = "evalResult"
+        const val EXTRA_RETURN_SOURCE = "returnSource"
+        const val EXTRA_SOURCE_REGEX = "sourceRegex"
+        fun intent(context: Context, sourceId: String, url: String, evalJs: String = "",
+                   returnSource: Boolean = false, sourceRegex: String = ""): Intent =
             Intent(context, SourceLoginActivity::class.java).putExtra(EXTRA_SOURCE_ID, sourceId)
                 .putExtra(EXTRA_URL, url).putExtra(EXTRA_EVAL_JS, evalJs.take(100_000))
+                .putExtra(EXTRA_RETURN_SOURCE, returnSource)
+                .putExtra(EXTRA_SOURCE_REGEX, sourceRegex.take(2000))
     }
     private lateinit var sourceId: String
     private lateinit var status: TextView
@@ -49,6 +55,12 @@ class SourceLoginActivity : Activity() {
     private var busy = false
     private var evalJs = ""
     private var evalDone = false
+    // webView/webViewGetSource: evaluated result returns to the blocked script.
+    private var returnSource = false
+    private var sourceRegex = ""
+    @Volatile private var evalResult = ""
+    @Volatile private var matchedSourceUrl = ""
+    private var userAgent = 
     private var ownsProcess = false
     private var leaving = false
 
@@ -57,6 +69,8 @@ class SourceLoginActivity : Activity() {
         super.onCreate(savedInstanceState)
         sourceId = intent.getStringExtra(EXTRA_SOURCE_ID).orEmpty()
         evalJs = intent.getStringExtra(EXTRA_EVAL_JS).orEmpty().take(100_000)
+        returnSource = intent.getBooleanExtra(EXTRA_RETURN_SOURCE, false)
+        sourceRegex = intent.getStringExtra(EXTRA_SOURCE_REGEX).orEmpty().take(2000)
         setResult(RESULT_CANCELED, result(false))
         val url = intent.getStringExtra(EXTRA_URL).orEmpty().toHttpUrlOrNull()
         if (sourceId.isBlank() || sourceId.length > 4096 || url == null || url.username.isNotEmpty() || url.password.isNotEmpty()) {
@@ -100,6 +114,7 @@ class SourceLoginActivity : Activity() {
                 settings.setSupportMultipleWindows(false)
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.saveFormData = false
+                userAgent = settings.userAgentString.orEmpty()
                 removeJavascriptInterface("searchBoxJavaBridge_")
                 removeJavascriptInterface("accessibility")
                 removeJavascriptInterface("accessibilityTraversal")
@@ -112,6 +127,14 @@ class SourceLoginActivity : Activity() {
                         val requestUrl = request.url.toString()
                         if (!allowed(requestUrl)) return WebResourceResponse("text/plain", "UTF-8", "".byteInputStream())
                         cookieTargets.observe(requestUrl)
+                        // webViewGetSource sourceRegex: first matching request
+                        // is re-fetched with this jar's cookies as the result.
+                        if (returnSource && sourceRegex.isNotBlank() && matchedSourceUrl.isEmpty() &&
+                            runCatching { Regex(sourceRegex).containsMatchIn(requestUrl) }
+                                .getOrDefault(false)) {
+                            matchedSourceUrl = requestUrl
+                            worker.execute { fetchSourceBody(requestUrl) }
+                        }
                         return null
                     }
                     override fun onLoadResource(view: WebView, url: String) { cookieTargets.observe(url) }
@@ -126,7 +149,7 @@ class SourceLoginActivity : Activity() {
                         if (busy || leaving || url == null || !allowed(url) || !load.finish(url)) return
                         visit(url)
                         complete.isEnabled = true
-                        if (evalJs.isNotBlank() && !evalDone) { evalDone = true; runEvalSync() }
+                        if (effectiveEvalJs().isNotBlank() && !evalDone) { evalDone = true; runEvalSync() }
                         val page = url.toHttpUrlOrNull() ?: return
                         status.text = "${page.scheme}://${page.host}:${page.port} · 确认域名，登录后点完成并保存。保存后仍需验证。"
                     }
@@ -193,7 +216,58 @@ class SourceLoginActivity : Activity() {
         }
         } catch (_: Exception) { status.text = "本源会话准备失败，请取消后重试。" }
     }
-    private fun result(success: Boolean) = Intent().putExtra(EXTRA_SOURCE_ID, sourceId).putExtra(EXTRA_SUCCESS, success)
+    private fun result(success: Boolean): Intent {
+        val intent = Intent().putExtra(EXTRA_SOURCE_ID, sourceId).putExtra(EXTRA_SUCCESS, success)
+        if (evalResult.isNotBlank()) intent.putExtra(EXTRA_EVAL_RESULT, evalResult)
+        return intent
+    }
+
+    /** JS to evaluate for the return value; blank webView JS means page source. */
+    private fun effectiveEvalJs(): String = evalJs.ifBlank {
+        if (returnSource) "document.documentElement.outerHTML" else ""
+    }
+
+    /** Store an evaluateJavascript raw value (string/object/number) as text. */
+    private fun captureEvalResult(raw: String?) {
+        val value = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() }.getOrNull()
+        val text = when (value) {
+            null, org.json.JSONObject.NULL -> ""
+            is String -> value
+            else -> value.toString()
+        }
+        // Intent extras ride Binder (~1MiB); cap well below that.
+        if (text.isNotBlank()) evalResult = text.take(400_000)
+    }
+
+    /** Re-fetch the sourceRegex-matched request with the isolated jar cookies. */
+    private fun fetchSourceBody(url: String) {
+        try {
+            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            connection.instanceFollowRedirects = true
+            if (userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", userAgent)
+            CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }
+                ?.let { connection.setRequestProperty("Cookie", it) }
+            val body = connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (out.size() <= 1_200_000) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+                out.toString("UTF-8")
+            }
+            if (body.isNotBlank()) {
+                evalResult = body.take(400_000)
+                handler.post {
+                    if (!leaving && !isFinishing)
+                        status.text = "已截获书源请求响应，点完成并保存返回书源脚本。"
+                }
+            }
+        } catch (_: Exception) { /* 页面本身仍可手动完成，eval 结果兜底 */ }
+    }
     /** Archive-style login bridge: many sources keep the session in localStorage
      *  (access_token/refresh_token), not cookies. Capture it in this same-origin
      *  WebView and store it source-scoped; only a success flag leaves the process. */
@@ -233,7 +307,8 @@ class SourceLoginActivity : Activity() {
         // its return value (or the localStorage token) becomes the login state.
         val view = web ?: return
         status.text = "正在同步登录态…"
-        view.evaluateJavascript(evalJs) { raw ->
+        view.evaluateJavascript(effectiveEvalJs()) { raw ->
+            captureEvalResult(raw)
             var ok = false
             try {
                 val text = org.json.JSONTokener(raw ?: "null").nextValue() as? String
@@ -271,7 +346,16 @@ class SourceLoginActivity : Activity() {
         if (busy || leaving || !complete.isEnabled) return
         busy = true; complete.isEnabled = false
         status.text = "正在保存本源会话…"
-        captureTokens { tokenSaved -> saveCookies(tokenSaved) }
+        val view = web
+        // webView: re-evaluate at finish time so interaction results (captcha,
+        // login) are what returns to the script, not the first-load value.
+        if (returnSource && view != null && effectiveEvalJs().isNotBlank() &&
+            matchedSourceUrl.isEmpty()) {
+            view.evaluateJavascript(effectiveEvalJs()) { raw ->
+                captureEvalResult(raw)
+                captureTokens { tokenSaved -> saveCookies(tokenSaved) }
+            }
+        } else captureTokens { tokenSaved -> saveCookies(tokenSaved) }
     }
     private fun saveCookies(tokenSaved: Boolean) {
         try {
@@ -279,7 +363,9 @@ class SourceLoginActivity : Activity() {
             web?.url?.let(::visit)
             val snapshots = cookieTargets.snapshot().associateWith { jar!!.getCookie(it).orEmpty() }
             if (snapshots.values.all { it.isBlank() }) {
-                if (tokenSaved) {
+                // Pure webView fetch may set no cookie/token; a captured
+                // result is still a successful return to the script.
+                if (tokenSaved || (returnSource && evalResult.isNotBlank())) {
                     leaving = true
                     setResult(RESULT_OK, result(true).putExtra(EXTRA_HAS_COOKIES, true))
                     cleanup()

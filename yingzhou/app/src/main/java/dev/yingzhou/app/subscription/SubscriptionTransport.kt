@@ -66,7 +66,7 @@ class SubscriptionTransport(
             } catch (failure: Exception) {
                 val reason = failure as? SubscriptionFailure ?: SubscriptionFailure.from(failure, "连接")
                 val httpCode = reason.code.removePrefix("HTTP_").toIntOrNull()
-                val retryable = reason.code == "TIMEOUT" || httpCode == 429 || (httpCode != null && httpCode in 500..599)
+                val retryable = reason.code in setOf("TIMEOUT", "CONNECTION", "TLS_CONNECTION") || httpCode == 429 || (httpCode != null && httpCode in 500..599)
                 val backoffMs = if (attempt == 0) 600L else 1500L
                 if (retryable && attempt < 2 &&
                     deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(backoffMs + 2000)) {
@@ -176,6 +176,12 @@ class SubscriptionTransport(
                     if (output.size() + n > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
                     output.write(buffer, 0, n)
                 } }
+                // 正文截断（本地实测 IncompleteRead 同类）：长度对不上绝不能把
+                // 半截 hex/JSON 交给解码层报「加密配置」，要换策略/重试。
+                val declared = body.contentLength()
+                if (declared >= 0 && output.size().toLong() != declared)
+                    throw SubscriptionFailure("读取", "CONNECTION",
+                        "响应正文被截断（${output.size()}/$declared 字节），请稍后重试")
                 return HopOutcome.Done(SubscriptionDownload(output.toByteArray(), target, body.contentType()?.charset()?.name()))
             }
         }
@@ -263,13 +269,17 @@ class SubscriptionTransport(
             if (chain.any { it is java.net.UnknownHostException ||
                     it is java.net.SocketTimeoutException }) return false
             val interrupted = chain.any { it is EOFException } ||
+                chain.any { it is java.net.ProtocolException &&
+                    it.message.orEmpty().contains("unexpected end", true) } ||
                 chain.any { it is SocketException && it.message.orEmpty().let { m ->
                     m.contains("reset", true) || m.contains("closed", true) ||
                         m.contains("aborted", true) || m.contains("broken pipe", true)
                 } }
             // SSLHandshakeException → EOFException 是真机实报形态：握手被对端掐断。
             if (chain.any { it is SSLHandshakeException }) return interrupted || stage == "TLS"
-            if (chain.any { it is SSLException }) return interrupted
+            // 通用 SSLException 在握手阶段（证书类已在上方排除）同样换引擎：
+            // 部分站掐握手只抛 SSLException 无 EOF 链，旧条件永不兜底。
+            if (chain.any { it is SSLException }) return interrupted || stage == "TLS"
             return interrupted && stage in setOf("连接", "TLS", "HTTP", "读取")
         }
     }

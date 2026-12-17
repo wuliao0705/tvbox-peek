@@ -32,6 +32,10 @@ object TvBoxJson {
     fun list(data: JSONObject, normalize: (String) -> String = { it }): List<Vod> {
         val arr = rows(data) ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { o ->
+            // id 与名字都空的行是垃圾数据，生成空白卡点进去必失败。
+            if (o.firstString("vod_id", "bookUrl", "book_url", "url", "id", "href").isBlank() &&
+                o.firstString("vod_name", "name", "bookName", "book_name", "title").isBlank())
+                return@let null
             Vod(o.firstString("vod_id", "bookUrl", "book_url", "url", "id", "href"),
                 o.firstString("vod_name", "name", "bookName", "book_name", "title"),
                 normalize(o.firstString("vod_pic", "coverUrl", "cover_url", "cover", "pic", "image")),
@@ -142,10 +146,17 @@ object TvBoxJson {
             data.optJSONArray("exploreItems")?.toString().orEmpty())
     }
     fun page(data: JSONObject, page: Int, typeId: String = "", normalize: (String) -> String = { it }): PageData = PageData(
-        list(data,normalize), data.optInt("page",page), data.optInt("pagecount"),data.optInt("total"),data.optInt("limit"),
+        list(data,normalize), data.optInt("page",page).takeIf { it > 0 } ?: page,
+        // pagecount 缺失但 total/limit 齐时推算，避免分页误判已到底。
+        data.optInt("pagecount").takeIf { it > 0 }
+            ?: run { val total = data.optInt("total"); val limit = data.optInt("limit")
+                if (total > 0 && limit > 0) (total + limit - 1) / limit else 0 },
+        data.optInt("total"),data.optInt("limit"),
         when (val f = data.opt("filters") ?: data.opt("list_filters")) { is JSONArray -> dimensions(f); is JSONObject -> dimensions(f.optJSONArray(typeId)); else -> null },data.optString("msg"))
     fun player(data: JSONObject, normalize: (String) -> String = { it }, defaultHeaders: Map<String,String> = emptyMap()): PlayerData = PlayerData(
-        normalize(data.optString("url")),data.optInt("parse"),defaultHeaders + SubscriptionParser.headers(data.opt("header")),
-        data.optString("format"),normalize(data.optString("subtitle",data.optString("subt"))),normalize(data.optString("danmaku")),
+        normalize(PlayerResultRules.playUrl(data)), PlayerResultRules.parseFlag(data),
+        defaultHeaders + PlayerResultRules.headers(data),
+        PlayerResultRules.format(data), normalize(PlayerResultRules.subtitle(data)),
+        normalize(PlayerResultRules.firstString(data, "danmaku", "danmu")),
         data.optString("contentType",data.optString("content_type")), data.optString("html"), data.optJSONArray("actions")?.toString().orEmpty())
 }

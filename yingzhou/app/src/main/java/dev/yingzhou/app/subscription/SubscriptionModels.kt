@@ -36,11 +36,15 @@ data class SubscriptionSite(
     /** 配置/网盘 Guard 类站：没配网盘登录基本用不了，默认选站与排序靠后并标注。 */
     val needsPanConfig: Boolean get() = kind == AdapterKind.CATVOD &&
         Regex("Guard|Config|MyDrive|PanConfig|Market|Local$", RegexOption.IGNORE_CASE).containsMatchIn(api.removePrefix("csp_"))
+    /** csp 站但接口没带 spider/jar（meijia 实测：32 站无 spider 字段）：
+     *  jarFile 必抛「没有 spider/JAR」，不能标可运行、不能当默认站。 */
+    val missingSpider: Boolean get() = kind == AdapterKind.CATVOD && spider.isBlank()
     val searchableFlag: Boolean get() = raw.optInt("searchable", 1) != 0
     /** 默认选站优先级：CMS 直连最稳，其次 py/csp 普通站，配置/网盘站最后。 */
     val defaultRank: Int get() = when {
         !runtimeSupported -> 99
         kind in setOf(AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT) -> 90
+        missingSpider -> 85
         needsPanConfig -> 80
         kind in setOf(AdapterKind.CMS_JSON, AdapterKind.CMS_XML, AdapterKind.T4) -> 0
         kind == AdapterKind.REMOTE_PYTHON -> 10
@@ -48,6 +52,7 @@ data class SubscriptionSite(
         else -> 30
     }
     val usabilityNote: String get() = when {
+        missingSpider -> "接口未带 spider/JAR，此站无法运行，请用同接口的 py/CMS 站"
         needsPanConfig -> "需先在网盘配置里登录/填凭据，未配置时基本用不了"
         kind == AdapterKind.JAVASCRIPT -> unsupportedReason
         else -> ""

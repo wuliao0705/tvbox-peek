@@ -79,6 +79,12 @@ object ReadingMediaTypes {
         val uri = try { URI(url) } catch (_: Exception) { throw YingzhouException("章节地址格式无效") }
         if (uri.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.rawUserInfo != null)
             throw YingzhouException("章节媒体必须返回完整 HTTP(S) 地址")
+        // 下载源声明（file/download/octet-stream）优先于扩展名：.mp4 下载文件
+        // 不能误判视频送播放器，诚实报下载未适配。
+        val declaredRaw = listOf(data.contentType, data.format)
+            .map { it.substringBefore(';').trim().lowercase(Locale.ROOT) }
+        if (declaredRaw.any { it in setOf("file", "download", "application/octet-stream") })
+            throw YingzhouException("此章节是下载文件，不能直接播放；下载源可导入，文件阅读尚未适配")
         val declared = declaredKind(data.contentType) ?: declaredKind(data.format)
         if (actual == ContentKind.IMAGES) return data.copy(contentType = "pics")
         if (actual == ContentKind.VIDEO) return data.copy(contentType = mediaDeclaration(data))

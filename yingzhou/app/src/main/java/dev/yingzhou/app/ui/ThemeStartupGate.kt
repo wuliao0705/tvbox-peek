@@ -10,6 +10,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.themes.ThemeLibrary
 import kotlinx.coroutines.CancellationException
@@ -45,10 +48,11 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
     val appearance by remember(context) {
         dev.yingzhou.app.ui.appearance.AppearanceStore.get(context)
     }.state.collectAsState()
-    val dark = dev.yingzhou.app.ui.appearance.appearanceIsDark(
-        appearance.themeMode, androidx.compose.foundation.isSystemInDarkTheme())
+    val dark = dev.yingzhou.app.ui.appearance.appearanceIsDarkAt(
+        appearance.themeMode, androidx.compose.foundation.isSystemInDarkTheme(),
+        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFFA9C7FF),
-        background = Color(0xFF0E1116), onBackground = Color(0xFFF2F3F5))
+        background = Color(0xFF10151D), onBackground = Color(0xFFF0F3F8))
     else lightColorScheme(primary = Color(0xFF2563EB),
         background = Color(0xFFF5F8FF), onBackground = Color(0xFF172033))) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
@@ -57,12 +61,14 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
             Text("映舟", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(20.dp))
             if (failed) {
-                Text("外观恢复尚未完成", style = MaterialTheme.typography.titleMedium)
+                Text("外观恢复尚未完成", style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
                 Spacer(Modifier.height(8.dp))
                 Text("恢复完成后进入首页，你的站源、历史和收藏仍保留。",
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = { attempt++ }) { Text("重新恢复") }
+                Button(onClick = { attempt++ },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("重新恢复") }
             } else {
                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.height(16.dp))

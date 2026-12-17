@@ -47,6 +47,7 @@ internal object ShelfDiskCodec {
             require(it.group in state.groups)
             require(it.createdAt >= 0 && it.updatedAt >= it.createdAt && it.lastReadAt >= 0)
             require(it.groupIndex >= 0 && it.chapterIndex >= 0)
+            require(it.knownChapters >= 0 && it.lastCheckedAt >= 0)
             require(it.lastReadAt <= it.updatedAt)
         }
     }
@@ -57,11 +58,17 @@ internal object ShelfDiskCodec {
         .put("createdAt", book.createdAt).put("updatedAt", book.updatedAt).put("lastReadAt", book.lastReadAt)
         .put("groupIndex", book.groupIndex).put("chapterIndex", book.chapterIndex)
         .put("chapterToken", book.chapterToken).put("chapterName", book.chapterName)
+        .put("knownChapters", book.knownChapters).put("hasUpdate", book.hasUpdate)
+        .put("lastCheckedAt", book.lastCheckedAt)
 
     private fun book(o: JSONObject): ShelfBook = ShelfBook(o.text("key"), vod(o.getJSONObject("vod")),
         SnapshotCodec.fromJson(o.getJSONObject("origin")), o.text("sourceName"), o.text("group"), o.flag("pinned"),
         o.stamp("createdAt"), o.stamp("updatedAt"), o.stamp("lastReadAt"), o.index("groupIndex"),
-        o.index("chapterIndex"), o.text("chapterToken"), o.text("chapterName"))
+        o.index("chapterIndex"), o.text("chapterToken"), o.text("chapterName"),
+        // 更新检测字段为后加：旧档缺失按未知/无更新读，不整档拒读。
+        knownChapters = o.optInt("knownChapters").coerceAtLeast(0),
+        hasUpdate = o.optBoolean("hasUpdate"),
+        lastCheckedAt = o.optLong("lastCheckedAt").coerceAtLeast(0))
 
     private fun vodJson(vod: Vod): JSONObject = JSONObject().put("vodId", vod.vodId).put("vodName", vod.vodName)
         .put("vodPic", vod.vodPic).put("vodRemarks", vod.vodRemarks).put("vodYear", vod.vodYear)

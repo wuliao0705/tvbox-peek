@@ -25,7 +25,7 @@ data class ThemeManifest(
         }
         private fun value(j: JSONObject, key: String, default: String, max: Int = 100): String {
             val v = if (j.has(key)) j.get(key) else default
-            require(v is String && v.length <= max && v.none { it.code < 32 }) { "$key 内容无效" }; return v
+            require(v is String && v.length <= max && v.none { it.code < 32 || it.code == 127 }) { "$key 内容无效" }; return v
         }
         private fun number(j: JSONObject, key: String, default: Double, range: ClosedFloatingPointRange<Double>): Float {
             val v = if (j.has(key)) j.get(key) else default
@@ -47,7 +47,7 @@ data class ThemeManifest(
             while (i < text.length) {
                 when (text[i]) {
                     '{' -> { stack.push(mutableSetOf()); i++ }
-                    '}' -> { stack.pop(); i++ }
+                    '}' -> { require(stack.isNotEmpty()) { "JSON 结构无效" }; stack.pop(); i++ }
                     '"' -> {
                         val start = i++
                         while (i < text.length) {
@@ -90,12 +90,13 @@ data class ThemeManifest(
             require(value(j, "format", "") == FORMAT && j.has("schemaVersion") && integer(j, "schemaVersion", 1, 1..1) == 1) { "请导入映舟 v1 主题文件" }
             val id = value(j, "id", "")
             require(Regex("[a-z][a-z0-9._-]{2,63}").matches(id)) { "主题 ID 需为 3–64 位小写英文标识" }
-            val name = value(j, "name", "", 48); require(name.isNotBlank()) { "主题名称为空" }
+            val name = value(j, "name", "", 48).trim(); require(name.isNotBlank()) { "主题名称为空" }
             val version = value(j, "version", "1.0.0", 24)
             require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version)) { "主题版本需为 x.y.z" }
             val minimum = value(j, "minAppVersion", "0.6.1", 24)
             require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(minimum)) { "最低 App 版本格式无效" }
-            val min = minimum.split('.').map { it.toBigInteger() }; val supported = listOf(0, 11, 0).map { it.toBigInteger() }
+            // 支持上限跟随当前版本：写死旧版本会把要求新版的合法主题误拒。
+            val min = minimum.split('.').map { it.toBigInteger() }; val supported = listOf(0, 16, 22).map { it.toBigInteger() }
             require((0..2).firstOrNull { min[it] != supported[it] }?.let { min[it] < supported[it] } ?: true) { "主题需要更高版本的映舟" }
             val a = obj(j, "appearance")
             fields(a, setOf("mode", "palette", "fontScale", "navigation"), "外观")

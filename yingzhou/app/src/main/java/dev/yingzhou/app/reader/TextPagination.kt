@@ -4,6 +4,24 @@ package dev.yingzhou.app.reader
 data class TextPage(val start: Int, val end: Int)
 
 object TextPagination {
+    /** 页脚行高（dp）：渲染 InkFolio 与分页预算共用同一常量，禁止两处各写一份。 */
+    const val FOLIO_DP = 34
+
+    /**
+     * 正文左右边距（dp）唯一口径：纯文本分页/渲染与富文本 JS reflow 必须同源。
+     * 竖屏大屏栏宽上限 670dp；横屏放宽到 960dp，避免横屏只占中间窄栏的半屏感。
+     * [userMarginDp] 为用户附加边距。
+     */
+    fun marginDp(viewportWidthDp: Float, landscape: Boolean, userMarginDp: Float): Float {
+        val cap = if (landscape) 960f else 670f
+        val base = when {
+            viewportWidthDp < 340f -> 14f
+            viewportWidthDp < 600f -> 22f
+            else -> maxOf(32f, (viewportWidthDp - cap) / 2f)
+        }
+        return (base + userMarginDp).coerceAtLeast(6f)
+    }
+
     /**
      * A visibility check, not a sanitizer: source text and every UTF-16 offset stay unchanged.
      * Unicode whitespace, controls, format characters and unattached marks cannot paint as prose.
@@ -84,15 +102,15 @@ object TextPagination {
         if (display.isEmpty()) return SegmentStats(0, 0)
         var segments = 1
         var blank = 0
-        var segmentStart = 0
-        for (i in display.indices) {
-            if (display[i] == '\n') {
-                if (display.substring(segmentStart, i).isBlank()) blank++
+        var segmentBlank = true
+        for (c in display) {
+            if (c == '\n') {
+                if (segmentBlank) blank++
                 segments++
-                segmentStart = i + 1
-            }
+                segmentBlank = true
+            } else if (!c.isWhitespace()) segmentBlank = false
         }
-        if (display.substring(segmentStart).isBlank()) blank++
+        if (segmentBlank) blank++
         return SegmentStats(segments, blank)
     }
 

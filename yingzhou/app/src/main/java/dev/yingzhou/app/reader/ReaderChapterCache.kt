@@ -32,7 +32,7 @@ class ReaderChapterCache(context: Context) {
         return removed
     }
 
-    fun has(item: PlaybackItem): Boolean = file(item).let { it.isFile && it.length() > 0 }
+    fun has(item: PlaybackItem): Boolean = file(item).let { it.isFile && it.length() in 1..MAX_BYTES }
 
     fun read(item: PlaybackItem): ResolvedDocument? = try {
         val f = file(item)
@@ -64,9 +64,13 @@ class ReaderChapterCache(context: Context) {
                 is ResolvedDocument.Images -> IMAGE_MARK + document.pages.joinToString("\n")
             }
             if (body.length > MAX_CHARS || !isUsable(document)) return
-            val tmp = File(dir, file(item).name + ".tmp")
-            tmp.writeText(document.title.replace('\n', ' ') + "\n" + body, Charsets.UTF_8)
-            if (!tmp.renameTo(file(item))) { tmp.copyTo(file(item), overwrite = true); tmp.delete() }
+            val bytes = (document.title.replace('\n', ' ') + "\n" + body).toByteArray(Charsets.UTF_8)
+            if (bytes.size > MAX_BYTES) return
+            val tmp = File(dir, file(item).name + "." + System.nanoTime() + ".tmp")
+            try {
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(file(item))) tmp.copyTo(file(item), overwrite = true)
+            } finally { tmp.delete() }
             prune()
         } catch (_: Exception) { /* 缓存失败不影响阅读 */ }
     }

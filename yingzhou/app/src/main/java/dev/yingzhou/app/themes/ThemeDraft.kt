@@ -40,11 +40,11 @@ data class ThemeDraft(
         fun scale(v: Float): Double = round(v.toDouble() * 10000) / 10000.0
         return JSONObject()
             .put("format", ThemeManifest.FORMAT).put("schemaVersion", 1)
-            .put("id", id).put("name", name).put("version", version)
-            .put("author", author).put("description", description)
+            .put("id", id.trim()).put("name", name.trim()).put("version", version.trim())
+            .put("author", author.trim()).put("description", description.trim())
             .put("minAppVersion", "0.11.0")
             .put("appearance", JSONObject().put("mode", mode).put("palette", palette)
-                .put("fontScale", scale(fontScale)).put("navigation", navigation))
+                .put("fontScale", scale(fontScale.coerceIn(.85f, 1.15f))).put("navigation", navigation))
             .put("colors", JSONObject().put("light", colors(light)).put("dark", colors(dark)))
             .put("home", JSONObject().put("schemaVersion", 2).put("id", "custom")
                 .put("heroStyle", heroStyle).put("heroHeightDp", heroHeightDp)
@@ -61,8 +61,8 @@ data class ThemeDraft(
      * 只改正文时卡片字/次级字/描边一起变，不用逐个角色手调。
      */
     fun withColor(darkSet: Boolean, role: String, hex: String): ThemeDraft {
-        if (!isHexColor(hex)) return this
-        val base = (if (darkSet) dark else light) + (role to hex.uppercase())
+        val normalized = normalizeHex(hex) ?: return this
+        val base = (if (darkSet) dark else light) + (role to normalized)
         val bg = base["background"] ?: "#FFFFFF"
         val surface = base["surface"] ?: bg
         val onBg = base["onBackground"] ?: bestInk(bg)
@@ -102,14 +102,16 @@ data class ThemeDraft(
 
     /** 以现有主题为底改：新名字新 ID，保存不会覆盖原主题。 */
     fun copyAsNew(): ThemeDraft {
-        val newId = (id.removeSuffix("-copy") + "-copy").take(64).trimEnd('-', '.', '_')
+        // ID 已达 64 上限时简单截断会与原 ID 相同、保存即覆盖原主题；改尾部保证不同。
+        var newId = (id.removeSuffix("-copy") + "-copy").take(64).trimEnd('-', '.', '_')
+        if (newId == id) newId = id.dropLast(5).trimEnd('-', '.', '_') + "-copy"
         return copy(id = newId, name = (name.removeSuffix(" 副本") + " 副本").take(48))
     }
 
     /** 全量校验：返回错误文案，null 表示可保存。 */
     fun validate(): String? = runCatching {
         ThemeManifest.parse(toJson().toByteArray(Charsets.UTF_8)); null
-    }.getOrElse { it.message ?: "主题无效" }
+    }.getOrElse { dev.yingzhou.app.diagnostics.HumanError.describe(it, "主题无效") }
 
     /** 对比度警告：正文/背景低于 WCAG 4.5 时提醒，不阻断保存。 */
     fun contrastWarnings(): List<String> {
@@ -117,11 +119,19 @@ data class ThemeDraft(
         listOf("浅色" to light, "深色" to dark).forEach { (label, map) ->
             val bg = map["background"]; val fg = map["onBackground"]
             if (bg != null && fg != null && contrastRatio(bg, fg) < 4.5) {
-                warnings += "${label}正文与背景对比度不足（${"%.1f".format(contrastRatio(bg, fg))}:1），文字可能看不清"
+                warnings += "${label}正文与背景对比度不足（${"%.1f".format(java.util.Locale.ROOT, contrastRatio(bg, fg))}:1），文字可能看不清"
             }
             val primary = map["primary"]; val onPrimary = map["onPrimary"]
             if (primary != null && onPrimary != null && contrastRatio(primary, onPrimary) < 3.0) {
                 warnings += "${label}主色按钮文字对比度不足"
+            }
+            val surface = map["surface"]; val onSurface = map["onSurface"]
+            if (surface != null && onSurface != null && contrastRatio(surface, onSurface) < 4.5) {
+                warnings += "${label}卡片文字与卡片底色对比度不足"
+            }
+            val variant = map["surfaceVariant"]; val onVariant = map["onSurfaceVariant"]
+            if (variant != null && onVariant != null && contrastRatio(variant, onVariant) < 4.5) {
+                warnings += "${label}次级文字对比度不足"
             }
         }
         return warnings
@@ -131,29 +141,36 @@ data class ThemeDraft(
         val DEFAULT_LIGHT = mapOf(
             "primary" to "#0B6BCB", "onPrimary" to "#FFFFFF",
             "primaryContainer" to "#D6E9FF", "onPrimaryContainer" to "#0A2A4A",
-            "background" to "#F6F9FC", "onBackground" to "#14202B",
-            "surface" to "#FFFFFF", "onSurface" to "#14202B",
-            "surfaceVariant" to "#E3ECF4", "onSurfaceVariant" to "#44586A",
-            "outline" to "#7A8FA3", "outlineVariant" to "#C4D3E0",
+            "background" to "#EAF1F7", "onBackground" to "#16222E",
+            "surface" to "#FCFEFF", "onSurface" to "#16222E",
+            "surfaceVariant" to "#D9E6F0", "onSurfaceVariant" to "#3F5568",
+            "outline" to "#8299AE", "outlineVariant" to "#BCCFDE",
         )
         val DEFAULT_DARK = mapOf(
             "primary" to "#7FC4FF", "onPrimary" to "#06263F",
             "primaryContainer" to "#0E3A5C", "onPrimaryContainer" to "#D6E9FF",
-            "background" to "#0B1220", "onBackground" to "#E6EEF6",
-            "surface" to "#121C2C", "onSurface" to "#E6EEF6",
-            "surfaceVariant" to "#1D2A3E", "onSurfaceVariant" to "#A9BCCF",
-            "outline" to "#5B7189", "outlineVariant" to "#2C3E55",
+            "background" to "#101A28", "onBackground" to "#E8F0F8",
+            "surface" to "#1B2A3C", "onSurface" to "#E8F0F8",
+            "surfaceVariant" to "#2A3E56", "onSurfaceVariant" to "#B2C6D8",
+            "outline" to "#607A94", "outlineVariant" to "#3C526C",
         )
         val SWATCHES = listOf(
             "#0B6BCB", "#0E7C7B", "#7C4DFF", "#E11D48", "#F59E0B", "#16A34A",
             "#0F172A", "#F6F9FC", "#FFFFFF", "#14202B", "#7FC4FF", "#FFD166",
         )
 
-        fun isHexColor(text: String): Boolean = Regex("#[0-9a-fA-F]{6}").matches(text.trim())
+        fun isHexColor(text: String): Boolean = normalizeHex(text) != null
+
+        /** 入口统一 trim+大写规范化；带空格色值不再校验过、取通道时崩。 */
+        fun normalizeHex(text: String): String? =
+            text.trim().takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.uppercase()
 
         /** a 向 b 混合 amount（0=a，1=b），返回 #RRGGBB。 */
         fun mixHex(a: String, b: String, amount: Double): String {
-            if (!isHexColor(a) || !isHexColor(b)) return a
+            val na = normalizeHex(a) ?: return a
+            val nb = normalizeHex(b) ?: return na
+            @Suppress("NAME_SHADOWING") val a = na
+            @Suppress("NAME_SHADOWING") val b = nb
             val t = amount.coerceIn(0.0, 1.0)
             fun channel(hex: String, i: Int) = hex.substring(i, i + 2).toInt(16)
             val rgb = listOf(1, 3, 5).map { i ->
@@ -167,8 +184,8 @@ data class ThemeDraft(
             if (contrastRatio("#FFFFFF", background) >= contrastRatio("#111111", background)) "#FFFFFF" else "#111111"
 
         fun contrastRatio(a: String, b: String): Double {
-            fun luminance(hex: String): Double {
-                if (!isHexColor(hex)) return 0.0
+            fun luminance(raw: String): Double {
+                val hex = normalizeHex(raw) ?: return 0.0
                 val channels = listOf(1, 3, 5).map {
                     val c = hex.substring(it, it + 2).toInt(16) / 255.0
                     if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)

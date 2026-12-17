@@ -39,7 +39,7 @@ object BookmarkRules {
         val excerpt = text.substring(from, (from + EXCERPT_CHARS).coerceAtMost(text.length))
             .replace(Regex("\\s+"), " ").trim()
         return ReaderBookmark(
-            id = id.ifBlank { "bm-$createdAt-$episodeIndex-$safeOffset" },
+            id = id.ifBlank { "bm-$createdAt-${groupIndex.coerceAtLeast(0)}-$episodeIndex-$safeOffset" },
             groupIndex = groupIndex.coerceAtLeast(0),
             episodeIndex = episodeIndex.coerceAtLeast(0),
             chapterTitle = chapterTitle.trim().take(120),
@@ -52,10 +52,15 @@ object BookmarkRules {
     }
 
     /** 同章同偏移视为重复，添加时替换旧条（更新备注/摘录）而非堆叠。 */
-    fun add(list: List<ReaderBookmark>, bookmark: ReaderBookmark): List<ReaderBookmark> =
-        (list.filterNot { it.sameSpot(bookmark) } + bookmark)
-            .sortedWith(compareBy({ it.groupIndex }, { it.episodeIndex }, { it.offset }))
-            .takeLast(MAX_PER_BOOK)
+    fun add(list: List<ReaderBookmark>, bookmark: ReaderBookmark): List<ReaderBookmark> {
+        // 满额淘汰最旧的（createdAt 最小），不按阅读位置裁——否则回第一章新增会被立刻裁掉。
+        var kept = list.filterNot { it.sameSpot(bookmark) || it.id == bookmark.id }
+        while (kept.size >= MAX_PER_BOOK) {
+            val oldest = kept.minWithOrNull(compareBy({ it.createdAt }, { kept.indexOf(it) })) ?: break
+            kept = kept - oldest
+        }
+        return sorted(kept + bookmark)
+    }
 
     fun remove(list: List<ReaderBookmark>, id: String): List<ReaderBookmark> =
         list.filterNot { it.id == id }
@@ -87,7 +92,16 @@ object BookmarkRules {
                 excerpt = f[6], note = f[7], createdAt = f[8].toLong(),
             )
         }.getOrNull()
-    }.let(::sorted)
+    }.let { decoded ->
+        // 旧档可能有空/重复 ID（remove 按 ID 删、列表 key 用 ID）：确定性修复，首条保留。
+        val seen = HashSet<String>()
+        sorted(decoded.map { b ->
+            val base = b.id.ifBlank { "bm-${b.createdAt}-${b.groupIndex}-${b.episodeIndex}-${b.offset}" }
+            var id = base; var n = 2
+            while (!seen.add(id)) id = "$base-${n++}"
+            if (id == b.id) b else b.copy(id = id)
+        })
+    }
 }
 
 // ---------------------------------------------------------------- 替换净化
@@ -105,9 +119,12 @@ object ReplaceRules {
     const val MAX_RULES = 100
     const val MAX_FIND_CHARS = 200
     const val MAX_REPLACEMENT_CHARS = 500
+    const val MAX_GROWTH_CHARS = 262_144
 
     /** 规范化一条规则；find 为空返回 null（不入库）。 */
     fun normalize(rule: ReplaceRule): ReplaceRule? {
+        // 正则超长直接拒绝，不截断——截断会把完整表达式变成以左括号结尾的坏正则。
+        if (rule.isRegex && rule.find.length > MAX_FIND_CHARS) return null
         val find = rule.find.take(MAX_FIND_CHARS)
         if (find.isEmpty()) return null
         return rule.copy(find = find, replacement = rule.replacement.take(MAX_REPLACEMENT_CHARS))
@@ -115,8 +132,11 @@ object ReplaceRules {
 
     fun upsert(list: List<ReplaceRule>, rule: ReplaceRule): List<ReplaceRule> {
         val clean = normalize(rule) ?: return list
-        val rest = list.filterNot { it.id == clean.id }
-        return (rest + clean).takeLast(MAX_RULES)
+        val at = list.indexOfFirst { it.id == clean.id }
+        // 已有规则原位置更新：替换按顺序串行执行，挪到末尾会改变替换链语义。
+        val merged = if (at < 0) list + clean
+            else list.mapIndexedNotNull { i, r -> when { i == at -> clean; r.id == clean.id -> null; else -> r } }
+        return merged.takeLast(MAX_RULES)
     }
 
     /** 正则是否可编译；字面量规则恒为 true。 */
@@ -130,13 +150,17 @@ object ReplaceRules {
     fun apply(text: String, rules: List<ReplaceRule>): String {
         if (text.isEmpty() || rules.none { it.enabled }) return text
         var result = text
+        // 增长预算：多条 a→aa 类规则串行倍增可撑爆内存，超额跳过该条、其余继续。
+        val budget = text.length + MAX_GROWTH_CHARS
         for (rule in rules) {
             if (!rule.enabled || rule.find.isEmpty()) continue
-            result = runCatching {
+            val next = runCatching {
                 if (rule.isRegex) result.replace(Regex(rule.find), Regex.escapeReplacement(rule.replacement))
                 else result.replace(rule.find, rule.replacement)
             }.getOrDefault(result)
-            if (result.isEmpty()) return text
+            if (next.length > budget) continue
+            result = next
+            if (result.isBlank() && text.isNotBlank()) return text
         }
         return result
     }
@@ -184,10 +208,10 @@ object ReaderSearchRules {
     /** 本章搜索：大小写不敏感、非重叠命中，带上下文片段。空关键词返回空。 */
     fun inChapter(text: String, keyword: String, maxHits: Int = MAX_HITS): List<ReaderTextHit> {
         val key = keyword.trim()
-        if (key.isEmpty() || text.isEmpty()) return emptyList()
+        if (key.isEmpty() || text.isEmpty() || maxHits <= 0) return emptyList()
         val hits = ArrayList<ReaderTextHit>()
         var from = 0
-        while (hits.size < maxHits.coerceAtLeast(1)) {
+        while (hits.size < maxHits) {
             val at = text.indexOf(key, from, ignoreCase = true)
             if (at < 0) break
             val start = (at - 14).coerceAtLeast(0)
@@ -201,7 +225,7 @@ object ReaderSearchRules {
     /** 全书目录标题搜索：跨分组匹配章节名（未加载正文不搜，避免假装全书正文搜索）。 */
     fun inTitles(groups: List<List<String>>, keyword: String, maxHits: Int = MAX_HITS): List<ReaderTitleHit> {
         val key = keyword.trim()
-        if (key.isEmpty()) return emptyList()
+        if (key.isEmpty() || maxHits <= 0) return emptyList()
         val hits = ArrayList<ReaderTitleHit>()
         groups.forEachIndexed { group, titles ->
             titles.forEachIndexed { index, title ->

@@ -44,6 +44,16 @@ object TrialReadRules {
         readSomething: Boolean,
         promptedAlready: Boolean,
     ): Boolean = presenceNow == ShelfPresence.NOT_SHELF && readSomething && !promptedAlready
+
+    /** 退出试读的处置：提示加入书架，或静默退出（已在架/没读过/已提示过/书架未加载）。 */
+    enum class ExitDecision { PROMPT_ADD_TO_SHELF, EXIT_SILENTLY }
+
+    fun exitDecision(
+        presenceNow: ShelfPresence,
+        readSomething: Boolean,
+        promptedAlready: Boolean,
+    ): ExitDecision = if (shouldPromptOnExit(presenceNow, readSomething, promptedAlready))
+        ExitDecision.PROMPT_ADD_TO_SHELF else ExitDecision.EXIT_SILENTLY
 }
 
 /** 详情更多菜单的纯判定：哪些低频项可见/可用、复制什么。 */
@@ -114,4 +124,37 @@ object DetailMoreMenuRules {
         if (cleanName.isBlank()) return null
         return Triple(cleanName, clean(author, 80).replace("\n", " "), clean(intro, 4000))
     }
+}
+
+/**
+ * 详情/目录双状态机（学 Archive 五态+代次校验逻辑、独立重写）：
+ * 详情与目录各自独立加载，目录失败只影响目录区，不连坐详情；
+ * 代次不符的迟到结果一律丢弃，防刷新/换书竞态串话。
+ */
+enum class DetailLoadState { NOT_LOADED, LOADING, READY, EMPTY, ERROR }
+
+object DetailTocStateRules {
+    /** 迟到结果是否可采纳：代次必须与当前请求一致。 */
+    fun accept(generation: Int, currentGeneration: Int): Boolean = generation == currentGeneration
+
+    /** 目录状态判定：有章节 READY；加载中 LOADING；失败且无缓存 ERROR；成功无章 EMPTY。 */
+    fun tocState(loading: Boolean, chapterCount: Int, error: String, hasCachedToc: Boolean): DetailLoadState = when {
+        chapterCount > 0 -> DetailLoadState.READY
+        loading -> DetailLoadState.LOADING
+        error.isNotBlank() && !hasCachedToc -> DetailLoadState.ERROR
+        error.isNotBlank() -> DetailLoadState.READY
+        else -> DetailLoadState.EMPTY
+    }
+
+    /** 详情状态判定：拿到详情 READY；失败无详情 ERROR（目录错误不进这里）。 */
+    fun detailState(loading: Boolean, hasDetail: Boolean, detailError: String): DetailLoadState = when {
+        hasDetail -> DetailLoadState.READY
+        loading -> DetailLoadState.LOADING
+        detailError.isNotBlank() -> DetailLoadState.ERROR
+        else -> DetailLoadState.NOT_LOADED
+    }
+
+    /** 目录区是否显示独立重试：目录失败/为空且不在加载中（详情照常展示）。 */
+    fun tocRetryVisible(state: DetailLoadState): Boolean =
+        state == DetailLoadState.ERROR || state == DetailLoadState.EMPTY
 }

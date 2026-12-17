@@ -23,6 +23,9 @@ class DiscoverPreferences(context: Context) {
     private val tokenFile = File(appContext.noBackupFilesDir, "tmdb/token.bin")
 
     fun read(): DiscoverConfig {
+        // 进程内缓存：read() 在主线程多处调用（进推荐页/点卡/详情），
+        // 每次都读文件+AndroidKeyStore 解密 Token；write/clearToken 时失效。
+        cachedConfig?.let { return it }
         val storedApi = prefs.getString("apiBase", TmdbEndpoints.OFFICIAL_API).orEmpty()
         val storedImage = prefs.getString("imageBase", TmdbEndpoints.OFFICIAL_IMAGE).orEmpty()
         // 旧版没有代理字段：apiBase 是非官方地址时视为自定义代理，配置不丢。
@@ -53,7 +56,7 @@ class DiscoverPreferences(context: Context) {
                         storedImage.trimEnd('/') != TmdbEndpoints.OFFICIAL_IMAGE
                     ) storedImage else ""
                 },
-        )
+        ).also { cachedConfig = it }
     }
 
     fun write(config: DiscoverConfig) {
@@ -94,6 +97,7 @@ class DiscoverPreferences(context: Context) {
             .putString("customApiBase", synced.customApiBase)
             .putString("customImageBase", synced.customImageBase)
             .apply()
+        cachedConfig = synced.copy(token = config.token.trim())
     }
 
     /** 是否已保存 Token（只报有无，永不回显内容）。 */
@@ -103,6 +107,7 @@ class DiscoverPreferences(context: Context) {
     fun clearToken() {
         synchronized(TOKEN_LOCK) { tokenFile.delete() }
         prefs.edit().remove("token").apply()
+        cachedConfig = cachedConfig?.copy(token = "")
     }
 
     private fun readToken(): String = synchronized(TOKEN_LOCK) {
@@ -181,6 +186,7 @@ class DiscoverPreferences(context: Context) {
     }
 
     private companion object {
+        @Volatile private var cachedConfig: DiscoverConfig? = null
         const val ALIAS = "yingzhou.tmdb.v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12

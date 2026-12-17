@@ -27,7 +27,7 @@ class ReaderNetwork(private val client: OkHttpClient = dev.yingzhou.app.net.Shar
         var redirects = 0
         var retries = 0
         var activeClient = client
-        var tlsFallbackUsed = false
+        var tlsFallbackStep = 0
         while (true) {
             coroutineContext.ensureActive()
             val request = try { Request.Builder().url(target).apply { effective.forEach { (k, v) -> header(k, v) } }.get().build() }
@@ -76,12 +76,18 @@ class ReaderNetwork(private val client: OkHttpClient = dev.yingzhou.app.net.Shar
                 // TLS 握手失败此前被 retryable 排除、一次不重试（爱丽丝 SSL 失败即死）：
                 // 现在降级 COMPATIBLE_TLS+HTTP/1.1 重试一次，已知双域名站再换备用域名，
                 // 全程保留证书校验；换域名时剥 Cookie/Authorization。
-                if (!tlsFallbackUsed && ReaderTlsFallbackRules.isTlsFailure(e)) {
-                    tlsFallbackUsed = true
+                // 两步降级（与 ReaderTlsFallbackRules.plan 一致）：先同址兼容规格，
+                // 仍握手失败再换备用域名；旧实现第一步就跳备用域名且只试一次，
+                // 同址本可通时反而把登录态剥掉、备用域名再挂就直接判死。
+                val alternate = if (tlsFallbackStep == 1)
+                    ReaderTlsFallbackRules.alternateHostUrl(target) else null
+                if (ReaderTlsFallbackRules.isTlsFailure(e) &&
+                    (tlsFallbackStep == 0 || alternate != null)) {
+                    tlsFallbackStep++
                     activeClient = client.newBuilder()
                         .connectionSpecs(listOf(ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
                         .protocols(listOf(Protocol.HTTP_1_1)).build()
-                    ReaderTlsFallbackRules.alternateHostUrl(target)?.let { alternate ->
+                    if (alternate != null) {
                         target = alternate
                         effective = effective.filterKeys {
                             it.lowercase() !in setOf("cookie", "authorization", "proxy-authorization")

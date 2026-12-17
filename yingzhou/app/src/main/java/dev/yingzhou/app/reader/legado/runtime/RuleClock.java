@@ -5,6 +5,12 @@ final class RuleClock {
     private static final long MS = 1_000_000L;
     private final long started, wall, active;
     private long waited;
+    // Time blocked waiting for the user (startBrowserAwait / webView /
+    // verification code) is neither wall nor active budget: a human solving
+    // a captcha must not eat the script's 55s/20s allowance. The await
+    // handler itself is time-bounded, so this cannot hang forever.
+    private long uiWaited;
+    private long uiPauseStart;
     RuleClock(long start, boolean chapter) {
         started=start;
         active=20_000*MS;
@@ -18,7 +24,20 @@ final class RuleClock {
     void transport(long before, long after) {
         waited=Math.min(wall, waited+Math.max(0L,after-before));
     }
-    boolean expired(long now){return now-started>=wall || now-started-waited>=active;}
-    boolean wallExpired(long now){return now-started>=wall && waited>0;}
-    int remainingMillis(long now){return (int)Math.max(0L,(wall-(now-started))/MS);}
+    synchronized void pauseForUi(long now) {
+        if (uiPauseStart==0L) uiPauseStart=now;
+    }
+    synchronized void resumeFromUi(long now) {
+        if (uiPauseStart!=0L) {
+            uiWaited+=Math.max(0L,now-uiPauseStart);
+            uiPauseStart=0L;
+        }
+    }
+    private long effective(long now) {
+        long paused=uiWaited+(uiPauseStart!=0L?Math.max(0L,now-uiPauseStart):0L);
+        return now-started-paused;
+    }
+    boolean expired(long now){long e=effective(now);return e>=wall || e-waited>=active;}
+    boolean wallExpired(long now){return effective(now)>=wall && waited>0;}
+    int remainingMillis(long now){return (int)Math.max(0L,(wall-effective(now))/MS);}
 }

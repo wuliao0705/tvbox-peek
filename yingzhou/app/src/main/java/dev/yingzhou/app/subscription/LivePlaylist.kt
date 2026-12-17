@@ -63,7 +63,8 @@ internal class LivePlaylistCache(private val download: (SubscriptionSite) -> Sub
 private const val LIMIT = 60
 private const val DEFAULT_GROUP = "直播"
 private data class Channel(val name: String, val url: String, val group: String, val logo: String,
-    val headers: Map<String, String> = emptyMap(), val tvgId: String = "") {
+    val headers: Map<String, String> = emptyMap(), val tvgId: String = "",
+    val catchup: LiveCatchupResolver.Spec = LiveCatchupResolver.Spec()) {
     fun vod(): Vod {
         // PlayUrlParser treats # and $$$ as separators. Keep the display title intact.
         val label = name.replace('#', '＃').replace('$', '＄')
@@ -90,14 +91,22 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
     /** 播放通路：站点 header 打底，频道自己的 UA/Referer 覆盖。 */
     fun player(id: String, siteHeaders: Map<String, String>): PlayerData? =
         byUrl[id]?.let { PlayerData(url = it.url, header = siteHeaders + it.headers) }
+    /** 直播回看地址（源声明 catchup 时）；不可回看返回 null，原因见 LiveCatchupResolver。 */
+    fun catchupUrl(id: String, startMs: Long, stopMs: Long, nowMs: Long): String? =
+        byUrl[id]?.let { LiveCatchupResolver.resolve(it.url, it.catchup, startMs, stopMs, nowMs).url }
+    fun hasCatchup(id: String): Boolean =
+        byUrl[id]?.catchup?.let { it.days > 0 || it.source.isNotBlank() } == true
     fun category(group: String, page: Int) = groups[group].orEmpty().page(page)
-    fun search(key: String, page: Int) = byUrl.values.filter { it.name.contains(key, true) }.page(page)
+    fun search(key: String, page: Int) = byUrl.values.filter {
+        dev.yingzhou.app.ui.live.LiveRules.matchesQuery(it.name, it.group, it.tvgId, key)
+    }.page(page)
 
     private fun List<Channel>.page(requested: Int): PageData {
         val page = requested.coerceAtLeast(1)
         val start = ((page - 1L) * LIMIT).coerceAtMost(size.toLong()).toInt()
         val items = subList(start, minOf(start + LIMIT, size)).map { it.vod() }
-        return PageData(items, page, (size + LIMIT - 1) / LIMIT, size, LIMIT)
+        // 空结果 pageCount 至少 1，UI 不显示「1/0」这种假页码。
+        return PageData(items, page, maxOf(1, (size + LIMIT - 1) / LIMIT), size, LIMIT)
     }
 
     companion object {
@@ -184,7 +193,8 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                         out[url] = Channel(title.ifBlank { "频道${out.size + 1}" }, url,
                             pending?.group.orEmpty().ifBlank { group },
                             resolve(base, pending?.logo.orEmpty()).orEmpty(), headers,
-                            pending?.tvgId.orEmpty())
+                            pending?.tvgId.orEmpty(),
+                            pending?.catchup ?: LiveCatchupResolver.Spec())
                         if (out.size == 20_000) break
                     }
                 }
@@ -195,7 +205,8 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
 }
 
 private data class Info(val name: String = "", val group: String = "", val logo: String = "", val tvgId: String = "",
-    val headers: Map<String, String> = emptyMap())
+    val headers: Map<String, String> = emptyMap(),
+    val catchup: LiveCatchupResolver.Spec = LiveCatchupResolver.Spec())
 
 internal fun canonicalHeader(key: String): String = when (key.trim().lowercase()) {
     "user-agent", "ua" -> "User-Agent"
@@ -241,6 +252,7 @@ private fun metadata(line: String): Info {
     var group = ""
     var logo = ""
     var tvgId = ""
+    val catchupAttrs = linkedMapOf<String, String>()
     val headers = linkedMapOf<String, String>()
     for (match in token.findAll(line)) {
         if (match.value == ",") {
@@ -253,19 +265,24 @@ private fun metadata(line: String): Info {
             "group-title" -> group = value
             "tvg-logo" -> logo = value
             "tvg-id" -> tvgId = value
+            "catchup", "catchup-days", "catchup-source" ->
+                catchupAttrs[match.groupValues[1].lowercase()] = value
             "http-user-agent", "user-agent" -> if (value.isNotBlank()) headers["User-Agent"] = value
             "http-referrer", "http-referer", "referer" -> if (value.isNotBlank()) headers["Referer"] = value
         }
     }
-    return Info(name, group, logo, tvgId, headers)
+    return Info(name, group, logo, tvgId, headers, LiveCatchupResolver.parseSpec(catchupAttrs))
 }
 
 private fun resolve(base: HttpUrl?, value: String): String? {
     // Fragments are not part of the HTTP request. Pipe headers are parsed by the caller.
     val path = SubscriptionUrls.encodeLoose(value.substringBefore('#').substringBefore('|').trim())
     if (path.isEmpty() || path.any { it.isISOControl() || it == '\\' }) return null
+    // rtsp/rtmp 直播源真实存在，OkHttp 解析不了但播放器可播，原样放行。
+    if (path.startsWith("rtsp://", true) || path.startsWith("rtmp://", true)) return path
     val url = when {
         path.startsWith("http://", true) || path.startsWith("https://", true) -> path.toHttpUrlOrNull()
+        path.startsWith("//") -> "https:$path".toHttpUrlOrNull()
         ':' in path.substringBefore('/').substringBefore('?') -> null
         else -> base?.resolve(path)
     }

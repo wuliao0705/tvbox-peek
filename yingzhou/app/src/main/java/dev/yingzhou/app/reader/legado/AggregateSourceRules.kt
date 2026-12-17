@@ -32,6 +32,12 @@ object AggregateSourceRules {
         MediaDispatchRules.declaredKind(declaredType)?.let { return it }
         val byUrl = MediaDispatchRules.classifyChapter(bookUrl)
         if (byUrl != MediaKind.UNKNOWN && byUrl != MediaKind.DOWNLOAD) return byUrl
+        // 聚合条目直达下载文件（zip/epub/pdf 等强扩展名）逐条判下载；
+        // .txt 可能是小说正文地址，不凭它判下载，继续走文案/源标签。
+        if (byUrl == MediaKind.DOWNLOAD &&
+            MediaDispatchRules.extension(bookUrl) in
+            setOf("zip", "rar", "7z", "epub", "pdf", "mobi", "azw", "azw3", "exe", "apk"))
+            return MediaKind.DOWNLOAD
         kindFromText(kindText)?.let { return it }
         return when (sourceType.trim()) {
             "1" -> MediaKind.AUDIO

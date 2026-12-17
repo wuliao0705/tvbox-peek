@@ -9,6 +9,10 @@ import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.data.PlayUrlParser
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.YingzhouException
+import dev.yingzhou.app.player.PlaybackChainRules
+import dev.yingzhou.app.recommendation.EnrichedTitleDetail
+import dev.yingzhou.app.recommendation.TitleDetailRepository
+import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.ui.player.SourceSearchResolver
 import dev.yingzhou.app.ui.player.SourceSearchResult
 import kotlinx.coroutines.CancellationException
@@ -34,56 +38,220 @@ class DetailViewModel : ViewModel() {
     private val _selectedGroup = MutableStateFlow(0)
     val selectedGroup: StateFlow<Int> = _selectedGroup.asStateFlow()
 
-    /** 历史续播集（无历史为 0）；「继续播放」与选集高亮都跟它走。 */
     private val _selectedEpisode = MutableStateFlow(0)
     val selectedEpisode: StateFlow<Int> = _selectedEpisode.asStateFlow()
 
-    /** 历史续播进度（仅当历史线路=当前选中线路时有意义）；主播放键标签带时间。 */
-    private val _resume = MutableStateFlow<dev.yingzhou.app.player.PlaybackChainRules.ResumeDecision?>(null)
-    val resume: StateFlow<dev.yingzhou.app.player.PlaybackChainRules.ResumeDecision?> = _resume.asStateFlow()
+    private val _resume =
+        MutableStateFlow<PlaybackChainRules.ResumeDecision?>(null)
+    val resume: StateFlow<PlaybackChainRules.ResumeDecision?> =
+        _resume.asStateFlow()
+
     private var historyGroup = -1
     private var historyEpisode = -1
     private var historyPositionMs = 0L
     private var historyDurationMs = 0L
 
-    private fun refreshResume() {
-        val urls = _groups.value.getOrNull(_selectedGroup.value)?.episodes?.map { it.url }.orEmpty()
-        _resume.value = dev.yingzhou.app.player.PlaybackChainRules.resumeDecision(
-            urls,
-            historyEpisode.takeIf { historyGroup == _selectedGroup.value && it >= 0 },
-            historyPositionMs, historyDurationMs,
-        )
-    }
-
-    /** 详情实际所属源（跨源搜索/推荐时不是当前源），收藏与历史按它记。 */
-    private var loadedSourceId: String = ""
+    private var loadedSourceId = ""
+    private var loadedKey = ""
 
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
 
-    /** 豆瓣/TMDB 补齐后的详情资料；先站点数据、补齐到达后替换，失败保持站点数据。 */
-    private val _detail = MutableStateFlow<dev.yingzhou.app.recommendation.EnrichedTitleDetail?>(null)
-    val detail: StateFlow<dev.yingzhou.app.recommendation.EnrichedTitleDetail?> = _detail.asStateFlow()
+    private val _detail = MutableStateFlow<EnrichedTitleDetail?>(null)
+    val detail: StateFlow<EnrichedTitleDetail?> = _detail.asStateFlow()
 
-    /** 上次加载的「源指纹 + vodId」组合键；跨源/跨片时强制重新加载。 */
-    private var loadedKey: String = ""
+    private val _enriching = MutableStateFlow(false)
+    val enriching: StateFlow<Boolean> = _enriching.asStateFlow()
 
-    /** 加载代际计数器：旧响应不覆盖新状态。 */
     private var generation = 0
+    private var enrichGeneration = 0
     private var loadJob: Job? = null
+    private var enrichJob: Job? = null
+    private var favoriteBusy = false
 
-    fun load(vodId: String, force: Boolean = false, searchTarget: SourceSearchResult? = null) {
-        // 跨源搜索/推荐带来的条目按其原源取详情，不能拿当前源的同 id 条目顶替。
-        val sourceId = searchTarget?.origin?.sourceId ?: library.currentSourceId()
+    private fun refreshResume() {
+        val groupIndex = _selectedGroup.value
+        val urls = _groups.value.getOrNull(groupIndex)
+            ?.episodes?.map { it.url }.orEmpty()
+
+        val validHistoryIndex = historyEpisode.takeIf { index ->
+            historyGroup == groupIndex &&
+                index in urls.indices &&
+                urls[index].isNotBlank()
+        }
+
+        val decision = PlaybackChainRules.resumeDecision(
+            urls,
+            validHistoryIndex,
+            if (validHistoryIndex != null) historyPositionMs else 0L,
+            if (validHistoryIndex != null) historyDurationMs else 0L,
+        )
+
+        _resume.value = decision
+        _selectedEpisode.value = decision?.episodeIndex
+            ?.takeIf { it in urls.indices && urls[it].isNotBlank() }
+            ?: PlaybackChainRules.nearestPlayable(urls, 0)
+            ?: 0
+    }
+
+    private fun resetForNewTitle() {
+        loadedSourceId = ""
+        _groups.value = emptyList()
+        _selectedGroup.value = 0
+        _selectedEpisode.value = 0
+        _resume.value = null
+        _detail.value = null
+        _isFavorite.value = false
+
+        historyGroup = -1
+        historyEpisode = -1
+        historyPositionMs = 0L
+        historyDurationMs = 0L
+    }
+
+    private fun hasPlayableEpisode(group: PlayGroup): Boolean =
+        group.episodes.any { it.url.isNotBlank() }
+
+    private fun chooseDefaultGroup(
+        groups: List<PlayGroup>,
+        lastLine: String,
+    ): Int {
+        if (groups.isEmpty()) return 0
+
+        val best = PlaybackChainRules.bestGroupIndex(
+            groups.map { group ->
+                group.name to group.episodes.map { it.url }
+            },
+        )
+
+        val playableBest = best.takeIf {
+            it in groups.indices && hasPlayableEpisode(groups[it])
+        } ?: groups.indexOfFirst { hasPlayableEpisode(it) }
+
+        if (playableBest !in groups.indices) return 0
+
+        val remembered = groups.indexOfFirst {
+            it.name == lastLine && hasPlayableEpisode(it)
+        }
+
+        if (remembered !in groups.indices) return playableBest
+
+        val rememberedGroup = groups[remembered]
+        val bestGroup = groups[playableBest]
+
+        val rememberedRank = PlaybackChainRules.lineRank(
+            rememberedGroup.name,
+            rememberedGroup.episodes.firstOrNull {
+                it.url.isNotBlank()
+            }?.url.orEmpty(),
+        )
+
+        val bestRank = PlaybackChainRules.lineRank(
+            bestGroup.name,
+            bestGroup.episodes.firstOrNull {
+                it.url.isNotBlank()
+            }?.url.orEmpty(),
+        )
+
+        return if (rememberedRank <= bestRank) remembered else playableBest
+    }
+
+    /**
+     * 仅恢复有效历史线路。
+     * 重返已加载页面时，历史没有变化就保留用户手动选择的线路。
+     */
+    private fun restoreHistory(
+        vod: Vod,
+        sourceId: String,
+        fallbackGroup: Int,
+        returning: Boolean = false,
+    ) {
+        val previous = library.findHistory(sourceId, vod.vodId)
+        val nextGroup = previous?.groupIndex ?: -1
+        val nextEpisode = previous?.episodeIndex ?: -1
+        val nextPosition = (previous?.positionMs ?: 0L).coerceAtLeast(0L)
+        val nextDuration = (previous?.durationMs ?: 0L).coerceAtLeast(0L)
+
+        val changed = nextGroup != historyGroup ||
+            nextEpisode != historyEpisode ||
+            nextPosition != historyPositionMs ||
+            nextDuration != historyDurationMs
+
+        if (returning && !changed) return
+
+        val groups = _groups.value
+        val validHistoryGroup = nextGroup.takeIf { index ->
+            index in groups.indices && hasPlayableEpisode(groups[index])
+        }
+
+        val validFallback = fallbackGroup.takeIf { it in groups.indices } ?: 0
+
+        // 只写过详情元数据、尚无实际进度时，不抢占当前手动线路。
+        val metadataOnly = returning &&
+            historyGroup < 0 &&
+            nextPosition == 0L &&
+            nextDuration == 0L
+
+        _selectedGroup.value = if (metadataOnly) {
+            validFallback
+        } else {
+            validHistoryGroup ?: validFallback
+        }
+
+        historyGroup = validHistoryGroup ?: -1
+        historyEpisode = nextEpisode
+        historyPositionMs = nextPosition
+        historyDurationMs = nextDuration
+
+        refreshResume()
+    }
+
+    fun load(
+        vodId: String,
+        force: Boolean = false,
+        searchTarget: SourceSearchResult? = null,
+    ) {
+        val sourceId = searchTarget?.origin?.sourceId
+            ?: library.currentSourceId()
         val key = "$sourceId\u0000$vodId"
-        if (!force && loadedKey == key && _state.value is LoadState.Success<*>) return
+
+        if (!force && loadedKey == key) {
+            if (_state.value is LoadState.Loading &&
+                loadJob?.isActive == true
+            ) {
+                return
+            }
+
+            val existing = (_state.value as? LoadState.Success<Vod>)?.data
+            if (existing != null) {
+                restoreHistory(
+                    vod = existing,
+                    sourceId = sourceId,
+                    fallbackGroup = _selectedGroup.value,
+                    returning = true,
+                )
+                _isFavorite.value = library.isFavorite(
+                    sourceId,
+                    existing.vodId,
+                )
+                return
+            }
+        }
+
+        val changedTitle = loadedKey != key
         loadedKey = key
         generation++
+        enrichGeneration++
+
         val gen = generation
         loadJob?.cancel()
+        enrichJob?.cancel()
+        _enriching.value = false
         _state.value = LoadState.Loading
-        // 重开详情不提前清空 groups/selectedGroup：保持上一片可续播信息，
-        // 失败时也不会丢；成功后再覆盖。
+
+        // 同片重试保留已有资料，跨片时清理全部关联状态。
+        if (changedTitle) resetForNewTitle()
+
         loadJob = viewModelScope.launch {
             try {
                 val vod = if (searchTarget != null) {
@@ -93,65 +261,78 @@ class DetailViewModel : ViewModel() {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // 搜索结果本身已带选集时详情接口失败不挡路，用结果条目展示。
-                        if (searchTarget.vod.vodPlayUrl.isNotBlank()) searchTarget.vod else throw e
+                        if (searchTarget.vod.vodPlayUrl.isNotBlank()) {
+                            searchTarget.vod
+                        } else {
+                            throw e
+                        }
                     } finally {
                         resolver.close()
                     }
-                } else repo.detail(vodId)
+                } else {
+                    repo.detail(vodId)
+                }
+
+                if (gen != generation) return@launch
+
                 if (vod == null) {
-                    if (gen == generation) {
-                        _state.value = LoadState.Failure(
-                            "没有取到详情",
-                            "数据源对 id=$vodId 返回了空列表。",
-                        )
-                    }
+                    _state.value = LoadState.Failure(
+                        "没有取到详情",
+                        "数据源对 id=$vodId 返回了空列表。",
+                    )
                     return@launch
                 }
-                val groups = PlayUrlParser.parse(vod.vodPlayFrom, vod.vodPlayUrl)
+
                 val lastLine = AppGraph.settings.lastPlayLine
-                val idx = groups.indexOfFirst { it.name == lastLine }
-                if (gen != generation) return@launch
-                if (searchTarget == null && sourceId != library.currentSourceId()) return@launch
-                loadedSourceId = sourceId
-                _groups.value = groups
-                val previous = library.findHistory(sourceId, vod.vodId)
-                // 无历史时默认最优线路（直链优先，网盘/解析线靠后），不再默认第一条；
-                // 上次线路仅在同为直链档时优先，避免把网盘线记忆带到新片。
-                val best = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
-                    groups.map { it.name to it.episodes.map { ep -> ep.url } })
-                val remembered = idx.takeIf { it >= 0 && best >= 0 &&
-                    dev.yingzhou.app.player.PlaybackChainRules.lineRank(
-                        groups[it].name, groups[it].episodes.firstOrNull { ep -> ep.url.isNotBlank() }?.url.orEmpty()) <=
-                    dev.yingzhou.app.player.PlaybackChainRules.lineRank(
-                        groups[best].name, groups[best].episodes.firstOrNull { ep -> ep.url.isNotBlank() }?.url.orEmpty()) }
-                _selectedGroup.value = previous?.groupIndex?.takeIf { it in groups.indices }
-                    ?: remembered ?: best.coerceAtLeast(0)
-                historyGroup = previous?.groupIndex ?: -1
-                historyEpisode = previous?.episodeIndex ?: -1
-                historyPositionMs = previous?.positionMs ?: 0L
-                historyDurationMs = previous?.durationMs ?: 0L
-                refreshResume()
-                _selectedEpisode.value = _resume.value?.episodeIndex ?: 0
-                _state.value = LoadState.Success(vod)
-                _isFavorite.value = library.isFavorite(sourceId, vod.vodId)
-                recordHistory(vod, sourceId)
-                _detail.value = dev.yingzhou.app.recommendation.TitleDetailRules.merge(vod, null, null)
-                // 外部补齐与详情展示并行，失败静默降级，不影响播放按钮与选集。
-                launch {
-                    val enriched = dev.yingzhou.app.recommendation.TitleDetailRepository(
-                        AppGraph.settings.applicationContext
-                    ).enrich(vod)
-                    if (gen == generation) _detail.value = enriched
+                val parsed = withContext(Dispatchers.Default) {
+                    val groups = PlayUrlParser.parse(
+                        vod.vodPlayFrom,
+                        vod.vodPlayUrl,
+                    )
+                    groups to chooseDefaultGroup(groups, lastLine)
                 }
+
+                if (gen != generation) return@launch
+
+                if (searchTarget == null &&
+                    sourceId != library.currentSourceId()
+                ) {
+                    _state.value = LoadState.Failure(
+                        "站源已切换",
+                        "加载期间切换了站源，请返回后在当前站源重新打开。",
+                    )
+                    return@launch
+                }
+
+                loadedSourceId = sourceId
+                _groups.value = parsed.first
+
+                restoreHistory(
+                    vod = vod,
+                    sourceId = sourceId,
+                    fallbackGroup = parsed.second,
+                )
+
+                _isFavorite.value = library.isFavorite(sourceId, vod.vodId)
+                _detail.value = TitleDetailRules.merge(vod, null, null)
+                _enriching.value = true
+                _state.value = LoadState.Success(vod)
+
+                recordHistory(vod, sourceId)
+                startEnrichment(vod, gen)
             } catch (e: CancellationException) {
-                throw e // 必须重抛，协程取消不能被吞
+                throw e
             } catch (e: YingzhouException) {
                 if (gen == generation) {
-                    _state.value = LoadState.Failure(e.message ?: "详情加载失败", e.detail)
+                    _enriching.value = false
+                    _state.value = LoadState.Failure(
+                        e.message ?: "详情加载失败",
+                        e.detail,
+                    )
                 }
             } catch (e: Exception) {
                 if (gen == generation) {
+                    _enriching.value = false
                     _state.value = LoadState.Failure(
                         "详情加载失败：${e.javaClass.simpleName}",
                         e.message ?: "",
@@ -161,56 +342,118 @@ class DetailViewModel : ViewModel() {
         }
     }
 
+    /**
+     * 首次补齐和手动刷新共用一个任务。
+     * 设置保存可能发生在首次补齐尚未结束时，单独校验补齐代际。
+     */
+    private fun startEnrichment(vod: Vod, detailGeneration: Int) {
+        enrichGeneration++
+        val requestGeneration = enrichGeneration
+
+        enrichJob?.cancel()
+        _enriching.value = true
+
+        enrichJob = viewModelScope.launch {
+            try {
+                val enriched = TitleDetailRepository(
+                    AppGraph.settings.applicationContext,
+                ).enrich(vod)
+
+                if (detailGeneration == generation &&
+                    requestGeneration == enrichGeneration
+                ) {
+                    _detail.value = enriched
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 外部资料失败时保留已展示的站点资料或上次有效资料。
+            } finally {
+                if (detailGeneration == generation &&
+                    requestGeneration == enrichGeneration
+                ) {
+                    _enriching.value = false
+                }
+            }
+        }
+    }
+
+    fun refreshEnriched() {
+        val vod = (_state.value as? LoadState.Success<Vod>)?.data ?: return
+        startEnrichment(vod, generation)
+    }
+
     fun selectGroup(index: Int) {
+        val group = _groups.value.getOrNull(index) ?: return
+        if (index == _selectedGroup.value) return
+
         _selectedGroup.value = index
-        // 切线路后集数跟新线路走：历史线路回到历史集，其他线路从第一集可播集开始，
-        // 不再把旧线路的集号带过去冒充「继续播放」。
         refreshResume()
-        _selectedEpisode.value = _resume.value?.episodeIndex ?: 0
-        _groups.value.getOrNull(index)?.let { AppGraph.settings.lastPlayLine = it.name }
+
+        if (hasPlayableEpisode(group)) {
+            AppGraph.settings.lastPlayLine = group.name
+        }
     }
 
     fun toggleFavorite() {
         val vod = (_state.value as? LoadState.Success<Vod>)?.data ?: return
+        if (favoriteBusy) return
+
+        favoriteBusy = true
         val sourceId = loadedSourceId.ifBlank { library.currentSourceId() }
+        val keyAtStart = loadedKey
+        val genAtStart = generation
+
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                if (library.isFavorite(sourceId, vod.vodId)) {
-                    library.removeFavorite(sourceId, vod.vodId)
-                } else {
-                    library.addFavorite(
-                        LibraryStore.FavoriteEntry(
-                            sourceId = sourceId,
-                            vodId = vod.vodId,
-                            vodName = vod.vodName,
-                            vodPic = vod.vodPic,
-                            vodRemarks = vod.vodRemarks,
-                            typeName = vod.typeName,
+            try {
+                val favorite = withContext(Dispatchers.IO) {
+                    if (library.isFavorite(sourceId, vod.vodId)) {
+                        library.removeFavorite(sourceId, vod.vodId)
+                    } else {
+                        library.addFavorite(
+                            LibraryStore.FavoriteEntry(
+                                sourceId = sourceId,
+                                vodId = vod.vodId,
+                                vodName = vod.vodName,
+                                vodPic = vod.vodPic,
+                                vodRemarks = vod.vodRemarks,
+                                typeName = vod.typeName,
+                            ),
                         )
-                    )
+                    }
+                    library.isFavorite(sourceId, vod.vodId)
                 }
+
+                if (loadedKey == keyAtStart &&
+                    generation == genAtStart
+                ) {
+                    _isFavorite.value = favorite
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 写入失败时不提前反转收藏状态。
+            } finally {
+                favoriteBusy = false
             }
-            _isFavorite.value = library.isFavorite(sourceId, vod.vodId)
         }
     }
 
-    private fun refreshFavorite(vod: Vod) {
-        val sourceId = library.currentSourceId()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                _isFavorite.value = library.isFavorite(sourceId, vod.vodId)
-            }
-        }
-    }
-
-    /** Update metadata while preserving the exact saved episode and playback progress. */
+    /** 更新影片资料，保留播放器准确保存的集号与进度。 */
     private fun recordHistory(vod: Vod, sourceId: String) {
         synchronized(library) {
             val old = library.findHistory(sourceId, vod.vodId)
-            library.upsertHistory((old ?: LibraryStore.HistoryEntry(sourceId = sourceId, vodId = vod.vodId)).copy(
-                vodName = vod.vodName, vodPic = vod.vodPic,
-                vodRemarks = vod.vodRemarks, typeName = vod.typeName,
-            ))
+            library.upsertHistory(
+                (old ?: LibraryStore.HistoryEntry(
+                    sourceId = sourceId,
+                    vodId = vod.vodId,
+                )).copy(
+                    vodName = vod.vodName,
+                    vodPic = vod.vodPic,
+                    vodRemarks = vod.vodRemarks,
+                    typeName = vod.typeName,
+                ),
+            )
         }
     }
 }

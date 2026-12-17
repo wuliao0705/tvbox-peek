@@ -35,6 +35,8 @@ internal data class ImportRecord private constructor(
     val weight: Int = 0,
     val respondTimeMs: Int? = null,
     val customOrder: Int = 0,
+    /** 定义 JSON 的 enabled 声明；false=导入即停用（与 prefs disabled 同步镜像）。 */
+    val enabled: Boolean = true,
 ) {
     val host: String get() = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
     fun modified(name: String?, group: String?): ImportRecord {
@@ -92,7 +94,8 @@ internal data class ImportRecord private constructor(
                 exploreDeclared = obj.text("exploreUrl").isNotBlank(),
                 weight = intField("weight") ?: 0,
                 respondTimeMs = intField("respondTime")?.takeIf { it > 0 },
-                customOrder = intField("customOrder") ?: 0)
+                customOrder = intField("customOrder") ?: 0,
+                enabled = SourceCapability.declaredEnabled(json))
         }
     }
 }

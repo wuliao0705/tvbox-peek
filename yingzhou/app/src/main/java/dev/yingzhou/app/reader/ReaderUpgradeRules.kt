@@ -39,14 +39,14 @@ object ReaderUpgradeRules {
     )
 
     fun clamp(s: ReaderProgressStore.Settings) = s.copy(
-        size = s.size.coerceIn(14f, 40f),
-        spacing = s.spacing.coerceIn(1.0f, 2.8f),
+        size = (if (s.size.isFinite()) s.size else 19f).coerceIn(14f, 40f),
+        spacing = (if (s.spacing.isFinite()) s.spacing else 1.65f).coerceIn(1.0f, 2.8f),
         theme = s.theme.coerceIn(0, 11),
-        paragraphSpacing = s.paragraphSpacing.coerceIn(0f, 2f),
-        letterSpacing = s.letterSpacing.coerceIn(-0.05f, 0.3f),
+        paragraphSpacing = (if (s.paragraphSpacing.isFinite()) s.paragraphSpacing else 0.35f).coerceIn(0f, 2f),
+        letterSpacing = (if (s.letterSpacing.isFinite()) s.letterSpacing else 0.02f).coerceIn(-0.05f, 0.3f),
         fontWeight = s.fontWeight.coerceIn(100, 900),
-        indent = s.indent.coerceIn(0f, 4f),
-        marginDp = s.marginDp.coerceIn(-12f, 48f),
+        indent = (if (s.indent.isFinite()) s.indent else 2f).coerceIn(0f, 4f),
+        marginDp = (if (s.marginDp.isFinite()) s.marginDp else 0f).coerceIn(-12f, 48f),
     )
 
     /** 每本书独立布局的紧凑编码（共用布局关闭时使用），字段顺序固定、向后兼容缺省。 */
@@ -58,19 +58,20 @@ object ReaderUpgradeRules {
 
     fun decode(raw: String?, fallback: ReaderProgressStore.Settings): ReaderProgressStore.Settings {
         val p = raw?.split('|') ?: return fallback
-        fun f(i: Int, d: Float) = p.getOrNull(i)?.toFloatOrNull() ?: d
+        fun f(i: Int, d: Float) = p.getOrNull(i)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: d
+        fun b(i: Int, d: Boolean) = when (p.getOrNull(i)) { "1" -> true; "0" -> false; else -> d }
         fun n(i: Int, d: Int) = p.getOrNull(i)?.toIntOrNull() ?: d
         return clamp(fallback.copy(
             size = f(0, fallback.size), spacing = f(1, fallback.spacing), theme = n(2, fallback.theme),
-            serif = p.getOrNull(3)?.let { it == "1" } ?: fallback.serif,
-            horizontal = p.getOrNull(4)?.let { it == "1" } ?: fallback.horizontal,
+            serif = b(3, fallback.serif),
+            horizontal = b(4, fallback.horizontal),
             paragraphSpacing = f(5, fallback.paragraphSpacing), letterSpacing = f(6, fallback.letterSpacing),
             fontWeight = n(7, fallback.fontWeight), indent = f(8, fallback.indent),
             marginDp = f(9, fallback.marginDp),
-            pageMode = p.getOrNull(10)?.takeIf { it.isNotBlank() } ?: fallback.pageMode,
-            pageSpeed = p.getOrNull(11)?.takeIf { it.isNotBlank() } ?: fallback.pageSpeed,
-            sharedLayout = p.getOrNull(12)?.let { it == "1" } ?: fallback.sharedLayout,
-            infoVisible = p.getOrNull(13)?.let { it == "1" } ?: fallback.infoVisible,
+            pageMode = p.getOrNull(10)?.takeIf { raw -> ReaderPageMode.entries.any { it.name == raw } } ?: fallback.pageMode,
+            pageSpeed = p.getOrNull(11)?.takeIf { raw -> ReaderPageSpeed.entries.any { it.name == raw } } ?: fallback.pageSpeed,
+            sharedLayout = b(12, fallback.sharedLayout),
+            infoVisible = b(13, fallback.infoVisible),
         ))
     }
 

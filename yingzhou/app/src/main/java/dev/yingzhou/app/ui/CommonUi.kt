@@ -27,13 +27,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** 统一的加载/错误/空态组件，避免每个页面各写一套。 */
 @Composable
 fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
             Spacer(Modifier.height(12.dp))
             Text(text, style = MaterialTheme.typography.bodySmall,
@@ -63,14 +68,15 @@ fun ErrorBlock(
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                message,
+                dev.yingzhou.app.diagnostics.HumanError.sanitize(message, "出了点问题"),
                 style = MaterialTheme.typography.titleSmall,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Assertive },
             )
             if (detail.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    detail,
+                    dev.yingzhou.app.diagnostics.HumanError.sanitize(detail, ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

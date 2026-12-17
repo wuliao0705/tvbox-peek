@@ -11,7 +11,12 @@ internal object SpeechSegments {
         var end = minOf(start + limit.coerceIn(2, 3000), text.length)
         if (end < text.length) {
             val boundary = (end - 1 downTo start + (end - start) / 3).firstOrNull { text[it] in "。！？!?；;\n" }
-            if (boundary != null) end = boundary + 1
+            if (boundary != null) {
+                end = boundary + 1
+                // 吸收紧随的闭引号/闭括号，避免“走。”的引号落到下一段开头。
+                while (end < text.length && end < start + limit.coerceIn(2, 3000) &&
+                    text[end] in "”’」』】》）)]") end++
+            }
             if (end > start && Character.isLowSurrogate(text[end]) && Character.isHighSurrogate(text[end - 1])) end--
         }
         return Chunk(start, end, text.substring(start, end))

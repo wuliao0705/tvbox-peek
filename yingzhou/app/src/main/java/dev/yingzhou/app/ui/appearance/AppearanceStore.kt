@@ -4,7 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,32 +63,37 @@ class AppearanceStore private constructor(context: Context) {
         val saved = prefs.getString("palette", null)
         val palette = if (!versioned && (saved == null || saved == "teal")) "ocean" else saved ?: "ocean"
         if (!versioned) runCatching {
+            // 初始化在主线程路径上，迁移标记用 apply 异步落盘，不同步等磁盘。
             prefs.edit().putString("palette", palette)
-                .putString("palette_schema", "blue_white_v2").commit()
+                .putString("palette_schema", "blue_white_v2").apply()
         }
         return palette
     }
-    private fun read(): AppearanceState = runCatching {
-        AppearanceState(
-            themeMode = prefs.getString("theme", "light").orEmpty(),
-            palette = readPalette(),
-            fontScale = prefs.getFloat("font", .95f),
-            bottomBarStyle = prefs.getString("bar", "liquid").orEmpty(),
-            wallpaperPath = owned(prefs.getString("wallpaper", null))?.takeIf { it.isFile }?.path,
+    // 逐字段独立读取：单个字段类型损坏只回退该字段，不整套外观回默认。
+    private fun <T> field(default: T, read: () -> T): T = runCatching(read).getOrDefault(default)
+    private fun read(): AppearanceState {
+        val wallpaperFile = field<File?>(null) {
+            owned(prefs.getString("wallpaper", null))?.takeIf { it.isFile } }
+        return AppearanceState(
+            themeMode = field("light") { prefs.getString("theme", "light").orEmpty() },
+            palette = field("ocean") { readPalette() },
+            fontScale = field(.95f) { prefs.getFloat("font", .95f) },
+            bottomBarStyle = field("liquid") { prefs.getString("bar", "liquid").orEmpty() },
+            wallpaperPath = wallpaperFile?.path,
             wallpaperEnabled = migratedWallpaperEnabled(
-                prefs.contains("wallpaper_enabled"), prefs.getBoolean("wallpaper_enabled", false),
-                owned(prefs.getString("wallpaper", null))?.isFile == true),
-            // Defaults affect missing keys only; even the old defaults saved by a user survive.
-            wallpaperOpacity = prefs.getFloat("opacity", DEFAULT_WALLPAPER_OPACITY),
-            wallpaperBlur = prefs.getFloat("blur", DEFAULT_WALLPAPER_BLUR),
-            wallpaperScrim = prefs.getFloat("scrim", DEFAULT_WALLPAPER_SCRIM),
-            customLight = prefs.getString("theme_light", "").orEmpty(),
-            customDark = prefs.getString("theme_dark", "").orEmpty(),
-            accent = prefs.getString("accent", "").orEmpty(),
-            glassEnabled = prefs.getBoolean("glass", true),
-            hiddenNav = dev.yingzhou.app.ui.NavTabs.parseHidden(
-                prefs.getString("hidden_nav", "").orEmpty())).normalized()
-    }.getOrDefault(AppearanceState())
+                field(false) { prefs.contains("wallpaper_enabled") },
+                field(false) { prefs.getBoolean("wallpaper_enabled", false) },
+                wallpaperFile != null),
+            wallpaperOpacity = field(DEFAULT_WALLPAPER_OPACITY) { prefs.getFloat("opacity", DEFAULT_WALLPAPER_OPACITY) },
+            wallpaperBlur = field(DEFAULT_WALLPAPER_BLUR) { prefs.getFloat("blur", DEFAULT_WALLPAPER_BLUR) },
+            wallpaperScrim = field(DEFAULT_WALLPAPER_SCRIM) { prefs.getFloat("scrim", DEFAULT_WALLPAPER_SCRIM) },
+            customLight = field("") { prefs.getString("theme_light", "").orEmpty() },
+            customDark = field("") { prefs.getString("theme_dark", "").orEmpty() },
+            accent = field("") { prefs.getString("accent", "").orEmpty() },
+            glassEnabled = field(true) { prefs.getBoolean("glass", true) },
+            hiddenNav = field(emptySet()) { dev.yingzhou.app.ui.NavTabs.parseHidden(
+                prefs.getString("hidden_nav", "").orEmpty()) }).normalized()
+    }
     private val current = MutableStateFlow(read())
     val state: StateFlow<AppearanceState> = current.asStateFlow()
     private var persisted = current.value
@@ -93,9 +101,20 @@ class AppearanceStore private constructor(context: Context) {
     /** Slider preview avoids synchronous disk writes for every pointer event. */
     @Synchronized
     fun preview(transform: (AppearanceState) -> AppearanceState) {
-        current.value = transform(current.value).normalized().let { next ->
-            next.copy(wallpaperPath = owned(next.wallpaperPath)?.takeIf { it.isFile }?.path)
+        val before = current.value
+        current.value = transform(before).normalized().let { next ->
+            // 路径没变就不做 canonical/文件检查：滑杆拖动每帧都走这里。
+            if (next.wallpaperPath == before.wallpaperPath) next
+            else next.copy(wallpaperPath = owned(next.wallpaperPath)?.takeIf { it.isFile }?.path)
         }
+    }
+
+    // 离页提交走 Store 自有 IO 作用域：onDispose 在主线程同步 commit 会卡返回动画，
+    // 页面作用域离页即取消也不能用。串行单线程保证与点击保存的先后顺序。
+    private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    fun persistPreviewAsync() {
+        writeScope.launch { persistPreview() }
     }
 
     @Synchronized
@@ -157,15 +176,19 @@ class AppearanceStore private constructor(context: Context) {
                 scaled = if (ratio < 1f) Bitmap.createScaledBitmap(decoded,
                     (decoded.width * ratio).roundToInt().coerceAtLeast(1),
                     (decoded.height * ratio).roundToInt().coerceAtLeast(1), true) else decoded
+                // 缩放完成后原图不再需要，压缩期间不让两张大位图同时占内存。
+                if (scaled !== decoded) { decoded.recycle(); decoded = null }
                 target = File(folder, "wallpaper-${UUID.randomUUID()}.jpg")
                 target.outputStream().use { output -> check(scaled.compress(Bitmap.CompressFormat.JPEG, 90, output)) { "图片保存失败" } }
                 val savedPath = target.path
                 synchronized(this@AppearanceStore) {
                     val previous = owned(current.value.wallpaperPath)
                     check(update { it.copy(wallpaperPath = savedPath, wallpaperEnabled = true) }) { "外观保存失败，请重试" }
-                    previous?.delete()
+                    // 新文件已提交：先转移所有权再删旧图，删旧图抛异常也不能让
+                    // finally 把已提交的新图删掉留下无效路径。
+                    target = null
+                    runCatching { previous?.delete() }
                 }
-                target = null
                 Result.success(Unit)
             } catch (e: Exception) {
                 Result.failure(e)

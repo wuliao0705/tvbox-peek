@@ -24,15 +24,18 @@ data class AppearanceState(
     val activeWallpaperPath: String? get() = wallpaperEffectivePath(wallpaperPath, wallpaperEnabled)
 
     fun normalized() = copy(
-        themeMode = themeMode.takeIf { it in setOf("system", "dark", "light") } ?: "light",
+        themeMode = themeMode.takeIf { it in setOf("system", "dark", "light", "schedule") } ?: "system",
         palette = palette.takeIf { it in setOf("teal", "ocean", "slate") } ?: "ocean",
         bottomBarStyle = bottomBarStyle.takeIf { it in setOf("liquid", "frosted", "minimal") } ?: "liquid",
-        fontScale = fontScale.finiteRange(.85f, 1.15f, .95f),
+        fontScale = fontScale.finiteRange(.85f, 1.30f, .95f),
         wallpaperEnabled = wallpaperEnabled && wallpaperPath != null,
         wallpaperOpacity = wallpaperOpacity.finiteRange(0f, 1f, DEFAULT_WALLPAPER_OPACITY),
         wallpaperBlur = wallpaperBlur.finiteRange(0f, 32f, DEFAULT_WALLPAPER_BLUR),
         wallpaperScrim = wallpaperScrim.finiteRange(0f, .85f, DEFAULT_WALLPAPER_SCRIM),
         accent = accent.takeIf { it in ACCENT_KEYS } ?: "",
+        // 自定义配色 JSON 正常只有几百字节；超长视为损坏丢弃，不让它常驻内存/反复解析。
+        customLight = customLight.takeIf { it.length <= 8192 } ?: "",
+        customDark = customDark.takeIf { it.length <= 8192 } ?: "",
         hiddenNav = dev.yingzhou.app.ui.NavTabs.normalizeHidden(hiddenNav),
     )
 

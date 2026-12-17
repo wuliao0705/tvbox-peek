@@ -159,8 +159,10 @@ object SourceCapability {
         }
         // 只看标签：actions 的 title/id/name/label 与 detailHtml 中
         // 「标签@onclick:脚本」的标签段。脚本正文与简介散文不算信号。
-        val labels = (actionLabels(detail.actions) + onclickLabels(detail.detailHtml))
-            .joinToString("\n").lowercase()
+        // 逐标签分类（不拼成一坨）：一个标签只归一类，precedence 见
+        // reviewKindOfLabel，避免「chapter comment」同时点亮段评+书评。
+        val kinds = (actionLabels(detail.actions) + onclickLabels(detail.detailHtml))
+            .mapNotNull { reviewKindOfLabel(it) }.toSet()
         // Explicit action labels from rich-text sources (e.g. 番茄共读):
         // detail intro button "💬 书籍讨论 评论与回复 ›@onclick:…" is the BOOK
         // discussion entry; chapter-end card is 本章说; paragraph bubbles 段评.
@@ -168,13 +170,9 @@ object SourceCapability {
         // with {"mode":"book|chapter|paragraph",…}); decode long tokens and
         // honour that declared mode — still only source-given action signals.
         val modes = decodedActionModes(detail.actions)
-        val paragraph = paragraphReview || "paragraph" in modes ||
-            listOf("段评", "段落评论", "paragraph", "comment").any { it in labels }
-        val book = bookReview || "book" in modes ||
-            listOf("书评", "书籍讨论", "书籍评论", "本书记评论", "评论与回复",
-                "review", "短评", "长评").any { it in labels }
-        val chapter = chapterReview || paragraph || "chapter" in modes ||
-            listOf("章评", "本章说", "章节互动", "章节讨论").any { it in labels }
+        val paragraph = paragraphReview || "paragraph" in modes || "paragraph" in kinds
+        val book = bookReview || "book" in modes || "book" in kinds
+        val chapter = chapterReview || paragraph || "chapter" in modes || "chapter" in kinds
         return copy(bookReview = book, paragraphReview = paragraph, chapterReview = chapter)
     }
 
@@ -200,27 +198,137 @@ object SourceCapability {
             .map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.toList()
     }
 
-    /** 定义里的 customButton（名称+click 脚本）；详情页按源能力渲染入口。 */
+    /**
+     * 定义里的 customButton（名称+click 脚本）；详情页按源能力渲染入口。
+     * 形态兼容（288 源长尾）：数组[{name,click}]、JSON 字符串数组、
+     * 布尔形态（customButton:true/"true"/1，Archive 原生字段——按钮名取
+     * customButtonName/buttonName，缺省「书源功能」；click 取
+     * customButtonClick/eventListener.click，缺省调用 jsLib 约定的
+     * customButton()，源未定义时点按诚实失败不假装）、
+     * 映射形态 {名称: click脚本|true}、字符串数组（仅名称，同布尔缺省 click）。
+     * customButton:false/"false"/0 不出按钮。
+     */
     fun customButtons(definitionJson: String?): List<Pair<String, String>> {
         val root = definitionJson?.takeIf { it.isNotBlank() }?.let {
             runCatching { JsonParser.parseString(it) }.getOrNull()
                 ?.takeIf { el -> el.isJsonObject }?.asJsonObject
         } ?: return emptyList()
         val element = root.get("customButton")
-        val array = when {
-            element == null || element.isJsonNull -> return emptyList()
-            element.isJsonArray -> element.asJsonArray
-            element.isJsonPrimitive && element.asJsonPrimitive.isString ->
-                runCatching { JsonParser.parseString(element.asString) }.getOrNull()
-                    ?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
-            else -> return emptyList()
+        if (element == null || element.isJsonNull) return emptyList()
+        val fallbackClick = root.text("customButtonClick").trim()
+            .ifBlank { root.rule("eventListener")?.text("click")?.trim().orEmpty() }
+            .ifBlank { "customButton()" }
+        val fallbackName = root.text("customButtonName").trim()
+            .ifBlank { root.text("buttonName").trim() }
+            .ifBlank { "书源功能" }
+        fun truthy(el: JsonElement): Boolean? {
+            if (!el.isJsonPrimitive) return null
+            val p = el.asJsonPrimitive
+            return when {
+                p.isBoolean -> p.asBoolean
+                p.isNumber -> p.asDouble != 0.0
+                p.isString -> when (p.asString.trim().lowercase()) {
+                    "true", "1", "yes" -> true
+                    "false", "0", "no", "" -> false
+                    else -> null
+                }
+                else -> null
+            }
         }
-        return array.mapNotNull { item ->
-            val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-            val name = obj.text("name").ifBlank { obj.text("title") }.trim()
-            val click = obj.text("click").trim()
-            if (name.isBlank() || click.isBlank()) null else name.take(60) to click
-        }.distinctBy { it.first + "\u0000" + it.second }.take(20)
+        val buttons = mutableListOf<Pair<String, String>>()
+        fun add(name: String, click: String) {
+            val n = name.trim().take(60)
+            val c = click.trim()
+            if (n.isNotBlank() && c.isNotBlank()) buttons += n to c
+        }
+        fun fromArray(array: com.google.gson.JsonArray) {
+            for (item in array) when {
+                item.isJsonObject -> {
+                    val obj = item.asJsonObject
+                    // 条目级布尔：click:true 表示走约定处理函数。
+                    val clickEl = obj.get("click")
+                    val click = obj.text("click").trim()
+                        .ifBlank { if (clickEl != null && truthy(clickEl) == true) fallbackClick else "" }
+                    add(obj.text("name").ifBlank { obj.text("title") }, click)
+                }
+                item.isJsonPrimitive && item.asJsonPrimitive.isString ->
+                    add(item.asString, fallbackClick)
+                else -> Unit
+            }
+        }
+        when {
+            element.isJsonArray -> fromArray(element.asJsonArray)
+            element.isJsonObject -> for ((name, value) in element.asJsonObject.entrySet()) {
+                when {
+                    value.isJsonPrimitive && value.asJsonPrimitive.isString &&
+                        truthy(value) == null -> add(name, value.asString)
+                    truthy(value) == true -> add(name, fallbackClick)
+                    value.isJsonObject -> add(name,
+                        value.asJsonObject.text("click").ifBlank { fallbackClick })
+                    else -> Unit
+                }
+            }
+            element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
+                val parsed = runCatching { JsonParser.parseString(element.asString) }.getOrNull()
+                when {
+                    parsed?.isJsonArray == true -> fromArray(parsed.asJsonArray)
+                    truthy(element) == true -> add(fallbackName, fallbackClick)
+                    else -> Unit
+                }
+            }
+            truthy(element) == true -> add(fallbackName, fallbackClick)
+            else -> Unit
+        }
+        return buttons.distinctBy { it.first + "\u0000" + it.second }.take(20)
+    }
+
+    /**
+     * 书源校验关键词：Archive 口径在 ruleSearch.checkKeyWord（搜索规则层），
+     * 不是顶层。旧实现只读顶层导致绝大多数源恒回退「我的」。
+     * ruleSearch 兼容对象与 JSON 字符串两种形态；顶层仅作旧源兼容兜底。
+     * 缺失/空白返回空串，由校验入口决定缺省词。
+     */
+    fun checkKeyWord(definitionJson: String?): String {
+        val root = definitionJson?.takeIf { it.isNotBlank() }?.let {
+            runCatching { JsonParser.parseString(it) }.getOrNull()
+                ?.takeIf { el -> el.isJsonObject }?.asJsonObject
+        } ?: return ""
+        val search = root.rule("ruleSearch") ?: root.text("ruleSearch").takeIf { it.isNotBlank() }?.let {
+            runCatching { JsonParser.parseString(it) }.getOrNull()
+                ?.takeIf { el -> el.isJsonObject }?.asJsonObject
+        }
+        return search?.text("checkKeyWord")?.trim()?.takeIf { it.isNotEmpty() }?.take(64)
+            ?: root.text("checkKeyWord").trim().take(64)
+    }
+
+    /** 定义声明的启用状态（enabled）；缺失默认启用，兼容布尔/字符串/数字形态。 */
+    fun declaredEnabled(definitionJson: String?): Boolean {
+        val root = definitionJson?.takeIf { it.isNotBlank() }?.let {
+            runCatching { JsonParser.parseString(it) }.getOrNull()
+                ?.takeIf { el -> el.isJsonObject }?.asJsonObject
+        } ?: return true
+        return root.bool("enabled", default = true)
+    }
+
+    data class SourceCheckVerdict(val ok: Boolean, val keyword: String, val summary: String)
+
+    /**
+     * 校验判定：用 checkKeyWord 搜到的结果里须有书名/作者命中关键词才算通过；
+     * 有结果但全不命中多半是源返回推荐列表冒充搜索，判未通过并说明。
+     * 关键词为空时只判有无结果。纯函数，不联网。
+     */
+    fun checkVerdict(keyword: String, resultNames: List<String>): SourceCheckVerdict {
+        val key = keyword.trim()
+        if (resultNames.isEmpty())
+            return SourceCheckVerdict(false, key, "搜索「$key」未返回书籍，检查搜索规则或登录状态")
+        if (key.isEmpty())
+            return SourceCheckVerdict(true, key, "搜索返回 ${resultNames.size} 本")
+        val hit = resultNames.count { it.contains(key, ignoreCase = true) }
+        return if (hit > 0)
+            SourceCheckVerdict(true, key, "搜索「$key」返回 ${resultNames.size} 本，$hit 本命中关键词")
+        else
+            SourceCheckVerdict(false, key,
+                "搜索「$key」返回 ${resultNames.size} 本但无一命中关键词，疑似推荐列表冒充搜索结果")
     }
 
     /**
@@ -229,20 +337,45 @@ object SourceCapability {
      * 2) 顶层与各 rule 对象中键名带 review/comment/书评/段评/章评 且值非空的扩展键。
      * bookSourceComment、jsLib、规则正文里出现评论字样一律不算。
      */
+    /**
+     * 单个标签/键名的评论分类唯一口径：book / chapter / paragraph / null。
+     * precedence：段 > 章 > 书。复合词先判具体层级再判泛词——
+     * chapterReview/chapter comment 是章评不是书评，paragraph review
+     * 是段评不是书评，book comment 是书评不是段评；裸 comment 按段评
+     * （段落气泡的惯例命名），裸 review 按书评。详情 actions 标签、
+     * 定义键名、UI 动作行分类共用这一份，禁止各写一套。
+     */
+    fun reviewKindOfLabel(label: String): String? {
+        val key = label.lowercase()
+        return when {
+            listOf("段评", "段落评论", "paragraph").any { it in key } -> "paragraph"
+            listOf("本章说", "章评", "章节互动", "章节讨论", "chapter").any { it in key } ->
+                if (listOf("comment", "review", "评", "说", "讨论", "互动").any { it in key })
+                    "chapter" else null
+            listOf("书评", "书籍讨论", "书籍评论", "本书记评论", "评论与回复",
+                "短评", "长评", "讨论区", "book").any { it in key } ->
+                if (listOf("comment", "review", "评", "讨论").any { it in key }) "book" else null
+            "comment" in key -> "paragraph"
+            "review" in key -> "book"
+            else -> null
+        }
+    }
+
     private fun definitionReviews(root: JsonObject): Reviews {
         var book = false
         var paragraph = false
         var chapter = false
         fun classify(name: String) {
-            val key = name.lowercase()
-            when {
-                "段评" in key || "paragraph" in key -> paragraph = true
-                "章评" in key || "chapter" in key && "comment" in key -> chapter = true
-                "书评" in key || "短评" in key || "长评" in key || "review" in key -> book = true
-                "comment" in key -> paragraph = true
+            when (reviewKindOfLabel(name)) {
+                "paragraph" -> paragraph = true
+                "chapter" -> chapter = true
+                "book" -> book = true
             }
         }
         buttonNames(root.get("customButton")).forEach(::classify)
+        // 布尔形态 customButton 的按钮名在 customButtonName/buttonName。
+        listOf(root.text("customButtonName"), root.text("buttonName"))
+            .filter { it.isNotBlank() }.forEach(::classify)
         val scopes = listOfNotNull(root, root.rule("ruleBookInfo"), root.rule("ruleToc"),
             root.rule("ruleContent"), root.rule("ruleSearch"), root.rule("ruleExplore"))
         for (scope in scopes) {
@@ -276,8 +409,11 @@ object SourceCapability {
     }
 
     private fun buttonNames(element: JsonElement?): List<String> {
+        if (element == null || element.isJsonNull) return emptyList()
+        // 映射形态 {名称: click|true}：键即按钮名。
+        if (element.isJsonObject) return element.asJsonObject.keySet()
+            .filter { it.isNotBlank() }
         val array = when {
-            element == null || element.isJsonNull -> return emptyList()
             element.isJsonArray -> element.asJsonArray
             element.isJsonPrimitive && element.asJsonPrimitive.isString ->
                 runCatching { JsonParser.parseString(element.asString) }.getOrNull()
@@ -285,9 +421,12 @@ object SourceCapability {
             else -> return emptyList()
         }
         return array.mapNotNull { item ->
-            item.takeIf { it.isJsonObject }?.asJsonObject
-                ?.let { it.text("name").ifBlank { it.text("title") } }
-                ?.takeIf { it.isNotBlank() }
+            when {
+                item.isJsonObject -> item.asJsonObject
+                    .let { it.text("name").ifBlank { it.text("title") } }
+                item.isJsonPrimitive && item.asJsonPrimitive.isString -> item.asString
+                else -> null
+            }?.takeIf { it.isNotBlank() }
         }
     }
 

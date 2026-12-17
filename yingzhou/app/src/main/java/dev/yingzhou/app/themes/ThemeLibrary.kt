@@ -92,7 +92,27 @@ class ThemeLibrary private constructor(context: Context) {
     private suspend fun install(checked: ThemeArchive.Contents, builtin: Boolean): LibraryTheme = mutex.withLock {
         ready(); currentCoroutineContext().ensureActive()
         // Check and publish under the same lock; explicit imports may share an ID.
-        if (builtin) state.value.themes.firstOrNull { it.manifest.id == checked.manifest.id }?.let { return@withLock it }
+        if (builtin) state.value.themes.firstOrNull { it.manifest.id == checked.manifest.id }?.let { existing ->
+            // 内置主题升级原地刷新（key/active 不变）：旧逻辑同 id 直接返回落盘旧版，
+            // 新版内置配色永远进不了已装机，改了资产等于没改。版本没变新才跳过，
+            // 避免每次启动重写；用户自制主题走非 builtin 路径，不受影响。
+            if (!isNewerThemeVersion(checked.manifest.version, existing.manifest.version))
+                return@withLock existing
+            checked.resources.forEach { (name, bytes) ->
+                val file = File(existing.folder, name)
+                check(file.parentFile == null || file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+                FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
+            }
+            existing.folder.walkBottomUp().filter { it.isFile }.forEach { file ->
+                val rel = file.relativeTo(existing.folder).path
+                if (rel != "theme.json" && rel !in checked.resources.keys) file.delete()
+            }
+            atomic(File(existing.folder, "theme.json"), checked.manifest.original)
+            val updated = existing.copy(manifest = checked.manifest)
+            publish(state.value.themes.map { if (it.key == existing.key) updated else it }
+                .sortedBy { it.manifest.name })
+            return@withLock updated
+        }
         val dir = File(folder, "import-${UUID.randomUUID()}"); check(dir.mkdirs()) { "主题目录创建失败" }
         try {
             checked.resources.forEach { (name, bytes) ->
@@ -265,8 +285,12 @@ class ThemeLibrary private constructor(context: Context) {
             // 配色一并导出，别人导入后才能复现，而不是只剩一个首页布局。
             val appearance = dev.yingzhou.app.ui.appearance.AppearanceStore.get(app).state.value
             fun scale(v: Float) = kotlin.math.round(v.toDouble() * 10000) / 10000.0
-            j.put("appearance", JSONObject().put("mode", appearance.themeMode)
-                .put("palette", appearance.palette).put("fontScale", scale(appearance.fontScale))
+            // 主题协议只认 system/light/dark 与字号 .85–1.15：定时模式导出为跟随系统，
+            // 超限字号钳制，否则导出的主题自己都导入不回来。
+            j.put("appearance", JSONObject()
+                .put("mode", appearance.themeMode.takeIf { it in setOf("system", "light", "dark") } ?: "system")
+                .put("palette", appearance.palette)
+                .put("fontScale", scale(appearance.fontScale.coerceIn(.85f, 1.15f)))
                 .put("navigation", appearance.bottomBarStyle))
             val light = ThemeColors.decode(appearance.customLight)
             val dark = ThemeColors.decode(appearance.customDark)
@@ -287,4 +311,15 @@ class ThemeLibrary private constructor(context: Context) {
             instance ?: ThemeLibrary(context.applicationContext).also { instance=it }
         }
     }
+}
+
+/** x.y.z 版本比较（清单校验已保证格式）：新版内置才刷新落盘副本。 */
+internal fun isNewerThemeVersion(candidate: String, installed: String): Boolean {
+    fun parts(v: String) = v.split('.').map { it.toIntOrNull() ?: 0 }
+    val a = parts(candidate); val b = parts(installed)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+        if (x != y) return x > y
+    }
+    return false
 }

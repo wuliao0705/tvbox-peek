@@ -50,6 +50,9 @@ object MediaDispatchRules {
         if (raw.startsWith("novel://", true)) return MediaKind.TEXT
         if (raw.startsWith("pics://", true)) return MediaKind.IMAGES
         val declaredKind = declaredKind(declared) ?: declaredKind(format)
+        // 下载源声明优先于扩展名：下载源的 .mp4/.mp3 是待下载文件，不是可播媒体，
+        // 不能误判视频/音频直接送播放器（bookSourceType=3 同理经 declared 传入）。
+        if (declaredKind == MediaKind.DOWNLOAD) return MediaKind.DOWNLOAD
         return when (val ext = extension(raw)) {
             in audioExt -> MediaKind.AUDIO
             in videoExt -> MediaKind.VIDEO

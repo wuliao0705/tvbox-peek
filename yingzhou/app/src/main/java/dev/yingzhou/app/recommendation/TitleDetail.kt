@@ -40,13 +40,21 @@ data class TmdbEpisodeInfo(
     val voteAverage: Double = 0.0,
 )
 
-/** TMDB 人物详情（点演职头像进入：领域/性别/生卒/出生地/别名/简介/相册）。 */
+/** 演员相关作品（TMDB combined_credits；点作品转站源搜索找可播条目）。 */
+data class PersonWork(
+    val title: String, val year: String = "", val poster: String = "",
+    val character: String = "", val mediaType: String = "",
+    val rating: Double = 0.0, val popularity: Double = 0.0,
+)
+
+/** TMDB 人物详情（点演职头像进入：领域/性别/生卒/出生地/别名/简介/相册/相关作品）。 */
 data class TmdbPersonDetail(
     val id: Int, val name: String, val profile: String = "",
     val knownForDepartment: String = "", val genderLabel: String = "",
     val birthday: String = "", val deathday: String = "", val placeOfBirth: String = "",
     val alsoKnownAs: List<String> = emptyList(), val biography: String = "",
     val photos: List<String> = emptyList(),
+    val works: List<PersonWork> = emptyList(),
 )
 
 data class StillImage(val thumb: String, val full: String, val caption: String = "")
@@ -335,11 +343,20 @@ object TitleDetailRules {
     }
 
     /** TMDB 功能键状态：已匹配可进详情子页；未配置 token / 未匹配给出明确文案，键不消失。 */
-    enum class TmdbEntryState { MATCHED, NOT_CONFIGURED, NOT_MATCHED }
+    enum class TmdbEntryState { MATCHED, NOT_CONFIGURED, NOT_MATCHED, LOADING }
 
-    fun tmdbEntryState(detail: EnrichedTitleDetail, tmdbConfigured: Boolean): TmdbEntryState = when {
+    /**
+     * enriching=true 表示豆瓣/TMDB 补齐还在路上：此时 detail 只是站点
+     * 合并版、tmdbId 必为 0，旧版直接报「未匹配」是误报（进页先闪
+     * 未匹配、几秒后才补齐）。未配置不等待，直接 NOT_CONFIGURED。
+     */
+    fun tmdbEntryState(
+        detail: EnrichedTitleDetail, tmdbConfigured: Boolean,
+        enriching: Boolean = false,
+    ): TmdbEntryState = when {
         detail.tmdbId > 0 -> TmdbEntryState.MATCHED
         !tmdbConfigured -> TmdbEntryState.NOT_CONFIGURED
+        enriching -> TmdbEntryState.LOADING
         else -> TmdbEntryState.NOT_MATCHED
     }
 
@@ -349,6 +366,7 @@ object TitleDetailRules {
             else "TMDB 详情"
         TmdbEntryState.NOT_CONFIGURED -> "TMDB 详情 · 未配置"
         TmdbEntryState.NOT_MATCHED -> "TMDB 详情 · 未匹配"
+        TmdbEntryState.LOADING -> "TMDB 详情 · 匹配中…"
     }
 
     /** 季标题：优先源名（非「第 N 季」空名时），否则「第 N 季」；特别篇 season 0 单独标注。 */
@@ -361,6 +379,58 @@ object TitleDetailRules {
     /** 集编号标签：E03 形态（视频同款），>=100 不截断。 */
     fun episodeLabel(episodeNumber: Int): String =
         "E" + episodeNumber.coerceAtLeast(0).toString().padStart(2, '0')
+
+    /**
+     * 图片候选链：按优先级去空去重（大图→海报→站点图）。UI 逐个尝试，
+     * 首选加载失败自动切下一候选，全失败才留占位——豆瓣/TMDB/站点图
+     * 任一源挂掉都不再整块灰图。纯函数可单测。
+     */
+    fun imageCandidates(vararg urls: String): List<String> =
+        urls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+    /** TMDB 页空分区引导文案：未配置/未匹配/已匹配无数据三态分开说，不编造内容。 */
+    fun tmdbEmptyHint(state: TmdbEntryState, section: String): String = when (state) {
+        TmdbEntryState.NOT_CONFIGURED ->
+            "配置 TMDB 后这里会显示$section。在「设置 · TMDB」填入 API Read Access Token 并打开集成即可。"
+        TmdbEntryState.NOT_MATCHED ->
+            "TMDB 未匹配到这部作品，暂无$section。可点「搜同名」换一条站源条目再试。"
+        TmdbEntryState.MATCHED -> "TMDB 暂未提供$section。"
+        TmdbEntryState.LOADING -> "正在匹配 TMDB 资料，$section" + "稍后自动补齐。"
+    }
+
+    /**
+     * TMDB 候选年份是否可信。电影/第一季：与站点年份差 <=1。
+     * 第 2 季以后站点年份是本季年份、TMDB first_air_date 是首季年份，
+     * 只要求首播不晚于本季+1（旧版一律 ±1，后续季必然假阴性未匹配）。
+     */
+    fun tmdbYearOk(siteYear: Int?, candidateYear: Int?, siteSeason: Int?, media: String): Boolean {
+        if (siteYear == null || candidateYear == null) return true
+        return if (media == "tv" && (siteSeason ?: 1) > 1) candidateYear <= siteYear + 1
+        else kotlin.math.abs(siteYear - candidateYear) <= 1
+    }
+
+    /**
+     * TMDB 候选评分：-1 淘汰。标题必须精确相等（主标题归一化）；
+     * 年份精确、媒体类型与站点倾向一致加分，避免 search/multi 首条
+     * 同名异片（电影版 vs 剧版）抢先命中。
+     */
+    fun tmdbMatchScore(
+        query: String, candidateTitles: List<String>, media: String,
+        siteYear: Int?, candidateYear: Int?, siteSeason: Int?, preferTv: Boolean?,
+    ): Int {
+        if (media !in listOf("movie", "tv")) return -1
+        val wanted = normalizeTitle(query)
+        if (wanted.isBlank() || candidateTitles.none {
+                it.isNotBlank() && normalizeTitle(baseTitle(it)) == wanted
+            }) return -1
+        if (!tmdbYearOk(siteYear, candidateYear, siteSeason, media)) return -1
+        if (siteSeason != null && siteSeason > 1 && media != "tv") return -1
+        var score = 0
+        if (siteYear != null && candidateYear == siteYear) score += 4
+        if (preferTv != null && (media == "tv") == preferTv) score += 2
+        if (siteSeason != null && siteSeason > 1 && media == "tv") score += 2
+        return score
+    }
 
     /** 人物性别码（TMDB：0 未知/1 女性/2 男性/3 非二元）转中文，未知返回空不展示。 */
     fun genderLabel(code: Int): String = when (code) {

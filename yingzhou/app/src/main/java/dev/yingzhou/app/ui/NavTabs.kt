@@ -4,15 +4,29 @@ package dev.yingzhou.app.ui
 
 /**
  * 底部导航显隐规则（纯逻辑，可单测）。
- * 首页与设置永远保留，避免用户把自己锁在外面；推荐/短剧/阅读/音乐可隐藏。
+ * 首页与设置永远保留，避免用户把自己锁在外面；推荐/短剧/直播/阅读/音乐/HTML 均可隐藏或启用。
  * 音乐专区隐藏后仍可从设置页「音乐专区」打开（打开时自动恢复底栏显示）。
  */
 object NavTabs {
-    val ALL = listOf("home", "recommend", "drama", "reading", "music", "html", "settings")
-    val HIDEABLE = listOf("recommend", "drama", "reading", "music", "html")
+    val ALL = listOf("home", "recommend", "drama", "live", "reading", "music", "html", "settings")
+    val HIDEABLE = listOf("recommend", "drama", "live", "reading", "music", "html")
     val LABELS = mapOf(
-        "home" to "首页", "recommend" to "推荐", "drama" to "短剧",
+        "home" to "首页", "recommend" to "推荐", "drama" to "短剧", "live" to "直播",
         "reading" to "阅读", "music" to "音乐", "html" to "HTML", "settings" to "设置",
+    )
+
+    /** 区块一句话说明：设置「区块显示与启用」与外观页共用，避免两处文案漂移。 */
+    val DESCRIPTIONS = mapOf(
+        "recommend" to "货架推荐，不自动搜索",
+        "drama" to "短剧专区，独立底栏",
+        "live" to "直播专区，频道/分组/节目单/收藏",
+        "reading" to "阅读专区，书架/发现/书源",
+        "music" to "音乐专区，榜单/歌单/歌词",
+        "html" to "HTML 专区，自定义页面与网盘",
+    )
+    val ICONS = mapOf(
+        "recommend" to "library", "drama" to "film", "live" to "live",
+        "reading" to "book", "music" to "headphones", "html" to "globe",
     )
 
     /** 归一化隐藏集合：只保留可隐藏项，去重。 */

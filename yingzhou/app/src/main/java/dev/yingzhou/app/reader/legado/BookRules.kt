@@ -18,20 +18,29 @@ object BookRules {
     @Volatile var runtimeState: RuntimeState = ReadingRuntimeState
     @Volatile var runtimeTransport: RuntimeHttp.Transport = ReadingHttpTransport
 
-    private fun runtime(sourceId: String, raw: String): LegadoRuntime {
+    private fun runtime(sourceId: String, raw: String, uiAwait: Boolean = true): LegadoRuntime {
         if (runtimeState === ReadingRuntimeState)
             ReadingAccountStore.register(sourceId, JSONObject(raw).optString("bookSourceUrl"))
-        return LegadoRuntime(sourceId, raw, runtimeState, runtimeTransport)
+        val runtime = LegadoRuntime(sourceId, raw, runtimeState, runtimeTransport)
+        // Interactive calls may block on a verification/browser page and
+        // resume (startBrowserAwait). Batch validation passes uiAwait=false
+        // so one captcha source cannot stall the whole queue; it fails fast
+        // and is reported as needing manual verification.
+        if (uiAwait) runtime.setUiAwaitHandler { id, type, url, title, html, webJs, config ->
+            dev.yingzhou.app.reader.legado.account.ReadingActions.awaitUi(id, type, url, title, html, webJs, config)
+        }
+        return runtime
     }
 
     private suspend fun definition(sourceId: String): String = try { LegadoStore.read(sourceId) }
     catch (e: CancellationException) { throw e }
     catch (_: Exception) { throw YingzhouException("原书源已移除或不可读，请在书源管理中重新导入") }
 
-    suspend fun explore(sourceId: String, action: String = "", selection: Map<String, String> = emptyMap()): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun explore(sourceId: String, action: String = "", selection: Map<String, String> = emptyMap(),
+                        uiAwait: Boolean = true): JSONObject = withContext(Dispatchers.IO) {
         val raw = definition(sourceId)
         ensureActive()
-        try { runInterruptible(Dispatchers.IO) { runtime(sourceId, raw).explore(action, selection) } }
+        try { runInterruptible(Dispatchers.IO) { runtime(sourceId, raw, uiAwait).explore(action, selection) } }
         catch (e: CancellationException) { throw e }
         catch (e: LegadoRuntime.Failure) { throw YingzhouException(e.message.orEmpty(), "${e.stage}/${e.code}") }
         catch (e: Exception) { throw YingzhouException(runtimeMessage(e)) }
@@ -52,14 +61,31 @@ object BookRules {
     } ?: "书源规则执行失败，请检查规则或登录状态"
 
     suspend fun call(sourceId: String, op: String, id: String = "", page: Int = 1,
-                     filters: Map<String, String> = emptyMap(), keyword: String = "", bookId: String = "", nextChapterToken: String = ""): JSONObject = withContext(Dispatchers.IO) {
+                     filters: Map<String, String> = emptyMap(), keyword: String = "", bookId: String = "", nextChapterToken: String = "",
+                     uiAwait: Boolean = true): JSONObject = withContext(Dispatchers.IO) {
         val raw = definition(sourceId)
         ensureActive()
-        try { runInterruptible(Dispatchers.IO) { runtime(sourceId, raw).call(op, id, page, filters, keyword, bookId, nextChapterToken) } }
+        try { runInterruptible(Dispatchers.IO) { runtime(sourceId, raw, uiAwait).call(op, id, page, filters, keyword, bookId, nextChapterToken) } }
         catch (e: CancellationException) { throw e }
         catch (e: LegadoRuntime.Failure) { throw YingzhouException(e.message.orEmpty(), "${e.stage}/${e.code}") }
         catch (e: Exception) { throw YingzhouException(runtimeMessage(e)) }
     }
+    /**
+     * 书源校验：用定义里的 checkKeyWord 搜索并判结果（无 checkKeyWord 时
+     * 用通用词「我的」，与 Archive 校验口径一致）。无搜索规则的源诚实
+     * 返回未通过并说明，不拿发现列表冒充搜索校验。
+     */
+    suspend fun checkSource(sourceId: String): SourceCapability.SourceCheckVerdict {
+        val raw = definition(sourceId)
+        val keyword = SourceCapability.checkKeyWord(raw).ifBlank { "我的" }
+        if (!SourceCapability.parse(raw).search)
+            return SourceCapability.SourceCheckVerdict(false, keyword,
+                "此源未声明搜索规则，无法用校验关键词「$keyword」校验；可改测发现")
+        val books = TvBoxJson.list(call(sourceId, "search", keyword = keyword, uiAwait = false))
+        return SourceCapability.checkVerdict(keyword,
+            books.flatMap { listOf(it.vodName, it.author) })
+    }
+
     suspend fun chapter(sourceId: String, bookId: String, token: String, nextChapterToken: String = ""): PlayerData {
         // Alice included: chapters load through the source content rule (site API)
         // with the persisted login header, rendered in the in-app reader. The site

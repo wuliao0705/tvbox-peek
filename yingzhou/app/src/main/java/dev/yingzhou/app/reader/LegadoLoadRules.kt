@@ -52,7 +52,7 @@ object LegadoLoadRules {
     }
 
     fun shouldAutoRetry(kind: LoadFailureKind, attempt: Int): Boolean =
-        attempt < maxAutoRetries(kind)
+        attempt in 0 until maxAutoRetries(kind)
 
     /** 失败时给用户的下一步建议（与自动重试/换线/登录按钮配套，不编造）。 */
     fun advice(kind: LoadFailureKind, hasOtherLine: Boolean): String = when (kind) {
@@ -71,11 +71,13 @@ object LegadoLoadRules {
      */
     fun preloadWindow(current: Int, count: Int, ahead: Int = 3, behind: Int = 1): List<Int> {
         if (count <= 0 || current !in 0 until count) return emptyList()
+        // ahead/behind 先夹到目录规模，防 Int 溢出与无界循环。
+        val aheadC = ahead.coerceIn(0, count); val behindC = behind.coerceIn(0, count)
         val order = ArrayList<Int>()
         var step = 1
-        while (order.size < ahead + behind && step <= maxOf(ahead, behind)) {
-            if (step <= ahead && current + step < count) order += current + step
-            if (step <= behind && current - step >= 0) order += current - step
+        while (order.size < aheadC + behindC && step <= maxOf(aheadC, behindC)) {
+            if (step <= aheadC && step < count - current) order += current + step
+            if (step <= behindC && step <= current) order += current - step
             step++
         }
         return order
@@ -84,7 +86,7 @@ object LegadoLoadRules {
     /** 批量缓存窗口：从当前章起连续 size 章（不越界）。 */
     fun downloadWindow(current: Int, count: Int, size: Int = 10): List<Int> =
         if (count <= 0 || current !in 0 until count) emptyList()
-        else (current until minOf(count, current + size.coerceAtLeast(1))).toList()
+        else (current until current + minOf(count - current, size.coerceAtLeast(1))).toList()
 
     /**
      * 并发上限：LEGADO 同源 JS 规则有串行门锁，预加载并发大于 1 只会在门锁

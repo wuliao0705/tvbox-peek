@@ -36,9 +36,12 @@ import kotlinx.coroutines.withContext
 import dev.yingzhou.app.reader.ReadingSourceClassifier
 
 private enum class RootTab(val key: String) {
-    HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), READING("reading"),
+    HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), LIVE("live"), READING("reading"),
     MUSIC("music"), HTML("html"), SETTINGS("settings");
-    val hasRootBar get() = this == HOME || this == RECOMMEND || this == HTML || this == SETTINGS
+    // 直播/HTML 是专门区块且根页保留底栏；短剧/阅读/音乐有自己的底栏/迷你条，
+    // 进入后不叠根底栏（音乐口径不变）。
+    val hasRootBar get() = this == HOME || this == RECOMMEND || this == LIVE ||
+        this == HTML || this == SETTINGS
 }
 private sealed interface UiRoute {
     /** 影片详情（豆瓣式介绍+选集）：点影片先进这里，点选集才进 Player。 */
@@ -109,6 +112,12 @@ fun RefinedNavHost() {
         if (AppGraph.settings.sourceFingerprint() != beforeManage && (route is UiRoute.Interfaces || route is UiRoute.Custom)) reload++
         route = stack.lastOrNull(); stack = stack.dropLast(if (stack.isEmpty()) 0 else 1)
     }
+    // 从设置/首页打开被隐藏的区块：先恢复显示（双写旧存储）再切过去，不留孤岛。
+    val openZone: (RootTab) -> Unit = { zone ->
+        AppearanceStore.get(context).update { it.copy(hiddenNav = it.hiddenNav - zone.key) }
+        dev.yingzhou.app.convenience.ZoneVisibilityStore(context).setVisible(zone.key, true)
+        route = null; stack = emptyList(); tab = zone
+    }
     val selectSites: (String) -> Unit = { id -> AppGraph.content.subscriptions.selectConfig(id); showSites = true }
     val openPlayback by PlaybackNavigation.open.collectAsState()
     LaunchedEffect(openPlayback) {
@@ -159,7 +168,7 @@ fun RefinedNavHost() {
                         onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
                         onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
                         onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
-                        onOpenCustom = { push(UiRoute.Custom) }, onOpenLive = { push(UiRoute.Live) }, reloadKey = reload, vm = homeVm)
+                        onOpenCustom = { push(UiRoute.Custom) }, onOpenLive = { openZone(RootTab.LIVE) }, reloadKey = reload, vm = homeVm)
                 }
                 if (route == null && tab == RootTab.RECOMMEND) holder.SaveableStateProvider("recommend") {
                     dev.yingzhou.app.ui.recommend.RecommendScreen(onPlay = { result ->
@@ -168,6 +177,15 @@ fun RefinedNavHost() {
                 }
                 if (route == null && tab == RootTab.DRAMA) holder.SaveableStateProvider("drama") {
                     dev.yingzhou.app.ui.drama.DramaWorkspace(onExit = { tab = RootTab.HOME })
+                }
+                if (route == null && tab == RootTab.LIVE) holder.SaveableStateProvider("live") {
+                    LiveScreen(onBack = null,
+                        onManageInterfaces = { push(UiRoute.Interfaces()) },
+                        onPlay = { site, vod ->
+                            SearchPlaybackTarget.offer(SourceSearchResult(vod,
+                                RecommendationSnapshot(site.id, "", site.extend, "LIVE", site)))
+                            push(UiRoute.Player(vod.vodId))
+                        })
                 }
                 if (route == null && tab == RootTab.READING) holder.SaveableStateProvider("reading") {
                     ReadingWorkspaceScreen(readingVm, onExit = { tab = RootTab.HOME }, onOpen = { result, group, chapter ->
@@ -189,18 +207,13 @@ fun RefinedNavHost() {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
                         onLogs = { push(UiRoute.Logs) },
-                        onHomeTheme = { push(UiRoute.HomeTheme) }, onLive = { push(UiRoute.Live) },
+                        onHomeTheme = { push(UiRoute.HomeTheme) }, onLive = { openZone(RootTab.LIVE) },
                         onCloudPan = { push(UiRoute.CloudPan) },
                         onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
                         onBlocks = { push(UiRoute.Blocks) },
                         onConvenience = { push(UiRoute.Convenience) },
-                        onMusic = {
-                            // 专区被隐藏时从设置打开：先恢复底栏显示再切过去。
-                            AppearanceStore.get(context).update {
-                                it.copy(hiddenNav = it.hiddenNav - "music")
-                            }
-                            tab = RootTab.MUSIC
-                        })
+                        onMusic = { openZone(RootTab.MUSIC) },
+                        onHtml = { openZone(RootTab.HTML) })
                 }
                 route?.let { current -> key(current) {
                     DestinationScope {
@@ -334,12 +347,7 @@ fun RefinedNavHost() {
                 stackIndex = 0,
                 onToggle = { musicPlayer.togglePlay() },
                 onClose = { musicPlayer.stop() },
-                onReturnZone = {
-                    AppearanceStore.get(context).update {
-                        it.copy(hiddenNav = it.hiddenNav - "music")
-                    }
-                    route = null; stack = emptyList(); tab = RootTab.MUSIC
-                },
+                onReturnZone = { openZone(RootTab.MUSIC) },
                 onNext = { musicPlayer.next() },
                 onPrevious = { musicPlayer.previous() },
             )

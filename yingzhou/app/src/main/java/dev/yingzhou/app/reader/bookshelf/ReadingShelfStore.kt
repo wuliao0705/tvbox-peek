@@ -49,9 +49,13 @@ class ReadingShelfStore internal constructor(
         checkCapacity(before, old)
         val now = stamp(old)
         val book = if (old == null) ShelfBook(key, result.vod, SnapshotCodec.copy(result.origin),
-            displaySource(sourceName, result.origin), createdAt = now, updatedAt = now)
+            displaySource(sourceName, result.origin), createdAt = now, updatedAt = now,
+            knownChapters = ShelfUpdateRules.chapterCount(result.vod))
         else old.copy(vod = merge(old.vod, result.vod), origin = SnapshotCodec.copy(result.origin),
-            sourceName = displaySource(sourceName, result.origin, old.sourceName), updatedAt = now)
+            sourceName = displaySource(sourceName, result.origin, old.sourceName), updatedAt = now,
+            // 重新打开/入架即视为已看到最新章节，清更新标记并刷新基线。
+            knownChapters = maxOf(old.knownChapters, ShelfUpdateRules.chapterCount(result.vod)),
+            hasUpdate = false)
         before.copy(books = upsert(before.books, book)) to book.detached()
     }
 
@@ -76,7 +80,9 @@ class ReadingShelfStore internal constructor(
             val book = base.copy(vod = merge(base.vod, metadata), origin = SnapshotCodec.copy(origin),
                 sourceName = displaySource(sourceName, origin, old?.sourceName.orEmpty()),
                 updatedAt = now, lastReadAt = now, groupIndex = item.groupIndex,
-                chapterIndex = item.episodeIndex, chapterToken = item.episodeToken, chapterName = item.episodeName)
+                chapterIndex = item.episodeIndex, chapterToken = item.episodeToken, chapterName = item.episodeName,
+                knownChapters = maxOf(base.knownChapters, ShelfUpdateRules.chapterCount(metadata)),
+                hasUpdate = false)
             before.copy(books = upsert(before.books, book)) to Unit
         }
     }
@@ -94,6 +100,32 @@ class ReadingShelfStore internal constructor(
                 updatedAt = stamp(old))
             before.copy(books = upsert(before.books, book)) to Unit
         }
+    }
+
+    /**
+     * 批量落更新检测结论：[fresh] 为 key→详情新数据。判定走
+     * ShelfUpdateRules（首检建基线不误报）；不 bump updatedAt，
+     * 免得检查一遍书架排序全乱。返回有更新的册数。
+     */
+    suspend fun applyUpdateCheck(fresh: Map<String, Vod>): Int = change { before ->
+        val now = maxOf(0L, clock())
+        var updated = 0
+        val books = before.books.map { book ->
+            val vod = fresh[book.key] ?: return@map book
+            val verdict = ShelfUpdateRules.judge(book.knownChapters, book.vod.latest, vod)
+            if (verdict.hasUpdate) updated++
+            book.copy(
+                vod = book.vod.copy(
+                    latest = verdict.latest,
+                    updateTime = vod.updateTime.ifBlank { book.vod.updateTime },
+                    vodPic = vod.vodPic.ifBlank { book.vod.vodPic },
+                    vodPicHeaders = if (vod.vodPic.isBlank()) book.vod.vodPicHeaders
+                        else vod.vodPicHeaders.ifBlank { book.vod.vodPicHeaders }),
+                knownChapters = verdict.knownChapters,
+                hasUpdate = verdict.hasUpdate,
+                lastCheckedAt = now)
+        }
+        before.copy(books = books) to updated
     }
 
     suspend fun remove(keys: Set<String>) {

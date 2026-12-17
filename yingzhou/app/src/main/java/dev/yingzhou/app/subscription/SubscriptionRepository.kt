@@ -83,7 +83,7 @@ class SubscriptionRepository(private val context: Context, private val settings:
         persistAsync()
     }
     private fun preferred(c: SubscriptionConfig, last: String?): SubscriptionSite? =
-        c.sites.firstOrNull { it.id == last && it.runtimeSupported && !it.needsPanConfig }
+        c.sites.firstOrNull { it.id == last && it.runtimeSupported && !it.needsPanConfig && !it.missingSpider }
             ?: c.sites.filter { it.runtimeSupported }.minByOrNull { it.defaultRank }
     private fun publish(s: SubscriptionState) {
         s.configs.forEach { c ->

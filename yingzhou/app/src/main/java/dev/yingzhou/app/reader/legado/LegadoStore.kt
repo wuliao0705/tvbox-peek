@@ -103,6 +103,46 @@ object LegadoStore {
         return created!!
     }
 
+    /**
+     * 启用状态写回源 JSON 的 enabled 字段（单事务批量），导出即保留停用状态；
+     * prefs disabled 只是同步镜像供现有消费方过滤，不再是唯一真相。
+     * 返回实际改动的源数。
+     */
+    internal suspend fun setEnabled(ids: Collection<String>, enabled: Boolean): Int {
+        var changed = 0
+        change { all ->
+            for (id in ids) {
+                val row = all[id] ?: continue
+                if (row.enabled == enabled) continue
+                val obj = com.google.gson.JsonParser.parseString(row.json).asJsonObject
+                obj.addProperty("enabled", enabled)
+                all[id] = ImportRecord.from(obj)
+                changed++
+            }
+        }
+        return changed
+    }
+
+    /**
+     * 批量校验测得的 respondTime 回写源 JSON（单事务），管理页排序与导出
+     * 都能看到真实耗时。只写 1..600000ms 的测量值，返回改动数。
+     */
+    internal suspend fun setRespondTimes(times: Map<String, Int>): Int {
+        var changed = 0
+        change { all ->
+            for ((id, ms) in times) {
+                if (ms !in 1..600_000) continue
+                val row = all[id] ?: continue
+                if (row.respondTimeMs == ms) continue
+                val obj = com.google.gson.JsonParser.parseString(row.json).asJsonObject
+                obj.addProperty("respondTime", ms)
+                all[id] = ImportRecord.from(obj)
+                changed++
+            }
+        }
+        return changed
+    }
+
     internal suspend fun deleteMany(ids: Set<String>): Int {
         var removed = 0
         change { all -> ids.forEach { if (all.remove(it) != null) removed++ } }

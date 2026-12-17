@@ -46,7 +46,11 @@ data class DiscoverConfig(
     val tmdbEnabled: Boolean = true,
     /** 推荐货架样式（样式一海报卡 / 样式二横版大图卡）。 */
     val style: TmdbStyle = TmdbStyle.STYLE2,
-    /** 站源匹配：打开推荐详情自动按片名在所选站源范围找源；关则手动点「找源播放」。 */
+    /**
+     * 旧「站源匹配」开关的存档字段：推荐已不自动搜索（打开详情只载资料，
+     * 点「找源播放」才按所选范围找源），此字段不再驱动任何行为、设置页也不再展示，
+     * 仅保留读写兼容旧存档，避免配置迁移丢字段。
+     */
     val sourceMatch: Boolean = true,
     /** 代理选择：官方 / Proxy 1（官方备用域名）/ Proxy 2（自填槽）/ 自定义。 */
     val proxy: TmdbProxy = TmdbProxy.OFFICIAL,

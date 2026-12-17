@@ -10,7 +10,35 @@ internal data class AppearancePalette(
 internal fun appearanceIsDark(mode: String, systemDark: Boolean): Boolean = when (mode) {
     "dark" -> true
     "light" -> false
+    // schedule 在无时钟上下文时退回跟随系统，真实判定走 appearanceIsDarkAt。
     else -> systemDark
+}
+
+/** 定时日夜：19:00–07:00 深色，其余浅色（本地时间）。 */
+internal const val SCHEDULE_DARK_START_HOUR = 19
+internal const val SCHEDULE_DARK_END_HOUR = 7
+
+internal fun appearanceIsDarkAt(mode: String, systemDark: Boolean, hourOfDay: Int): Boolean =
+    if (mode == "schedule") {
+        val hour = ((hourOfDay % 24) + 24) % 24
+        hour >= SCHEDULE_DARK_START_HOUR || hour < SCHEDULE_DARK_END_HOUR
+    } else appearanceIsDark(mode, systemDark)
+
+/** 距下一次定时切换的毫秒数（供主题层定时重组，跨界自动翻转）。 */
+internal fun millisUntilScheduleFlip(nowMs: Long): Long {
+    val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+    val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+    val nextHour = when {
+        hour < SCHEDULE_DARK_END_HOUR -> SCHEDULE_DARK_END_HOUR
+        hour < SCHEDULE_DARK_START_HOUR -> SCHEDULE_DARK_START_HOUR
+        else -> SCHEDULE_DARK_END_HOUR + 24
+    }
+    val target = (cal.clone() as java.util.Calendar).apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        add(java.util.Calendar.HOUR_OF_DAY, nextHour)
+    }
+    return (target.timeInMillis - nowMs).coerceIn(1_000L, 24 * 60 * 60 * 1000L)
 }
 
 internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalette {
@@ -30,19 +58,39 @@ internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalett
         else -> if (dark) listOf(0xFFA9C7FF, 0xFF0B2F6C, 0xFF183F80, 0xFFDDE9FF)
             else listOf(0xFF2563EB, 0xFFFFFFFF, 0xFFE1EBFF, 0xFF12377F)
     }
+    // 中性色带强调色相（不是死灰）：夜间底色抬离纯黑、surface/variant 拉开
+    // 两级台阶，卡片靠表面明度分层而不是靠阴影；日间底色带色、variant 加深，
+    // chip/输入框在白卡与页面底上都分得开。顺序：bg/onBg/surface/onSurface/
+    // variant/onVariant/outline/outlineVariant。
     val neutrals = when (palette) {
-        "teal" -> if (dark) listOf(0xFF101C1B, 0xFFF1F7F5, 0xFF182725, 0xFFF1F7F5,
-            0xFF273B37, 0xFFC0D1CC, 0xFF829B94, 0xFF405952)
-            else listOf(0xFFF5FAF8, 0xFF172A26, 0xFFFFFFFF, 0xFF172A26,
-                0xFFE4F0EB, 0xFF435F56, 0xFF6D8A7F, 0xFFCCDCD5)
-        "slate" -> if (dark) listOf(0xFF151C25, 0xFFF0F4FA, 0xFF1D2733, 0xFFF0F4FA,
-            0xFF2E3B4B, 0xFFC5CFDC, 0xFF8999AD, 0xFF42556A)
-            else listOf(0xFFF5F7FA, 0xFF202B3A, 0xFFFFFFFF, 0xFF202B3A,
-                0xFFE7ECF2, 0xFF4D5D70, 0xFF7D8B9E, 0xFFD0D9E5)
-        else -> if (dark) listOf(0xFF0E1116, 0xFFF2F3F5, 0xFF171C24, 0xFFF2F3F5,
-            0xFF222A36, 0xFFB8C0CC, 0xFF7C8798, 0xFF333E4E)
-            else listOf(0xFFF7F7F8, 0xFF1A1D21, 0xFFFFFFFF, 0xFF1A1D21,
-                0xFFEEF0F3, 0xFF5A636E, 0xFF8A939E, 0xFFDEE2E8)
+        "teal" -> if (dark) listOf(0xFF101C1A, 0xFFEAF3EF, 0xFF1B2B28, 0xFFEAF3EF,
+            0xFF293F3A, 0xFFB2C6BE, 0xFF5C7A70, 0xFF3A5049)
+            else listOf(0xFFEEF4F0, 0xFF1D2B26, 0xFFFCFEFC, 0xFF1D2B26,
+                0xFFDDEAE1, 0xFF445A4F, 0xFF92AB9B, 0xFFC2D6C8)
+        "slate" -> if (dark) listOf(0xFF121A24, 0xFFEAF0F8, 0xFF1C2836, 0xFFEAF0F8,
+            0xFF2A3A4E, 0xFFB4C2D4, 0xFF5F738C, 0xFF3C4E63)
+            else listOf(0xFFEDF1F5, 0xFF202B3A, 0xFFFCFDFE, 0xFF202B3A,
+                0xFFDEE7EF, 0xFF47596B, 0xFF95A9BC, 0xFFC5D2DF)
+        "rose" -> if (dark) listOf(0xFF1C1219, 0xFFF7EBF1, 0xFF2A1B26, 0xFFF7EBF1,
+            0xFF3C2836, 0xFFD2B4C4, 0xFF856278, 0xFF543C4C)
+            else listOf(0xFFFAF0F4, 0xFF2E1622, 0xFFFFFBFC, 0xFF2E1622,
+                0xFFF4DEE8, 0xFF6B4358, 0xFFC292AA, 0xFFE4C3D3)
+        "violet" -> if (dark) listOf(0xFF17131F, 0xFFF0EAF9, 0xFF241D33, 0xFFF0EAF9,
+            0xFF342A4A, 0xFFC2B4DC, 0xFF72628F, 0xFF483C61)
+            else listOf(0xFFF2EFF9, 0xFF271C3D, 0xFFFDFCFF, 0xFF271C3D,
+                0xFFE4DCF4, 0xFF574A73, 0xFFA794C6, 0xFFCFC2E6)
+        "amber" -> if (dark) listOf(0xFF1D1710, 0xFFF6EEDF, 0xFF2B2117, 0xFFF6EEDF,
+            0xFF3E3020, 0xFFD4BE9E, 0xFF8A7350, 0xFF574631)
+            else listOf(0xFFF8F1E4, 0xFF2E2412, 0xFFFFFCF5, 0xFF2E2412,
+                0xFFF0E0C2, 0xFF66522F, 0xFFB99F6E, 0xFFDCC69A)
+        "emerald" -> if (dark) listOf(0xFF101D17, 0xFFEAF4EE, 0xFF1B2C23, 0xFFEAF4EE,
+            0xFF294035, 0xFFB0C8B8, 0xFF5C7D6A, 0xFF3A5244)
+            else listOf(0xFFEDF5EF, 0xFF1C2B22, 0xFFFCFEFB, 0xFF1C2B22,
+                0xFFDCEBE0, 0xFF43594C, 0xFF8FAE9B, 0xFFC0D8C7)
+        else -> if (dark) listOf(0xFF10151D, 0xFFF0F3F8, 0xFF1A222E, 0xFFF0F3F8,
+            0xFF283443, 0xFFB8C4D4, 0xFF5E6F84, 0xFF3B4A5C)
+            else listOf(0xFFEDF1F6, 0xFF1B2634, 0xFFFCFDFE, 0xFF1B2634,
+                0xFFDFE7F0, 0xFF46586C, 0xFF94A7BC, 0xFFC6D3E0)
     }
     return AppearancePalette(accent[0], accent[1], accent[2], accent[3],
         neutrals[0], neutrals[1], neutrals[2], neutrals[3],

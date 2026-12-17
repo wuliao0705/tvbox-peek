@@ -17,6 +17,7 @@ class ReaderException(message: String, cause: Throwable? = null) : Exception(mes
 /** Pure protocol parser. Never URL-decode a signed image URL or treat '+' as space. */
 object ReaderProtocol {
     const val MAX_TEXT = 2 * 1024 * 1024
+    const val MAX_EMBEDDED = 8 * 1024 * 1024
     const val MAX_PAGES = 10000
     fun kind(item: PlaybackItem): ContentKind = kind(item.data.url,
         item.data.contentType.takeIf { ReadingMediaTypes.declaredKind(it) != null }
@@ -104,7 +105,10 @@ object ReaderProtocol {
 
     fun images(raw: String): List<String> {
         val body = raw.removePrefixIgnoreCase("pics://").trim()
-        if (body.length > MAX_TEXT) throw ReaderException("图片目录超过 2 MiB 上限")
+        // imageDecode 解密后的图以 data:image 内嵌（单张与总量均有界，见下）；
+        // 纯 URL 目录仍守 2 MiB，含内嵌图时放宽到 8 MiB（内存 LRU 同量级）。
+        val limit = if (body.contains("data:image/", ignoreCase = true)) MAX_EMBEDDED else MAX_TEXT
+        if (body.length > limit) throw ReaderException("图片目录超过上限")
         val pages = if (body.startsWith("[")) {
             val a = try { JSONArray(body) } catch (_: Exception) { throw ReaderException("图片列表 JSON 无效") }
             (0 until a.length()).map { a.optString(it) }
@@ -112,9 +116,18 @@ object ReaderProtocol {
         if (pages.size > MAX_PAGES) throw ReaderException("图片目录超过 10000 张，请分组阅读")
         val result = pages.map { it.trim() }.filter { it.isNotEmpty() }
         if (result.isEmpty()) throw ReaderException("本话没有图片")
-        if (result.any { !it.startsWith("http://", true) && !it.startsWith("https://", true) && !it.startsWith("proxy://", true) })
-            throw ReaderException("图片地址无效；源必须返回完整 HTTP(S) 或宿主代理地址")
+        if (result.any { page ->
+                !page.startsWith("http://", true) && !page.startsWith("https://", true) &&
+                    !page.startsWith("proxy://", true) && !isEmbeddedImage(page)
+            })
+            throw ReaderException("图片地址无效；源必须返回完整 HTTP(S)、宿主代理或内嵌图片地址")
         return result
     }
+
+    /** imageDecode 内嵌图：仅栅格图 base64，单张 ≤1.5M 字符，svg 不进漫画页。 */
+    fun isEmbeddedImage(page: String): Boolean =
+        page.length <= 1_500_000 &&
+            Regex("(?i)^data:image/(png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$")
+                .matches(page)
     private fun String.removePrefixIgnoreCase(prefix: String) = if (startsWith(prefix, true)) substring(prefix.length) else this
 }
