@@ -41,7 +41,8 @@ class MusicDiscoverTest {
         assertEquals("kw", MusicJsonParser.lxSourceFor(songs[0].source))
         assertEquals("123", songs[1].id)
         assertEquals(listOf("128k", "320k"), songs[1].qualities)
-        assertTrue(songs[1].cover.startsWith("https://img2.kuwo.cn/"))
+        // MVPIC 是 MV 截图死链（拼 albumcover 404），不认作封面，仓储层 rid_pic 补图。
+        assertEquals("", songs[1].cover)
         assertTrue(KuwoSearch.parseBang("不是 json").isEmpty())
         assertTrue(KuwoSearch.parseBang("""{"musiclist":[]}""").isEmpty())
     }
