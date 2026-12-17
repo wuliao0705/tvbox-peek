@@ -46,7 +46,7 @@ class JarSourceRepository(private val context: Context, private val subscription
                     val h = Holder(loader,file)
                     // Missing Init is allowed; an existing but failing Init is an explicit runtime error.
                     val init = try { loader.loadClass("com.github.catvod.spider.Init") } catch (_: ClassNotFoundException) { null }
-                    init?.getMethod("init", Context::class.java)?.invoke(null,SpiderHostContext.wrap(context))
+                    init?.getMethod("init", Context::class.java)?.invoke(null,context)
                     holders[file.name] = h
                     h
                 }
@@ -63,8 +63,8 @@ class JarSourceRepository(private val context: Context, private val subscription
                 // Also reaches the inner spider Guard jars delegate to; must precede init().
                 SpiderBridge.bindHost(spider, site.key, api)
                 val init = spiderClass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java,String::class.java)) }
-                if (init != null) init.invoke(spider,SpiderHostContext.wrap(context), resolvedExtend(site))
-                else spiderClass.getMethod("init",Context::class.java).invoke(spider,SpiderHostContext.wrap(context))
+                if (init != null) init.invoke(spider,context, resolvedExtend(site))
+                else spiderClass.getMethod("init",Context::class.java).invoke(spider,context)
                 // Guard 内层也可能在 init() 里才创建：init 后再绑一次（幂等），
                 // 否则内层 siteKey/spiderApi 为空，detailContent 等委托调用全空。
                 SpiderBridge.bindHost(spider, site.key, api)
