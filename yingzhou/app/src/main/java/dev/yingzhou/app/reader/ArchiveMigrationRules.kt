@@ -17,9 +17,11 @@ fun exploreDot(exploreDeclared: Boolean, exploreEnabled: Boolean, sourceEnabled:
 /** 在架身份：同源同 id 最强；其次书名+作者；作者缺失时只认书名+同源，避免同名误标。 */
 data class ShelfIdentity(val sourceId: String, val vodId: String, val name: String, val author: String)
 
+private val identityNoise = Regex("[\\s　·・:：\\-—_《》<>\"'“”‘’]")
+
 /** 书名/作者规范化：去空白标点书名号后小写。合并与在架匹配共用同一口径。 */
 internal fun normIdentity(text: String): String =
-    text.trim().lowercase().replace(Regex("[\\s　·・:：\\-—_《》<>\"'“”‘’]"), "")
+    text.trim().lowercase().replace(identityNoise, "")
 
 fun shelfIdentityKeys(id: ShelfIdentity): Set<String> {
     val keys = mutableSetOf<String>()
@@ -31,20 +33,48 @@ fun shelfIdentityKeys(id: ShelfIdentity): Set<String> {
     return keys
 }
 
-fun isOnShelf(candidate: ShelfIdentity, shelf: Collection<ShelfIdentity>): Boolean {
-    if (shelf.isEmpty()) return false
-    val mine = shelfIdentityKeys(candidate)
-    if (mine.isEmpty()) return false
-    val myAuthor = normIdentity(candidate.author)
-    return shelf.any { other ->
-        // 双方作者都明确且不同：同源同名也不能标在架（同名不同书）。
-        val otherAuthor = normIdentity(other.author)
-        if (myAuthor.isNotEmpty() && otherAuthor.isNotEmpty() && myAuthor != otherAuthor) {
-            candidate.sourceId.isNotBlank() && candidate.vodId.isNotBlank() &&
-                candidate.sourceId == other.sourceId && candidate.vodId == other.vodId
-        } else shelfIdentityKeys(other).intersect(mine).isNotEmpty()
+/**
+ * 在架索引：书架变化时建一次，发现/搜索每张卡 O(1) 查询。
+ * 旧版每卡全表扫描且每本都重算规范化（还新建 Regex），书架几百本时
+ * 滚动组合新卡明显掉帧。语义与逐本比对完全一致：
+ * 同源同 id 最强；书名+作者次之；书名+同源仅在作者不冲突时成立
+ * （双方作者都明确且不同＝同名不同书，只认 id）。
+ */
+class ShelfIndex(shelf: Collection<ShelfIdentity>) {
+    private val ids = HashSet<String>()
+    private val nameAuthor = HashSet<String>()
+    // "书名|源" -> 该组在架书的规范化作者集合（含空串）
+    private val nameSourceAuthors = HashMap<String, MutableSet<String>>()
+
+    init {
+        for (other in shelf) {
+            if (other.sourceId.isNotBlank() && other.vodId.isNotBlank())
+                ids += "${other.sourceId}|${other.vodId}"
+            val name = normIdentity(other.name)
+            if (name.isBlank()) continue
+            val author = normIdentity(other.author)
+            if (author.isNotBlank()) nameAuthor += "$name|$author"
+            if (other.sourceId.isNotBlank())
+                nameSourceAuthors.getOrPut("$name|${other.sourceId}") { HashSet() } += author
+        }
+    }
+
+    fun contains(candidate: ShelfIdentity): Boolean {
+        if (candidate.sourceId.isNotBlank() && candidate.vodId.isNotBlank() &&
+            "${candidate.sourceId}|${candidate.vodId}" in ids) return true
+        val name = normIdentity(candidate.name)
+        if (name.isBlank()) return false
+        val author = normIdentity(candidate.author)
+        if (author.isNotBlank() && "$name|$author" in nameAuthor) return true
+        if (candidate.sourceId.isBlank()) return false
+        val authors = nameSourceAuthors["$name|${candidate.sourceId}"] ?: return false
+        // 作者冲突（双方明确且不同）时书名+同源不成立；任一侧缺作者可成立。
+        return author.isEmpty() || authors.any { it.isEmpty() || it == author }
     }
 }
+
+fun isOnShelf(candidate: ShelfIdentity, shelf: Collection<ShelfIdentity>): Boolean =
+    shelf.isNotEmpty() && ShelfIndex(shelf).contains(candidate)
 
 /** 校验结果副标题：成功/失败一句话，超长截断，空结果不出副标题。 */
 fun validateSubtitle(ok: Boolean, detail: String): String {

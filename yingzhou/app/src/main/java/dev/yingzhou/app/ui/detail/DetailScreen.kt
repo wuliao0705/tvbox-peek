@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.detail
+import androidx.compose.foundation.border
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,6 +104,11 @@ fun DetailScreen(
     var showTmdb by rememberSaveable(vodId, searchTarget?.key) {
         mutableStateOf(false)
     }
+    // 人物层状态按条目记：换片不串台。旧版详情页演员表根本没接点击，
+    // 点演员毫无反应——现在全员可点进统一人物页（介绍/相关作品）。
+    var person by remember(vodId, searchTarget?.key) {
+        mutableStateOf<dev.yingzhou.app.recommendation.CastMember?>(null)
+    }
     var showSourceChoice by remember(vodId, searchTarget?.key) {
         mutableStateOf(false)
     }
@@ -134,6 +141,7 @@ fun DetailScreen(
             lastSearchNanos = now
             showTmdb = false
             showSourceChoice = false
+            person = null
             onSearchTitle(query)
         }
     }
@@ -262,7 +270,7 @@ fun DetailScreen(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize()
                             .navigationBarsPadding(),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                     ) {
                         item(key = "header", contentType = "detail-header") {
                             TitleDetailHeader(vod, detail) {
@@ -290,7 +298,7 @@ fun DetailScreen(
                             Column(
                                 Modifier.fillMaxWidth()
                                     .padding(
-                                        horizontal = 16.dp,
+                                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
                                         vertical = 12.dp,
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -300,9 +308,13 @@ fun DetailScreen(
                                     enabled = playEpisode != null,
                                     modifier = Modifier.fillMaxWidth()
                                         .heightIn(min = 56.dp),
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
+                                    elevation = ButtonDefaults.buttonElevation(
+                                        defaultElevation = 6.dp,
+                                        pressedElevation = 2.dp,
+                                    ),
                                     contentPadding = PaddingValues(
-                                        horizontal = 16.dp,
+                                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
                                         vertical = 12.dp,
                                     ),
                                 ) {
@@ -398,15 +410,15 @@ fun DetailScreen(
 
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                             ) {
                                 OutlinedButton(
                                     onClick = { showTmdb = true },
                                     modifier = Modifier.fillMaxWidth()
                                         .heightIn(min = 52.dp),
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
                                     contentPadding = PaddingValues(
-                                        horizontal = 16.dp,
+                                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
                                         vertical = 12.dp,
                                     ),
                                 ) {
@@ -431,6 +443,27 @@ fun DetailScreen(
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
+                                }
+
+                                // 补齐中诚实占位：资料区稍后原地补齐，不误报未匹配。
+                                if (enriching) {
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .padding(top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        androidx.compose.material3.CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Text(
+                                            "正在补齐豆瓣 / TMDB 资料…",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                    }
                                 }
 
                                 if (entryState ==
@@ -527,7 +560,11 @@ fun DetailScreen(
                         }
 
                         item(key = "cast", contentType = "cast") {
-                            DetailCastSection(detail.cast)
+                            DetailCastSection(
+                                castWithDirectors(detail.cast, detail.directors),
+                                title = "演职人员",
+                                onPerson = { person = it },
+                            )
                         }
 
                         item(key = "stills", contentType = "stills") {
@@ -575,7 +612,19 @@ fun DetailScreen(
                             ).read().tmdbActive
                             vm.refreshEnriched()
                         },
+                        onRetryMatch = vm::refreshEnriched,
                     )
+                }
+
+                person?.let { member ->
+                    key(member.personId, member.name, member.role) {
+                        PersonDetailOverlay(
+                            member = member,
+                            currentTitle = searchName,
+                            onSearchTitle = manualSearch,
+                            onBack = { person = null },
+                        )
+                    }
                 }
 
                 if (showSourceChoice && showTmdb) {
@@ -637,7 +686,8 @@ private fun HeaderButton(
         onClick = onClick,
         modifier = Modifier.size(48.dp)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = .42f)),
+            .background(Color.Black.copy(alpha = .42f))
+            .border(1.dp, Color.White.copy(alpha = .28f), CircleShape),
     ) {
         Icon(
             appGlyph(glyph),
@@ -666,8 +716,8 @@ private fun DetailLoadingSkeleton() {
                             Brush.verticalGradient(
                                 listOf(
                                     placeholder,
-                                    placeholder.copy(alpha = .65f),
-                                    surface,
+                                    placeholder.copy(alpha = .55f),
+                                    Color.Transparent,
                                 ),
                             ),
                         ),
@@ -687,7 +737,7 @@ private fun DetailLoadingSkeleton() {
                     Box(
                         Modifier.width(104.dp)
                             .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
                             .background(placeholder),
                     )
 
@@ -720,7 +770,7 @@ private fun DetailLoadingSkeleton() {
 
         item(key = "loading-actions") {
             Column(
-                Modifier.fillMaxWidth().padding(16.dp),
+                Modifier.fillMaxWidth().padding(dev.yingzhou.app.ui.YzSpace.page),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
@@ -737,7 +787,7 @@ private fun DetailLoadingSkeleton() {
                         Box(
                             Modifier.weight(1f)
                                 .height(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
                                 .background(placeholder.copy(alpha = .7f)),
                         )
                     }
@@ -776,7 +826,7 @@ private fun DetailSecondaryAction(
         enabled = enabled,
         modifier = modifier.heightIn(min = 48.dp)
             .semantics { this.selected = active },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
     ) {
         Icon(
@@ -809,7 +859,7 @@ private fun DetailNoPlayState(
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         InlineEmptyState(
@@ -934,7 +984,7 @@ private fun DetailEpisodeSection(
 
             BoxWithConstraints(
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
             ) {
                 val fontScale = LocalDensity.current.fontScale
                     .coerceIn(1f, 2f)
@@ -943,7 +993,8 @@ private fun DetailEpisodeSection(
                     (maxWidth.value + 8f) / (cellWidth + 8f)
                     ).toInt().coerceIn(1, 6)
 
-                val previewLimit = if (useRows) 6 else columns * 2
+                // 紧凑选集：行式先露 5 行、网格先露 2 行，展开看全段。
+                val previewLimit = if (useRows) 5 else columns * 2
                 val selectedOffset = selectedIndex?.let {
                     orderedIndices.indexOf(it)
                 } ?: -1
@@ -1147,7 +1198,7 @@ private fun DetailEpisodeSection(
                             onClick = { expanded = !expanded },
                             modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
                         ) {
                             Text(
                                 if (expanded) {
@@ -1240,7 +1291,7 @@ private fun DetailSegmentSelector(
 
                 Box(
                     Modifier.heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
                         .background(
                             if (active) {
                                 MaterialTheme.colorScheme.secondaryContainer
@@ -1255,7 +1306,7 @@ private fun DetailSegmentSelector(
                             onClickLabel = "查看第 $label 集",
                             onClick = { onSelect(value) },
                         )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1296,7 +1347,7 @@ private fun DetailEpisodeChoice(
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .62f)
     }
     val foreground = when {
-        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        selected -> MaterialTheme.colorScheme.onPrimary
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f)
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -1319,8 +1370,14 @@ private fun DetailEpisodeChoice(
 
     Box(
         modifier.heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(background)
+            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control))
+            .background(
+                if (selected) Brush.horizontalGradient(listOf(
+                    MaterialTheme.colorScheme.primary,
+                    androidx.compose.ui.graphics.lerp(
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.tertiary, .55f)))
+                else Brush.verticalGradient(listOf(background, background)))
             .semantics(mergeDescendants = true) {
                 this.selected = selected
                 contentDescription = listOf(spokenName, stateLabel)

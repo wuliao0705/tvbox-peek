@@ -77,12 +77,32 @@ object BookRules {
      */
     suspend fun checkSource(sourceId: String): SourceCapability.SourceCheckVerdict {
         val raw = definition(sourceId)
-        val keyword = SourceCapability.checkKeyWord(raw).ifBlank { "我的" }
+        // 无声明 checkKeyWord 时用通用词搜索，但判定只看有无结果：
+        // 拿「我的」要求书名命中基本必假阴性（番茄 v31 即如此）。
+        val declared = SourceCapability.checkKeyWord(raw)
+        val keyword = declared.ifBlank { "我的" }
+        // ++bookUrl / --tocUrl 直达校验（Archive 约定）：直接跑详情拿目录，
+        // 拿 URL 串去搜索必假阴性。目录非空即通过，异常如实报未通过。
+        SourceCapability.directCheckSpec(declared)?.let { spec ->
+            return try {
+                val detail = call(sourceId, "detail", spec, bookId = spec, uiAwait = false)
+                val chapters = TvBoxJson.list(detail).firstOrNull()
+                    ?.vodPlayUrl?.split('#')?.count { it.isNotBlank() } ?: 0
+                if (chapters > 0) SourceCapability.SourceCheckVerdict(true, declared,
+                    "直达校验通过：详情目录 $chapters 章")
+                else SourceCapability.SourceCheckVerdict(false, declared,
+                    "直达校验未通过：详情未返回目录")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                SourceCapability.SourceCheckVerdict(false, declared,
+                    "直达校验未通过：${e.message?.take(120) ?: "详情执行失败"}")
+            }
+        }
         if (!SourceCapability.parse(raw).search)
             return SourceCapability.SourceCheckVerdict(false, keyword,
                 "此源未声明搜索规则，无法用校验关键词「$keyword」校验；可改测发现")
         val books = TvBoxJson.list(call(sourceId, "search", keyword = keyword, uiAwait = false))
-        return SourceCapability.checkVerdict(keyword,
+        return SourceCapability.checkVerdict(declared,
             books.flatMap { listOf(it.vodName, it.author) })
     }
 

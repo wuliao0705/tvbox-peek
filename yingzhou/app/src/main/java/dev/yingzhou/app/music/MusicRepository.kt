@@ -259,7 +259,7 @@ class MusicRepository(context: Context) {
                 val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     dev.yingzhou.app.plugin.PluginRuntime.httpGet(KuwoSearch.searchUrl(query, page))
                 }
-                KuwoSearch.parse(json)
+                enrichKuwoCovers(KuwoSearch.parse(json))
             }.getOrElse { e ->
                 synchronized(errors) { errors += "内置酷我搜索：${e.message ?: "搜索失败"}" }
                 emptyList()
@@ -346,7 +346,7 @@ class MusicRepository(context: Context) {
                 dev.yingzhou.app.plugin.PluginRuntime.httpGet(
                     KuwoSearch.bangUrl(sheet.id, page))
             }
-            val songs = KuwoSearch.parseBang(json)
+            val songs = enrichKuwoCovers(KuwoSearch.parseBang(json))
             if (songs.isEmpty()) throw IllegalStateException(
                 "内置榜单暂时没拿到歌曲，稍后重试")
             return songs
@@ -445,6 +445,36 @@ class MusicRepository(context: Context) {
             if (errors.isEmpty())
                 "还没有可用的取链音源，去底栏「我的」页音源管理导入洛雪 / MusicFree 音源"
             else MusicErrorHumanizer.summarize(errors.distinct()))
+    }
+
+    /**
+     * 酷我歌曲批量补封面（LX kw pic 同款 rid_pic）：搜索/榜单条目
+     * 本身无真封面字段，逐首并行查图并回填 cover，列表直接显图；
+     * 单首失败保留空封面走占位，不拖垮整表。封顶 40 首防请求风暴。
+     */
+    suspend fun enrichKuwoCovers(songs: List<MusicSong>): List<MusicSong> {
+        val targets = songs.filter {
+            it.source == "kw" && it.cover.isBlank() && it.id.isNotBlank()
+        }.take(40)
+        if (targets.isEmpty()) return songs
+        val pics = coroutineScope {
+            targets.map { song ->
+                async {
+                    song.key to runCatching {
+                        KuwoSearch.parsePicUrl(
+                            kotlinx.coroutines.withContext(
+                                kotlinx.coroutines.Dispatchers.IO) {
+                                dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                                    KuwoSearch.picUrl(song.id, 240))
+                            })
+                    }.getOrDefault("")
+                }
+            }.awaitAll().toMap()
+        }
+        return songs.map { song ->
+            pics[song.key]?.takeIf { it.isNotBlank() }
+                ?.let { song.copy(cover = it) } ?: song
+        }
     }
 
     /** 歌词（原文+翻译）：原插件 -> 洛雪 lyric 动作 -> 内置酷我兜底。 */
@@ -580,16 +610,25 @@ class MusicRepository(context: Context) {
             }
         }
         if (lxSource == "kw" && song.id.isNotBlank()) {
-            // 首路失败不退出，继续走下面的同名搜索兜底。
-            val pic = runCatching { MusicCover.kuwoSongInfoPic(
-                httpGet(KuwoSearch.lyricUrl(song.id))) }.getOrDefault("")
+            // LX kw pic 同款 rid_pic 首选；失败再 songinfo/同名搜索。
+            val pic = runCatching {
+                KuwoSearch.parsePicUrl(httpGet(KuwoSearch.picUrl(song.id)))
+            }.getOrDefault("")
             if (pic.isNotBlank()) return pic
+            val infoPic = runCatching { MusicCover.kuwoSongInfoPic(
+                httpGet(KuwoSearch.lyricUrl(song.id))) }.getOrDefault("")
+            if (infoPic.isNotBlank()) return infoPic
         }
         if (song.title.isBlank()) return ""
         val query = listOf(song.title, song.artist)
             .filter { it.isNotBlank() }.joinToString(" ")
         val songs = KuwoSearch.parse(httpGet(KuwoSearch.searchUrl(query, 1, 10)))
-        return MusicCover.matchKuwoCover(songs, song.title, song.artist)
+        val matched = MusicCover.matchKuwoSong(songs, song.title, song.artist)
+            ?: return ""
+        if (matched.cover.isNotBlank()) return matched.cover
+        return runCatching {
+            KuwoSearch.parsePicUrl(httpGet(KuwoSearch.picUrl(matched.id)))
+        }.getOrDefault("")
     }
 
     fun noSourceHint(): String = when {

@@ -51,27 +51,29 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
     val dark = dev.yingzhou.app.ui.appearance.appearanceIsDarkAt(
         appearance.themeMode, androidx.compose.foundation.isSystemInDarkTheme(),
         java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    // 主题恢复前只能用固定日夜色（例外：此时读不到主题包），
+    // 但字体阶梯/间距/按钮与全 App 同源，进首页不跳版式。
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFFA9C7FF),
         background = Color(0xFF10151D), onBackground = Color(0xFFF0F3F8))
     else lightColorScheme(primary = Color(0xFF2563EB),
-        background = Color(0xFFF5F8FF), onBackground = Color(0xFF172033))) {
+        background = Color(0xFFF5F8FF), onBackground = Color(0xFF172033)),
+        typography = yingzhouTypography(wallpaperRequested = false, dark = dark)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .systemBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            .systemBarsPadding().padding(YzSpace.sectionGap), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
             Text("映舟", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(YzSpace.heroGap))
             if (failed) {
                 Text("外观恢复尚未完成", style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
                 Spacer(Modifier.height(8.dp))
                 Text("恢复完成后进入首页，你的站源、历史和收藏仍保留。",
                     style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = { attempt++ },
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text("重新恢复") }
+                Spacer(Modifier.height(YzSpace.heroGap))
+                YzPrimaryButton("重新恢复", onClick = { attempt++ })
             } else {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.height(16.dp))
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                Spacer(Modifier.height(YzSpace.cardPadding))
                 Text("正在准备外观…", style = MaterialTheme.typography.bodyMedium)
             }
         }

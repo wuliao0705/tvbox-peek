@@ -265,15 +265,106 @@ class TitleDetailRepository internal constructor(
         return loaded
     }
 
-    /** TMDB 人物详情（点演职头像）；失败返回 null，UI 显示重试/关闭。 */
+    /** TMDB 人物详情（点演职头像）；失败返回 null，UI 显示重试/关闭。成功结果进程内缓存。 */
     suspend fun tmdbPerson(personId: Int): TmdbPersonDetail? {
         if (!config.tmdbActive || personId <= 0) return null
-        return safe {
+        val key = personCacheKey(personId, config)
+        personCache[key]?.let { return it }
+        val loaded = safe {
             parseTmdbPerson(
                 obj(tmdb("/3/person/$personId",
                     mapOf("append_to_response" to "images,combined_credits"))),
             ) { path, size -> image(path, size) }
+        } ?: return null
+        if (personCache.size > 64) personCache.clear()
+        personCache[key] = loaded
+        return loaded
+    }
+
+    /**
+     * 人物统一入口：TMDB 演职（personId>0）直拉；豆瓣/站点演员（personId=0）
+     * 按姓名走 /3/search/person 解析再拉 combined_credits——旧版直接不加载，
+     * 点豆瓣演员永远没有作品。未配置/无匹配/同名难分/网络失败分开返回，
+     * 绝不拿同名他人的作品冒充。
+     */
+    suspend fun personLookup(
+        personId: Int, name: String, currentTitle: String = "",
+    ): PersonLookupResult {
+        if (!config.tmdbActive) {
+            return PersonLookupResult.Unavailable(
+                if (!config.enabled || !config.tmdbEnabled) PersonLookupFailure.DISABLED
+                else PersonLookupFailure.NOT_CONFIGURED)
         }
+        if (personId > 0) {
+            val person = tmdbPerson(personId)
+            return if (person != null) PersonLookupResult.Found(person)
+            else PersonLookupResult.Unavailable(PersonLookupFailure.NETWORK)
+        }
+        val queryName = name.trim()
+        if (queryName.isBlank()) {
+            return PersonLookupResult.Unavailable(PersonLookupFailure.NO_MATCH)
+        }
+        val resolveKey = listOf(
+            TitleDetailRules.normalizeTitle(queryName),
+            TitleDetailRules.normalizeTitle(TitleDetailRules.baseTitle(currentTitle)),
+            config.token.hashCode(), config.effectiveApiBase,
+        ).joinToString("|")
+        resolvedPersonCache[resolveKey]?.let { cachedId ->
+            tmdbPerson(cachedId)?.let {
+                return PersonLookupResult.Found(it, resolvedByName = true)
+            }
+        }
+        // 姓名变体：豆瓣外国名常带「·」/空格，TMDB 中文名未必带；首查无可信
+        // 候选时再查去分隔符变体，两轮候选合并评分（最多 2 次搜索请求）。
+        val variants = listOf(
+            queryName,
+            queryName.replace(Regex("[\\s·・.\u00B7]"), ""),
+        ).distinct().filter { it.isNotBlank() }
+        var candidates = emptyList<TmdbPersonCandidate>()
+        var searchFailed = false
+        for (variant in variants) {
+            val found = safe {
+                parsePersonSearch(
+                    obj(tmdb("/3/search/person",
+                        mapOf("query" to variant.take(80), "include_adult" to "false"))),
+                ) { path, size -> image(path, size) }
+            }
+            if (found == null) { searchFailed = true; continue }
+            candidates = (candidates + found).distinctBy { it.id }
+            if (TitleDetailRules.rankPersonCandidates(
+                    candidates, queryName, currentTitle).isNotEmpty()) break
+        }
+        val ranked = TitleDetailRules.rankPersonCandidates(candidates, queryName, currentTitle)
+        if (ranked.isEmpty()) {
+            return PersonLookupResult.Unavailable(
+                if (searchFailed && candidates.isEmpty()) PersonLookupFailure.NETWORK
+                else PersonLookupFailure.NO_MATCH)
+        }
+        if (!TitleDetailRules.personPickAmbiguous(ranked, currentTitle)) {
+            val person = tmdbPerson(ranked[0].first.id)
+                ?: return PersonLookupResult.Unavailable(PersonLookupFailure.NETWORK)
+            if (resolvedPersonCache.size > 64) resolvedPersonCache.clear()
+            resolvedPersonCache[resolveKey] = person.id
+            return PersonLookupResult.Found(person, resolvedByName = true)
+        }
+        // 同名难分且有当前作品可核对：拉前两名 combined_credits，看谁的
+        // 作品表里真有当前作品；恰一人命中才认，都命中/都不命中报难分。
+        if (currentTitle.isBlank()) {
+            return PersonLookupResult.Unavailable(PersonLookupFailure.AMBIGUOUS)
+        }
+        val contenders = ranked.take(2).map { it.first.id }
+        val details = contenders.map { tmdbPerson(it) }
+        if (details.any { it == null }) {
+            return PersonLookupResult.Unavailable(PersonLookupFailure.NETWORK)
+        }
+        val matching = details.filterNotNull().filter { person ->
+            person.works.any { TitleDetailRules.sameWorkTitle(it.title, currentTitle) }
+        }
+        val winner = matching.singleOrNull()
+            ?: return PersonLookupResult.Unavailable(PersonLookupFailure.AMBIGUOUS)
+        if (resolvedPersonCache.size > 64) resolvedPersonCache.clear()
+        resolvedPersonCache[resolveKey] = winner.id
+        return PersonLookupResult.Found(winner, resolvedByName = true)
     }
 
     // ---------- HTTP（与 DiscoverRepository 同纪律：无 cookie、不重定向、限大小） ----------
@@ -333,6 +424,15 @@ class TitleDetailRepository internal constructor(
         private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
         private val seasonCache =
             java.util.concurrent.ConcurrentHashMap<String, List<TmdbEpisodeInfo>>()
+        private val personCache =
+            java.util.concurrent.ConcurrentHashMap<String, TmdbPersonDetail>()
+        /** 姓名解析成功的人物 id（键含当前作品，防同名演员在不同片串人）。 */
+        private val resolvedPersonCache =
+            java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+        internal fun personCacheKey(personId: Int, config: DiscoverConfig): String =
+            listOf(personId, config.token.hashCode(), config.effectiveApiBase,
+                config.effectiveImageBase).joinToString("|")
 
         /** 全空结果短缓存 5 分钟（防反复打源），有任一来源命中则进程内长缓存。 */
         internal fun cacheTtlMs(douban: ExternalDetail?, tmdb: ExternalDetail?): Long = when {
@@ -450,7 +550,30 @@ class TitleDetailRepository internal constructor(
             )
         }
 
-        /** 相关作品：combined_credits cast+crew，按热度降序、同名同年去重，封顶 30。 */
+        /** search/person 解析：候选含头像/领域/知名度/代表作标题，供姓名消歧评分。 */
+        internal fun parsePersonSearch(
+            data: JsonObject, image: (String, String) -> String,
+        ): List<TmdbPersonCandidate> = data.rows("results").mapNotNull { row ->
+            val id = row.number("id")
+            val name = row.text("name")
+            if (id <= 0 || name.isBlank()) null else TmdbPersonCandidate(
+                id = id,
+                name = name,
+                profile = image(row.text("profile_path"), "w185"),
+                knownForDepartment = row.text("known_for_department"),
+                popularity = row.get("popularity")?.let {
+                    runCatching { it.asDouble }.getOrNull() } ?: 0.0,
+                knownForTitles = row.rows("known_for").flatMap { work ->
+                    listOf(work.text("title"), work.text("name"),
+                        work.text("original_title"), work.text("original_name"))
+                }.filter { it.isNotBlank() }.distinct(),
+            )
+        }
+
+        /**
+         * 相关作品：combined_credits cast+crew（电影+剧集），同作合并
+         * 角色/职务、热度排序、封顶 60（归一逻辑在 TitleDetailRules 可单测）。
+         */
         internal fun parsePersonWorks(
             data: JsonObject, image: (String, String) -> String,
         ): List<PersonWork> {
@@ -469,15 +592,13 @@ class TitleDetailRepository internal constructor(
                         runCatching { it.asDouble }.getOrNull() } ?: 0.0,
                     popularity = row.get("popularity")?.let {
                         runCatching { it.asDouble }.getOrNull() } ?: 0.0,
+                    id = row.number("id"),
+                    voteCount = row.number("vote_count"),
                 )
             }
             val cast = credits.rows("cast").mapNotNull { rowWork(it, it.text("character")) }
             val crew = credits.rows("crew").mapNotNull { rowWork(it, it.text("job")) }
-            return (cast + crew)
-                .distinctBy { "${it.title}|${it.year}|${it.mediaType}" }
-                .sortedWith(compareByDescending<PersonWork> { it.popularity }
-                    .thenByDescending { it.year })
-                .take(30)
+            return TitleDetailRules.normalizePersonWorks(cast + crew)
         }
 
         internal fun parseDoubanCandidates(text: String): List<DoubanCandidate> =

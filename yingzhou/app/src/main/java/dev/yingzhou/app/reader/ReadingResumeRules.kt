@@ -50,8 +50,10 @@ internal object ReadingResumeRules {
         TrialReadRules.shouldRecordShelfProgress(
             kind, if (alreadyOnShelf) ShelfPresence.ON_SHELF else ShelfPresence.NOT_SHELF)
 
+    /** Only a stale panel (older request generation) is blocked; a refresh in
+     *  flight must not swallow taps on chapters that are already displayed. */
     fun canSelect(refreshing: Boolean, renderedRequest: Int, currentRequest: Int) =
-        !refreshing && renderedRequest == currentRequest
+        renderedRequest == currentRequest
 
     /** Each offset namespace migrates independently, including an explicit zero at destination. */
     fun missingKeys(migration: Migration, prefixes: List<String>, contains: (String) -> Boolean): List<Migration> =

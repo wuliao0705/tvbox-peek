@@ -1,18 +1,31 @@
 package dev.yingzhou.app
 
-import android.app.Application
 import android.content.ComponentCallbacks2
 
 /**
- * 应用入口。Python 解释器不在 onCreate 里同步启动：
+ * 应用入口。继承阅读 Archive 的 io.legado.app.App（整套嵌入，GPL-3.0），
+ * 主进程先跑其初始化再叠加映舟初始化。Python 解释器不在 onCreate 里同步启动：
  * Chaquopy 首次 import 会解压标准库，放到后台线程由 PythonBridge 懒加载，
  * 避免冷启动卡白屏，也避免 Python 启动失败直接拖垮整个进程。
  */
-class YingzhouApp : Application(), coil.ImageLoaderFactory {
+class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
 
     override fun onCreate() {
-        super.onCreate()
         instance = this
+        // 阅读 Archive 整套嵌入：主进程先跑 Archive App.onCreate 全套初始化
+        // （CrashHandler/主题/LiveEventBus/Cronet 预下载/DefaultData 等），
+        // 再叠加映舟初始化。映舟的爱丽丝/登录子进程不跑 Archive 初始化，
+        // 与嵌入前子进程只做 prepare 的口径一致（Application.onCreate 本身
+        // 为空实现，子进程跳过 super 调用不影响其余生命周期）。
+        val isSubProcess =
+            dev.yingzhou.app.reader.legado.account.AliceSite.isProcess(this) ||
+            dev.yingzhou.app.reader.legado.account.ReaderLoginProcess.isLoginProcess(this)
+        if (!isSubProcess) {
+            // Archive 初始化失败不能拖垮映舟冷启动：阅读入口打开时会再暴露问题，
+            // 视频/音乐等区块不应陪葬。但失败须留痕，禁止静默吞掉。
+            runCatching { super.onCreate() }
+                .onFailure { android.util.Log.e("YingzhouApp", "Archive App.onCreate 失败", it) }
+        }
         // 任一启动组件失败都不能拖垮 Application.onCreate 形成每次启动必崩：
         // 子进程准备失败由对应 Activity 的就绪检查兜底，主进程日志/传输失败降级运行。
         if (dev.yingzhou.app.reader.legado.account.AliceSite.isProcess(this)) {

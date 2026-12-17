@@ -113,10 +113,22 @@ fun RefinedNavHost() {
         route = stack.lastOrNull(); stack = stack.dropLast(if (stack.isEmpty()) 0 else 1)
     }
     // 从设置/首页打开被隐藏的区块：先恢复显示（双写旧存储）再切过去，不留孤岛。
+    // 阅读区块 = 阅读 Archive 整套嵌入（:archive，GPL-3.0）：点阅读直接启动
+    // Archive 自己的 MainActivity（书架/发现/订阅/我的全套原页面，singleTask），
+    // 返回键退出回映舟；旧映舟阅读页代码暂保留不删，但不再从底栏/专区入口进入。
+    val openArchiveReading: () -> Unit = {
+        context.startActivity(
+            android.content.Intent(context, io.legado.app.ui.main.MainActivity::class.java)
+        )
+    }
     val openZone: (RootTab) -> Unit = { zone ->
         AppearanceStore.get(context).update { it.copy(hiddenNav = it.hiddenNav - zone.key) }
         dev.yingzhou.app.convenience.ZoneVisibilityStore(context).setVisible(zone.key, true)
-        route = null; stack = emptyList(); tab = zone
+        if (zone == RootTab.READING) {
+            openArchiveReading()
+        } else {
+            route = null; stack = emptyList(); tab = zone
+        }
     }
     val selectSites: (String) -> Unit = { id -> AppGraph.content.subscriptions.selectConfig(id); showSites = true }
     val openPlayback by PlaybackNavigation.open.collectAsState()
@@ -296,8 +308,13 @@ fun RefinedNavHost() {
             val visibleKeys = NavTabs.visible(hiddenNav)
             GlassBottomBar(visibleKeys.indexOf(tab.key).coerceAtLeast(0), { index ->
                 val next = RootTab.entries.first { it.key == visibleKeys[index] }
-                if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
-                tab = next
+                if (next == RootTab.READING) {
+                    // 阅读入口切到 Archive 本体，不切旧阅读页签。
+                    openArchiveReading()
+                } else {
+                    if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
+                    tab = next
+                }
             }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),
                 navigationStyle, rootFive = true, hiddenRoot = hiddenNav)
         }

@@ -22,7 +22,7 @@ import kotlin.math.abs
  * Drawn inside the selected cell; it never captures another screen or retains a bitmap. */
 @Composable
 internal fun NavigationGlassSelection(modifier: Modifier, tint: Color, dark: Boolean, motion: Float) {
-    val lens = RoundedCornerShape(14.dp)
+    val lens = RoundedCornerShape(YzRadius.control)
     val travel = motion.coerceIn(-1f, 1f)
     Box(modifier.graphicsLayer {
         scaleX = 1f + abs(travel) * .055f
@@ -32,7 +32,7 @@ internal fun NavigationGlassSelection(modifier: Modifier, tint: Color, dark: Boo
         tint.copy(alpha = if (dark) .13f else .09f),
         tint.copy(alpha = if (dark) .20f else .14f),
     ))).drawWithCache {
-        val radius = CornerRadius(14.dp.toPx())
+        val radius = CornerRadius(YzRadius.control.toPx())
         val shine = Brush.radialGradient(listOf(Color.White.copy(alpha = if (dark) .18f else .64f), Color.Transparent),
             center = Offset(size.width * (.28f + travel * .2f), -size.height * .12f),
             radius = size.width.coerceAtLeast(1f) * .85f)
@@ -49,7 +49,7 @@ internal fun NavigationGlassSelection(modifier: Modifier, tint: Color, dark: Boo
     }) {
         Box(Modifier.fillMaxSize().padding(2.dp).drawWithCache {
             onDrawBehind {
-                drawRoundRect(tint.copy(alpha=.10f), cornerRadius=CornerRadius(12.dp.toPx()),
+                drawRoundRect(tint.copy(alpha=.10f), cornerRadius=CornerRadius(YzRadius.small.toPx()),
                     style=Stroke(.5.dp.toPx()))
             }
         })

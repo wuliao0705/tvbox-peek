@@ -20,7 +20,9 @@ final class ConcurrentRate {
         this.windowMillis = windowMillis;
     }
 
-    /** 解析 concurrentRate（字符串或数字形态由调用方先转字符串）；无效返回 null。 */
+    /** 解析 concurrentRate（字符串或数字形态由调用方先转字符串）；无效返回 null。
+     *  288 源长尾形态："1200ms"（爱丽丝全站）带单位后缀，旧解析整串失败=不限流，
+     *  源站按无节流打容易触发风控；"2/60s" 窗口秒单位同理换算。 */
     static ConcurrentRate parse(String raw) {
         if (raw == null) return null;
         String value = raw.trim();
@@ -28,17 +30,26 @@ final class ConcurrentRate {
         try {
             int slash = value.indexOf('/');
             if (slash < 0) {
-                long interval = Math.round(Double.parseDouble(value));
+                long interval = millis(value);
                 if (interval <= 0) return null;
                 return new ConcurrentRate(1, Math.min(interval, 60_000L));
             }
             int count = Integer.parseInt(value.substring(0, slash).trim());
-            long window = Math.round(Double.parseDouble(value.substring(slash + 1).trim()));
+            long window = millis(value.substring(slash + 1).trim());
             if (count <= 0 || window <= 0) return null;
             return new ConcurrentRate(Math.min(count, 1000), Math.min(window, 60_000L));
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /** 毫秒数解析：裸数字=毫秒，"1200ms"=毫秒，"60s"=秒×1000；坏格式抛 NumberFormatException。 */
+    private static long millis(String value) {
+        String v = value.trim().toLowerCase(java.util.Locale.ROOT);
+        double factor = 1;
+        if (v.endsWith("ms")) v = v.substring(0, v.length() - 2).trim();
+        else if (v.endsWith("s")) { v = v.substring(0, v.length() - 1).trim(); factor = 1000; }
+        return Math.round(Double.parseDouble(v) * factor);
     }
 
     /**

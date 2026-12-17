@@ -43,9 +43,36 @@ data class TmdbEpisodeInfo(
 /** 演员相关作品（TMDB combined_credits；点作品转站源搜索找可播条目）。 */
 data class PersonWork(
     val title: String, val year: String = "", val poster: String = "",
+    /** 饰演角色或职务（导演/编剧等），同作多身份合并为「A / B」。 */
     val character: String = "", val mediaType: String = "",
     val rating: Double = 0.0, val popularity: Double = 0.0,
+    /** TMDB 条目 id（去重主键；0 表示来源未给）。 */
+    val id: Int = 0,
+    /** TMDB 评分人数（同热度时排序参考；0 表示未知）。 */
+    val voteCount: Int = 0,
 )
+
+/** TMDB /3/search/person 候选（豆瓣/站点演员无 personId 时按姓名解析）。 */
+data class TmdbPersonCandidate(
+    val id: Int, val name: String, val profile: String = "",
+    val knownForDepartment: String = "", val popularity: Double = 0.0,
+    /** known_for 代表作标题（中/原名），与当前作品重合是同名消歧的最强证据。 */
+    val knownForTitles: List<String> = emptyList(),
+)
+
+/** 人物解析失败原因：未配置/已关闭/无匹配/同名难分/网络失败，UI 分开说、不编造作品。 */
+enum class PersonLookupFailure { NOT_CONFIGURED, DISABLED, NO_MATCH, AMBIGUOUS, NETWORK }
+
+/** 人物解析结果：Found 带真实 TMDB 人物与作品；Unavailable 只给诚实状态与重试/站源搜入口。 */
+sealed class PersonLookupResult {
+    data class Found(
+        val person: TmdbPersonDetail,
+        /** true 表示豆瓣/站点演员经姓名解析命中（UI 可标注来源）。 */
+        val resolvedByName: Boolean = false,
+    ) : PersonLookupResult()
+
+    data class Unavailable(val reason: PersonLookupFailure) : PersonLookupResult()
+}
 
 /** TMDB 人物详情（点演职头像进入：领域/性别/生卒/出生地/别名/简介/相册/相关作品）。 */
 data class TmdbPersonDetail(
@@ -436,4 +463,184 @@ object TitleDetailRules {
     fun genderLabel(code: Int): String = when (code) {
         1 -> "女性"; 2 -> "男性"; 3 -> "非二元"; else -> ""
     }
+
+    /** TMDB known_for_department 转中文；未知原样返回，空返回空。 */
+    fun departmentLabel(raw: String): String = when (raw.trim()) {
+        "" -> ""
+        "Acting" -> "演员"
+        "Directing" -> "导演"
+        "Writing" -> "编剧"
+        "Production" -> "制片"
+        "Camera" -> "摄影"
+        "Editing" -> "剪辑"
+        "Sound" -> "音乐音效"
+        "Art" -> "美术"
+        "Costume & Make-Up" -> "服装化妆"
+        "Visual Effects" -> "视觉特效"
+        "Crew" -> "幕后"
+        else -> raw.trim()
+    }
+
+    /** TMDB 职务名转中文（作品卡角色行）；角色名原样保留。 */
+    fun jobLabel(raw: String): String = when (raw.trim()) {
+        "Director" -> "导演"
+        "Writer", "Screenplay", "Story" -> "编剧"
+        "Creator" -> "主创"
+        "Producer" -> "制片人"
+        "Executive Producer" -> "执行制片"
+        "Original Music Composer", "Music" -> "作曲"
+        "Novel", "Book" -> "原著"
+        "Characters" -> "角色原案"
+        else -> raw.trim()
+    }
+
+    /** 标题是否指向同一作品：主标题归一化相等，或一方完整包含另一方（季/副标题差异）。 */
+    fun sameWorkTitle(a: String, b: String): Boolean {
+        val left = normalizeTitle(baseTitle(a))
+        val right = normalizeTitle(baseTitle(b))
+        if (left.isBlank() || right.isBlank()) return false
+        return left == right ||
+            (minOf(left.length, right.length) >= 3 && (left.contains(right) || right.contains(left)))
+    }
+
+    /**
+     * search/person 候选评分：-1 淘汰（姓名毫不相干的模糊结果不冒充）。
+     * 姓名精确相等是门槛分；known_for 与当前作品重合权重最高（同名消歧），
+     * 其次有头像、代表作非空、知名度（封顶，防流量明星压过真身）。
+     */
+    fun personCandidateScore(
+        candidate: TmdbPersonCandidate, queryName: String, currentTitle: String,
+    ): Int {
+        if (candidate.id <= 0 || candidate.name.isBlank()) return -1
+        val wanted = normalizeTitle(queryName)
+        val actual = normalizeTitle(candidate.name)
+        if (wanted.isBlank() || actual.isBlank()) return -1
+        var score = when {
+            wanted == actual -> 60
+            minOf(wanted.length, actual.length) >= 2 &&
+                (wanted.contains(actual) || actual.contains(wanted)) -> 25
+            else -> return -1
+        }
+        if (currentTitle.isNotBlank() &&
+            candidate.knownForTitles.any { sameWorkTitle(it, currentTitle) }) score += 70
+        if (candidate.profile.isNotBlank()) score += 12
+        if (candidate.knownForTitles.isNotEmpty()) score += 6
+        if (candidate.knownForDepartment in
+            listOf("Acting", "Directing", "Writing")) score += 4
+        score += (candidate.popularity.coerceIn(0.0, 100.0) / 5).toInt()
+        return score
+    }
+
+    /** 候选按评分降序（同分知名度高者先）；淘汰项不入列。 */
+    fun rankPersonCandidates(
+        candidates: List<TmdbPersonCandidate>, queryName: String, currentTitle: String,
+    ): List<Pair<TmdbPersonCandidate, Int>> = candidates
+        .distinctBy { it.id }
+        .map { it to personCandidateScore(it, queryName, currentTitle) }
+        .filter { it.second >= 0 }
+        .sortedWith(compareByDescending<Pair<TmdbPersonCandidate, Int>> { it.second }
+            .thenByDescending { it.first.popularity })
+
+    /**
+     * 同名难分判定：前两名分差 <=6 且榜首没有 known_for 与当前作品重合的
+     * 硬证据时不猜（调用方可用 combined_credits 二次核对或报 AMBIGUOUS）。
+     */
+    fun personPickAmbiguous(
+        ranked: List<Pair<TmdbPersonCandidate, Int>>, currentTitle: String,
+    ): Boolean {
+        if (ranked.size < 2) return false
+        val (top, topScore) = ranked[0]
+        val secondScore = ranked[1].second
+        val topHasHardEvidence = currentTitle.isNotBlank() &&
+            top.knownForTitles.any { sameWorkTitle(it, currentTitle) }
+        return !topHasHardEvidence && topScore - secondScore <= 6
+    }
+
+    /**
+     * 作品归一：同作（TMDB id 优先，否则标题+年份+类型）合并角色/职务、
+     * 补齐封面与年份、取最高评分/热度；按热度→评分人数→年份→评分排序，
+     * 封顶 [limit]（默认 60，横滑+网格够用且不拖慢页面）。
+     */
+    fun normalizePersonWorks(works: List<PersonWork>, limit: Int = 60): List<PersonWork> {
+        val merged = linkedMapOf<String, PersonWork>()
+        for (work in works) {
+            if (work.title.isBlank()) continue
+            if (work.mediaType.isNotBlank() && work.mediaType !in listOf("movie", "tv")) continue
+            val key = if (work.id > 0) "id:${work.mediaType}:${work.id}"
+                else "t:${normalizeTitle(work.title)}|${work.year}|${work.mediaType}"
+            val old = merged[key]
+            merged[key] = if (old == null) work else old.copy(
+                year = old.year.ifBlank { work.year },
+                poster = old.poster.ifBlank { work.poster },
+                character = (old.character.split(" / ") + work.character.split(" / "))
+                    .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                    .joinToString(" / "),
+                rating = maxOf(old.rating, work.rating),
+                popularity = maxOf(old.popularity, work.popularity),
+                voteCount = maxOf(old.voteCount, work.voteCount),
+            )
+        }
+        return merged.values
+            .sortedWith(compareByDescending<PersonWork> { it.popularity }
+                .thenByDescending { it.voteCount }
+                .thenByDescending { it.year }
+                .thenByDescending { it.rating })
+            .take(limit.coerceIn(1, 120))
+    }
+
+    /** 作品页签筛选：0 全部 / 1 电影 / 2 剧集（类型未知只进全部）。 */
+    fun worksForTab(works: List<PersonWork>, tab: Int): List<PersonWork> = when (tab) {
+        1 -> works.filter { it.mediaType == "movie" }
+        2 -> works.filter { it.mediaType == "tv" }
+        else -> works
+    }
+
+    /** 作品卡元信息行：「2024 · 电影 · 8.1」；缺项自动省略。 */
+    fun workMetaLabel(work: PersonWork): String = listOf(
+        work.year,
+        when (work.mediaType) { "tv" -> "剧集"; "movie" -> "电影"; else -> "" },
+        if (work.rating > 0) String.format(Locale.ROOT, "%.1f", work.rating) else "",
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+
+    /** 作品卡角色行：职务转中文、角色名原样，多身份逐段处理。 */
+    fun workRoleLabel(work: PersonWork): String = work.character
+        .split(" / ").map { jobLabel(it) }.filter { it.isNotBlank() }
+        .distinct().joinToString(" / ")
+
+    /** 生卒/年龄标签：today 为 yyyy-MM-dd（调用方传当天，纯函数可测）。 */
+    fun lifespanLabel(birthday: String, deathday: String, today: String): String {
+        fun parts(date: String): Triple<Int, Int, Int>? {
+            val seg = date.trim().split("-")
+            if (seg.size != 3) return null
+            val y = seg[0].toIntOrNull() ?: return null
+            val m = seg[1].toIntOrNull() ?: return null
+            val d = seg[2].toIntOrNull() ?: return null
+            return Triple(y, m, d)
+        }
+        val birth = parts(birthday) ?: return ""
+        val end = parts(deathday) ?: parts(today) ?: return birthday.trim()
+        var age = end.first - birth.first
+        if (end.second < birth.second ||
+            (end.second == birth.second && end.third < birth.third)) age--
+        if (age < 0 || age > 130) return birthday.trim()
+        return if (deathday.isNotBlank()) "享年 $age 岁" else "$age 岁"
+    }
+
+    /** 简介是否需要展开按钮（超过约 6 行）。 */
+    fun biographyNeedsExpand(biography: String): Boolean = biography.trim().length > 220
+
+    /** 人物解析失败的诚实文案（标题 to 说明）；不出现假作品承诺。 */
+    fun personLookupHint(reason: PersonLookupFailure, name: String): Pair<String, String> =
+        when (reason) {
+            PersonLookupFailure.NOT_CONFIGURED -> "尚未配置 TMDB" to
+                "「$name」来自豆瓣/站源，只有姓名与角色。配置 TMDB（设置 · TMDB 填入 API Read Access Token）后，这里会按姓名匹配人物并显示介绍与作品。"
+            PersonLookupFailure.DISABLED -> "TMDB 集成已关闭" to
+                "「$name」来自豆瓣/站源，只有姓名与角色。在「设置 · TMDB」打开集成后，这里会按姓名匹配人物并显示介绍与作品。"
+            PersonLookupFailure.NO_MATCH -> "TMDB 未匹配到该人物" to
+                "已按姓名在 TMDB 搜索，未找到可信的「$name」。不展示猜测的作品，可在站源里搜该演员找可播条目。"
+            PersonLookupFailure.AMBIGUOUS -> "同名人物较多，无法确定" to
+                "TMDB 有多位同名「$name」，且代表作与当前作品对不上，为避免张冠李戴不展示作品。可在站源里搜该演员。"
+            PersonLookupFailure.NETWORK -> "人物资料加载失败" to
+                "网络或 TMDB 接口暂时不可用，未能加载「$name」的介绍与作品。可重试，或先在站源里搜该演员。"
+        }
 }

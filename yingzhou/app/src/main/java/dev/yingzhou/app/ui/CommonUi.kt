@@ -1,30 +1,34 @@
 package dev.yingzhou.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -33,16 +37,104 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** 统一的加载/错误/空态组件，避免每个页面各写一套。 */
+/**
+ * 全 App 状态面（加载/错误/空）：同一张玻璃状态卡、同一图标光晕座、同一按钮，
+ * 页面只传文案与行动，不再自绘。fill=false 时只占内容高（嵌列表/分区内），
+ * fill=true 时占满并居中。颜色全部取主题，日夜/换主题自动跟随。
+ */
 @Composable
-fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-            Spacer(Modifier.height(12.dp))
-            Text(text, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun YzStateShell(
+    fill: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(
+        modifier.then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth()),
+    ) {
+        // 限高容器（网格行 240dp 等）走紧凑档：收外边距与卡内边距，
+        // 状态卡不溢出不裁切；全屏/大容器保持呼吸感。
+        val bounded = maxHeight != androidx.compose.ui.unit.Dp.Infinity
+        val compact = bounded && maxHeight < 300.dp
+        Box(
+            Modifier.then(if (fill && bounded) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .padding(
+                    horizontal = YzSpace.page,
+                    vertical = if (compact) YzSpace.chipGap else YzSpace.statePadding,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            YzGlassCard(
+                Modifier.widthIn(max = 420.dp),
+                contentPadding = if (compact) YzSpace.cardPadding else YzSpace.statePadding,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) { content() }
+            }
+        }
+    }
+}
+
+/** 状态图标座：主色光晕圆 + 发丝描边，空/错/载共用（错态换 error 色）。 */
+@Composable
+private fun YzStateIconSeat(icon: ImageVector, tint: Color, glow: Color) {
+    Box(
+        Modifier.size(72.dp).clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(glow.copy(alpha = .22f), glow.copy(alpha = .06f)),
+                ),
+            )
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp), tint = tint)
+    }
+}
+
+@Composable
+fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier, fill: Boolean = true) {
+    val c = MaterialTheme.colorScheme
+    // 微高容器（分页加载行 72dp）：只放转圈+文字，不塞状态卡。
+    BoxWithConstraints(modifier) {
+        if (maxHeight != androidx.compose.ui.unit.Dp.Infinity && maxHeight < 140.dp) {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.primary)
+                Spacer(Modifier.width(YzSpace.itemGap))
+                Text(text, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            }
+            return@BoxWithConstraints
+        }
+        YzStateShell(fill, Modifier.then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth())) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Box(
+                Modifier.size(72.dp).clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(c.primary.copy(alpha = .22f), c.primary.copy(alpha = .06f)),
+                        ),
+                    )
+                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp, color = c.primary,
+                )
+            }
+            Spacer(Modifier.height(YzSpace.cardGap))
+            Text(
+                text, style = MaterialTheme.typography.bodyMedium,
+                color = c.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
+        }
         }
     }
 }
@@ -53,41 +145,33 @@ fun ErrorBlock(
     detail: String = "",
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    fill: Boolean = true,
 ) {
-    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(56.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = .55f)),
-                contentAlignment = Alignment.Center) {
-                Icon(
-                    dev.yingzhou.app.ui.appGlyph("alert"),
-                    contentDescription = null,
-                    modifier = Modifier.size(YzIcon.header),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
+    val c = MaterialTheme.colorScheme
+    YzStateShell(fill, modifier) {
+        YzStateIconSeat(appGlyph("alert"), c.error, c.error)
+        Spacer(Modifier.height(YzSpace.cardGap))
+        Text(
+            dev.yingzhou.app.diagnostics.HumanError.sanitize(message, "出了点问题"),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Assertive },
+        )
+        if (detail.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
             Text(
-                dev.yingzhou.app.diagnostics.HumanError.sanitize(message, "出了点问题"),
-                style = MaterialTheme.typography.titleSmall,
+                dev.yingzhou.app.diagnostics.HumanError.sanitize(detail, ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Assertive },
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (detail.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    dev.yingzhou.app.diagnostics.HumanError.sanitize(detail, ""),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 6,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (onRetry != null) {
-                Spacer(Modifier.height(16.dp))
-                FilledTonalButton(onClick = onRetry, modifier = Modifier.heightIn(min = YzIcon.touch)) { Text("重试") }
-            }
+        }
+        if (onRetry != null) {
+            Spacer(Modifier.height(YzSpace.heroGap))
+            YzTonalButton("重试", onRetry)
         }
     }
 }
@@ -96,87 +180,94 @@ fun ErrorBlock(
 fun EmptyBlock(
     text: String,
     hint: String = "",
-    icon: ImageVector = dev.yingzhou.app.ui.appGlyph("cloud-off"),
+    icon: ImageVector = appGlyph("cloud-off"),
     modifier: Modifier = Modifier,
     actionLabel: String = "",
     onAction: (() -> Unit)? = null,
+    fill: Boolean = true,
 ) {
-    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(56.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
-                contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.header),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
-            if (hint.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            // 空态自带下一步入口：用户不必自己猜去哪添加/导入。
-            if (actionLabel.isNotBlank() && onAction != null) {
-                Spacer(Modifier.height(16.dp))
-                FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = YzIcon.touch)) { Text(actionLabel) }
-            }
+    val c = MaterialTheme.colorScheme
+    YzStateShell(fill, modifier) {
+        YzStateIconSeat(icon, c.primary, c.primary)
+        Spacer(Modifier.height(YzSpace.cardGap))
+        Text(
+            text, style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        )
+        if (hint.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        // 空态自带下一步入口：用户不必自己猜去哪添加/导入。
+        if (actionLabel.isNotBlank() && onAction != null) {
+            Spacer(Modifier.height(YzSpace.heroGap))
+            YzTonalButton(actionLabel, onAction)
         }
     }
 }
 
 /**
  * 紧凑空态：嵌在列表/分区内部时用（不占满屏）。
- * 图标圆 + 标题/说明 + 可选行动按钮，一眼知道「这里空、点哪补」。
+ * 玻璃卡 + 图标座 + 标题/说明 + 可选行动按钮，一眼知道「这里空、点哪补」。
  */
 @Composable
 fun InlineEmptyState(
     title: String,
     hint: String = "",
-    icon: ImageVector = dev.yingzhou.app.ui.appGlyph("cloud-off"),
+    icon: ImageVector = appGlyph("cloud-off"),
     modifier: Modifier = Modifier,
     actionLabel: String = "",
     onAction: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(YzRadius.card))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
-            .padding(horizontal = YzSpace.page, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(40.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .65f)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.inline),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            if (hint.isNotBlank()) Text(
-                hint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (actionLabel.isNotBlank() && onAction != null) {
-            FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = YzIcon.touch)) { Text(actionLabel) }
+    val c = MaterialTheme.colorScheme
+    YzGlassCard(modifier.fillMaxWidth(), contentPadding = YzSpace.cardPadding) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(c.primary.copy(alpha = .20f), c.primary.copy(alpha = .05f)),
+                        ),
+                    )
+                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.standard),
+                    tint = c.primary)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (hint.isNotBlank()) Text(
+                    hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant,
+                )
+            }
+            if (actionLabel.isNotBlank() && onAction != null) {
+                YzTonalButton(actionLabel, onAction)
+            }
         }
     }
 }
 
-/** 封面占位块：图片加载失败时显示，避免列表高度跳动。 */
+/** 封面占位块：图片加载失败时显示，避免列表高度跳动。玻璃渐变与卡面同源。 */
 @Composable
 fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(YzRadius.poster)
     Box(
         modifier
-            .clip(RoundedCornerShape(YzRadius.poster))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .clip(shape)
+            .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
+            .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), shape),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -184,19 +275,19 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(
-                dev.yingzhou.app.ui.appGlyph("film"),
+                appGlyph("film"),
                 contentDescription = null,
                 modifier = Modifier.size(YzIcon.standard),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = c.onSurfaceVariant,
             )
             if (label.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(YzSpace.tight))
                 Text(
                     label,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.onSurfaceVariant,
                 )
             }
         }
@@ -206,7 +297,7 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
 @Composable
 fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
     if (value.isBlank()) return
-    Row(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Row(modifier.fillMaxWidth().padding(vertical = YzSpace.tight)) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,

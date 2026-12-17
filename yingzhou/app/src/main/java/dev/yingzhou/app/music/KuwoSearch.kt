@@ -41,9 +41,10 @@ object KuwoSearch {
                 title = title,
                 artist = o.optString("ARTIST").trim(),
                 album = o.optString("ALBUM").trim(),
-                // MVPIC 可能是相对路径也可能是完整 URL，统一归一。
-                cover = MusicCover.normalize(o.optString("MVPIC"))
-                    .ifBlank { MusicCover.extract(o) },
+                // MVPIC 是 MV 截图相对路径，拼 albumcover 实测 404，
+                // 不能当封面（真机搜索列表一片占位图根因）。封面走
+                // LX kw pic 同款 rid_pic 接口由仓储层批量补齐。
+                cover = "",
                 durationSec = o.optString("DURATION").toIntOrNull() ?: 0,
                 source = "kw",
                 qualities = qualities,
@@ -109,7 +110,7 @@ object KuwoSearch {
             val lossless = o.optBoolean("hasLossless", false) ||
                 o.optString("hasLossless") == "1" ||
                 "flac" in o.optString("MINFO")
-            // albumpic/picUrl/MVPIC 等字段名与相对路径统一走 MusicCover。
+            // 榜单条目通常无真封面字段；MVPIC 死链不认，仓储层补图。
             val cover = MusicCover.extract(o)
             MusicSong(
                 id = rid,
@@ -133,8 +134,20 @@ object KuwoSearch {
      * 只导入洛雪时歌词靠这里兜底）。2026-12-16 实测接口可用。
      */
     fun lyricUrl(songId: String): String =
-        "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=" +
+        // 实测 https 返回 status=301 音乐查询失败、http 正常返回
+        // lrclist（LX kw lyric 同款 http 接口），不能擅自升 https。
+        "http://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=" +
+            URLEncoder.encode(songId.trim(), "UTF-8") + "&httpsStatus=1"
+
+    /** LX kw pic 同款：按 rid 查专辑图，响应是纯文本图片 URL。 */
+    fun picUrl(songId: String, size: Int = 500): String =
+        "https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic" +
+            "&pictype=$size&size=$size&rid=" +
             URLEncoder.encode(songId.trim(), "UTF-8")
+
+    /** rid_pic 纯文本响应 -> 图片 URL（http 图床证书不匹配，保留 http）。 */
+    fun parsePicUrl(text: String): String =
+        MusicCover.normalize(text.trim().lines().firstOrNull().orEmpty())
 
     /** data.lrclist[{time:"2.25",lineLyric}] -> LRC 文本；无歌词返回空串。 */
     fun parseLyric(json: String): String {

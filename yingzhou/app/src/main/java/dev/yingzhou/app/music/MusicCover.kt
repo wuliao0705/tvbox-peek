@@ -16,7 +16,7 @@ object MusicCover {
     private val KEYS = listOf(
         "picUrl", "artwork", "coverImg", "cover", "coverUrl", "pic", "img",
         "albumPic", "albumpic", "albumCover", "image", "thumbnail",
-        "MVPIC", "artistpic", "artistPic", "singerPic",
+        "artistpic", "artistPic", "singerPic",
     )
 
     /** 嵌套对象里再找一层（album:{picUrl}、al:{picUrl}、songinfo:{pic}）。 */
@@ -131,6 +131,9 @@ object MusicCover {
             val url = normalize(raw)
             when {
                 url.isBlank() -> emptyList()
+                // 酷我图床 https 证书与域名不匹配，升 https 必失败。
+                url.startsWith("http://", true) &&
+                    ("kuwo.cn" in url) -> listOf(url)
                 url.startsWith("http://", true) ->
                     listOf("https://" + url.substring(7), url)
                 else -> listOf(url)
@@ -180,9 +183,7 @@ object MusicCover {
     ): String {
         val wantTitle = squash(title)
         if (wantTitle.isBlank()) return ""
-        val sameTitle = songs.filter {
-            squash(it.title) == wantTitle && normalize(it.cover).isNotBlank()
-        }
+        val sameTitle = songs.filter { squash(it.title) == wantTitle }
         if (sameTitle.isEmpty()) return ""
         val wantArtist = squash(artist)
         val hit = if (wantArtist.isBlank()) sameTitle.first()
@@ -192,6 +193,23 @@ object MusicCover {
                 (singer.contains(wantArtist) || wantArtist.contains(singer))
         } ?: return ""
         return normalize(hit.cover)
+    }
+
+    /** 同名匹配到的酷我歌曲（封面为空时按其 rid 查 rid_pic）。 */
+    fun matchKuwoSong(
+        songs: List<MusicSong>, title: String, artist: String,
+    ): MusicSong? {
+        val wantTitle = squash(title)
+        if (wantTitle.isBlank()) return null
+        val sameTitle = songs.filter { squash(it.title) == wantTitle }
+        if (sameTitle.isEmpty()) return null
+        val wantArtist = squash(artist)
+        if (wantArtist.isBlank()) return sameTitle.first()
+        return sameTitle.firstOrNull {
+            val singer = squash(it.artist)
+            singer.isNotBlank() &&
+                (singer.contains(wantArtist) || wantArtist.contains(singer))
+        }
     }
 
     private fun squash(text: String): String =

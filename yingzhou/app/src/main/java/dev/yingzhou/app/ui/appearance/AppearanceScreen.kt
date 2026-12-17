@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.appearance
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -53,11 +55,10 @@ internal fun AppearanceScreen(nav: StudioNav) {
     DisposableEffect(store) { onDispose { store.persistPreviewAsync() } }
     StudioFrame(nav, snack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("显示与阅读", Modifier.padding(top = 16.dp, bottom = 2.dp),
-                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
+            .padding(top = 12.dp,
+                bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DisplayRow("日夜模式", "${modes[mode].second} · 主题/壁纸/阅读/底栏一起适配",
                 dev.yingzhou.app.ui.appGlyph("contrast")) {
                 StudioSwitch(modes.map { it.second }, mode) { index ->
@@ -141,21 +142,29 @@ internal fun AppearanceScreen(nav: StudioNav) {
 private fun DisplayRow(title: String, summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    // 每组一面玻璃卡（与设置分组卡同形），不再是裸行+分隔线摊在背景上。
+    Column(Modifier.fillMaxWidth().yzGlassCard()
+        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+            Box(Modifier.size(40.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(
+                    dev.yingzhou.app.ui.YzRadius.control))
+                .background(colors.primary.copy(alpha = .14f)),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(22.dp), tint = colors.primary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium, color = colors.onSurface,
+                    fontWeight = FontWeight.SemiBold, color = colors.onSurface,
                     modifier = Modifier.semantics { heading() })
-                Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(summary, style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
             }
         }
-        // Controls align under the title column, not the icon.
-        Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-        HorizontalDivider(Modifier.padding(start = 36.dp, top = 16.dp), color = colors.outlineVariant.copy(alpha = .35f))
+        // Controls align under the title column, not the icon seat.
+        Column(Modifier.padding(start = 52.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }

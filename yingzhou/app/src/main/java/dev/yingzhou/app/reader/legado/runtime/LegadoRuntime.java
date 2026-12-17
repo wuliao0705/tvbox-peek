@@ -93,7 +93,7 @@ public final class LegadoRuntime {
     }
     // concurrentRate 节流器按源跨调用保留（限流窗口不随单次调用重置）。
     private static final Map<String,ConcurrentRate> RATE_GATES=new java.util.concurrent.ConcurrentHashMap<>();
-    private static final class SourceGate {final java.util.concurrent.locks.ReentrantLock lock=new java.util.concurrent.locks.ReentrantLock();int users;}
+    private static final class SourceGate {final java.util.concurrent.locks.ReentrantLock lock=new java.util.concurrent.locks.ReentrantLock(true);int users;}
     private static final Map<String,SourceGate> SOURCE_GATES=new HashMap<>();
     private JSONObject run(String stage,Work work) throws Exception {return run(stage,false,work);}
     private JSONObject run(String stage,boolean chapter,Work work) throws Exception {
@@ -193,7 +193,7 @@ public final class LegadoRuntime {
                 public String put(String key,String value){try{state.put(sourceId,"rule."+key,value==null?"":value);}catch(Exception ignored){}return value;}
                 public java.util.Set<Map.Entry<String,String>> entrySet(){return Collections.emptySet();}
             });
-            set("baseUrl",base);set("sourceUrl",base);set("result","");set("key","");set("page",1);book("","","");set("chapter",new JSONObject());
+            set("baseUrl",base);set("sourceUrl",base);set("result","");set("src","");set("key","");set("page",1);book("","","");set("chapter",new JSONObject());
             sourceBridge();javaBridge();cacheBridge();cookieBridge();loadSelection(Collections.emptyMap());new SafeCompat(cx,scope).install();
             function(scope,"refreshExplore",a->{refresh=true;return null;});
             String lib=definition.optString("jsLib");if(lib.length()>1024*1024)throw new IllegalArgumentException("JS 库过大");if(!lib.trim().isEmpty()) {
@@ -310,7 +310,7 @@ public final class LegadoRuntime {
         String jsonArg(Object[] a,int n)throws JSONException{if(n>=a.length)return "";Object p=plain(a[n]);return p instanceof String?(String)p:RuleEvaluator.text(p);}
         JSONObject jsonObject(String s){try{return new JSONObject(s);}catch(Exception e){return new JSONObject();}}
         Object eval(String script,Object input) throws Exception {
-            check();if(script.length()>1024*1024)throw new IllegalArgumentException("脚本过长");current=input;set("result",input);set("baseUrl",currentUrl);
+            check();if(script.length()>1024*1024)throw new IllegalArgumentException("脚本过长");current=input;set("result",input);set("src",input);set("baseUrl",currentUrl);
             // AnalyzeUrl exposes java.url (URL being built, set by the URL
             // option js path) and java.ruleUrl; without them corpus scripts
             // read undefined and concatenate it into request URLs.
@@ -1201,6 +1201,11 @@ public final class LegadoRuntime {
          * （result=图片地址）。任一步失败返回空串，调用方回退原图。
          */
         String decodeImage(String script,String imgUrl,Map<String,String> imgHeaders){
+            // 恒等脚本（288 源 起点限免/七猫四合一 imageDecode="result"）：原图即
+            // 结果。旧路径逐图抓字节再内嵌 data URI——慢、占章节预算、>1.1MB 图
+            // 还要失败回退；直接返回空让调用方保留原图地址，语义等价零请求。
+            String bare=script.trim();
+            if(bare.equals("result")||bare.equals("result;")||bare.equals("return result")||bare.equals("return result;"))return "";
             if(imageDecodeCount>=60||imageDecodeChars>6_000_000L)return "";
             imageDecodeCount++;
             try{
@@ -1280,7 +1285,7 @@ public final class LegadoRuntime {
         }
         /** eval 的原始结果版：不经 plain() 的 20000 数组上限（图片字节数组），调用方自行有界归一。 */
         Object evalRaw(String script,Object input,String imageUrl)throws Exception {
-            check();current=input;set("result",input);set("baseUrl",currentUrl);set("imageUrl",imageUrl);
+            check();current=input;set("result",input);set("src",input);set("baseUrl",currentUrl);set("imageUrl",imageUrl);
             if(javaObject!=null){ScriptableObject.putProperty(javaObject,"url",imageUrl);ScriptableObject.putProperty(javaObject,"ruleUrl",ruleUrlValue);}
             String code=script.trim();
             if(code.startsWith("@js:"))code=code.substring(4);

@@ -32,11 +32,15 @@ object CloudPanResolver {
         val text = input.trim()
         require(text.isNotEmpty()) { "请粘贴网盘分享链接，或 AList/WebDAV 文件路径" }
 
-        // 1) 各家分享链接：识别 + 诊断引导。
-        // 已选具体文件路径（HTML 内选文件/推送选文件）时不再被分享诊断拦截，
-        // 直接走 AList/WebDAV 取该文件。
-        if (selectedPath.isBlank()) CloudPanLinkParser.parse(text)?.let { share ->
-            throw shareDiagnosis(share, store)
+        // 1) 各家分享链接：夸克已登录时直连（列文件->转存->取链），
+        // 其余识别 + 诊断引导。此前夸克登录了也一律抛转存引导，
+        // HTML 页选夸克资源点播放永远播不了。
+        CloudPanLinkParser.parse(text)?.let { share ->
+            if (share.provider == CloudPanProvider.QUARK &&
+                store.isConfigured(CloudPanProvider.QUARK)) {
+                return resolveQuarkShare(share, store, selectedPath, progress)
+            }
+            if (selectedPath.isBlank()) throw shareDiagnosis(share, store)
         }
 
         // 2) 明示 WebDAV 且已配置：优先 WebDAV（双配置路由，Chatflows 审计 F01/F02）。
@@ -62,6 +66,52 @@ object CloudPanResolver {
         throw CloudPanException(
             CloudPanDiagnosis.NEED_CONFIG,
             "先点「一键配置」填 AList 服务或 WebDAV，挂载的各家网盘即可统一播放",
+        )
+    }
+
+    /**
+     * 夸克分享直连：根目录单媒体直接播；多文件/目录交原生选文件，
+     * 选中目录下钻、选中媒体转存取链。selectedPath 为
+     * QuarkShareClient.encodePath 的 opaque 路径。
+     */
+    private suspend fun resolveQuarkShare(
+        share: CloudPanShare,
+        store: CloudPanStore,
+        selectedPath: String,
+        progress: (String) -> Unit,
+    ): Result {
+        val client = QuarkShareClient(store.get("quark_cookie"))
+        progress("正在读取夸克分享…")
+        val stoken = client.stoken(share)
+        val picked = QuarkShareClient.decodePath(selectedPath)
+        if (picked != null && !picked.isDir) {
+            // 选文件回传只带 fid/token，文件名从父目录列表补回。
+            val siblings = client.list(share, stoken, picked.pdirFid)
+            val file = siblings.firstOrNull { it.fid == picked.fid }
+                ?: throw CloudPanException(
+                    CloudPanDiagnosis.SHARE_EXPIRED, "所选文件已不在分享中，请重新打开分享")
+            progress("正在转存并取播放直链…")
+            return Result.Playable(client.playFile(share, stoken, file))
+        }
+        val pdir = picked?.fid ?: "0"
+        val files = client.list(share, stoken, pdir)
+        val media = files.filter {
+            it.isDir || CloudPanFile(it.name, it.fid).isMedia
+        }
+        if (media.isEmpty()) throw CloudPanException(
+            CloudPanDiagnosis.NO_MEDIA, "夸克分享里没有可播放的视频/音频")
+        if (media.size == 1 && !media.first().isDir) {
+            progress("正在转存并取播放直链…")
+            return Result.Playable(client.playFile(share, stoken, media.first()))
+        }
+        // 根目录只有一个文件夹：直接下钻，不让用户多点一层。
+        if (picked == null && media.size == 1 && media.first().isDir) {
+            return resolveQuarkShare(
+                share, store, media.first().toCloudPanFile().path, progress)
+        }
+        return Result.FileList(
+            media.map { it.toCloudPanFile() },
+            if (pdir == "0") share.titleHint.ifBlank { "夸克分享" } else "夸克分享",
         )
     }
 

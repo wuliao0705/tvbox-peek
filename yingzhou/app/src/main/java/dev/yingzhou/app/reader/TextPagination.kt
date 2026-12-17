@@ -95,6 +95,51 @@ object TextPagination {
             candidates.minWith(compareBy({ it.renderedPx }, { it.range.end })).range
     }
 
+    /**
+     * Next whole-page layout budget for the pagination iteration, or null to stop.
+     *
+     * The proposal layout and the rendered page differ by a density factor that
+     * swings both ways with typesetting: styled-paragraph phantom lines make
+     * rendered << layout (density ~0.25, dialogue chapters), while indent=0 with
+     * paragraph spacing >= line spacing makes rendered >= 2x layout. Stepping the
+     * budget by the raw deficit only converges for density < 2; at density >= 2
+     * it oscillates between a multi-screen overflow and a one-line page, and the
+     * fullest fitting candidate left is that one line. The secant step
+     * (avail * budget / body) lands on the budget in one move at any density;
+     * the [loPx]/[hiPx] bracket (largest fitting / smallest overflowing budget
+     * tried, current [availPx] already folded in by the caller) keeps the
+     * stepwise proposal honest: the step is held off the bracket edges so the
+     * bracket shrinks at least 25% per round even while the same candidate
+     * repeats, and a repeated candidate jumps a full line because a tiny
+     * overflow otherwise creeps toward the proposal threshold for dozens of
+     * rounds. Only an underfill within one line counts as converged: stopping
+     * on a slight overflow would discard that candidate in [chooseCandidate]
+     * and fall back to a far emptier fitting one.
+     */
+    fun nextBudgetPx(availPx: Int, bodyPx: Int, budgetPx: Int,
+        loPx: Int?, hiPx: Int?, linePx: Float, repeatedCandidate: Boolean): Int? {
+        val deficit = budgetPx - bodyPx
+        if (deficit >= 0 && deficit <= linePx) return null
+        if (loPx != null && hiPx != null && hiPx - loPx <= linePx) return null
+        if (loPx == null && availPx <= linePx) return null // one line overflows: inherent
+        var next = if (bodyPx > 0) (availPx.toLong() * budgetPx / bodyPx).toInt()
+            else availPx + deficit
+        if (repeatedCandidate) {
+            if (deficit < 0) next = minOf(next, availPx - linePx.toInt().coerceAtLeast(1))
+            else if (deficit > linePx) next = maxOf(next, availPx + linePx.toInt().coerceAtLeast(1))
+        }
+        if (loPx != null && hiPx != null) {
+            val quarter = (hiPx - loPx) / 4
+            next = next.coerceIn(loPx + quarter, hiPx - quarter)
+        } else if (loPx != null && next <= loPx) next = loPx + linePx.toInt().coerceAtLeast(1)
+        else if (hiPx != null && next >= hiPx) next = hiPx - linePx.toInt().coerceAtLeast(1)
+        // Blank-dominated text can need a budget many times the page; grow past
+        // the soft cap by doubling instead of stalling at it, hard-capped.
+        val softCap = 8 * budgetPx
+        if (next > softCap) next = if (availPx >= softCap) availPx * 2 else softCap
+        return next.coerceIn(1, 64 * budgetPx.coerceAtLeast(1))
+    }
+
     /** Paragraph segments of one rendered page: split on LF exactly as the renderer does. */
     data class SegmentStats(val segments: Int, val blankSegments: Int)
 
@@ -115,25 +160,9 @@ object TextPagination {
     }
 
     /**
-     * Rendered height minus measured height for a page rendered paragraph-by-paragraph:
-     * each LF boundary adds one paragraph spacer, while a blank segment that the text
-     * layout measured as a full line paints nothing. Negative when blank lines dominate
-     * (the old fixed reserve left the lower half of such pages empty); the caller feeds
-     * this back into the measured budget until rendered height fills the page.
-     */
-    fun renderedCorrectionPx(display: String, lineHeightPx: Float, spacerPx: Int): Int {
-        if (spacerPx <= 0) return 0
-        val stats = segmentStats(display)
-        if (stats.segments == 0) return 0
-        val spacers = (stats.segments - 1) * spacerPx
-        val collapsedBlanks = stats.blankSegments * lineHeightPx
-        return kotlin.math.round(spacers - collapsedBlanks).toInt()
-    }
-
-    /**
      * Text height available on one page. The folio row is reserved only while it is
      * actually shown; the chapter heading only on the first page (caller passes 0
-     * afterwards). [correctionPx] is [renderedCorrectionPx] of the candidate page.
+     * afterwards). [correctionPx] is the pagination iteration's budget adjustment.
      */
     fun pageTextBudgetPx(viewportPx: Int, folioPx: Int, infoVisible: Boolean,
         headingPx: Int, correctionPx: Int): Int =

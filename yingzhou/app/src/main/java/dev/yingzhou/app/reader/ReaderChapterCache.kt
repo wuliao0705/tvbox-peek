@@ -51,7 +51,7 @@ class ReaderChapterCache(context: Context) {
                 }
                 // Poison/blank entries (failed or truncated loads from older
                 // builds) must not white-screen forever: drop and refetch.
-                if (isUsable(document)) document else { f.delete(); null }
+                if (isUsable(document) && !isPaywallNotice(document)) document else { f.delete(); null }
             }
         }
     } catch (_: Exception) { null }
@@ -63,7 +63,7 @@ class ReaderChapterCache(context: Context) {
                     (if (document.incomplete) INCOMPLETE_MARK else "") + document.content
                 is ResolvedDocument.Images -> IMAGE_MARK + document.pages.joinToString("\n")
             }
-            if (body.length > MAX_CHARS || !isUsable(document)) return
+            if (body.length > MAX_CHARS || !isUsable(document) || isPaywallNotice(document)) return
             val bytes = (document.title.replace('\n', ' ') + "\n" + body).toByteArray(Charsets.UTF_8)
             if (bytes.size > MAX_BYTES) return
             val tmp = File(dir, file(item).name + "." + System.nanoTime() + ".tmp")
@@ -108,6 +108,26 @@ class ReaderChapterCache(context: Context) {
             is ResolvedDocument.Text -> TextPagination.hasVisibleText(document.content)
             is ResolvedDocument.Images -> document.pages.any { it.isNotBlank() }
         }
+
+        /**
+         * 短文本付费/登录提示不是正文：未登录时缓存下来，登录后仍被端出来
+         * 直到手动重试。命中即不落盘、命中缓存即淘汰重抓（登录态变化后自愈）。
+         * 长正文里出现「登录/VIP」字样不误伤（长度门槛 + 提示语双条件）。
+         */
+        internal fun isPaywallNotice(document: ResolvedDocument): Boolean {
+            if (document !is ResolvedDocument.Text) return false
+            val text = document.content.trim()
+            if (text.length > 600) return false
+            return PAYWALL_NOTICE.containsMatchIn(text)
+        }
+
+        private val PAYWALL_NOTICE = Regex(
+            "请(先)?登录|登录后(可|查看|阅读)|付费章节|购买(本章|后)|订阅(本章|后)|" +
+                "开通会员|会员专享|VIP章节|试读结束|本章为付费|未登录|" +
+                // 爱丽丝全站实测（2026-12-17 harness）：未登录正文只回
+                // 「正文暂时取不到。接口返回：请通过浏览器正常访问阅读页面」112 字，
+                // 不命中旧词表会被当正文缓存，登录后仍端旧提示。
+                "正文暂时取不到|请通过浏览器正常访问|浏览器正常访问阅读")
 
         private const val IMAGE_MARK = "\u0001IMG\u0001"
         private const val INCOMPLETE_MARK = "\u0001INC\u0001"

@@ -215,12 +215,20 @@ object SourceCapability {
         } ?: return emptyList()
         val element = root.get("customButton")
         if (element == null || element.isJsonNull) return emptyList()
-        val fallbackClick = root.text("customButtonClick").trim()
+        val explicitClick = root.text("customButtonClick").trim()
             .ifBlank { root.rule("eventListener")?.text("click")?.trim().orEmpty() }
-            .ifBlank { "customButton()" }
-        val fallbackName = root.text("customButtonName").trim()
+        val fallbackClick = explicitClick.ifBlank { "customButton()" }
+        val explicitName = root.text("customButtonName").trim()
             .ifBlank { root.text("buttonName").trim() }
-            .ifBlank { "书源功能" }
+        val fallbackName = explicitName.ifBlank { "书源功能" }
+        // 288 源实证：9 个 customButton:true 源全部只有布尔旗标（eventListener
+        // 同为 true），无名字、无 click、jsLib/loginUrl 里也没有 customButton
+        // 定义——真按钮都在 loginUi 里。旧逻辑给它们造「书源功能」幽灵按钮，
+        // 点按必失败。布尔形态须有名字/click/脚本定义任一证据才出按钮。
+        val scriptDefinesButton = listOf(root.text("jsLib"), root.text("loginUrl"))
+            .any { Regex("""function\s+customButton\s*\(|customButton\s*[:=]\s*function""").containsMatchIn(it) }
+        val boolFormHasEvidence = explicitClick.isNotBlank() || explicitName.isNotBlank() ||
+            scriptDefinesButton
         fun truthy(el: JsonElement): Boolean? {
             if (!el.isJsonPrimitive) return null
             val p = el.asJsonPrimitive
@@ -272,11 +280,13 @@ object SourceCapability {
                 val parsed = runCatching { JsonParser.parseString(element.asString) }.getOrNull()
                 when {
                     parsed?.isJsonArray == true -> fromArray(parsed.asJsonArray)
-                    truthy(element) == true -> add(fallbackName, fallbackClick)
+                    truthy(element) == true && boolFormHasEvidence ->
+                        add(fallbackName, fallbackClick)
                     else -> Unit
                 }
             }
-            truthy(element) == true -> add(fallbackName, fallbackClick)
+            truthy(element) == true && boolFormHasEvidence ->
+                add(fallbackName, fallbackClick)
             else -> Unit
         }
         return buttons.distinctBy { it.first + "\u0000" + it.second }.take(20)
@@ -297,8 +307,39 @@ object SourceCapability {
             runCatching { JsonParser.parseString(it) }.getOrNull()
                 ?.takeIf { el -> el.isJsonObject }?.asJsonObject
         }
-        return search?.text("checkKeyWord")?.trim()?.takeIf { it.isNotEmpty() }?.take(64)
-            ?: root.text("checkKeyWord").trim().take(64)
+        val declared = search?.text("checkKeyWord")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: root.text("checkKeyWord").trim()
+        // ++/-- 直达校验是完整 URL spec（哔哩哔哩 --https://…,{js} 约 150 字），
+        // 按普通关键词截 64 字会把 spec 截断成坏地址；直达形态只做宽松上限。
+        return if (directCheckSpec(declared) != null) declared.take(2048) else declared.take(64)
+    }
+
+    /**
+     * checkKeyWord 直达形态：Archive 校验约定 `++<bookUrl>` 直接验详情/目录、
+     * `--<tocUrl>` 直接验目录（288 源：中文万维 ++、51漫画 ++、哔哩哔哩 --）。
+     * 返回去掉前缀的 spec，不是直达形态返回 null。拿这种串去搜索必然假阴性。
+     */
+    fun directCheckSpec(keyword: String): String? {
+        val key = keyword.trim()
+        if (!key.startsWith("++") && !key.startsWith("--")) return null
+        val spec = key.substring(2).trim()
+        return spec.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+    }
+
+    /**
+     * 校验判定用的匹配词：聚合源 checkKeyWord 带子源后缀（我的@番茄、
+     * 我在精神病院学斩神@番茄小说）、类型前缀（#测试页面）、频道前缀
+     * （+3系统炸了）或尾冒号（作者：），书名永远不含这些装饰，拿全串匹配
+     * 必假阴性。搜索仍用原串（源脚本自己解析装饰），判定只用裸词。
+     */
+    fun checkMatchKey(keyword: String): String {
+        var key = keyword.trim()
+        directCheckSpec(key)?.let { return "" }
+        key = key.substringBefore('@').trim()
+        key = key.removePrefix("#").removePrefix("＃").trim()
+        key = Regex("""^\+\d+""").replace(key, "").trim()
+        key = key.trimEnd('：', ':', ' ').trim()
+        return key
     }
 
     /** 定义声明的启用状态（enabled）；缺失默认启用，兼容布尔/字符串/数字形态。 */
@@ -321,9 +362,11 @@ object SourceCapability {
         val key = keyword.trim()
         if (resultNames.isEmpty())
             return SourceCheckVerdict(false, key, "搜索「$key」未返回书籍，检查搜索规则或登录状态")
-        if (key.isEmpty())
+        // 判定匹配用裸词（去 @子源/#类型/+频道 装饰），展示仍用原串。
+        val matchKey = checkMatchKey(key)
+        if (matchKey.isEmpty())
             return SourceCheckVerdict(true, key, "搜索返回 ${resultNames.size} 本")
-        val hit = resultNames.count { it.contains(key, ignoreCase = true) }
+        val hit = resultNames.count { it.contains(matchKey, ignoreCase = true) }
         return if (hit > 0)
             SourceCheckVerdict(true, key, "搜索「$key」返回 ${resultNames.size} 本，$hit 本命中关键词")
         else

@@ -4,6 +4,7 @@ import dev.yingzhou.app.player.PlaybackItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -21,24 +22,31 @@ class ChapterLoader(
 ) {
     private val memory get() = sharedMemory
     private val inFlight = mutableMapOf<String, Deferred<ResolvedDocument>>()
+    private val preloadJobs = mutableMapOf<String, Job>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun key(item: PlaybackItem): String =
         item.sourceId + "\u0000" + item.vodId + "\u0000" + item.episodeToken
 
     /** 秒开路径：内存 → 磁盘 → 网络（自动重试）。forceRefresh 跳过缓存并重解析章节 token。 */
-    suspend fun load(item: PlaybackItem, forceRefresh: Boolean = false): ResolvedDocument {
+    suspend fun load(item: PlaybackItem, forceRefresh: Boolean = false,
+                     foreground: Boolean = true): ResolvedDocument {
         val key = key(item)
+        // 用户点章优先：旧预加载（同源串行锁上排队）全部让路，
+        // 否则跳章要等下2/下3/上1 预加载逐个跑完才轮到正文。
+        if (foreground) cancelPreloadsExcept(key)
         if (!forceRefresh) {
             var cached = memory.get(key) ?: disk.read(item)?.also { memory.put(key, it) }
-            if (cached != null && !ReaderChapterCache.isUsable(cached)) {
-                // Blank/invisible poison entry: never serve a white page.
+            if (cached != null && (!ReaderChapterCache.isUsable(cached) ||
+                    ReaderChapterCache.isPaywallNotice(cached))) {
+                // Blank/paywall poison entry: never serve it over a fresh
+                // resolve (login state may have changed since it was cached).
                 memory.remove(key); cached = null
             }
             if (cached != null) {
                 if (cached is ResolvedDocument.Text && cached.incomplete) {
                     // 不完整缓存先秒开，后台补全替换，不阻塞阅读。
-                    scope.async { runCatching { load(item, forceRefresh = true) } }
+                    scope.async { runCatching { load(item, forceRefresh = true, foreground = false) } }
                 }
                 return cached
             }
@@ -48,8 +56,10 @@ class ChapterLoader(
                 scope.async {
                     try {
                         loadWithRetry(item, forceRefresh).also {
-                            memory.put(key, it)
-                            disk.write(item, it)
+                            if (!ReaderChapterCache.isPaywallNotice(it)) {
+                                memory.put(key, it)
+                                disk.write(item, it)
+                            }
                         }
                     } finally {
                         synchronized(inFlight) { inFlight.remove(key) }
@@ -90,20 +100,39 @@ class ChapterLoader(
      */
     fun preload(item: PlaybackItem, chapterItem: (Int) -> PlaybackItem?) {
         val count = item.groups.getOrNull(item.groupIndex)?.episodes?.size ?: return
-        val window = LegadoLoadRules.preloadWindow(item.episodeIndex, count)
+        // Legado 同源串行锁：只预加载下一章（Archive 口径），窗口越大
+        // 用户跳章时排在锁前的预加载越多，正文越像卡死。
+        val window = if (item.sourceKind == "LEGADO")
+            LegadoLoadRules.preloadWindow(item.episodeIndex, count, ahead = 1, behind = 0)
+        else LegadoLoadRules.preloadWindow(item.episodeIndex, count)
+        cancelPreloadsExcept(null)
         if (window.isEmpty()) return
         val semaphore = preloadSemaphore(item.sourceKind)
         window.forEach { index ->
             val target = chapterItem(index) ?: return@forEach
             if (isCached(target)) return@forEach
-            scope.async {
+            val job = scope.async {
                 semaphore.withPermit {
                     // A comment/settings panel owns the source gate while open;
                     // queued preloads must not start ahead of its bridge calls.
                     if (dev.yingzhou.app.reader.legado.account.ReadingActions.page.value == null)
-                        runCatching { load(target, forceRefresh = true) }
+                        runCatching { load(target, forceRefresh = true, foreground = false) }
                 }
             }
+            synchronized(preloadJobs) { preloadJobs[key(target)] = job }
+        }
+    }
+
+    private fun cancelPreloadsExcept(keepKey: String?) {
+        val stale = synchronized(preloadJobs) {
+            val keys = preloadJobs.keys.filter { it != keepKey }
+            keys.mapNotNull { preloadJobs.remove(it)?.let { job -> it to job } }
+        }
+        for ((staleKey, job) in stale) {
+            job.cancel()
+            // Also cancel the shared in-flight load so a not-yet-started
+            // preload never reaches the per-source gate ahead of the user.
+            synchronized(inFlight) { inFlight[staleKey] }?.cancel()
         }
     }
 
@@ -118,7 +147,7 @@ class ChapterLoader(
             scope.async {
                 semaphore.withPermit {
                     if (isCached(target)) true
-                    else runCatching { load(target, forceRefresh = true) }.isSuccess
+                    else runCatching { load(target, forceRefresh = true, foreground = false) }.isSuccess
                 }
             }
         }

@@ -241,7 +241,10 @@ fun YingzhouTheme(
     val scaledDensity = remember(density, appearance.fontScale, themeFontScale) {
         Density(density.density, density.fontScale * appearance.fontScale * themeFontScale)
     }
-    // 主题圆角全 App 生效（卡片/按钮/弹窗形状跟随），无主题时与旧版接近。
+    // 主题圆角全 App 生效：以 YzRadius 阶梯为基准整体平移，
+    // 无主题（radius=14）时 M3 shapes 与设计令牌逐档相等
+    // （8/12/14/18/24），原生 Card/Button/Dialog 与自绘玻璃卡同圆角；
+    // 换主题只平移阶梯，不再出现两套圆角并存。
     val radius = (selected?.home?.radiusDp ?: 14).coerceIn(8, 20)
     CompositionLocalProvider(LocalDensity provides scaledDensity,
         LocalThemeDark provides surfaceDark,
@@ -252,11 +255,7 @@ fun YingzhouTheme(
         LocalWallpaperActive provides wallpaper) {
         CompositionLocalProvider(LocalTextStyle provides type.bodyMedium) {
         MaterialTheme(colorScheme = colors, typography = type,
-            shapes = Shapes(extraSmall = RoundedCornerShape((radius / 2).dp),
-                small = RoundedCornerShape((radius / 2).dp),
-                medium = RoundedCornerShape((radius * 2 / 3).dp),
-                large = RoundedCornerShape((radius * 6 / 7).dp),
-                extraLarge = RoundedCornerShape(radius.dp)), content = content)
+            shapes = yzShapes(radius), content = content)
         }
     }
 }
@@ -294,4 +293,27 @@ private tailrec fun Context.activityOrNull(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.activityOrNull()
     else -> null
+}
+
+/**
+ * M3 shapes 五档圆角（dp，纯逻辑可单测）：以主题 radius 为基准平移 YzRadius 阶梯。
+ * radius=14（无主题默认）时恰为 8/12/14/18/24，与令牌逐档相等。
+ */
+internal fun yzShapeRadiiDp(radius: Int): List<Int> = listOf(
+    (radius - 6).coerceAtLeast(4),
+    (radius - 2).coerceAtLeast(6),
+    radius,
+    radius + 4,
+    radius + 10,
+)
+
+internal fun yzShapes(radius: Int): Shapes {
+    val r = yzShapeRadiiDp(radius)
+    return Shapes(
+        extraSmall = RoundedCornerShape(r[0].dp),
+        small = RoundedCornerShape(r[1].dp),
+        medium = RoundedCornerShape(r[2].dp),
+        large = RoundedCornerShape(r[3].dp),
+        extraLarge = RoundedCornerShape(r[4].dp),
+    )
 }
