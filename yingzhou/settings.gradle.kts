@@ -17,8 +17,22 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // 阅读 Archive（:archive）有 com.github.* 依赖（Glide/LiveEventBus/
+        // zxing-lite 等），与上游 settings 一致只放行 com.github.* 到 jitpack。
+        maven {
+            url = uri("https://jitpack.io")
+            content {
+                includeGroupByRegex("com\\.github.*")
+            }
+        }
     }
 }
 
 rootProject.name = "Yingzhou"
 include(":app")
+// 阅读 Archive 整套嵌入（GPL-3.0，见 archive/LICENSE）：原 app 模块改
+// library 为 :archive，连同其 :modules:book / :modules:rhino 原样进包，
+// 包名保持 io.legado.app，映舟阅读入口启动其 MainActivity。
+include(":archive")
+include(":modules:book")
+include(":modules:rhino")
