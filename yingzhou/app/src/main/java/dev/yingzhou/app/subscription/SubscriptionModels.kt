@@ -162,18 +162,30 @@ object SubscriptionParser {
         return if (a.scheme == b.scheme && a.host.equals(b.host, true) && port(a) == port(b)) headers
         else headers.filterKeys { it.lowercase() !in setOf("authorization", "cookie", "proxy-authorization") }
     }
+    /** JAR 类名形态：csp_X / 全限定类名 / 裸类名（type=3 时）。 */
+    fun isJarApi(api: String): Boolean {
+        val a = api.trim()
+        return a.startsWith("csp_") || a.startsWith("com.github.catvod.") ||
+            a.matches(Regex("[A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)+")) ||
+            a.matches(Regex("[A-Z][\\w$]*"))
+    }
     fun recognize(type: Int, api: String): AdapterKind {
-        val path = api.substringBefore('?').substringBefore(';').lowercase()
+        val path = api.substringBefore('?').substringBefore(';').substringBefore('#').lowercase()
+        val http = path.startsWith("http://") || path.startsWith("https://") || path.startsWith("file:")
         return when {
-            path.endsWith(".py") -> AdapterKind.REMOTE_PYTHON
             isCatSourceUrl(api) -> AdapterKind.CAT_NODE
-            path.endsWith(".js") || api.contains("drpy", true) -> AdapterKind.JAVASCRIPT
+            path.endsWith(".py") || api.startsWith("py_") -> AdapterKind.REMOTE_PYTHON
+            // T4 是远程 HTTP 服务，端点可能带 .js/.php 后缀，type=4 优先于后缀猜测
+            type == 4 && http -> AdapterKind.T4
+            path.endsWith(".js") || api.contains("drpy", true) || api.startsWith("js_") -> AdapterKind.JAVASCRIPT
             path.endsWith(".m3u") || path.endsWith(".m3u8") -> AdapterKind.LIVE_M3U
             path.endsWith(".txt") -> AdapterKind.LIVE_TXT
-            api.startsWith("csp_") || api.startsWith("com.github.catvod.") -> AdapterKind.CATVOD
+            isJarApi(api) -> AdapterKind.CATVOD
             type == 4 -> AdapterKind.T4
+            // type=3 是本地脚本/JAR 槽位：HTTP 地址按 JS 脚本源识别，不再 UNKNOWN 丢站
+            type == 3 && http -> AdapterKind.JAVASCRIPT
             type == 0 || path.endsWith(".xml") -> AdapterKind.CMS_XML
-            type == 1 -> AdapterKind.CMS_JSON
+            type == 1 || type == 2 -> AdapterKind.CMS_JSON
             else -> AdapterKind.UNKNOWN
         }
     }
@@ -200,18 +212,22 @@ object SubscriptionParser {
                 // 多仓常见）。不识别会整站 UNKNOWN 不可用；改写 api 为脚本
                 // 地址并清空 ext（ext 原本不是 extend 参数）。
                 val extText = (site.opt("ext") as? String)?.trim().orEmpty()
-                val pyExt = if (rawApi.startsWith("py_") &&
-                    extText.substringBefore('?').endsWith(".py", true)) extText else ""
-                if (pyExt.isNotEmpty()) site.put("ext", "")
+                val extPath = extText.substringBefore('?').substringBefore(';')
+                val scriptExt = when {
+                    rawApi.startsWith("py_") && extPath.endsWith(".py", true) -> extText
+                    rawApi.startsWith("js_") && extPath.endsWith(".js", true) -> extText
+                    else -> ""
+                }
+                if (scriptExt.isNotEmpty()) site.put("ext", "")
                 val api = when {
-                    pyExt.isNotEmpty() -> resolve(url, pyExt)
-                    rawApi.startsWith("csp_") || rawApi.startsWith("com.github.catvod.") -> rawApi
+                    scriptExt.isNotEmpty() -> resolve(url, scriptExt)
+                    isJarApi(rawApi) || rawApi.startsWith("py_") || rawApi.startsWith("js_") -> rawApi
                     else -> resolve(url, rawApi)
                 }
                 val uri = URI(api)
                 val protocol = uri.scheme?.lowercase()
                 require((protocol in setOf("http", "https") && !uri.host.isNullOrBlank()) || protocol == "file" ||
-                    api.startsWith("csp_") || api.startsWith("com.github.catvod.")) { "站点地址协议无效" }
+                    isJarApi(api) || api.startsWith("py_") || api.startsWith("js_")) { "站点地址协议无效" }
                 var kind = recognize(site.optInt("type", -1), api)
                 if (site.optString("yzLiveFormat") == "m3u") kind = AdapterKind.LIVE_M3U
                 if (site.optString("yzLiveFormat") == "txt") kind = AdapterKind.LIVE_TXT

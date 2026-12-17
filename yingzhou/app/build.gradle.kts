@@ -207,6 +207,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.8.1")
     implementation("androidx.media3:media3-session:1.8.1")
     implementation("androidx.media3:media3-datasource:1.8.1")
+    implementation("androidx.media3:media3-database:1.8.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.8.1")
 
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
