@@ -61,7 +61,7 @@ assertEquals(1, MusicDetailRules.suggestDowngrade(1, 9))
 assertEquals(4, MusicDetailRules.suggestDowngrade(4, 1))
 }
 @Test fun sizeEstimate() {
-assertEquals(7.3, MusicDetailRules.estimateSizeMb(192, 320), 0.001)
+assertEquals(7.5, MusicDetailRules.estimateSizeMb(192, 320), 0.001)
 assertEquals(0.0, MusicDetailRules.estimateSizeMb(0, 320), 0.001)
 }
 @Test fun lyricProgress() {

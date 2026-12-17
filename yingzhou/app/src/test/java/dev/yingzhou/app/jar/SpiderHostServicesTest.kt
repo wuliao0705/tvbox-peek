@@ -35,7 +35,8 @@ class SpiderHostServicesTest {
     @Test fun parseRequestRejectsNonHttp() {
         assertNull(SpiderHostServices.parseRequest(element("""{"url":"file:///etc/passwd"}""")))
         assertNull(SpiderHostServices.parseRequest(element("""{"method":"GET"}""")))
-        assertNull(SpiderHostServices.parseRequest(element(""" "https://example.com" """)))
+        assertNull(SpiderHostServices.parseRequest(element(""" "file:///etc/passwd" """)))
+        assertEquals("https://example.com", SpiderHostServices.parseRequest(element(""" "https://example.com" """))?.url)
     }
 
     @Test fun responseElementHasRedundantFields() {

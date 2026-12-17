@@ -12,7 +12,7 @@ class UpdateGateTest {
     private fun configJson(
         enabled: Boolean = true,
         configVersion: Long = 3,
-        expiresAt: Long = 9_999_999_999,
+        expiresAt: Long = 1000 + 90L * 24 * 3600,
         minVersionCode: Int = 0,
         latestCode: Int = 25,
         force: Boolean = false,

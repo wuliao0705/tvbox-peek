@@ -68,15 +68,15 @@ Kind.SERVER_ERROR, "源站服务器错误（HTTP $code）：源站自己的问�
 code > 0 -> Diagnosis(
 Kind.UNKNOWN, "源站返回 HTTP $code：换一条线路试试",
 "源站坏证据：HTTP $code", sourceBad = true, retrySameLine = false)
+"域名解析" in t || "UnknownHost" in t || "DNS" in t -> Diagnosis(
+Kind.DNS, "域名解析失败：本机网络/DNS 问题或源站域名已失效，未定性",
+"未定性：DNS（不算源站坏证据）", sourceBad = false, retrySameLine = true)
 "解析线还原失败" in t || "未返回直链" in t || "解析" in t && "失败" in t -> Diagnosis(
 Kind.PARSE_FAILED, "解析服务没还原出直链：订阅的解析已失效或不支持这条线，换直链线路",
 "源站坏证据：解析未返回直链", sourceBad = true, retrySameLine = false)
 "超时" in t || "timeout" in t.lowercase() -> Diagnosis(
 Kind.TIMEOUT, "连接超时：源站慢/挂了或本机网络差，未定性；已自动换线仍不行就查网络",
 "未定性：超时（不算源站坏证据）", sourceBad = false, retrySameLine = true)
-"域名解析" in t || "UnknownHost" in t || "DNS" in t -> Diagnosis(
-Kind.DNS, "域名解析失败：本机网络/DNS 问题或源站域名已失效，未定性",
-"未定性：DNS（不算源站坏证据）", sourceBad = false, retrySameLine = true)
 "连不上" in t || "连接被断" in t || "Connection" in t || "NETWORK" in t -> Diagnosis(
 Kind.NETWORK, "连不上源站：本机网络或源站已失效，未定性；换线或查网络",
 "未定性：连接失败（不算源站坏证据）", sourceBad = false, retrySameLine = true)

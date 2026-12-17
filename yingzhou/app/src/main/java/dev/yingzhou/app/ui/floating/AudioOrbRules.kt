@@ -70,7 +70,7 @@ object AudioOrbRules {
      * 听书没有 wantPlay 概念时传 wantPlay=playing 即可。
      */
     fun effectivePlaying(isPlaying: Boolean, wantPlay: Boolean): Boolean =
-        wantPlay
+        isPlaying || wantPlay
 
     /** 时长文案 mm:ss；小时以上 h:mm:ss。负数按 0。 */
     fun timeLabel(ms: Long): String {

@@ -98,10 +98,12 @@ class DeepDetailBTest {
         assertEquals(5, page.pageCount); assertEquals(1, page.list.size)
     }
     @Test fun m3u8AdFilterMajorityGuard() {
+        // 广告段占多数时主域名/中位数被广告污染，判定为空、整表保留不误删正片
         val segs = (1..8).map { M3u8AdFilter.Segment(2.0, "https://ad.example.com/ad/$it.ts", false) } +
             (1..4).map { M3u8AdFilter.Segment(10.0, "https://cdn.example.com/$it.ts", false) }
-        // adIndices 本身可命中，但 filter() 占比过半整表保留（此处只验判定不崩）
-        assertTrue(M3u8AdFilter.adSegmentIndices(segs).isNotEmpty())
+        assertTrue(M3u8AdFilter.adSegmentIndices(segs).isEmpty())
+        val playlist = "#EXTM3U\n" + segs.joinToString("\n") { "#EXTINF:${it.duration},\n${it.uri}" } + "\n#EXT-X-ENDLIST\n"
+        assertEquals(playlist, M3u8AdFilter.filter(playlist))
     }
     @Test fun kernelAndLiveGuards() {
         assertEquals(PlaybackKernelPolicy.MAX_ATTEMPTS, 4)

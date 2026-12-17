@@ -66,15 +66,20 @@ public class CompatFixTest {
     @Test public void webViewEventCarriesUrlHtmlAndScript() throws Exception {
         LegadoRuntime rt = new LegadoRuntime("alice", aliceLikeSource(),
             new RuntimeState.Memory(), emptyTransport());
+        String[] captured = new String[4];
+        rt.setUiAwaitHandler((sourceId, type, url, title, html, webJs, config) -> {
+            captured[0] = type; captured[1] = url; captured[2] = html; captured[3] = webJs;
+            return "tok";
+        });
         JSONObject out = rt.action(
             "java.webView('<!doctype html><html></html>','https://example.com/',"
             + "'(function(){return localStorage.getItem(\\'access_token\\')})()');",
             Collections.emptyMap());
-        JSONObject event = out.getJSONArray("events").getJSONObject(0);
-        assertEquals("webView", event.getString("type"));
-        assertEquals("https://example.com/", event.getString("url"));
-        assertTrue(event.getString("html").contains("doctype"));
-        assertTrue(event.getString("webJs").contains("access_token"));
+        assertEquals("tok", out.getString("value"));
+        assertEquals("webView", captured[0]);
+        assertEquals("https://example.com/", captured[1]);
+        assertTrue(captured[2].contains("doctype"));
+        assertTrue(captured[3].contains("access_token"));
     }
 
     @Test public void perRequestTimeoutCapAllowsSlowContent() {

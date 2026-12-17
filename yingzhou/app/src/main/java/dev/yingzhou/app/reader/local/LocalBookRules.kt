@@ -157,9 +157,12 @@ object LocalBookRules {
     }
 
     fun xhtmlHeading(xhtml: String): String {
-        val head = Regex("""<(?:h1|h2|title)\b[^>]*>(.*?)</(?:h1|h2|title)>""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .find(xhtml)?.groupValues?.get(1).orEmpty()
+        // h1/h2 是章标题，<title> 常只是书名/短标题，仅作兜底。
+        val head = (Regex("""<(?:h1|h2)\b[^>]*>(.*?)</(?:h1|h2)>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(xhtml)
+            ?: Regex("""<title\b[^>]*>(.*?)</title>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(xhtml))
+            ?.groupValues?.get(1).orEmpty()
         return stripTags(head).replace(Regex("\\s+"), " ").trim().let { if (it.length > 80 && Character.isHighSurrogate(it[79])) it.substring(0, 79) else it.take(80) }
     }
 

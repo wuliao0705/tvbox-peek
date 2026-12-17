@@ -84,7 +84,7 @@ assertEquals(DramaDetailRules.mergeKey("霸道总裁爱上我 第2季"), DramaDe
 }
 @Test fun cleanTitle() {
 assertEquals("未命名短剧", DramaDetailRules.cleanTitle(" "))
-assertEquals("好剧", DramaDetailRules.cleanTitle(""))
+assertEquals("未命名短剧", DramaDetailRules.cleanTitle(""))
 }
 @Test fun emptyHint() {
 assertTrue(DramaDetailRules.emptyHint(hasSource = false, hasFilter = false, keyword = "").contains("来源"))

@@ -45,7 +45,8 @@ class DramaAuditRulesTest {
         assertEquals(0L, DramaAuditRules.resumePosition(0L, 10_000L))
         assertEquals(0L, DramaAuditRules.resumePosition(10_000L, 10_000L))
         assertEquals(0L, DramaAuditRules.resumePosition(8_500L, 10_000L))
-        assertEquals(8_501L, DramaAuditRules.resumePosition(8_501L, 10_000L))
+        assertEquals(0L, DramaAuditRules.resumePosition(8_501L, 10_000L))
+        assertEquals(8_499L, DramaAuditRules.resumePosition(8_499L, 10_000L))
         assertEquals(1_000L, DramaAuditRules.resumePosition(1_000L, 0L))
     }
 
@@ -70,7 +71,8 @@ class DramaAuditRulesTest {
         assertTrue(DramaAuditRules.isPublicScriptAdmissible(validScript, true))
         assertFalse(DramaAuditRules.isPublicScriptAdmissible(validScript, false))
         assertFalse(DramaAuditRules.isPublicScriptAdmissible("", true))
-        assertFalse(
+        // home + player 亦可准入（详情或播放二选一，与 DramaDetailRules 同口径）
+        assertTrue(
             DramaAuditRules.isPublicScriptAdmissible(
                 "async def homeContent():\ndef playerContent():",
                 true

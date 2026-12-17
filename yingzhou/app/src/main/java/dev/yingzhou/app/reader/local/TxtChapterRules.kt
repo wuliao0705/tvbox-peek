@@ -28,7 +28,9 @@ object TxtChapterRules {
 
     private fun indexFrom(text: String, hits: List<Pair<String, Int>>): List<Chapter> {
         val out = ArrayList<Chapter>()
-        if (hits.first().second > 0 && text.substring(0, hits.first().second).isNotBlank())
+        // 目录区重复标题被去重后，首章前只剩目录标题行，不误报「前言」。
+        val preface = if (hits.first().second > 0) text.substring(0, hits.first().second) else ""
+        if (preface.isNotBlank() && preface.lines().any { it.isNotBlank() && heading.find(it.trimEnd('\r')) == null })
             out.add(Chapter("前言", 0, hits.first().second))
         for (i in hits.indices) {
             val end = if (i + 1 < hits.size) hits[i + 1].second else text.length

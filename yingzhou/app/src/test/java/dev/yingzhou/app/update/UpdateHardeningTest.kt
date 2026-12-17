@@ -11,7 +11,7 @@ class UpdateHardeningTest {
     private fun json(
         enabled: Any = true, minVersionCode: Int = 0, latestCode: Int = 57,
         apkUrl: String = "https://github.com/wuliao0705/tvbox-peek/releases/latest/download/yingzhou.apk",
-        issuedAt: Long = 1000, expiresAt: Long = 9_999_999_999,
+        issuedAt: Long = 1000, expiresAt: Long = 1000 + 90L * 24 * 3600,
         force: Any = false, versionName: String = "0.16.23",
     ): String {
         val latest = LatestRelease(latestCode, versionName, apkUrl, "", "说明", force == true)

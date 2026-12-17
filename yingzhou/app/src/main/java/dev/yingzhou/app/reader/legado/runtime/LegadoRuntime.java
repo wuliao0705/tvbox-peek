@@ -1460,7 +1460,7 @@ public final class LegadoRuntime {
             if(!declaredBookMedia.isEmpty()){bookMedia=declaredBookMedia;book.put("contentType",bookMedia);writeState(mediaKey(bid),bookMedia);}
             if(chapters.isEmpty())throw new IllegalArgumentException("未识别到可公开阅读的章节");List<Map.Entry<String,String>> ordered=new ArrayList<>(chapters.entrySet());if(reverse)Collections.reverse(ordered);List<String> entries=new ArrayList<>();int length=0;
             for(int i=0;i<ordered.size();i++){Map.Entry<String,String> e=ordered.get(i);String title=e.getValue().replace('$','＄').replace('#','＃');// 聚合逐章判型：章节直链强扩展名覆盖条目类型写入 token，网页型章节沿用条目类型；下载源整源 file 不被 .mp4 章节翻成视频。
-            String chapterMedia=bookMedia;if(!"file".equals(bookMedia)){String byUrl=chapterMediaByUrl(e.getKey());if(!byUrl.isEmpty())chapterMedia=byUrl;}
+            String chapterMedia=bookMedia;if(chapterMedia.isEmpty()&&definition.optInt("bookSourceType",0)==3)chapterMedia="file";if(!"file".equals(chapterMedia)){String byUrl=chapterMediaByUrl(e.getKey());if(!byUrl.isEmpty())chapterMedia=byUrl;}
             String token=token(bid,e.getKey(),e.getValue(),i+1<ordered.size()?ordered.get(i+1).getKey():"",chapterMedia);String entry=title+"$"+token;length+=entry.length();if(length>16*1024*1024)throw new IllegalArgumentException("目录过大");entries.add(entry);}
             book.put("vod_play_from","正文").put("vod_play_url",RuntimeText.join("#",entries));return new JSONObject().put("list",new JSONArray().put(book));
         }
@@ -1489,6 +1489,7 @@ public final class LegadoRuntime {
             if(!nextToken.isEmpty()){JSONArray n=parseToken(nextToken);if(!n.getString(0).equals(checksum))throw new IllegalArgumentException("分页边界不属于当前书籍");if(!n.getString(1).equals(link)){stopUrls.add(RuntimeHttp.joinSpec(base,n.getString(1)));boundary=true;}}
             if(stopUrls.contains(link))throw new IllegalArgumentException("章节分页边界无效");set("chapter",new JSONObject().put("title",title).put("url",link));book(bid,"","");JSONObject r=rules("Content");String media=declaredMedia(null,r);if(media.isEmpty())media=t.length()==5?t.getString(4):rowKind(null,r,link);
             // 逐章复判：旧 token/条目类型与本章直链强扩展名冲突时以本章为准（聚合混排、下载文件不误判视频）；file 声明不被扩展名翻案。
+            if(definition.optInt("bookSourceType",0)==3)media="file";
             if(!"file".equals(media)){String byUrl=chapterMediaByUrl(link);if(!byUrl.isEmpty()&&!byUrl.equals(media)&&(!"pics".equals(media)||"audio".equals(byUrl)||"video".equals(byUrl)||"file".equals(byUrl)))media=byUrl;}
             // sourceRegex hit: the chapter URL is already the direct link.
             String sourceRegex=r.optString("sourceRegex").trim();

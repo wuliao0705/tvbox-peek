@@ -57,7 +57,7 @@ object PushRecognizer {
             }
         }
         // AList/WebDAV 路径形如 /夸克/电影.mkv
-        if (text.startsWith("/") && PushPayloadCodec.isMedia(text))
+        if (text.startsWith("/") && Regex("(?i)\\.(mp4|mkv|webm|mov|m3u8|mpd|mp3|m4a|flac|aac|ogg|wav)(?:[?#]|$)").containsMatchIn(text))
             return Result(PushMode.CLOUD, "识别为网盘文件路径", text)
         return null
     }
