@@ -550,7 +550,9 @@ object HtmlLinkLoader {
                     val body = resp.body ?: return@use null
                     if (body.contentLength() > 8L * 1024 * 1024) return@use null
                     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                    val bytes = body.byteStream().use { input ->
+                    // 内层 use 超限回 null（bytes 为 ByteArray?），须在此判空回退外层，
+                    // 否则 String(bytes, charset) 类型不匹配（ByteArray? vs ByteArray）。
+                    val bytes: ByteArray? = body.byteStream().use { input ->
                         val out = java.io.ByteArrayOutputStream()
                         val buf = ByteArray(64 * 1024)
                         while (true) {
@@ -561,6 +563,7 @@ object HtmlLinkLoader {
                         }
                         out.toByteArray()
                     }
+                    if (bytes == null) return@use null
                     val html = String(bytes, charset)
                     Loaded(resp.request.url.toString(), html, resp.headers("Set-Cookie"))
                 }
@@ -854,7 +857,9 @@ internal class HtmlBridge(
                     .writeTimeout(timeout, TimeUnit.SECONDS)
                     .callTimeout(timeout + 5, TimeUnit.SECONDS)
                     .build()
-                client.newCall(builder.build()).execute().use { resp ->
+                // use 块显式回 Boolean（true=重试）：块内成功路径是非局部 return，
+                // 若靠 return@use null + ?: continue 推断 R，类型推断脆弱易报推断失败。
+                val retry = client.newCall(builder.build()).execute().use { resp ->
                     // Set-Cookie 持久化进 CookieManager，后续 fm.req 与页面 fetch 共用登录态。
                     val setCookies = resp.headers("Set-Cookie")
                     if (setCookies.isNotEmpty()) {
@@ -868,7 +873,7 @@ internal class HtmlBridge(
                         attempt < maxAttempts
                     ) {
                         delay(HtmlReqPolicy.backoffMs(attempt))
-                        return@use null
+                        return@use true
                     }
                     val text = resp.body?.string().orEmpty().take(8 * 1024 * 1024)
                     val bodyValue: Any = if (opt.optString("responseType") == "json") {
@@ -890,7 +895,8 @@ internal class HtmlBridge(
                         .put("body", bodyValue).put("text", text).put("data", bodyValue)
                         .put("error", if (resp.isSuccessful) "" else "HTTP ${resp.code}")
                         .toString()
-                } ?: continue
+                }
+                if (retry) continue
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {

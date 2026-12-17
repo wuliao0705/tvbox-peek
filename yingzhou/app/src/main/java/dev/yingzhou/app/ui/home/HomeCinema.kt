@@ -122,7 +122,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
         HorizontalPager(
             state = pager, beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxWidth().height(spec.heroHeightDp.dp).clip(shape)
-                .semantics { contentDescription = "首页推荐轮播，共$count部影片" },
+                .semantics { contentDescription = "首页推荐轮播，共${count}部影片" },
         ) { page ->
             val vod = posters[CarouselWindow.index(page, count)]
             val displayName = vod.vodName.ifBlank { "未知片名" }
@@ -202,7 +202,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                 Box(
                     Modifier.size(width = 40.dp, height = 32.dp)
                         .semantics {
-                            contentDescription = "第${i + 1}张，共$count张"
+                            contentDescription = "第${i + 1}张，共${count}张"
                             selected = i == active
                         }
                         .clickable(role = Role.Button) {

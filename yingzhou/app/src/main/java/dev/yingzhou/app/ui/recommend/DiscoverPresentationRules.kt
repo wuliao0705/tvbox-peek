@@ -8,6 +8,25 @@ import java.util.Locale
 
 internal fun discoverQuery(raw: String): String = raw.trim().take(120)
 
+/** 评分展示：只认 0<分≤10 的数字，统一一位小数；无分/0 分/脏数据一律空白（调用方据此隐藏）。 */
+internal fun discoverDisplayRating(raw: String): String {
+    val value = Regex("""\d+(?:\.\d+)?""").find(raw.trim())?.value?.toDoubleOrNull() ?: return ""
+    if (!value.isFinite() || value <= 0.0 || value > 10.0) return ""
+    return String.format(Locale.ROOT, "%.1f", value)
+}
+
+/** 年份展示：从日期/年份串里只取四位年份，取不到空白。 */
+internal fun discoverDisplayYear(raw: String): String =
+    Regex("""(?:19|20)\d{2}""").find(raw.trim())?.value.orEmpty()
+
+/** 时长展示：仓里存的是纯分钟数（如 "120"、剧集 "45 / 50"），补单位；已带单位的原样。 */
+internal fun discoverDisplayRuntime(raw: String): String {
+    val text = raw.trim()
+    if (text.isBlank()) return ""
+    if (Regex("""^\d+(?:\s*/\s*\d+)*$""").matches(text)) return "$text 分钟"
+    return text
+}
+
 /** Search every eligible imported source, not just the first twenty. Preserve its captured identity. */
 internal fun discoverPlaybackSources(sources: List<SearchSource>): List<SearchSource> = sources.filter {
     it.searchable && it.snapshot.kind in setOf("CMS", "T4", "PYTHON", "JAR") &&

@@ -966,6 +966,26 @@ private fun RecommendDetailScreen(
             }
         }
     }
+    // LazyColumn 的 content 是 LazyListScope（非 @Composable），remember 必须在此上提计算。
+    val seasons = remember(detail?.seasons) {
+        detail?.seasons.orEmpty()
+            .distinctBy { it.number }
+            .sortedBy { it.number }
+    }
+    val cast = remember(detail?.cast) {
+        detail?.cast.orEmpty().distinctBy { "${it.name}|${it.role}" }
+    }
+    val episodeDetailsBySeason = remember(selectedSeason, seasons) {
+        selectedSeason?.let { selected ->
+            mapOf(
+                selected.number to selected.episodeDetails
+                    .distinctBy {
+                        "${it.number}|${it.name}"
+                    }
+                    .sortedBy { it.number },
+            )
+        }.orEmpty()
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -1257,26 +1277,6 @@ private fun RecommendDetailScreen(
             }
 
             detail?.let { d ->
-                val seasons = remember(d.seasons) {
-                    d.seasons
-                        .distinctBy { it.number }
-                        .sortedBy { it.number }
-                }
-                val cast = remember(d.cast) {
-                    d.cast.distinctBy { "${it.name}|${it.role}" }
-                }
-                val episodeDetailsBySeason = remember(selectedSeason, seasons) {
-                    selectedSeason?.let { selected ->
-                        mapOf(
-                            selected.number to selected.episodeDetails
-                                .distinctBy {
-                                    "${it.number}|${it.name}"
-                                }
-                                .sortedBy { it.number },
-                        )
-                    }.orEmpty()
-                }
-
                 if (cast.isNotEmpty()) {
                     item(key = "cast") {
                         Text(

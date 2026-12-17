@@ -28,7 +28,7 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
     val state = _state.asStateFlow()
     private var job: Job? = null
     private var torrent: TorrentLease? = null
-    val services: List<Pair<String, String>> get() = runCatching { PushResolver(getApplication()).parseServices() }.getOrDefault(emptyList())
+    val services: List<Pair<String, String>> get() = runCatching { PushResolver(getApplication<Application>()).parseServices() }.getOrDefault(emptyList())
     init { refreshCache() }
     private fun cacheRoot() = File(getApplication<Application>().cacheDir, "push-torrent")
     fun refreshCache() {
@@ -97,7 +97,7 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
     }
     fun input(value: String) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(input = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), torrentName = if (value.startsWith("torrent-file:")) _state.value.torrentName else "") } }
     fun mode(value: PushMode) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(mode = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), cloudConfigured = cloudSummary()) } }
-    private fun cloudStore() = dev.yingzhou.app.cloudpan.CloudPanStore(getApplication())
+    private fun cloudStore() = dev.yingzhou.app.cloudpan.CloudPanStore(getApplication<Application>())
     private fun cloudSummary(): String =
         cloudStore().configuredProviders().joinToString("、") { it.label }
     /** 网盘一键配置：粘贴 JSON/键值导入，返回结果说明。 */
@@ -132,8 +132,9 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                 if (request.mode == PushMode.CLOUD) {
                     val selectedPath = request.cloudPaths.getOrNull(request.selected).orEmpty()
                     when (val result = dev.yingzhou.app.cloudpan.CloudPanResolver.resolve(
-                        request.input, cloudStore(), selectedPath) { text ->
-                        _state.value = _state.value.copy(progress = text) }) {
+                        request.input, cloudStore(), selectedPath,
+                        progress = { text ->
+                            _state.value = _state.value.copy(progress = text) })) {
                         is dev.yingzhou.app.cloudpan.CloudPanResolver.Result.FileList -> {
                             _state.value = _state.value.copy(busy = false, progress = "请选择要播放的文件",
                                 files = result.files.mapIndexed { index, file ->
@@ -172,28 +173,29 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                         )
                         refreshCache()
                     }
-                    selected = lease.files.firstOrNull { it.index == _state.value.selected }
-                    if (selected == null) {
+                    val chosen = lease.files.firstOrNull { it.index == _state.value.selected }
+                    if (chosen == null) {
                         _state.value = _state.value.copy(busy = false, progress = "请选择要播放的媒体文件")
                         return@launch
                     }
-                    val url = withContext(Dispatchers.IO) { lease.select(selected) }
+                    selected = chosen
+                    val url = withContext(Dispatchers.IO) { lease.select(chosen) }
                     _state.value = _state.value.copy(progress = "正在缓冲首个片段（最多 18 秒）…")
-                    withContext(Dispatchers.IO) { lease.awaitReady(selected.offset) { text -> _state.value = _state.value.copy(progress = text) } }
+                    withContext(Dispatchers.IO) { lease.awaitReady(chosen.offset) { text -> _state.value = _state.value.copy(progress = text) } }
                     // 同目录字幕（种子内）优先，其次手动附加的字幕文件。
-                    val subtitle = withContext(Dispatchers.IO) { lease.subtitleUrl(selected) }
+                    val subtitle = withContext(Dispatchers.IO) { lease.subtitleUrl(chosen) }
                         ?: request.subtitleUri
-                    payload = PushPayload(url, selected.name.substringAfterLast('/'),
-                        selected.name.substringAfterLast('.'), subtitle = subtitle)
+                    payload = PushPayload(url, chosen.name.substringAfterLast('/'),
+                        chosen.name.substringAfterLast('.'), subtitle = subtitle)
                 } else {
-                    val resolved = PushResolver(getApplication()).resolve(request.input, request.mode, request.parseService) { text -> _state.value = _state.value.copy(progress = text) }
+                    val resolved = PushResolver(getApplication<Application>()).resolve(request.input, request.mode, request.parseService) { text -> _state.value = _state.value.copy(progress = text) }
                     payload = if (resolved.subtitle.isBlank() && request.subtitleUri.isNotBlank())
                         resolved.copy(subtitle = request.subtitleUri) else resolved
                 }
                 ensureActive()
                 val lease = torrent
                 torrent = null // PushPlayback owns cleanup from this point, even if binding fails.
-                PushPlayback.play(getApplication(), payload, request.input.trim(), request.mode, lease, selected)
+                PushPlayback.play(getApplication<Application>(), payload, request.input.trim(), request.mode, lease, selected)
                 _state.value = _state.value.copy(busy = false, progress = "已交给播放器", opened = System.nanoTime(), files = emptyList())
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException) _state.value = _state.value.copy(busy = false, error = "请求超时，未发现可用媒体或做种者，请重试", progress = "")

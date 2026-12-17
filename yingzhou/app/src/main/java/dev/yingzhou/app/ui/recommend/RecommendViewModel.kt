@@ -26,6 +26,8 @@ internal data class RecommendState(
     // 货架与搜索结果的显隐以 submittedQuery 为准，打字途中不藏货架、不发请求。
     val submittedQuery: String = "",
     val search: List<DiscoverTitle> = emptyList(), val searching: Boolean = false,
+    // 远程搜索失败/超时且无结果时给 UI 的可重试提示；有本地命中时不报（不吓用户）。
+    val searchError: String = "",
     val searchHasMore: Boolean = false, val searchLoadingMore: Boolean = false,
     val detail: DiscoverDetail? = null, val detailLoading: Boolean = false,
     val selected: DiscoverTitle? = null,
@@ -239,7 +241,7 @@ internal class RecommendViewModel(
     fun clearSearch() {
         searchJob?.cancel(); searchGeneration++; searchPage = 0
         _state.value = _state.value.copy(query = "", submittedQuery = "", search = emptyList(),
-            searching = false, searchHasMore = false, searchLoadingMore = false)
+            searching = false, searchError = "", searchHasMore = false, searchLoadingMore = false)
     }
 
     /**
@@ -258,10 +260,11 @@ internal class RecommendViewModel(
         searchCache[q.lowercase()]?.let { (rows, hasMore, page) ->
             searchPage = page
             _state.value = _state.value.copy(submittedQuery = raw, search = rows, searching = false,
-                searchHasMore = hasMore, searchLoadingMore = false)
+                searchError = "", searchHasMore = hasMore, searchLoadingMore = false)
             return
         }
-        _state.value = _state.value.copy(submittedQuery = raw, searching = true, searchLoadingMore = false)
+        _state.value = _state.value.copy(submittedQuery = raw, searching = true, searchError = "",
+            searchLoadingMore = false)
         searchJob = viewModelScope.launch {
             kotlinx.coroutines.delay(150) // 防抖：连点/改词重提只发最后一次
             if (generation != searchGeneration) return@launch
@@ -274,18 +277,21 @@ internal class RecommendViewModel(
             if (generation != searchGeneration) return@launch
             if (local.isNotEmpty()) _state.update { cur ->
                 if (generation == searchGeneration) cur.copy(search = local) else cur } // 本地先出，不等网络
+            var remoteFailed = false
             val remote = try {
                 withTimeoutOrNull(15_000) {
                     withContext(Dispatchers.IO) { repository.searchPage(q, 0) }
-                } ?: DiscoverRepository.SearchPage(emptyList(), false)
+                } ?: run { remoteFailed = true; DiscoverRepository.SearchPage(emptyList(), false) }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { DiscoverRepository.SearchPage(emptyList(), false) }
+            catch (_: Exception) { remoteFailed = true; DiscoverRepository.SearchPage(emptyList(), false) }
             currentCoroutineContext().ensureActive()
             if (generation != searchGeneration) return@launch
             val rows = (remote.items + local).distinctBy { it.key }
             if (rows.isNotEmpty()) searchCache[q.lowercase()] = Triple(rows, remote.hasMore, 0)
             _state.update { cur -> if (generation == searchGeneration)
-                cur.copy(search = rows, searching = false, searchHasMore = remote.hasMore) else cur }
+                cur.copy(search = rows, searching = false, searchHasMore = remote.hasMore,
+                    searchError = if (remoteFailed && rows.isEmpty())
+                        "搜索失败或超时，请检查网络后重试" else "") else cur }
         }
     }
 
@@ -451,7 +457,7 @@ internal class RecommendViewModel(
         repository = DiscoverRepository(AppGraph.settings.applicationContext, value)
         searchCache.clear(); searchGeneration++
         _state.value = _state.value.copy(query = "", submittedQuery = "", search = emptyList(), searching = false,
-            searchHasMore = false, searchLoadingMore = false, tmdbStyle = value.style)
+            searchError = "", searchHasMore = false, searchLoadingMore = false, tmdbStyle = value.style)
         load(force = true)
     }
 
