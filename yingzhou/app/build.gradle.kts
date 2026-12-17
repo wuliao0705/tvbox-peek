@@ -138,6 +138,9 @@ android {
     }
 
     compileOptions {
+        // :archive (Archive) enables core library desugaring; AGP requires
+        // the consuming app module to enable it too (build 102 failure).
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -185,6 +188,7 @@ chaquopy {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar)
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
