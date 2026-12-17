@@ -174,4 +174,109 @@ class TmdbDetailRulesTest {
         assertTrue(TitleDetailRules.tmdbEmptyHint(
             TitleDetailRules.TmdbEntryState.LOADING, "季集").contains("正在匹配"))
     }
+
+    @Test
+    fun `豆瓣演员按姓名解析-代表作重合胜过同名高知名度`() {
+        val candidates = TitleDetailRepository.parsePersonSearch(obj("""
+            {"results":[
+              {"id":11,"name":"张伟","profile_path":"/a.jpg","known_for_department":"Acting",
+               "popularity":90.0,"known_for":[{"title":"别的片","media_type":"movie"}]},
+              {"id":22,"name":"张伟","profile_path":"/b.jpg","known_for_department":"Acting",
+               "popularity":3.0,"known_for":[{"name":"兰香如故","media_type":"tv"}]},
+              {"id":33,"name":"毫不相干","popularity":99.0,"known_for":[]}
+            ]}"""), image)
+        assertEquals(3, candidates.size)
+        assertEquals(listOf("兰香如故"), candidates[1].knownForTitles)
+        val ranked = TitleDetailRules.rankPersonCandidates(candidates, "张伟", "兰香如故 第1季")
+        // 毫不相干被淘汰；代表作与当前作品重合的真身排第一且不算难分。
+        assertEquals(listOf(22, 11), ranked.map { it.first.id })
+        assertTrue(!TitleDetailRules.personPickAmbiguous(ranked, "兰香如故"))
+    }
+
+    @Test
+    fun `同名难分与无匹配不猜`() {
+        val twins = listOf(
+            TmdbPersonCandidate(1, "李娜", "/a.jpg", "Acting", 5.0, listOf("甲片")),
+            TmdbPersonCandidate(2, "李娜", "/b.jpg", "Acting", 4.0, listOf("乙片")),
+        )
+        val ranked = TitleDetailRules.rankPersonCandidates(twins, "李娜", "丙片")
+        assertTrue(TitleDetailRules.personPickAmbiguous(ranked, "丙片"))
+        // 知名度悬殊（真明星 vs 路人同名）不算难分。
+        val star = listOf(
+            TmdbPersonCandidate(1, "李娜", "/a.jpg", "Acting", 95.0, listOf("甲片")),
+            TmdbPersonCandidate(2, "李娜", "", "", 0.1, emptyList()),
+        )
+        assertTrue(!TitleDetailRules.personPickAmbiguous(
+            TitleDetailRules.rankPersonCandidates(star, "李娜", "丙片"), "丙片"))
+        // 姓名毫不相干全部淘汰；外国名分隔符差异可匹配。
+        assertTrue(TitleDetailRules.rankPersonCandidates(twins, "王强", "").isEmpty())
+        assertTrue(TitleDetailRules.personCandidateScore(
+            TmdbPersonCandidate(9, "小罗伯特唐尼", "/x.jpg", "Acting", 50.0),
+            "小罗伯特·唐尼", "") > 0)
+    }
+
+    @Test
+    fun `作品归一合并角色去重排序封顶与页签`() {
+        val works = TitleDetailRules.normalizePersonWorks(listOf(
+            PersonWork("同作", "2024", "", "主角", "movie", 7.0, 10.0, id = 5, voteCount = 100),
+            PersonWork("同作", "", "https://img/p.jpg", "Director", "movie", 8.0, 30.0, id = 5, voteCount = 200),
+            PersonWork("热剧", "2025", "", "配角", "tv", 8.5, 99.0, id = 6),
+            PersonWork("无类型", "2020", "", "", "", 0.0, 1.0),
+            PersonWork("访谈节目", "2023", "", "Self", "person", 0.0, 500.0, id = 7),
+            PersonWork("", "2023", "", "", "movie", 0.0, 500.0, id = 8),
+        ))
+        assertEquals(listOf("热剧", "同作", "无类型"), works.map { it.title })
+        assertEquals("主角 / Director", works[1].character)
+        assertEquals("https://img/p.jpg", works[1].poster)
+        assertEquals("2024", works[1].year)
+        assertEquals(8.0, works[1].rating, 0.001)
+        assertEquals("主角 / 导演", TitleDetailRules.workRoleLabel(works[1]))
+        assertEquals("2025 · 剧集 · 8.5", TitleDetailRules.workMetaLabel(works[0]))
+        assertEquals(listOf("同作"),
+            TitleDetailRules.worksForTab(works, 1).map { it.title })
+        assertEquals(listOf("热剧"),
+            TitleDetailRules.worksForTab(works, 2).map { it.title })
+        assertEquals(3, TitleDetailRules.worksForTab(works, 0).size)
+        val many = (1..80).map { PersonWork("片$it", "2020", popularity = it.toDouble(), id = it) }
+        assertEquals(60, TitleDetailRules.normalizePersonWorks(many).size)
+    }
+
+    @Test
+    fun `combinedCredits解析带id评分人数且电影剧集齐全`() {
+        val person = TitleDetailRepository.parseTmdbPerson(obj("""
+            {"id":9,"name":"谭松韵","combined_credits":{
+              "cast":[{"id":101,"title":"电影甲","release_date":"2024-01-01","media_type":"movie",
+                       "character":"女主","poster_path":"/m.jpg","vote_average":8.1,
+                       "vote_count":1234,"popularity":20.0}],
+              "crew":[{"id":102,"name":"剧集乙","first_air_date":"2025-01-01","media_type":"tv",
+                       "job":"Director","vote_average":7.2,"vote_count":88,"popularity":30.0}]}}"""), image)
+        assertEquals(2, person?.works?.size)
+        assertEquals(102, person?.works?.get(0)?.id)
+        assertEquals("tv", person?.works?.get(0)?.mediaType)
+        assertEquals(1234, person?.works?.get(1)?.voteCount)
+        assertEquals("女主", person?.works?.get(1)?.character)
+    }
+
+    @Test
+    fun `人物失败三态文案与生卒领域标签`() {
+        assertTrue(TitleDetailRules.personLookupHint(
+            PersonLookupFailure.NOT_CONFIGURED, "张伟").second.contains("配置 TMDB"))
+        assertTrue(TitleDetailRules.personLookupHint(
+            PersonLookupFailure.NO_MATCH, "张伟").first.contains("未匹配"))
+        assertTrue(TitleDetailRules.personLookupHint(
+            PersonLookupFailure.AMBIGUOUS, "张伟").second.contains("张冠李戴"))
+        assertTrue(TitleDetailRules.personLookupHint(
+            PersonLookupFailure.NETWORK, "张伟").first.contains("失败"))
+        assertEquals("演员", TitleDetailRules.departmentLabel("Acting"))
+        assertEquals("导演", TitleDetailRules.departmentLabel("Directing"))
+        assertEquals("35 岁",
+            TitleDetailRules.lifespanLabel("1990-05-31", "", "2025-12-17"))
+        assertEquals("34 岁",
+            TitleDetailRules.lifespanLabel("1990-05-31", "", "2025-01-01"))
+        assertEquals("享年 70 岁",
+            TitleDetailRules.lifespanLabel("1950-01-01", "2020-06-01", "2025-01-01"))
+        assertEquals("", TitleDetailRules.lifespanLabel("", "", "2025-01-01"))
+        assertTrue(TitleDetailRules.biographyNeedsExpand("字".repeat(221)))
+        assertTrue(!TitleDetailRules.biographyNeedsExpand("短简介"))
+    }
 }

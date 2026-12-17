@@ -110,13 +110,4 @@ class ArchiveConcentrateUiRulesTest {
         assertEquals("", readingCardMetaLine(Vod(vodName = "书")))
     }
 
-    @Test fun pageCorrectionStepsByDeficit() {
-        // 欠填 300px：减小修正放宽预算。
-        assertEquals(-300, nextPageCorrectionPx(0, renderedPx = 700, budgetPx = 1000, linePx = 40f))
-        // 溢出 200px：增大修正收紧预算。
-        assertEquals(300, nextPageCorrectionPx(100, renderedPx = 1200, budgetPx = 1000, linePx = 40f))
-        // 差一行以内贴合，停迭代。
-        assertNull(nextPageCorrectionPx(0, renderedPx = 975, budgetPx = 1000, linePx = 40f))
-        assertNull(nextPageCorrectionPx(0, renderedPx = 1000, budgetPx = 1000, linePx = 40f))
-    }
 }

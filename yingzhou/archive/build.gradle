@@ -1,0 +1,258 @@
+// 阅读 Archive（rimvoid/legado 第十五版 3.26.09242230，GPL-3.0，见 LICENSE）
+// 整套嵌入映舟：原 app 模块由 application 改 Android library，源码/资源/引擎/
+// Room 数据库原样保留，包名 io.legado.app 不改。相对上游 build.gradle 的摘除：
+// applicationId/versionCode/versionName/flavor/signing/APK 拷贝任务/
+// download.gradle（Cronet jar 已随仓在 cronetlib/，.so 运行时预下载）/
+// multiDex 配置（library 不适用，映舟 minSdk 24 原生 multidex）。
+// 依赖清单与上游逐项一致，版本走根 gradle/libs.versions.toml。
+plugins {
+    alias libs.plugins.android.library
+    alias libs.plugins.kotlin.android
+    alias libs.plugins.kotlin.compose
+    alias libs.plugins.kotlin.parcelize
+    alias libs.plugins.room
+    alias libs.plugins.ksp
+}
+
+// 与 :app 同口径：CI 解码二进制后残留的 res/*.b64 会让 merge*Resources 报错，
+// 合并资源前删掉；仅 CI 执行，本地构建不动 .b64。
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Resources") }.configureEach {
+    doFirst {
+        if (System.getenv("CI") != null) {
+            fileTree("src/main/res") { include("**/*.b64") }.forEach { it.delete() }
+            fileTree("src/debug/res") { include("**/*.b64") }.forEach { it.delete() }
+        }
+    }
+}
+
+android {
+    compileSdk = 36
+    namespace = 'io.legado.app'
+    kotlin {
+        jvmToolchain {
+            languageVersion.set(JavaLanguageVersion.of(17))
+        }
+    }
+
+    defaultConfig {
+        minSdk 21
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles 'proguard-rules.pro', 'cronet-proguard-rules.pro'
+
+        // 上游 Manifest 的 channel meta-data 占位（原 flavor 注入）。
+        manifestPlaceholders.put("APP_CHANNEL_VALUE", "app")
+
+        buildConfigField "String", "Cronet_Version", "\"$CronetVersion\""
+        buildConfigField "String", "Cronet_Main_Version", "\"$CronetMainVersion\""
+        // library 的 BuildConfig 不再生成 VERSION_CODE/VERSION_NAME，
+        // Archive 代码有引用（Epub 快照指纹/AI MCP 版本上报），在此注入
+        // 映舟当前版本；映舟升版本号时须同步改这两行（与 app/build.gradle.kts 一致）。
+        buildConfigField "int", "VERSION_CODE", "57"
+        buildConfigField "String", "VERSION_NAME", "\"0.16.23\""
+
+        ksp {
+            arg("room.incremental", "true")
+            arg("room.expandProjection", "true")
+        }
+    }
+    buildFeatures {
+        buildConfig = true
+        compose = true
+        viewBinding = true
+    }
+
+    room {
+        schemaDirectory "$projectDir/schemas"
+    }
+    compileOptions {
+        coreLibraryDesugaringEnabled = true
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        resources.excludes.add('META-INF/*')
+    }
+
+    sourceSets {
+        // Adds exported schema location as test app assets.
+        androidTest.assets.srcDirs += files("$projectDir/schemas".toString())
+    }
+    testOptions {
+        unitTests.all {
+            maxHeapSize = '1536m'
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        }
+    }
+    lint {
+        checkDependencies = true
+        disable 'MissingTranslation'
+    }
+}
+
+dependencies {
+    //compileOnly "com.android.tools.build:gradle:$agp_version"
+    //noinspection GradleDependency,GradlePackageUpdate
+    //coreLibraryDesugaring('com.android.tools:desugar_jdk_libs_nio:2.0.4')
+    coreLibraryDesugaring(libs.desugar)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
+    androidTestImplementation(libs.bundles.androidTest)
+    //kotlin
+    //noinspection GradleDependency,DifferentStdlibGradleVersion
+    implementation(libs.kotlin.stdlib)
+    //Kotlin鍙嶅皠
+    //noinspection GradleDependency,DifferentStdlibGradleVersion
+    //implementation(libs.kotlin.reflect)
+
+
+    //鍗忕▼
+    //def coroutines_version = '1.7.3'
+    implementation(libs.bundles.coroutines)
+
+
+    //鍥惧儚澶勭悊搴揟oolkit
+    implementation(libs.renderscript.intrinsics.replacement.toolkit)
+
+    //androidX
+    implementation(libs.core.ktx)
+    implementation(libs.appcompat.appcompat)
+    implementation(libs.activity.ktx)
+    implementation(libs.fragment.ktx)
+    implementation(libs.preference.ktx)
+    implementation(libs.androidx.constraintlayout)
+    implementation(libs.liquidglass)
+    implementation(libs.androidx.swiperefreshlayout)
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.viewpager2)
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.documentfile)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.reorderable)
+    implementation(libs.lazycolumnscrollbar)
+    implementation(libs.miuix.android)
+
+    //google
+    implementation(libs.material)
+    implementation(libs.flexbox)
+    implementation(libs.gson)
+    implementation(libs.lottie)
+
+    //lifecycle
+    implementation(libs.lifecycle.common.java8)
+    implementation(libs.lifecycle.service)
+
+    //media
+    implementation(libs.media.media)
+    // For media playback using ExoPlayer
+    implementation(libs.media3.exoplayer)
+    //implementation(libs.media3.exoplayer.hls)
+    //implementation(libs.media3.ui)
+    // For loading data using the OkHttp network stack
+    implementation(libs.media3.datasource.okhttp)
+    // For exposing and controlling media sessions
+    //implementation "androidx.media3:media3-session:$media3_version"
+
+    //videoPlayer
+    implementation(libs.gsyVideoPlayer.java)
+    implementation(libs.gsyVideoPlayer.exo2)
+    //寮瑰箷
+    implementation (libs.danmakuFlameMaster)
+
+    //Splitties
+    implementation(libs.splitties.appctx)
+    implementation(libs.splitties.systemservices)
+    implementation(libs.splitties.views)
+
+    //room sql璇彞涓嶉珮浜В鍐虫柟娉昲ttps://issuetracker.google.com/issues/234612964#comment6
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    //kapt("androidx.room:room-compiler:$room_version")
+    ksp(libs.room.compiler)
+    androidTestImplementation(libs.room.testing)
+
+    //liveEventBus
+    implementation(libs.liveeventbus)
+
+    //瑙勫垯鐩稿叧
+    implementation(libs.jsoup)
+    // Internal match deadlines work on Android as well as the JVM.
+    implementation(libs.joni)
+    implementation(libs.json.path)
+    implementation(libs.jsoupxpath)
+    implementation(project(path: ':modules:book'))
+    implementation(project(path: ':modules:rhino'))
+
+    //JS rhino
+
+    //缃戠粶
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.doh)
+    implementation(fileTree(dir: 'cronetlib', include: ['*.jar', '*.aar']))
+    implementation(libs.protobuf.javalite)
+
+    //Glide
+    implementation(libs.glide.glide)
+    implementation(libs.glide.okhttp)
+    ksp(libs.glide.ksp)
+
+    //Svg
+    implementation(libs.androidsvg)
+    //Glide svg plugin
+    implementation(libs.glide.svg)
+
+    //webServer
+    implementation(libs.nanohttpd.nanohttpd)
+    implementation(libs.nanohttpd.websocket)
+
+    //浜岀淮鐮?
+    //noinspection GradleDependency
+    implementation(libs.zxing.lite)
+
+    //棰滆壊閫夋嫨
+    implementation(libs.colorpicker)
+
+    //鍘嬬缉瑙ｅ帇
+    implementation libs.libarchive
+
+    //apache
+    implementation(libs.commons.text)
+
+    //MarkDown
+    implementation(libs.markwon.core)
+    implementation(libs.markwon.image.glide)
+    implementation(libs.markwon.ext.tables)
+    implementation(libs.markwon.ext.strikethrough)
+    implementation(libs.markwon.ext.tasklist)
+    implementation(libs.markwon.html)
+    implementation(libs.markwon.linkify)
+
+    //杞崲绻佷綋
+    implementation(libs.quick.chinese.transfer.core)
+
+    //鍔犺В瀵嗙被搴?鏈変簺涔︽簮浣跨敤
+    //noinspection GradleDependency,GradlePackageUpdate
+    implementation(libs.hutool.crypto)
+
+    implementation libs.glide.recyclerview
+
+    //LeakCanary, 鍐呭瓨娉勯湶妫€娴?
+    //debugImplementation('com.squareup.leakcanary:leakcanary-android:2.7')
+
+    //com.github.AmrDeveloper:CodeView浠ｇ爜缂栬緫宸查泦鎴愬埌搴旂敤鍐?
+    //epubLib闆嗘垚鍒板簲鐢ㄥ唴
+    // 妞掔洂姝岃瘝
+    implementation(libs.lyricViewx)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    // sora-editor浠ｇ爜缂栬緫鍣?鏇翠赴瀵岀殑缂栬緫鍔熻兘
+    implementation(platform(libs.soraEditor.bom))
+    implementation(libs.soraEditor.core)
+    implementation(libs.soraEditor.language.textmate)
+}
+

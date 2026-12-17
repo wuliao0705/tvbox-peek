@@ -216,10 +216,11 @@ class TitleDetailRulesTest {
         val person = TitleDetailRepository.parseTmdbPerson(data) { path, _ ->
             if (path.isBlank()) "" else "https://img.example$path"
         }!!
-        assertEquals(listOf("热剧", "导演作", "旧片"), person.works.map { it.title })
+        // 同作重复行合并取最高热度（旧片 50 > 导演作 20），不再保留首行低热度排序。
+        assertEquals(listOf("热剧", "旧片", "导演作"), person.works.map { it.title })
         assertEquals("2025", person.works[0].year)
         assertEquals("配角", person.works[0].character)
-        assertEquals("Director", person.works[1].character)
-        assertEquals("https://img.example/a.jpg", person.works[2].poster)
+        assertEquals("Director", person.works[2].character)
+        assertEquals("https://img.example/a.jpg", person.works[1].poster)
     }
 }

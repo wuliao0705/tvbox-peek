@@ -1,0 +1,108 @@
+package dev.yingzhou.app.ui.search
+
+import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.ui.player.RecommendationSnapshot
+import dev.yingzhou.app.ui.player.SearchSource
+import dev.yingzhou.app.ui.player.SourceSearchGroup
+import dev.yingzhou.app.ui.player.SourceSearchResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SearchRulesTest {
+
+    private fun source(
+        id: String,
+        name: String = id,
+        groupName: String = "接口",
+        searchable: Boolean = true,
+        quick: Boolean = true,
+    ) = SearchSource(
+        RecommendationSnapshot(id, "", "", "CMS", null),
+        name, "g-$groupName", groupName, searchable, quick,
+    )
+
+    private fun result(source: SearchSource, vodId: String, name: String) =
+        SourceSearchResult(Vod(vodId = vodId, vodName = name),
+            RecommendationSnapshot(source.id, "", "", "CMS", null))
+
+    @Test fun doubanScoreWinsAndFormatsToOneDecimal() {
+        val vod = Vod(vodScore = "7.25", vodDoubanScore = "8.64")
+        assertEquals("豆瓣 8.6", searchScoreLabel(vod))
+    }
+
+    @Test fun siteScoreUsedWhenDoubanMissing() {
+        assertEquals("评分 7.3", searchScoreLabel(Vod(vodScore = "7.25", vodDoubanScore = "0")))
+    }
+
+    @Test fun invalidScoresAreHiddenNotFabricated() {
+        listOf("", " ", "0", "0.0", "-1", "11", "暂无", "8.5分").forEach { raw ->
+            assertNull(raw, searchScoreLabel(Vod(vodScore = raw, vodDoubanScore = raw)))
+        }
+        assertEquals("评分 10.0", searchScoreLabel(Vod(vodScore = "10")))
+    }
+
+    @Test fun metaLineSkipsBlanksAndDuplicates() {
+        val vod = Vod(vodYear = "2024", vodArea = "中国大陆", typeName = "剧情",
+            vodRemarks = "更新至12集")
+        assertEquals("2024 · 中国大陆 · 剧情 · 更新至12集", searchMetaLine(vod))
+        assertEquals("", searchMetaLine(Vod()))
+        assertEquals("2024", searchMetaLine(Vod(vodYear = "2024", vodArea = "2024")))
+    }
+
+    @Test fun sourceLabelDedupesGroupAndName() {
+        assertEquals("接口 · 站源", searchSourceLabel(source("a", "站源", "接口")))
+        assertEquals("同名", searchSourceLabel(source("a", "同名", "同名")))
+        assertEquals("", searchSourceLabel(source("a", "", "")))
+    }
+
+    @Test fun suggestionsComeOnlyFromHistory() {
+        val history = listOf("流浪地球", "流浪地球2", "地球往事", "三体")
+        assertEquals(listOf("流浪地球2", "地球往事"),
+            searchHistorySuggestions(history, "地球").filter { it != "流浪地球" })
+        // 与当前输入完全相同的不再建议；空输入不建议（不编造热门）。
+        assertEquals(listOf("流浪地球2"), searchHistorySuggestions(history, "流浪地球"))
+        assertTrue(searchHistorySuggestions(history, "  ").isEmpty())
+        assertTrue(searchHistorySuggestions(emptyList(), "三").isEmpty())
+        assertEquals(2, searchHistorySuggestions(history, "球", limit = 2).size)
+    }
+
+    @Test fun sourceCountsOnlyCountSearchable() {
+        val sources = listOf(
+            source("a", quick = true),
+            source("b", quick = false),
+            source("c", searchable = false, quick = true),
+        )
+        assertEquals(2 to 1, searchSourceCounts(sources))
+        assertEquals(0 to 0, searchSourceCounts(emptyList()))
+    }
+
+    @Test fun pruneDropsStaleSelectedIdsOnly() {
+        val sources = listOf(source("a"), source("b"))
+        assertEquals(setOf("a"), pruneSelectedSources(setOf("a", "gone"), sources))
+        val kept = setOf("a", "b")
+        assertSame(kept, pruneSelectedSources(kept, sources))
+        assertTrue(pruneSelectedSources(emptySet(), sources).isEmpty())
+    }
+
+    @Test fun filterHidesEmptyGroupsAndMatchesTitles() {
+        val a = source("a", "甲站")
+        val b = source("b", "乙站")
+        val groups = listOf(
+            SourceSearchGroup(a, listOf(result(a, "1", "三体"), result(a, "2", "流浪地球"))),
+            SourceSearchGroup(b, emptyList()),
+        )
+        // 无筛选：空组保留（说明该来源没结果）。
+        assertEquals(2, visibleSearchGroups(groups, "").size)
+        // 片名筛选：只留命中条目，空组不刷屏。
+        val byTitle = visibleSearchGroups(groups, "三体")
+        assertEquals(1, byTitle.size)
+        assertEquals(listOf("三体"), byTitle[0].second.map { it.vod.vodName })
+        // 来源名筛选：整组保留；无结果的来源在筛选时隐藏。
+        assertEquals(1, visibleSearchGroups(groups, "甲站").size)
+        assertTrue(visibleSearchGroups(groups, "乙站").isEmpty())
+        assertTrue(visibleSearchGroups(groups, "不存在").isEmpty())
+    }
+}

@@ -28,6 +28,16 @@ class NavDockRulesTest {
         assertTrue(navDockWidthDp(280f, 6, 1f) <= 280f - 24f + .01f)
     }
 
+    @Test fun musicDockMatchesRootCellWidth() {
+        // 音乐底栏 = 4 页签 + 返回主页共 5 项，与主页共用 GlassBottomBar：
+        // 412dp 屏格宽同为自然值 54（与主页 6 项一致），dock 宽 278 居中悬浮，
+        // 不再是整宽平铺的实色条。
+        assertEquals(54f, navDockCellDp(412f, 5, 1f), .01f)
+        assertEquals(navDockCellDp(412f, 6, 1f), navDockCellDp(412f, 5, 1f), .01f)
+        assertEquals(278f, navDockWidthDp(412f, 5, 1f), .01f)
+        assertTrue(navDockWidthDp(412f, 5, 1f) < 412f - 24f)
+    }
+
     @Test fun largeFontWidensCellsSlightly() {
         assertTrue(navDockCellDp(412f, 4, 1.3f) > navDockCellDp(412f, 4, 1f))
         assertEquals(0f, navDockCellDp(412f, 0, 1f), .01f)
