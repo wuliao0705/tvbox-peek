@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.music.MusicPluginKind
 import dev.yingzhou.app.music.MusicStore
 import dev.yingzhou.app.plugin.PluginRuntime
 import kotlinx.coroutines.Dispatchers
@@ -188,7 +189,13 @@ private fun MusicSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (St
                             overflow = TextOverflow.Ellipsis,
                             color = if (plugin.enabled) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(listOf(plugin.meta.kind, plugin.meta.author, plugin.meta.version)
+                        Text(listOf(
+                                when (plugin.meta.kind) {
+                                    MusicPluginKind.LX_SCRIPT -> "洛雪 LX"
+                                    MusicPluginKind.MUSICFREE -> "MusicFree"
+                                    MusicPluginKind.UNKNOWN -> ""
+                                },
+                                plugin.meta.author, plugin.meta.version)
                                 .filter { it.isNotBlank() }.joinToString(" · ")
                                 .ifBlank { plugin.fileName },
                             style = MaterialTheme.typography.bodySmall,

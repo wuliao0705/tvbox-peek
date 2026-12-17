@@ -2,6 +2,8 @@ package dev.yingzhou.app.ui.update
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -150,9 +152,8 @@ fun UpdateGateHost(content: @Composable () -> Unit) {
 private fun KilledScreen(message: String, checking: Boolean, lastRecheckAt: String, onRecheck: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize()
         // 覆盖层吸收触摸，拉闸时下层界面不可操作。
-        .androidx.compose.foundation.clickable(
-            interactionSource = androidx.compose.runtime.remember {
-                androidx.compose.foundation.interaction.MutableInteractionSource() },
+        .clickable(
+            interactionSource = remember { MutableInteractionSource() },
             indication = null) {},
         color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
