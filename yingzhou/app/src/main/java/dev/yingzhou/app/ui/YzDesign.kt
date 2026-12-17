@@ -337,7 +337,7 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
             .heightIn(min = 38.dp)
             .padding(start = if (selected) 16.dp else 14.dp,
-                end = if (selected) 12.dp else 14.dp, vertical = 8.dp),
+                end = if (selected) 12.dp else 14.dp, top = 8.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
@@ -616,7 +616,7 @@ fun YzSegmented(
                     .clip(YzShape.prowControl)
                     .then(if (active) Modifier.background(yzSelectedBrush(c.primary)) else Modifier)
                     .selectable(active, role = Role.RadioButton, onClick = { onSelect(index) })
-                    .padding(start = 14.dp, end = 12.dp, vertical = YzSpace.itemGap),
+                    .padding(start = 14.dp, end = 12.dp, top = YzSpace.itemGap, bottom = YzSpace.itemGap),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(

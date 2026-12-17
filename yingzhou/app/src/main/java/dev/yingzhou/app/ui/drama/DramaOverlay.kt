@@ -171,7 +171,7 @@ internal fun BoxScope.DramaOverlay(
                     DramaButton(dev.yingzhou.app.ui.appGlyph("equalizer"), "弹幕样式", false, onDanmakuSettings)
                     Box {
                         var expanded by remember { mutableStateOf(false) }
-                        DramaButton(dev.yingzhou.app.ui.appGlyph("speed"), "${speed}×", speed != 1f) { expanded = true }
+                        DramaButton(dev.yingzhou.app.ui.appGlyph("speed"), "${speed}×", speed != 1f, action = { expanded = true })
                         DropdownMenu(expanded, { expanded = false }) {
                             for (value in listOf(.75f, 1f, 1.25f, 1.5f, 2f)) DropdownMenuItem(
                                 text = { Text("$value ×", color = if (value == speed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
