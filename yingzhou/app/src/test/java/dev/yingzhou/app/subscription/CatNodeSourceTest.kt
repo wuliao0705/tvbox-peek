@@ -30,8 +30,20 @@ class CatNodeSourceTest {
         val site = config.sites.single()
         assertEquals(AdapterKind.CAT_NODE, site.kind)
         assertEquals("https://9280.kstore.vip/cat/index.js", site.spider)
-        assertFalse(site.runtimeSupported)
-        assertTrue(site.unsupportedReason.contains("Node"))
+        assertTrue(site.runtimeSupported)
+    }
+
+    @Test fun catalogMultiShapeAndExpandedDocument() {
+        val catalog = CatNodeSource.catalogSites(JSONObject(
+            """{"video":{"sites":[{"key":"a","name":"站A","type":3,"api":"/spider/a/3"}]},
+                "read":{"sites":[{"key":"b","name":"书B","type":10,"api":"/spider/b/10"}]}}"""))
+        assertEquals(2, catalog.size)
+        val doc = CatNodeSource.expandedDocument(
+            "http://127.0.0.1:10723", "https://example.com/index.js", "abc", catalog)
+        val config = SubscriptionParser.parse("https://example.com/index.js.md5", doc.toString())
+        assertEquals(2, config.sites.size)
+        assertTrue(config.sites.all { it.kind == AdapterKind.CAT_NODE && it.runtimeSupported })
+        assertEquals("http://127.0.0.1:10723/spider/a/3", config.sites[0].api)
     }
 
     @Test fun badMd5BodyRejected() {

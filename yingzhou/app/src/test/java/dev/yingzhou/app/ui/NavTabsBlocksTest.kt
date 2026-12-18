@@ -29,6 +29,16 @@ class NavTabsBlocksTest {
             NavTabs.encodeHidden(setOf("html", "music", "live")))
     }
 
+    @Test fun recommendHiddenByDefaultMigration() {
+        // 无标记存量：一次性隐藏推荐，保留其他隐藏项
+        assertEquals(setOf("recommend"), NavTabs.migratedHidden(false, ""))
+        assertEquals(setOf("recommend", "live"), NavTabs.migratedHidden(false, "live"))
+        // 带标记：手动启用推荐后不再迁回
+        assertEquals(emptySet<String>(), NavTabs.migratedHidden(true, ""))
+        assertEquals(setOf("live"), NavTabs.migratedHidden(true, "live"))
+        assertFalse("recommend" in NavTabs.visible(NavTabs.migratedHidden(false, "")))
+    }
+
     @Test fun everyHideableHasLabelDescriptionIcon() {
         NavTabs.HIDEABLE.forEach { key ->
             assertTrue(key, !NavTabs.LABELS[key].isNullOrBlank())
