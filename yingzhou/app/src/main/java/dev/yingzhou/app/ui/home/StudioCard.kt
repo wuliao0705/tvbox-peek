@@ -269,6 +269,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
             // 非 overlay 卡也给海报底一层轻晕染，网格里不显平。
             if (!overlay && !list) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 .72f to Color.Transparent, 1f to Color.Black.copy(alpha = .16f))))
+            if (vod.isFolder) FolderBadge(Modifier.align(Alignment.TopEnd).padding(5.dp))
             if (overlay) Box(Modifier.align(Alignment.BottomStart)) { info() }
             if (remark.isNotBlank() && badge != "none" && badge != "below" &&
                 !(overlay && badge == "bottom")) {

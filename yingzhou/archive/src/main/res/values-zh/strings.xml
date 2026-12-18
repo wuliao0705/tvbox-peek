@@ -2394,4 +2394,5 @@ bookUrl：%7$s
     <string name="auto_task_debug_missing">未找到任务</string>
     <string name="auto_task_debug_duration">耗时：%1$d 毫秒</string>
     <string name="auto_task_debug_result">结果：%1$s</string>
+    <string name="return_home">返回主页</string>
 </resources>

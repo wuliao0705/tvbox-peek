@@ -65,7 +65,8 @@ object TvBoxJson {
                 vodDuration = o.firstString("vod_duration", "duration"),
                 vodClass = o.firstString("vod_class", "class"),
                 vodPicHeaders = o.optString("vod_pic_headers"),
-                updateTime = o.firstString("updateTime", "vod_update_time", "update_time", "lastUpdateTime"))
+                updateTime = o.firstString("updateTime", "vod_update_time", "update_time", "lastUpdateTime"),
+                vodTag = o.firstString("vod_tag", "vodTag"))
         } }
     }
     /** class style: {"type":"land","ratio":1.78} / "rect" / 顶层 styleType+ratio 别名。 */
@@ -140,7 +141,8 @@ object TvBoxJson {
                         VodClass(id.ifBlank { name }, name.ifBlank { id },
                             entry.firstString("section", "group", "type_group"),
                             entry.firstString("channel"), entry.firstString("block"),
-                            styleType = styleType, ratio = ratio)
+                            styleType = styleType, ratio = ratio,
+                            tag = entry.firstString("vod_tag", "vodTag"))
                     }
                 }
                 is String -> entry.trim().takeIf { it.isNotEmpty() }?.let { VodClass(it, it) }

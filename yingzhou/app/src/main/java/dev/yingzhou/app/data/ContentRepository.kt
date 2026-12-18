@@ -14,6 +14,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     val subscriptions = SubscriptionRepository(settings.applicationContext, settings, python)
     val local: LocalSourceStore by lazy { LocalSourceStore.get(settings.applicationContext) }
     val jar = dev.yingzhou.app.jar.JarSourceRepository(settings.applicationContext, subscriptions, bridge)
+    val rule = dev.yingzhou.app.subscription.rule.RuleSourceRepository(subscriptions)
     private val http = HttpSourceRepository(subscriptions, settings.applicationContext)
     private val live = LiveSourceRepository(subscriptions)
 
@@ -80,24 +81,35 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
             raw, dev.yingzhou.app.cloudpan.CloudPanStore(settings.applicationContext), needed)
     }
 
+    /** JAR 分支统一分发：XBPQ/XYQ 规则站规则先行、失败回退 jar；其余 csp 站直走 jar。 */
+    private suspend fun <T> jarOrRule(
+        site: SubscriptionSite,
+        coreEmpty: (T) -> Boolean,
+        emptyIsLegit: Boolean,
+        ruleCall: suspend (dev.yingzhou.app.subscription.rule.RuleEngine) -> T,
+        jarCall: suspend () -> T,
+    ): T = if (!site.isRuleSite) jarCall() else dev.yingzhou.app.subscription.rule.ruleFirst(
+        site, coreEmpty, emptyIsLegit, { ruleCall(rule.engine(site)) }, jarCall,
+    )
+
     suspend fun home(): HomeData = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.home(it) } ?: withContext(Dispatchers.IO) { cms.home() }
         SourceKind.PYTHON -> python.home(pyPath(), pyExtend())
-        SourceKind.JAR -> jar.home(requireSelected())
+        SourceKind.JAR -> requireSelected().let { site -> jarOrRule<HomeData>(site, { it.classes.isEmpty() && it.list.isEmpty() }, false, { it.home() }, { jar.home(site) }) }
         SourceKind.LIVE -> live.home(requireSelected())
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun category(typeId: String, page: Int, filters: Map<String, String> = emptyMap()): PageData = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.category(it, typeId, page, filters) } ?: withContext(Dispatchers.IO) { cms.category(typeId, page) }
         SourceKind.PYTHON -> python.category(pyPath(), pyExtend(), typeId, page, filters)
-        SourceKind.JAR -> jar.category(requireSelected(), typeId, page, filters)
+        SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.category(typeId, page, filters) }, { jar.category(site, typeId, page, filters) }) }
         SourceKind.LIVE -> live.category(requireSelected(), typeId, page)
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun search(keyword: String, page: Int = 1): PageData = when (requireSource()) {
         SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.search(it, keyword, page) } ?: withContext(Dispatchers.IO) { cms.search(keyword, page) }
         SourceKind.PYTHON -> python.search(pyPath(), pyExtend(), keyword, page)
-        SourceKind.JAR -> jar.search(requireSelected(), keyword, page)
+        SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.search(keyword, page) }, { jar.search(site, keyword, page) }) }
         SourceKind.LIVE -> live.search(requireSelected(), keyword, page)
         SourceKind.UNSUPPORTED -> unsupported()
     }
@@ -126,7 +138,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         val vod = when (kind) {
             SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.detail(it, vodId) } ?: withContext(Dispatchers.IO) { cms.detail(vodId) }
             SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
-            SourceKind.JAR -> jar.detail(requireSelected(), vodId)
+            SourceKind.JAR -> requireSelected().let { site -> jarOrRule<Vod?>(site, { it == null }, false, { it.detail(vodId) }, { jar.detail(site, vodId) }) }
             SourceKind.LIVE -> live.detail(requireSelected(), vodId)
             SourceKind.UNSUPPORTED -> unsupported()
         }
@@ -137,7 +149,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     }
     suspend fun player(flag: String, id: String): PlayerData = when (requireSource()) {
         SourceKind.PYTHON -> python.player(pyPath(), pyExtend(), flag, id)
-        SourceKind.JAR -> jar.player(requireSelected(), flag, id)
+        SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PlayerData>(site, { it.url.isBlank() }, false, { it.player(flag, id) }, { jar.player(site, flag, id) }) }
         SourceKind.T4 -> http.player(requireSelected(), flag, id)
         SourceKind.LIVE -> live.player(requireSelected(), id)
         SourceKind.CMS -> selected()?.let { http.player(it, flag, id) } ?: PlayerData(url = id)

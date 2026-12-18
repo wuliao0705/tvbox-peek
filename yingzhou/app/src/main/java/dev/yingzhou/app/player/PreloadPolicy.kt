@@ -51,12 +51,12 @@ object PreloadPolicy {
 
         val (count, each, reason) = when (input.network) {
             Network.WIFI ->
-                if (input.shortDrama) Triple(3, 24 * MB, "Wi-Fi 短剧预载下 3 集")
-                else Triple(1, 64 * MB, "Wi-Fi 预载下一集")
+                if (input.shortDrama) Triple(2, 8 * MB, "Wi-Fi 短剧预载下 2 集小配额")
+                else Triple(1, 8 * MB, "Wi-Fi 预载下一集")
             Network.METERED ->
-                if (input.allowMetered) Triple(1, 12 * MB, "计量网络已允许，只预载 1 集小配额")
+                if (input.allowMetered) Triple(1, 4 * MB, "计量网络已允许，只预载 1 集小配额")
                 else return Decision(0, 0, "计量网络未允许预载")
-            Network.UNKNOWN -> Triple(1, 16 * MB, "网络类型未知，保守预载 1 集")
+            Network.UNKNOWN -> Triple(1, 4 * MB, "网络类型未知，保守预载 1 集")
             Network.OFFLINE -> return Decision(0, 0, "当前无网络，不预载")
         }
         val cappedCount = count.coerceAtMost(input.upcomingCount)

@@ -251,7 +251,7 @@ internal fun ReadingSourceEditorScreen(
                                                             unfocusedContainerColor = colors.surface,
                                                             focusedBorderColor = colors.primary,
                                                             unfocusedBorderColor =
-                                                                colors.outlineVariant.copy(alpha = 0f)),
+                                                                colors.outlineVariant.copy(alpha = .55f)),
                                                         placeholder = if (spec.hint.isBlank()) null else
                                                             ({ Text(spec.hint, maxLines = 2,
                                                                 overflow = TextOverflow.Ellipsis) }),
@@ -278,7 +278,7 @@ internal fun ReadingSourceEditorScreen(
                     }
                 }
                 Surface(color = colors.surface.copy(.92f),
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0f))) {
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f))) {
                     Column(Modifier.navigationBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {

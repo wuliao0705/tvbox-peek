@@ -156,7 +156,59 @@ class MusicLibraryStore(context: Context) {
             }
         val kept = if (recovered.isNotBlank()) song.copy(cover = recovered) else song
         val next = (listOf(kept) + history().filterNot { it.key == song.key }).take(100)
-        prefs.edit().putString(KEY_HISTORY, MusicSongJson.encodeList(next)).apply()
+        val times = historyTimes().toMutableMap()
+        times[song.key] = System.currentTimeMillis()
+        val keptKeys = next.map { it.key }.toSet()
+        prefs.edit().putString(KEY_HISTORY, MusicSongJson.encodeList(next))
+            .putString(KEY_HISTORY_TIMES, JSONObject(
+                times.filterKeys { it in keptKeys }
+                    .mapValues { it.value as Any }).toString()).apply()
+        bump()
+    }
+
+    /** 历史收听时间（song.key -> 毫秒）；旧数据无时间记 0。 */
+    @Synchronized fun historyTimes(): Map<String, Long> {
+        val o = runCatching { JSONObject(prefs.getString(KEY_HISTORY_TIMES, "{}")) }
+            .getOrDefault(JSONObject())
+        return o.keys().asSequence().associateWith { o.optLong(it) }
+    }
+
+    @Synchronized fun removeHistory(songKey: String) {
+        val next = history().filterNot { it.key == songKey }
+        val times = historyTimes().filterKeys { it != songKey }
+        prefs.edit().putString(KEY_HISTORY, MusicSongJson.encodeList(next))
+            .putString(KEY_HISTORY_TIMES, JSONObject(
+                times.mapValues { it.value as Any }).toString()).apply()
+        bump()
+    }
+
+    @Synchronized fun clearHistory() {
+        prefs.edit().remove(KEY_HISTORY).remove(KEY_HISTORY_TIMES).apply()
+        bump()
+    }
+
+    // ---- 音源健康（10 条） ----
+    @Synchronized fun sourceHealth(pluginId: String): MusicSourceHealth? {
+        val o = runCatching { JSONObject(prefs.getString(KEY_SOURCE_HEALTH, "{}")) }
+            .getOrDefault(JSONObject())
+        val h = o.optJSONObject(pluginId) ?: return null
+        return MusicSourceHealth(
+            success = h.optInt("s"), failure = h.optInt("f"),
+            consecutiveFailures = h.optInt("c"),
+            lastAtMs = h.optLong("at"), lastError = h.optString("err"))
+    }
+
+    @Synchronized fun recordSourceResult(pluginId: String, ok: Boolean, error: String = "") {
+        if (pluginId.isBlank()) return
+        val next = MusicSourceHealthRules.record(
+            sourceHealth(pluginId), ok, error, System.currentTimeMillis())
+        val o = runCatching { JSONObject(prefs.getString(KEY_SOURCE_HEALTH, "{}")) }
+            .getOrDefault(JSONObject())
+        o.put(pluginId, JSONObject()
+            .put("s", next.success).put("f", next.failure)
+            .put("c", next.consecutiveFailures)
+            .put("at", next.lastAtMs).put("err", next.lastError.take(80)))
+        prefs.edit().putString(KEY_SOURCE_HEALTH, o.toString()).apply()
         bump()
     }
 
@@ -286,6 +338,8 @@ class MusicLibraryStore(context: Context) {
         const val KEY_FAVORITES = "favorites"
         const val KEY_PLAYLISTS = "playlists"
         const val KEY_HISTORY = "history"
+        const val KEY_HISTORY_TIMES = "history_times"
+        const val KEY_SOURCE_HEALTH = "source_health"
         const val KEY_SEARCH = "search_history"
         const val KEY_QUALITY = "preferred_quality"
         const val KEY_LYRIC_FONT = "lyric_font_sp"

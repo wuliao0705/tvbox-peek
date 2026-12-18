@@ -36,7 +36,17 @@ internal object PlaybackJarSource {
     private val leases = ConcurrentHashMap<String, Lease>()
     private fun base() = "http://127.0.0.1:${AppGraph.pythonBridge.gatewayPort}"
 
-    suspend fun player(site: SubscriptionSite, flag: String, token: String, key: String, vodId: String = ""): PlayerData = withContext(Dispatchers.IO) {
+    /** 播放取链分发：XBPQ/XYQ 规则站规则先行、失败回退 jar 播放实例。 */
+    suspend fun player(site: SubscriptionSite, flag: String, token: String, key: String, vodId: String = ""): PlayerData {
+        if (!site.isRuleSite) return playerJar(site, flag, token, key, vodId)
+        return dev.yingzhou.app.subscription.rule.ruleFirst<PlayerData>(
+            site, { it.url.isBlank() }, false,
+            { AppGraph.content.rule.engine(site).player(flag, token) },
+            { playerJar(site, flag, token, key, vodId) },
+        )
+    }
+
+    private suspend fun playerJar(site: SubscriptionSite, flag: String, token: String, key: String, vodId: String = ""): PlayerData = withContext(Dispatchers.IO) {
         check(key.isNotBlank())
         val subscriptions = AppGraph.content.subscriptions
         val context = dev.yingzhou.app.YingzhouApp.instance.applicationContext

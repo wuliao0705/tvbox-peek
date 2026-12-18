@@ -208,10 +208,10 @@ object YzAlpha {
     val glassDark = .80f
     val frostedLight = .86f
     val frostedDark = .88f
-    /** 玻璃卡/chip 描边。 */
-    val border = 0f
+    /** 玻璃卡/chip 描边（12 条：原 0f 等于没画边框，全 App 卡片无框根因）。 */
+    val border = .55f
     /** 分隔发丝线。 */
-    val hairline = 0f
+    val hairline = .40f
     /** 禁用态文字/图标。 */
     val disabled = .38f
     /** 海报上叠字/角标的压暗底。 */

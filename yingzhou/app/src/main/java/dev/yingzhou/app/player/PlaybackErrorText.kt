@@ -19,12 +19,12 @@ object PlaybackErrorText {
         httpCode in 500..599 -> "源站服务器错误（HTTP $httpCode）：源站自己的问题，换线路或稍后再试"
         httpCode > 0 -> "源站返回 HTTP $httpCode：换一条线路试试"
         "TIMEOUT" in errorCodeName -> "连接源站超时：网络慢或源站挂了。已自动重试，仍不行换线路"
-        // B站/油管 HTML 专区实测：分片走本机网关时上游断流/网关排队超时，
+        // 分片型直链实测：分片走本机网关时上游断流/网关排队超时，
         // Exo 报的就是 IO_UNSPECIFIED（不是 HTTP 状态错）。说清链路与下一步，
         // 别只甩一个错误码让用户猜。
         "IO_UNSPECIFIED" in errorCodeName ->
             "媒体分片传输中断（源站或本机网关连接被关/超时，常见于签名过期或 CDN 断流）：" +
-                "已自动重试，仍失败会自动换备用线路；都没有就回 HTML 专区重新打开该视频再播"
+                "已自动重试，仍失败会自动换备用线路；都没有就重新打开该视频再播"
         "NETWORK" in errorCodeName || "CONNECTION" in errorCodeName ->
             "连不上源站：检查网络，或源站已失效，换一条线路"
         "PARSING" in errorCodeName || "CONTAINER" in errorCodeName ->

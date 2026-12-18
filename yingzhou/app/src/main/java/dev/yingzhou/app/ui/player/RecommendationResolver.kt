@@ -161,7 +161,7 @@ class RecommendationResolver(val snapshot: RecommendationSnapshot) {
         val page = try { category(type.typeId, requested) }
         catch (e: Exception) { nextCursor = previousCursor; throw e }
         val old = cached.orEmpty()
-        val incoming = recommendationItems(page.list)
+        val incoming = recommendationItems(page.list).filter { !it.isFolder }
         val known = old.mapTo(hashSetOf()) { it.vodId }
         val fresh = incoming.filter { it.vodId !in known }
         cached = old + fresh
@@ -186,7 +186,7 @@ class RecommendationResolver(val snapshot: RecommendationSnapshot) {
                 if (preferred.isNotBlank() && name.isNotBlank() && (name.contains(preferred) || preferred.contains(name))) 1 else 0
             }
             categoryIndex = 0; categoryPage = 0; categoryMore = false; nextCursor = null
-            cached = recommendationItems(home.list)
+            cached = recommendationItems(home.list).filter { !it.isFolder }
             pageState = PlayerRecommendations()
             publish()
             // Empty home lists use real returned classes, bounded to three requests initially.

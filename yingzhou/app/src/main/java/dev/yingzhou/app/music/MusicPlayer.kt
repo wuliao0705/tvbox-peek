@@ -215,7 +215,8 @@ class MusicPlayer(
                 player.playWhenReady = _state.value.wantPlay
                 if (_state.value.wantPlay) player.play()
                 lastMediaUrl = media.url
-                _state.value = _state.value.copy(quality = media.quality, error = "")
+                _state.value = _state.value.copy(quality = media.quality,
+                    error = repository.lastFallbackNotice)
                 repository.library.recordPlayed(song)
                 startTicker()
                 // 封面候选链与歌词并行补齐，不挡播放；自带封面是死链时

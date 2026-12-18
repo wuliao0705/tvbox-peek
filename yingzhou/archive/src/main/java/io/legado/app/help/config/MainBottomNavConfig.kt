@@ -21,6 +21,8 @@ object MainBottomNavConfig {
     const val KEY_RSS = "rss"
     const val KEY_READ_RECORD = "readRecord"
     const val KEY_MY = "my"
+    const val KEY_BOOK_SOURCE = "bookSource"
+    const val KEY_HOME = "home"
 
     @Keep
     data class ItemState(
@@ -37,12 +39,14 @@ object MainBottomNavConfig {
         val lockedVisible: Boolean = false
     )
 
+    // 映舟阅读瘦身（09）：底栏固定四键 书架/发现/书源管理/返回主页。
+    // RSS/阅读记录/我的入口删除（代码保留，旧 prefs 键由 normalize 过滤）；
+    // 书源管理与返回主页不是 Pager 页，fragmentId 5/6 仅作标识，点击由 MainActivity 处理。
     val specs = listOf(
         ItemSpec(KEY_BOOKSHELF, R.string.bookshelf, R.id.menu_bookshelf, R.drawable.ic_bottom_books, 0, true),
-        ItemSpec(KEY_DISCOVERY, R.string.discovery, R.id.menu_discovery, R.drawable.ic_bottom_explore, 1),
-        ItemSpec(KEY_RSS, R.string.rss, R.id.menu_rss, R.drawable.ic_bottom_rss_feed, 2),
-        ItemSpec(KEY_READ_RECORD, R.string.side_nav_stats, R.id.menu_read_record, R.drawable.ic_bottom_read_record, 3),
-        ItemSpec(KEY_MY, R.string.my, R.id.menu_my_config, R.drawable.ic_bottom_person, 4, true)
+        ItemSpec(KEY_DISCOVERY, R.string.discovery, R.id.menu_discovery, R.drawable.ic_bottom_explore, 1, true),
+        ItemSpec(KEY_BOOK_SOURCE, R.string.book_source_manage, R.id.menu_book_source, R.drawable.ic_cfg_source, 5, true),
+        ItemSpec(KEY_HOME, R.string.return_home, R.id.menu_return_home, R.drawable.ic_arrow_back, 6, true)
     )
 
     val defaultItems: List<ItemState>
@@ -126,12 +130,6 @@ object MainBottomNavConfig {
                 true
             }
         }
-        return listOf(
-            ItemState(KEY_BOOKSHELF, true),
-            ItemState(KEY_DISCOVERY, legacyVisible(PreferKey.showDiscovery, true)),
-            ItemState(KEY_RSS, legacyVisible(PreferKey.showRss, true)),
-            ItemState(KEY_READ_RECORD, legacyVisible(PreferKey.showReadRecord, true)),
-            ItemState(KEY_MY, true)
-        )
+        return specs.map { ItemState(it.key, true) }
     }
 }

@@ -174,6 +174,8 @@ private fun MusicPluginRow(
     onMessage: (String) -> Unit,
 ) {
     val store = repository.store
+    // 健康统计变更（检测/播放记账）即时刷新胶囊，不等重进页面。
+    val libraryChanges by repository.library.changes.collectAsState()
     var showVariables by remember(plugin.id) { mutableStateOf(false) }
     ZoneGlassCard {
         Column(Modifier.padding(YzSpace.page), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -192,17 +194,31 @@ private fun MusicPluginRow(
                     if (caps.isNotBlank()) Text(caps,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
-                        if (plugin.meta.searchTypes.isEmpty()) Text(
-                            "支持平台：运行时识别（首次取链时按脚本声明）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        plugin.meta.searchTypes.forEach { platform ->
-                            Text(MusicPluginParser.lxSdkPlatformNote(platform),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // 10 条：平台收成一行胶囊，状态用实测健康替代写死文字。
+                    val health = remember(plugin.id, libraryChanges) {
+                        repository.library.sourceHealth(plugin.id) }
+                    // 平台多时胶囊换行，不横向裁切。
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dev.yingzhou.app.ui.YzChip(
+                            dev.yingzhou.app.music.MusicSourceHealthRules.label(health),
+                            selected = health != null && health.success > 0,
+                            onClick = {})
+                        if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
+                            if (plugin.meta.searchTypes.isEmpty())
+                                dev.yingzhou.app.ui.YzChip("平台运行时识别",
+                                    selected = false, onClick = {})
+                            plugin.meta.searchTypes.forEach { platform ->
+                                dev.yingzhou.app.ui.YzChip(platform.uppercase(),
+                                    selected = false, onClick = {})
+                            }
                         }
                     }
+                    Text(dev.yingzhou.app.music.MusicSourceHealthRules.detail(health),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { store.move(plugin.id, -1); onChanged() },
                     enabled = index > 0) {
@@ -211,6 +227,8 @@ private fun MusicPluginRow(
                     enabled = index < lastIndex) {
                     dev.yingzhou.app.ui.SvgIcon("down", "下移", Modifier.size(20.dp)) }
             }
+            var testing by remember(plugin.id) { mutableStateOf(false) }
+            val rowScope = rememberCoroutineScope()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 dev.yingzhou.app.ui.YzChip(if (plugin.enabled) "启用" else "禁用",
                     selected = plugin.enabled, onClick = {
@@ -221,6 +239,15 @@ private fun MusicPluginRow(
                         Text("填写变量")
                     }
                 }
+                OutlinedButton(onClick = {
+                    testing = true
+                    rowScope.launch {
+                        val result = repository.testPlugin(plugin)
+                        testing = false
+                        onMessage("${plugin.meta.name}：$result")
+                        onChanged()
+                    }
+                }, enabled = !testing) { Text(if (testing) "检测中…" else "检测") }
                 OutlinedButton(onClick = { store.remove(plugin.id); onChanged() }) {
                     Text("删除")
                 }

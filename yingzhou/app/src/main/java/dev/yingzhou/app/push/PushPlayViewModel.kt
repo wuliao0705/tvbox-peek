@@ -41,7 +41,21 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
     /** 清理磁力缓存（正在播放的种子不删）。 */
     fun clearCache() {
         viewModelScope.launch(Dispatchers.IO) {
-            val freed = TorrentCacheManager.clear(cacheRoot(), TorrentLease.activeCacheNames())
+            var freed = TorrentCacheManager.clear(cacheRoot(), TorrentLease.activeCacheNames())
+            // 种子本体（filesDir/push-torrents）此前永不清理：并入清理，
+            // 但保留推送历史仍引用的种子，免得历史恢复报「已被清理」。
+            runCatching {
+                val app = getApplication<Application>()
+                val referenced = app.getSharedPreferences("push_history_v1", android.content.Context.MODE_PRIVATE)
+                    .all.values.filterIsInstance<String>()
+                    .flatMap { Regex("torrent-file:([a-f0-9]+\\.torrent)").findAll(it).map { m -> m.groupValues[1] } }
+                    .toSet()
+                File(app.filesDir, "push-torrents").listFiles()?.forEach { file ->
+                    if (file.name !in referenced && file.isFile) {
+                        val size = file.length(); if (file.delete()) freed += size
+                    }
+                }
+            }
             val entries = TorrentCacheManager.entries(cacheRoot())
             _state.value = _state.value.copy(cacheBytes = entries.sumOf { it.bytes },
                 cacheEntries = entries.size,
@@ -70,7 +84,14 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
                         .joinToString("") { "%02x".format(it) }
                     val dir = File(app.filesDir, "push-torrents").apply { mkdirs() }
-                    File(dir, "$digest.torrent").writeBytes(bytes)
+                    val target = File(dir, "$digest.torrent")
+                    // 原子落盘：已存在同 digest 直接复用；新写先临时文件再 rename，
+                    // 避免重写截断好文件、崩溃后留下损坏种子。
+                    if (!target.isFile || target.length() != bytes.size.toLong()) {
+                        val tmp = File(dir, "$digest.torrent.tmp")
+                        tmp.writeBytes(bytes)
+                        if (!tmp.renameTo(target)) { tmp.delete(); error("种子文件保存失败，请重试") }
+                    }
                     val name = runCatching {
                         app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
                             null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
@@ -88,15 +109,50 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
         }
     }
     fun attachSubtitle(uri: android.net.Uri) {
+        val app = getApplication<Application>()
         runCatching {
-            getApplication<Application>().contentResolver.takePersistableUriPermission(
+            app.contentResolver.takePersistableUriPermission(
                 uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        _state.value = _state.value.copy(subtitleUri = uri.toString(),
-            progress = "已附加字幕文件，播放时自动加载")
+        val boundInput = _state.value.input; val boundMode = _state.value.mode
+        // 复制到私有目录并保留扩展名：content:// 地址常无扩展名，播放器靠扩展名
+        // 定字幕 mime，且此前 ExoKernel 只放行 http，本地字幕选了根本不加载。
+        viewModelScope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = app.contentResolver.query(uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }.orEmpty()
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                        .takeIf { it in setOf("srt", "ass", "ssa", "vtt", "ttml", "xml") } ?: "srt"
+                    val bytes = app.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024)
+                        while (true) { val n = input.read(buf); if (n < 0) break
+                            require(out.size() + n <= 8 * 1024 * 1024) { "字幕文件超过 8 MiB" }
+                            out.write(buf, 0, n) }
+                        out.toByteArray()
+                    } ?: error("无法读取所选字幕文件")
+                    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                        .joinToString("") { "%02x".format(it) }
+                    val dir = File(app.filesDir, "push-subtitles").apply { mkdirs() }
+                    val target = File(dir, "$digest.$ext")
+                    if (!target.isFile) {
+                        val tmp = File(dir, "$digest.$ext.tmp"); tmp.writeBytes(bytes)
+                        if (!tmp.renameTo(target)) { tmp.delete(); error("字幕文件保存失败，请重试") }
+                    }
+                    android.net.Uri.fromFile(target).toString()
+                }.getOrNull()
+            }
+            // 复制期间输入/模式已变则丢弃结果，旧字幕不能串到新内容。
+            if (_state.value.input != boundInput || _state.value.mode != boundMode) return@launch
+            _state.value = if (copied != null) _state.value.copy(subtitleUri = copied,
+                progress = "已附加字幕文件，播放时自动加载")
+            else _state.value.copy(error = "字幕文件读取失败，请重新选择")
+        }
     }
-    fun input(value: String) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(input = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), torrentName = if (value.startsWith("torrent-file:")) _state.value.torrentName else "") } }
-    fun mode(value: PushMode) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(mode = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), cloudConfigured = cloudSummary()) } }
+    // 输入/模式变更清手动字幕：给 A 片附加的字幕不能串到无关的 B 片。
+    fun input(value: String) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(input = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), subtitleUri = "", torrentName = if (value.startsWith("torrent-file:")) _state.value.torrentName else "") } }
+    fun mode(value: PushMode) { if (!_state.value.busy) { discard(); _state.value = _state.value.copy(mode = value, error = "", files = emptyList(), selected = -1, cloudPaths = emptyList(), subtitleUri = "", cloudConfigured = cloudSummary()) } }
     private fun cloudStore() = dev.yingzhou.app.cloudpan.CloudPanStore(getApplication<Application>())
     private fun cloudSummary(): String =
         cloudStore().configuredProviders().joinToString("、") { it.label }
@@ -129,6 +185,8 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
             _state.value = _state.value.copy(busy = true, error = "", progress = "正在准备…")
             try {
                 val payload: PushPayload; var selected: TorrentMedia? = null
+                // 历史 token：磁力存抽取后的链接（整段文案/thunder 原样存恢复必失败）。
+                var historyToken = request.input.trim()
                 if (request.mode == PushMode.CLOUD) {
                     val selectedPath = request.cloudPaths.getOrNull(request.selected).orEmpty()
                     when (val result = dev.yingzhou.app.cloudpan.CloudPanResolver.resolve(
@@ -163,6 +221,7 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                             magnet
                         }
                     }
+                    historyToken = if (raw.startsWith("torrent-file:")) raw else source
                     val lease = torrent ?: TorrentLease.open(source, cacheRoot()) { text ->
                         _state.value = _state.value.copy(progress = text)
                     }.also { opened ->
@@ -181,7 +240,18 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                     selected = chosen
                     val url = withContext(Dispatchers.IO) { lease.select(chosen) }
                     _state.value = _state.value.copy(progress = "正在缓冲首个片段（最多 18 秒）…")
-                    withContext(Dispatchers.IO) { lease.awaitReady(chosen.offset) { text -> _state.value = _state.value.copy(progress = text) } }
+                    try {
+                        withContext(Dispatchers.IO) { lease.awaitReady(chosen.offset) { text -> _state.value = _state.value.copy(progress = text) } }
+                    } catch (e: IllegalStateException) {
+                        // 首片超时不杀会话：保留 lease/文件列表/选中，再点播放继续等，
+                        // 否则弱种死循环（等 18 秒→重取元数据→重选→再等）。
+                        if (e.message?.contains("等待下载片段超时") == true) {
+                            _state.value = _state.value.copy(busy = false, progress = "",
+                                error = "首片缓冲超时，做种者较慢。会话已保留，再点播放继续等待（不会重新取文件列表）")
+                            return@launch
+                        }
+                        throw e
+                    }
                     // 同目录字幕（种子内）优先，其次手动附加的字幕文件。
                     val subtitle = withContext(Dispatchers.IO) { lease.subtitleUrl(chosen) }
                         ?: request.subtitleUri
@@ -195,7 +265,7 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                 ensureActive()
                 val lease = torrent
                 torrent = null // PushPlayback owns cleanup from this point, even if binding fails.
-                PushPlayback.play(getApplication<Application>(), payload, request.input.trim(), request.mode, lease, selected)
+                PushPlayback.play(getApplication<Application>(), payload, historyToken, request.mode, lease, selected)
                 _state.value = _state.value.copy(busy = false, progress = "已交给播放器", opened = System.nanoTime(), files = emptyList())
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException) _state.value = _state.value.copy(busy = false, error = "请求超时，未发现可用媒体或做种者，请重试", progress = "")

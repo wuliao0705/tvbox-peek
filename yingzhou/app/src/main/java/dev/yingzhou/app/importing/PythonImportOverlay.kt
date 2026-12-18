@@ -38,7 +38,8 @@ internal fun PythonImportOverlay(model: PythonImportViewModel, onConfirm: () -> 
                 Text("确认后将 .py 文件加入本地源；当前使用的源保持原选择。", style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(entries, key = { it.name + "|" + it.status }) { item ->
+                    // 同名 .py（如两个 a.py）同状态时 name|status 会撞 key 崩：带下标。
+                    items(entries.withIndex().toList(), key = { it.index.toString() + "|" + it.value.name + "|" + it.value.status }) { (_, item) ->
                         Column(Modifier.fillMaxWidth()) {
                             Text(item.name, style = MaterialTheme.typography.bodyMedium)
                             Text(importStatusText(item), style = MaterialTheme.typography.bodySmall,

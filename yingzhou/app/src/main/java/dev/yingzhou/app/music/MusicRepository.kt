@@ -246,6 +246,37 @@ class MusicRepository(context: Context) {
     private fun pluginById(id: String): ImportedPlugin? =
         store.list().firstOrNull { it.id == id }
 
+    /** 最近一次自动换源说明（UI 提示用，空=没换源）。 */
+    @Volatile var lastFallbackNotice: String = ""
+        private set
+
+    /**
+     * 音源检测（10 条）：洛雪测加载+平台声明，MusicFree 测搜索。
+     * 结果记健康统计；返回人话结论。
+     */
+    suspend fun testPlugin(plugin: ImportedPlugin): String {
+        return runCatching {
+            ensureLoaded(plugin)
+            if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
+                val caps = engine.refreshLxCaps(plugin.id)
+                check(caps.isNotEmpty()) { "脚本未声明支持平台" }
+                "可用：支持 ${caps.keys.joinToString("/")}"
+            } else {
+                check("search" in plugin.meta.capabilities) { "脚本无搜索能力" }
+                val json = call(plugin, "search",
+                    JSONArray().put("周杰伦").put(1).put("music"))
+                val songs = MusicJsonParser.songs(json, plugin.id, plugin.meta.name)
+                check(songs.isNotEmpty()) { "搜索无结果" }
+                "可用：搜索返回 ${songs.size} 首"
+            }
+        }.onSuccess { library.recordSourceResult(plugin.id, true) }
+            .onFailure {
+                library.recordSourceResult(plugin.id, false,
+                    it.message ?: "检测失败")
+            }
+            .getOrElse { "不可用：${it.message ?: "检测失败"}" }
+    }
+
     /** 跨全部启用 MusicFree 音源并行搜索；有洛雪音源时并入内置酷我搜索
      * （洛雪只取链无搜索，只导入洛雪也能搜歌播放）。单源失败不拖垮其他源。 */
     suspend fun search(query: String, page: Int = 1): Pair<List<MusicSong>, List<String>> {
@@ -385,10 +416,19 @@ class MusicRepository(context: Context) {
         song: MusicSong,
         preferredQuality: String,
         excludeUrls: Set<String> = emptySet(),
+        crossPlatformTried: Boolean = false,
     ): MusicMedia {
         val chain = MusicQuality.downgradeChain(song.qualities, preferredQuality)
         val errors = ArrayList<String>()
         var attempts = 0
+        lastFallbackNotice = ""
+        // 每源本轮只记一次健康结果（降档重试不重复扣分）。
+        val outcomes = LinkedHashMap<String, Pair<Boolean, String>>()
+        fun note(plugin: ImportedPlugin, ok: Boolean, error: String = "") {
+            if (ok || plugin.id !in outcomes) outcomes[plugin.id] = ok to error
+        }
+        fun flushOutcomes() = outcomes.forEach { (id, r) ->
+            library.recordSourceResult(id, r.first, r.second) }
         pluginById(song.pluginId)?.takeIf { it.enabled && it.meta.kind == MusicPluginKind.MUSICFREE }
             ?.let { plugin ->
                 for (quality in chain) {
@@ -404,8 +444,10 @@ class MusicRepository(context: Context) {
                             ?: error("音源未返回播放地址")
                         if (media.url in excludeUrls) error("直链已失效，换源重试")
                         media
-                    }.onSuccess { return it }
+                    }.onSuccess {
+                            note(plugin, true); flushOutcomes(); return it }
                         .onFailure {
+                            note(plugin, false, it.message ?: "取链失败")
                             errors += "${plugin.meta.name}($quality)：${it.message ?: "取链失败"}"
                         }
                 }
@@ -422,10 +464,19 @@ class MusicRepository(context: Context) {
                     capsById[plugin.id] = engine.refreshLxCaps(plugin.id)
                     loadable += plugin
                 }.onFailure {
+                    note(plugin, false, "加载失败 ${it.message ?: ""}".trim())
                     errors += "${plugin.meta.name}(洛雪)：加载失败 ${it.message ?: ""}".trim()
                 }
             }
-            val ordered = LxProtocol.orderPlugins(loadable, capsById, lxSource, "musicUrl")
+            val now = System.currentTimeMillis()
+            val byHealth = LxProtocol.orderPlugins(loadable, capsById, lxSource, "musicUrl")
+                .sortedByDescending {
+                    MusicSourceHealthRules.score(library.sourceHealth(it.id), now) }
+            // 冷却坏源有替代时跳过；只剩它时仍试（不把用户晾死）。
+            val healthy = byHealth.filterNot {
+                MusicSourceHealthRules.isCooledDown(library.sourceHealth(it.id), now) }
+            // 冷却源排到最后兜底：健康源全失败时仍有机会，不直接跳过。
+            val ordered = healthy + byHealth.filterNot { it in healthy }
             for (quality in chain) {
                 for (plugin in ordered) {
                     if (attempts >= MAX_MEDIA_ATTEMPTS) break
@@ -440,8 +491,13 @@ class MusicRepository(context: Context) {
                             ?: error("洛雪音源未返回播放地址")
                         if (media.url in excludeUrls) error("直链已失效，换源重试")
                         media
-                    }.onSuccess { return it }
+                    }.onSuccess {
+                            note(plugin, true)
+                            if (errors.isNotEmpty()) lastFallbackNotice =
+                                "已自动换源：${plugin.meta.name}"
+                            flushOutcomes(); return it }
                         .onFailure {
+                            note(plugin, false, it.message ?: "取链失败")
                             errors += "${plugin.meta.name}(洛雪$askQuality)：${it.message ?: "取链失败"}"
                         }
                 }
@@ -450,6 +506,39 @@ class MusicRepository(context: Context) {
             if (ordered.isNotEmpty() && capsById.values.all { it.isNotEmpty() } &&
                 capsById.values.none { lxSource in it }) {
                 errors += "已导入的洛雪音源都不声明支持 ${lxSource} 平台，可再导入一条支持该平台的音源"
+            }
+        }
+        flushOutcomes()
+        // 跨平台兜底（10 条）：原平台全灭时按歌名+歌手在酷我找同首歌，
+        // 用酷我条目再走洛雪 kw 取链；只试一次防递归。
+        if (!crossPlatformTried && lxSource != "kw" && lxPlugins().isNotEmpty()) {
+            val alt = runCatching {
+                val q = listOf(song.title, song.artist)
+                    .filter { it.isNotBlank() }.joinToString(" ")
+                val json = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO) {
+                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                        KuwoSearch.searchUrl(q, 1))
+                }
+                fun norm(t: String) = t.lowercase()
+                    .replace(Regex("[\\s\\p{Punct}]+"), "")
+                KuwoSearch.parse(json).firstOrNull {
+                    norm(it.title) == norm(song.title) &&
+                        norm(song.title).isNotBlank() &&
+                        (song.artist.isBlank() || it.artist.isBlank() ||
+                            norm(it.artist).contains(norm(song.artist)) ||
+                            norm(song.artist).contains(norm(it.artist)))
+                }
+            }.getOrNull()
+            if (alt != null) {
+                val media = runCatching {
+                    mediaSource(alt, preferredQuality, excludeUrls,
+                        crossPlatformTried = true)
+                }.getOrNull()
+                if (media != null) {
+                    lastFallbackNotice = "原平台取链失败，已跨平台换酷我同首歌播放"
+                    return media
+                }
             }
         }
         // 原始失败串（block ip/英文异常/逐家刷屏）不给用户看：

@@ -72,11 +72,12 @@ fun PlayerInfoPane(
             else -> Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp)) {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                        PaneTab("简介", tab == 0) { tab = 0 }
+                        // 06 播放页瘦身：简介/评论回详情页，这里只留选集/推荐/搜索。
+                        PaneTab("选集", tab == 0) { tab = 0 }
                         PaneTab("推荐", tab == 1) { tab = 1 }
                         PaneTab("搜索", tab == 2) { tab = 2 }
-                        PaneTab("评论", tab == 3) { tab = 3 }
                     }
+                    // 07：i 详情键保留（整卡可点之外）。
                     IconButton(onClick = { pane = "details" }) {
                         Icon(dev.yingzhou.app.ui.appGlyph("info"), "查看完整详情",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -95,17 +96,11 @@ fun PlayerInfoPane(
                 Spacer(Modifier.height(2.dp))
                 if (tab == 0) PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
                     onAllEpisodes = { pane = "episodes" },
-                    onSearchTitle = searchTitle, onPerson = openPerson,
+                    onSearchTitle = searchTitle, onOpenDetail = { pane = "details" },
+                    onPerson = openPerson,
                     modifier = Modifier.weight(1f))
                 else if (tab == 1) PlayerRecommendationGrid(recommendations, recommendationOpening,
                     onRetryRecommendations, onOpenRecommendation, Modifier.weight(1f), onLoadMoreRecommendations)
-                else if (tab == 3) androidx.compose.foundation.lazy.LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
-                    item(key = "comments") {
-                        dev.yingzhou.app.ui.detail.DetailCommentsSection(detail, showEmpty = true)
-                    }
-                }
                 else Box(Modifier.weight(1f).fillMaxWidth()) {
                     searchContent.SaveableStateProvider("player-search") {
                         PlayerSearchPane(search, onSearch, onSearchMore, onSearchSourceMore, onCancelSearch,

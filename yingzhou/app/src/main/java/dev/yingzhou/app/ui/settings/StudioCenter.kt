@@ -66,10 +66,9 @@ fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel, initialTab: Int 
 internal class StudioNav(val page: Int, val back: () -> Unit, val select: (Int) -> Unit)
 
 /**
- * 外观个性化枢纽（2026-12-17 重做）：不再是三行空列表。
- * 顶部实时预览当前外观与底栏形态，中段直接放「区块显示与启用」
- * （与设置页、显示页同一开关 hiddenNav，双写旧存储），
- * 下段主题库 / 首页布局 / 显示三入口带当前值。
+ * 外观个性化合并页（14 条）：全 App 只留这一个外观入口，一页分段
+ * 当前外观预览 → 主题库 / 首页布局 / 显示 → 区块显隐（开关只此一处，
+ * 设置分类页与显示页的重复开关已删）。hiddenNav 双写旧存储不变。
  */
 @Composable
 private fun StudioHub(nav: StudioNav) {
@@ -92,6 +91,20 @@ private fun StudioHub(nav: StudioNav) {
                 bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             AppearancePreviewCard(state)
+            Text("主题库 · 首页布局 · 显示", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StudioEntryCard("主题库", "浏览、套用与管理主题", studioIcons[0],
+                    Modifier.weight(1f)) { nav.select(0) }
+                StudioEntryCard("首页布局", "轮播、卡片与工具栏", studioIcons[1],
+                    Modifier.weight(1f)) { nav.select(1) }
+            }
+            StudioEntryCard("显示与阅读",
+                "${themeModeLabel(state.themeMode)} · 强调色${
+                    AppearanceState.ACCENT_OPTIONS.firstOrNull { it.first == state.accent }?.second
+                        ?: "跟随主题"} · ${if (state.glassEnabled) "液态玻璃" else "实色底栏"}" +
+                    " · 字号 ${(state.fontScale * 100).roundToInt()}%",
+                studioIcons[2], Modifier.fillMaxWidth()) { nav.select(2) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("区块显示与启用", style = MaterialTheme.typography.titleMedium,
@@ -134,21 +147,7 @@ private fun StudioHub(nav: StudioNav) {
                     }
                 }
             }
-            Text("外观与布局", style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StudioEntryCard("主题库", "浏览、套用与管理主题", studioIcons[0],
-                    Modifier.weight(1f)) { nav.select(0) }
-                StudioEntryCard("首页布局", "轮播、卡片与工具栏", studioIcons[1],
-                    Modifier.weight(1f)) { nav.select(1) }
-            }
-            StudioEntryCard("显示与阅读",
-                "${themeModeLabel(state.themeMode)} · 强调色${
-                    AppearanceState.ACCENT_OPTIONS.firstOrNull { it.first == state.accent }?.second
-                        ?: "跟随主题"} · ${if (state.glassEnabled) "液态玻璃" else "实色底栏"}" +
-                    " · 字号 ${(state.fontScale * 100).roundToInt()}%",
-                studioIcons[2], Modifier.fillMaxWidth()) { nav.select(2) }
-            StudioNote("隐藏的区块数据保留，从设置「常用」或这里重新启用即可；" +
+            StudioNote("隐藏的区块数据保留，回到这里重新启用即可；" +
                 "正在看的页面被隐藏时会自动回到首页。")
         }
     }

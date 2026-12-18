@@ -222,8 +222,23 @@ class TorrentLease private constructor(
                 if (magnet == null) MagnetLink.PUBLIC_TRACKERS.forEach {
                     runCatching { TorrentNative.call(handle, "addTracker", it) }
                 }
-                TorrentLease(manager, info, handle, dir!!, keep).also {
-                    require(it.files.isNotEmpty()) { "种子中没有可播放的视频或音频文件" }
+                TorrentLease(manager, info, handle, dir!!, keep).also { lease ->
+                    require(lease.files.isNotEmpty()) { "种子中没有可播放的视频或音频文件" }
+                    // 选文件前全 IGNORE：否则用户还在挑文件时整个种子所有文件
+                    // 都在全量下载，吃流量与缓存；select() 再放行选中+字幕。
+                    runCatching {
+                        val count = (TorrentNative.call(info, "numFiles") as Number).toInt()
+                        val priorityType = TorrentNative.type("Priority")
+                        val priorities = java.lang.reflect.Array.newInstance(priorityType, count)
+                        (0 until count).forEach {
+                            java.lang.reflect.Array.set(priorities, it,
+                                TorrentNative.constant("Priority", "IGNORE"))
+                        }
+                        TorrentNative.call(handle, "prioritizeFiles", priorities)
+                    }.onFailure {
+                        dev.yingzhou.app.diagnostics.AppLog.record("推送", "磁力选文件前暂停全文件失败", "WARN",
+                            it.message?.take(160) ?: it.javaClass.simpleName)
+                    }
                 }
             } catch (e: Throwable) {
                 if (manager != null) runCatching { TorrentNative.call(manager, "stop") }

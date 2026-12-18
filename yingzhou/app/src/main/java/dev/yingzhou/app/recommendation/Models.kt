@@ -42,6 +42,8 @@ data class DiscoverConfig(
     val imageBase: String = TmdbEndpoints.OFFICIAL_IMAGE, val region: String = "CN",
     /** 内联播放：预告片在详情页内播放；关则交给外部应用打开。 */
     val inlinePlayer: Boolean = true,
+    /** 详情页内联播放正片：点播在详情顶部展开；关则进独立播放页。 */
+    val detailInlinePlay: Boolean = true,
     /** TMDB 集成开关：关则完全不调 TMDB（榜单/搜索合并/详情补齐/季集都不发请求）。 */
     val tmdbEnabled: Boolean = true,
     /** 推荐货架样式（样式一海报卡 / 样式二横版大图卡）。 */

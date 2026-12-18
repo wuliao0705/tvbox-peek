@@ -91,6 +91,8 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
                 }
             }
         }
+        // 磁力缓存（最高 8GB）此前不进设置统计、清理也清不到，用户以为清了其实没清。
+        MagnetCacheRow(refresh)
     }
     if (confirm) AlertDialog(
         onDismissRequest = { if (!busy) confirm = false },
@@ -138,4 +140,60 @@ private fun formatCacheBytes(bytes: Long): String {
         value < 1024L * 1024 * 1024 -> String.format(Locale.ROOT, "%.1f MiB", value / (1024.0 * 1024))
         else -> String.format(Locale.ROOT, "%.2f GiB", value / (1024.0 * 1024 * 1024))
     }
+}
+
+/** 磁力缓存行：大小/种子数/清理（正在播放的种子不删，历史引用的种子本体保留）。 */
+@Composable
+private fun MagnetCacheRow(refresh: Int) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bytes by remember { mutableLongStateOf(-1L) }
+    var entries by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(refresh, reload) {
+        val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            dev.yingzhou.app.push.TorrentCacheManager.entries(
+                java.io.File(context.cacheDir, "push-torrent"))
+        }
+        bytes = list.sumOf { it.bytes }; entries = list.size
+    }
+    SettingsNavigationRow("磁力缓存",
+        when {
+            busy -> "正在清理，请稍候"
+            bytes < 0 -> "正在计算缓存大小…"
+            bytes == 0L -> "暂无磁力缓存"
+            else -> "${formatCacheBytes(bytes)} · $entries 个种子，点按清理"
+        },
+        onClick = {
+            if (busy || bytes <= 0L) return@SettingsNavigationRow
+            busy = true; note = ""
+            scope.launch {
+                val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    var total = dev.yingzhou.app.push.TorrentCacheManager.clear(
+                        java.io.File(context.cacheDir, "push-torrent"),
+                        dev.yingzhou.app.push.TorrentLease.activeCacheNames())
+                    runCatching {
+                        val referenced = context.getSharedPreferences(
+                            "push_history_v1", android.content.Context.MODE_PRIVATE)
+                            .all.values.filterIsInstance<String>()
+                            .flatMap { Regex("torrent-file:([a-f0-9]+\\.torrent)")
+                                .findAll(it).map { m -> m.groupValues[1] } }.toSet()
+                        java.io.File(context.filesDir, "push-torrents").listFiles()?.forEach { file ->
+                            if (file.name !in referenced && file.isFile) {
+                                val size = file.length(); if (file.delete()) total += size
+                            }
+                        }
+                    }
+                    total
+                }
+                note = if (freed > 0) "已清理磁力缓存 ${formatCacheBytes(freed)}（正在播放的种子未删）"
+                    else "没有可清理的磁力缓存"
+                busy = false; reload++
+            }
+        }, enabled = !busy && bytes > 0L, icon = "storage")
+    if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
 }

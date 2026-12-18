@@ -51,8 +51,20 @@ open class GlobalSearchViewModel : ViewModel() {
 
     // 使用单调时间，避免系统时间调整影响短时间重复点击判断。
     private var lastSubmissionNanos: Long? = null
+    private var perfSearchToken = 0L
 
-    init { refreshSources() }
+    init {
+        refreshSources()
+        // 15 打点：提交→首个有结果的源返回。
+        viewModelScope.launch {
+            engine.search.collect { state ->
+                if (state.groups.any { it.items.isNotEmpty() }) {
+                    dev.yingzhou.app.diagnostics.PerfTrace.end(
+                        "search-first-result", perfSearchToken, "搜索首结果", state.keyword)
+                }
+            }
+        }
+    }
 
     /** A new entry from Home follows its current source; back from results keeps the captured session. */
     fun beginSession() {
@@ -162,6 +174,7 @@ open class GlobalSearchViewModel : ViewModel() {
         }
 
         updateForm(request)
+        perfSearchToken = dev.yingzhou.app.diagnostics.PerfTrace.begin("search-first-result")
         engine.searchSources(text, request.scope, request.selected, request.quick)
         submitted = request
         lastSubmissionNanos = now

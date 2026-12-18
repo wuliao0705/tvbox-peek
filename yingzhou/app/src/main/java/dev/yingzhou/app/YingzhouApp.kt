@@ -51,6 +51,8 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
         // 阅读首启空源：默认书源（番茄等）后台自动导入 Archive 书源库，
         // 幂等不覆盖老用户；失败留标记未落盘，下次启动重试。
         Thread {
+            // 延后到首帧之后，不与冷启动抢 IO。
+            runCatching { Thread.sleep(3_000L) }
             runCatching { dev.yingzhou.app.reader.ArchiveDefaultSources.ensureImported(this) }
                 .onFailure { android.util.Log.e("YingzhouApp", "默认书源导入失败", it) }
         }.apply { isDaemon = true; name = "archive-default-sources" }.start()

@@ -42,6 +42,7 @@ class DiscoverPreferences(context: Context) {
             imageBase = storedImage.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE },
             region = prefs.getString("region", "CN").orEmpty().ifBlank { "CN" },
             inlinePlayer = prefs.getBoolean("inlinePlayer", true),
+            detailInlinePlay = prefs.getBoolean("detailInlinePlay", true),
             tmdbEnabled = prefs.getBoolean("tmdbEnabled", true),
             style = TmdbEndpoints.styleOf(prefs.getString("style", null)),
             sourceMatch = prefs.getBoolean("sourceMatch", true),
@@ -88,6 +89,7 @@ class DiscoverPreferences(context: Context) {
             .putString("imageBase", synced.imageBase)
             .putString("region", synced.region.trim().uppercase().ifBlank { "CN" })
             .putBoolean("inlinePlayer", synced.inlinePlayer)
+            .putBoolean("detailInlinePlay", synced.detailInlinePlay)
             .putBoolean("tmdbEnabled", synced.tmdbEnabled)
             .putString("style", synced.style.name)
             .putBoolean("sourceMatch", synced.sourceMatch)

@@ -789,8 +789,13 @@ private fun RecoveryMessage(message: String, error: Boolean, busy: Boolean, retr
 private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit, onShelf: Boolean = false,
     sourceCountLabel: String = "") {
     // 双列书卡（豆瓣式）：无卡面底色，封面+标题+作者+一行事实，靠留白分层。
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = open)
-        .padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .androidx.compose.foundation.border(1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
+            RoundedCornerShape(14.dp))
+        .clickable(onClick = open)
+        .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ReadingCover(book.vodPic, book.vodName, Modifier.fillMaxWidth().aspectRatio(.75f), book.vodPicHeaders)
         Text(book.vodName, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -823,6 +828,8 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
             .clickable(onClick = open),
         shape = RoundedCornerShape(14.dp),
         color = c.surfaceVariant.copy(alpha = .38f),
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            c.outlineVariant.copy(alpha = .55f)),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
@@ -867,12 +874,13 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
                         .filter { it.isNotBlank() && it != format.label && it !in metaParts }
                         .distinct().take(4)
                     // 标签行不横滚：卡内横滚与列表纵滚抢手势，超宽直接裁掉。
-                    if (tags.isNotEmpty()) Row(Modifier.clip(RoundedCornerShape(6.dp)),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         tags.forEach { tag ->
-                            Surface(shape = RoundedCornerShape(6.dp), color = c.surfaceContainerHigh) {
+                            Surface(shape = RoundedCornerShape(999.dp), color = c.surfaceContainerHigh, border = androidx.compose.foundation.BorderStroke(1.dp, c.outlineVariant.copy(alpha = .55f))) {
                                 Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = c.onSurfaceVariant)
                             }
                         }

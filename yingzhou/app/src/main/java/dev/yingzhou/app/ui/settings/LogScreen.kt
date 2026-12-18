@@ -316,7 +316,7 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(shape = RoundedCornerShape(6.dp), color = levelColor(level).copy(alpha = .14f)) {
+                Surface(shape = RoundedCornerShape(8.dp), color = levelColor(level).copy(alpha = .14f)) {
                     Text("${level.label} ${level.name}", Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                         color = levelColor(level))

@@ -10,8 +10,12 @@ import java.net.URI
  */
 object SubscriptionUrls {
     private val schemePattern = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://(.*)$", RegexOption.DOT_MATCHES_ALL)
-    private val embeddedUrl = Regex("(?i)https?://[^\\s<>\"'“”‘’【】《》，。；、]+")
-    private val hostLike = Regex("(?i)^[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?([/?#].*)?$")
+    // 非 ASCII 路径（哈基米.png）必须保留：旧版 ASCII 白名单会在中文文件名处
+    // 截断地址（真机 404 实证）。只排除空白与中英文包裹/句读符号。
+    private val embeddedUrl = Regex("(?i)https?://[^\\s<>\"'“”‘’【】《》〈〉「」『』（），。；、]+")
+    private val hostLike = Regex("(?i)^[\\p{L}0-9-]+(\\.[\\p{L}0-9-]+)+(:[0-9]{1,5})?([/?#].*)?$")
+    private val knownExtension = Regex(
+        "(?i)\\.(json|png|jpe?g|gif|webp|txt|m3u8?|xml|py|js|jar)(?![A-Za-z0-9])")
 
     /**
      * 粘贴清洗：接口地址常从聊天/网页整段复制，混着说明文字、换行、零宽字符、
@@ -34,7 +38,7 @@ object SubscriptionUrls {
         // 文件名、下一行是中文说明时不接，避免把说明粘进地址。
         value = Regex("(?<=[/._~%&=\\-])\\s*\\n\\s*(?=[A-Za-z0-9])").replace(value, "")
         embeddedUrl.find(value)?.let { match ->
-            value = match.value
+            value = trimEmbeddedTail(match.value)
         } ?: run {
             // 无完整地址：去掉内部空白（换行折断的粘贴）与包裹符号后再看。
             value = value.filterNot { it.isWhitespace() }
@@ -46,6 +50,21 @@ object SubscriptionUrls {
             value = value.dropLast(1)
         if (!schemePattern.matches(value) && hostLike.matches(value)) value = "https://$value"
         return value
+    }
+
+    /**
+     * 整段文字里地址与中文说明无空格相连时（…/哈基米.png好用记得收藏），
+     * 提取会把说明粘进路径。已知文件扩展名后若紧跟非 ASCII 且不是 ?query，
+     * 只保留到扩展名；扩展名后的 ASCII 查询/路径原样保留。
+     */
+    internal fun trimEmbeddedTail(value: String): String {
+        val match = knownExtension.findAll(value).lastOrNull() ?: return value
+        val tail = value.substring(match.range.last + 1)
+        if (tail.isEmpty() || tail.startsWith("?") || tail.startsWith("#") ||
+            tail.startsWith("/") || tail.startsWith("&") || tail.startsWith(";")) return value
+        // 全角括号在清洗第一步已转半角：…/哈基米.png(159 站) 的 (159 是说明不是路径。
+        return if (tail.first().code > 127 || tail.first() in "([{<")
+            value.substring(0, match.range.last + 1) else value
     }
 
     /** 返回规范化后的绝对 URL；无法识别为 scheme:// 形式时返回 null。 */

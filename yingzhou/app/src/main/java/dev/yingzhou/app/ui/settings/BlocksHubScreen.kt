@@ -155,7 +155,16 @@ private fun MusicSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (St
             "暂无音源脚本", "在下方选预置、粘贴脚本或从文件/链接导入，导入后按顺序优先取链。",
             icon = dev.yingzhou.app.ui.appGlyph("code"))
         plugins.forEachIndexed { index, plugin ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            // 12 条证据页：每音源独立卡片（描边+14 圆角+内边距），
+            // 不再裸行挤在整块大底上；启用态描边加深区分。
+            Surface(shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .45f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(if (plugin.enabled) 1.5.dp else 1.dp,
+                    if (plugin.enabled) MaterialTheme.colorScheme.primary.copy(alpha = .65f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f)),
+                modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // 第一行：名称整行（只让位给固定宽的开关），单行省略，永不竖排。
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -167,47 +176,62 @@ private fun MusicSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (St
                             overflow = TextOverflow.Ellipsis,
                             color = if (plugin.enabled) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(listOf(
+                        // 元信息胶囊化（03 语言），不再圆点拼接。
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
                                 when (plugin.meta.kind) {
                                     MusicPluginKind.LX_SCRIPT -> "洛雪 LX"
                                     MusicPluginKind.MUSICFREE -> "MusicFree"
                                     MusicPluginKind.UNKNOWN -> ""
                                 },
                                 plugin.meta.author, plugin.meta.version)
-                                .filter { it.isNotBlank() }.joinToString(" · ")
-                                .ifBlank { plugin.fileName },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+                                .filter { it.isNotBlank() }
+                                .ifEmpty { listOf(plugin.fileName) }
+                                .forEach { tag ->
+                                    Surface(shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                            .copy(alpha = .70f),
+                                        border = BorderStroke(1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant
+                                                .copy(alpha = .55f))) {
+                                        Text(tag, style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(
+                                                horizontal = 8.dp, vertical = 3.dp))
+                                    }
+                                }
+                        }
                     }
                     Switch(checked = plugin.enabled, onCheckedChange = {
                         store.setEnabled(plugin.id, it); plugins = store.list()
                     })
                 }
                 // 第二行：优先序 + 操作，独占一行不挤文字。
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("优先序 ${index + 1}${if (plugin.enabled) "" else " · 已禁用"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f))
+                Text("优先序 ${index + 1}${if (plugin.enabled) "" else " · 已禁用"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { store.move(plugin.id, -1); plugins = store.list() },
-                        enabled = index > 0, modifier = Modifier.heightIn(min = 32.dp),
+                        enabled = index > 0, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                         Text("上移") }
                     TextButton(onClick = { store.move(plugin.id, 1); plugins = store.list() },
                         enabled = index < plugins.lastIndex,
-                        modifier = Modifier.heightIn(min = 32.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                         Text("下移") }
                     TextButton(onClick = { store.remove(plugin.id); plugins = store.list() },
-                        modifier = Modifier.heightIn(min = 32.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error)) {
                         Text("删除") }
                 }
             }
-            if (index < plugins.lastIndex) Spacer(Modifier.height(2.dp))
+            }
         }
         BlockSegmented(listOf("预置音源", "粘贴脚本", "文件 · 链接"), importTab) { importTab = it }
         when (importTab) {
@@ -395,17 +419,18 @@ internal fun DanmakuPresetPicker(
                     pair.forEach { preset ->
                         val isSelected = preset.base == selected?.base
                         Surface(onClick = { selectedBase = preset.base },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
                             contentColor = if (isSelected)
                                 MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(1.dp,
+                            border = BorderStroke(if (isSelected) 1.5.dp else 1.dp,
                                 if (isSelected) MaterialTheme.colorScheme.primary
-                                else Color.Transparent),
+                                else MaterialTheme.colorScheme.outlineVariant
+                                    .copy(alpha = .55f)),
                             modifier = Modifier.weight(1f)) {
-                            Text(preset.name.removePrefix("公共实例 · "),
+                            Text((if (isSelected) "✓ " else "") + preset.name.removePrefix("公共实例 · "),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold
                                     else FontWeight.Normal,

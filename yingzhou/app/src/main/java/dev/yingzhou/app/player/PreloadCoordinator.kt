@@ -162,7 +162,7 @@ object PreloadCoordinator {
                 posterUrls.filter { it.startsWith("http", true) }.distinct()
                     .take(24).forEach { url ->
                         loader.enqueue(
-                            coil.request.ImageRequest.Builder(appContext).data(url).build(),
+                            coil.request.ImageRequest.Builder(appContext).data(url).size(360, 540).build(),
                         )
                     }
             }

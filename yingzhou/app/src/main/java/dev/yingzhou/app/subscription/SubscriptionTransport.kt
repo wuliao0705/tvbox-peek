@@ -43,9 +43,13 @@ class SubscriptionTransport(
     }
 
     private fun httpFailure(code: Int) = SubscriptionFailure("HTTP", "HTTP_$code", when (code) {
-        401, 403 -> "服务端拒绝访问，请检查接口授权是否有效"
-        404 -> "配置不存在，请检查地址"
+        // 403 多为站方按 UA/出口拦截（clun 真机双 403、服务端可拉实证），
+        // 不是授权问题；UA 梯队重试后仍拒才走到这里。
+        401 -> "服务端要求授权（401），该地址可能需要登录或令牌，请换公开地址"
+        403, 406, 412 -> "疑似站方拦截（$code），已换请求方式重试仍被拒，可换网络或稍后重试"
+        404 -> "配置不存在（404），请检查地址是否完整，中文文件名不要漏"
         429 -> "请求过于频繁，请稍后重试"
+        in 500..599 -> "对方站点出错（$code），请稍后重试或换个接口"
         else -> "服务端返回HTTP $code，请稍后重试"
     })
 
@@ -54,9 +58,23 @@ class SubscriptionTransport(
         // One shared budget across retries: at most 2 backoff retries on timeout/429/5xx.
         val deadline = started + budgetNanos.coerceIn(1, TimeUnit.SECONDS.toNanos(40))
         var attempt = 0
+        // UA 梯队（23 条 clun 真机 403）：调用方已指定 UA（站点 header）时
+        // 尊重原样不轮换；未指定时首发浏览器 UA，被 403/406/412 拦截后
+        // 逐级换 okhttp/Dalvik UA + 同源 Referer。正常路径零额外请求，
+        // 404 等不重试，全部共用上面的总时限，不无界拖慢。
+        val callerUa = headers.keys.any { it.equals("User-Agent", true) }
+        var uaIndex = 0
+        fun attemptHeaders(): Map<String, String> {
+            if (uaIndex == 0 || callerUa) return headers
+            val out = LinkedHashMap(headers)
+            out["User-Agent"] = UA_LADDER[uaIndex]
+            if (out.keys.none { it.equals("Referer", true) })
+                sameOriginReferer(url)?.let { out["Referer"] = it }
+            return out
+        }
         while (true) {
             try {
-                val result = downloadImpl(url, headers, limit, deadline)
+                val result = downloadImpl(url, attemptHeaders(), limit, deadline)
                 dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载配置", method = "GET", url = url,
                     status = 200, elapsedMs = (System.nanoTime() - started) / 1_000_000,
                     detail = "已取得 ${result.bytes.size} 字节" + if (attempt > 0) "（重试 $attempt 次后）" else "")
@@ -67,13 +85,16 @@ class SubscriptionTransport(
                 val reason = failure as? SubscriptionFailure ?: SubscriptionFailure.from(failure, "连接")
                 val httpCode = reason.code.removePrefix("HTTP_").toIntOrNull()
                 val retryable = reason.code in setOf("TIMEOUT", "CONNECTION", "TLS_CONNECTION") || httpCode == 429 || (httpCode != null && httpCode in 500..599)
-                val backoffMs = if (attempt == 0) 600L else 1500L
-                if (retryable && attempt < 2 &&
+                val uaRetryable = httpCode != null && httpCode in setOf(403, 406, 412) && !callerUa &&
+                    uaIndex < UA_LADDER.lastIndex
+                val backoffMs = if (uaRetryable) 300L else if (attempt == 0) 600L else 1500L
+                if ((uaRetryable || (retryable && attempt < 2)) &&
                     deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(backoffMs + 2000)) {
-                    attempt++
+                    if (uaRetryable) uaIndex++ else attempt++
                     dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载重试", level = "WARN",
                         method = "GET", url = url, status = httpCode ?: 0,
-                        detail = "${reason.code}，${backoffMs}ms 后第 $attempt 次重试")
+                        detail = "${reason.code}，${backoffMs}ms 后重试" +
+                            if (uaRetryable) "（换 UA 梯队第 $uaIndex 级）" else "（第 $attempt 次）")
                     try { Thread.sleep(backoffMs) } catch (interrupted: InterruptedException) {
                         Thread.currentThread().interrupt()
                         throw CancellationException("下载已取消")
@@ -245,6 +266,21 @@ class SubscriptionTransport(
     companion object {
         const val BROWSER_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+
+        /** 403 拦截时的 UA 梯队：首发浏览器 UA（既有行为），其后 TVBox 常见形态。 */
+        internal val UA_LADDER = listOf(
+            BROWSER_UA,
+            "okhttp/4.12.0",
+            "Dalvik/2.1.0 (Linux; U; Android 13; Pixel 7 Build/TQ3A.230901.001)",
+            "okhttp/3.15.0",
+        )
+
+        internal fun sameOriginReferer(url: String): String? = runCatching {
+            val uri = java.net.URI(SubscriptionUrls.normalize(url) ?: url)
+            if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) null
+            else "${uri.scheme}://${uri.host}" +
+                (if (uri.port >= 0) ":${uri.port}" else "") + "/"
+        }.getOrNull()
 
         /** https 全阶梯；http 无 TLS，只保留 HTTP/1.1 兼容重试。sticky 成功策略排最前。 */
         internal fun strategyOrder(https: Boolean, sticky: Strategy?): List<Strategy> {

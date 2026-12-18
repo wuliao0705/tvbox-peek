@@ -169,6 +169,18 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
         var cause=error; while(cause is InvocationTargetException && cause.targetException!=null) cause=cause.targetException
         // Error class and missing-class descriptor are useful; arbitrary plugin messages may contain signed URLs.
         val detail=if(cause is LinkageError || cause is ClassNotFoundException) cause.message.orEmpty().replace(Regex("https?://\\S+"),"[URL]").take(300) else cause.javaClass.simpleName
-        throw YingzhouException("${site.name}：JAR $method 失败", "${cause.javaClass.simpleName}: $detail")
+        // 人话原因：Guard 类 jar 常校验宿主包名/签名，过不了要明说而不是只报 load 失败。
+        val human=when {
+            cause is ClassNotFoundException || cause is NoClassDefFoundError ->
+                "spider 类 ${site.api} 不在 JAR 里，接口与 JAR 版本可能对不上，请更新接口"
+            cause is UnsatisfiedLinkError ->
+                "JAR 的 native 库加载失败，此 Guard 包可能与本机架构/系统不兼容"
+            cause is SecurityException || cause.javaClass.simpleName.contains("Signature", true) ->
+                "Guard 校验未通过（包名/签名校验），此接口可能只允许在指定壳里运行"
+            method == "load" && site.api.contains("Guard", true) ->
+                "Guard 初始化失败，可能是包名/签名校验或网盘配置未就绪；先在配置中心登录网盘再试，仍失败说明此 Guard 包与映舟不兼容"
+            else -> "JAR $method 失败"
+        }
+        throw YingzhouException("${site.name}：$human", "${cause.javaClass.simpleName}: $detail")
     }
 }

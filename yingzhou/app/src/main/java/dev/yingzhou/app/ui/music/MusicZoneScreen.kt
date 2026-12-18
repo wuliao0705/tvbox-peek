@@ -128,6 +128,8 @@ fun MusicZoneScreen(
     }
     LaunchedEffect(discoverReload) {
         discoverLoading = true; discoverNote = ""
+        // 异常不能让 loading 永转：try/finally 收尾，取消照常重抛。
+        try {
         val (topGroups, topNote) = repository.topLists()
         groups = topGroups
         discoverNote = topNote
@@ -138,10 +140,14 @@ fun MusicZoneScreen(
         val firstSheet = topGroups.firstNotNullOfOrNull { it.items.firstOrNull() }
         chartSheet = firstSheet
         chartSongs = if (firstSheet != null) {
-            runCatching { repository.sheetSongs(firstSheet) }
-                .getOrDefault(emptyList()).take(18)
+            try { repository.sheetSongs(firstSheet) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { emptyList() }
+                .take(18)
         } else emptyList()
-        discoverLoading = false
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { discoverNote = "发现页加载失败：${e.message ?: "网络异常"}，下拉或重进可重试" }
+        finally { discoverLoading = false }
     }
     val recommendSongs = (localRecommend + chartSongs)
         .distinctBy { it.key }.take(18)
@@ -194,13 +200,31 @@ fun MusicZoneScreen(
                         // 快照进页时的历史：在本页点播会把该歌顶到队首，
                         // 若直绑 history 列表会在手指下重排跳动。
                         val historySnapshot = remember { history }
+                        val historyTimes = remember { repository.library.historyTimes() }
                         SongListPage(
-                        title = "最近播放",
+                        title = "历史收听",
                         songs = historySnapshot,
                         repository = repository, player = player,
                         onBack = { showHistory = false },
                         onMessage = { message = it },
-                        onOpenSong = { showSongDetail = true })
+                        onOpenSong = { showSongDetail = true },
+                        onRemove = { song ->
+                            repository.library.removeHistory(song.key)
+                            message = "已删除这条收听记录"
+                        },
+                        onRemoveLabel = "删除记录",
+                        onClearAll = {
+                            repository.library.clearHistory()
+                            message = "历史收听已清空"
+                        },
+                        songMeta = { song ->
+                            val at = historyTimes[song.key] ?: 0L
+                            listOf(song.source,
+                                if (at > 0) java.text.SimpleDateFormat(
+                                    "MM-dd HH:mm", java.util.Locale.CHINA)
+                                    .format(java.util.Date(at)) else "")
+                                .filter { it.isNotBlank() }.joinToString(" · ")
+                        })
                     }
                     showSearch -> SearchTab(
                         repository, player, onMessage = { message = it },
@@ -371,7 +395,7 @@ private fun MineTab(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MineEntryRow("heart-filled", "我的收藏",
                     "$favoritesCount 首喜欢的歌", onOpenFavorites)
-                MineEntryRow("history", "最近播放",
+                MineEntryRow("history", "历史收听",
                     "$historyCount 首，接着上次听", onOpenHistory)
                 MineEntryRow("list", "我的歌单",
                     "$playlistsCount 个自建歌单", onOpenLibrary)
@@ -1199,10 +1223,14 @@ private fun SearchTab(
         val text = q.trim(); if (text.isBlank() || searching) return
         searching = true; searched = true; page = 1; lastQuery = text
         scope.launch {
-            repository.library.recordSearch(text)
-            val (songs, errs) = repository.search(text)
-            results = songs.distinctBy { it.key }; errors = errs
-            searching = false
+            // 异常不能让 searching 永 true 卡死搜索键。
+            try {
+                repository.library.recordSearch(text)
+                val (songs, errs) = repository.search(text)
+                results = songs.distinctBy { it.key }; errors = errs
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { errors = listOf("搜索失败：${e.message ?: "网络异常"}") }
+            finally { searching = false }
         }
     }
     LaunchedEffect(Unit) {
@@ -1212,14 +1240,17 @@ private fun SearchTab(
         if (searching || lastQuery.isBlank()) return
         searching = true
         scope.launch {
-            val (songs, errs) = repository.search(lastQuery, page + 1)
-            if (songs.isNotEmpty()) {
-                page += 1
-                results = (results + songs).distinctBy { it.key }
-            } else if (errs.isEmpty()) {
-                errors = listOf("没有更多结果了")
-            } else errors = errs
-            searching = false
+            try {
+                val (songs, errs) = repository.search(lastQuery, page + 1)
+                if (songs.isNotEmpty()) {
+                    page += 1
+                    results = (results + songs).distinctBy { it.key }
+                } else if (errs.isEmpty()) {
+                    errors = listOf("没有更多结果了")
+                } else errors = errs
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { errors = listOf("加载更多失败：${e.message ?: "网络异常"}") }
+            finally { searching = false }
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -1615,6 +1646,10 @@ private fun SongListPage(
     onBack: () -> Unit, onMessage: (String) -> Unit,
     onOpenSong: () -> Unit = {},
     onRemove: ((MusicSong) -> Unit)? = null,
+    onRemoveLabel: String = "移出歌单",
+    /** 历史收听清空（10 条）。 */
+    onClearAll: (() -> Unit)? = null,
+    songMeta: ((MusicSong) -> String)? = null,
     /** 收藏页取消收藏后该行立即消失，不等退出重进。 */
     removeOnUnfavorite: Boolean = false,
 ) {
@@ -1631,6 +1666,15 @@ private fun SongListPage(
             onPlayAll = if (visibleSongs.isNotEmpty())
                 ({ player.playQueue(visibleSongs, 0) }) else null,
         )
+        if (onClearAll != null && visibleSongs.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth()
+                .padding(horizontal = YzSpace.page, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = {
+                    onClearAll(); visibleSongs = emptyList()
+                }) { Text("清空历史") }
+            }
+        }
         if (visibleSongs.isEmpty()) {
             InlineEmptyState(
                 "暂无歌曲", "去榜单或搜索里点一首，这里就会有歌了。",
@@ -1650,7 +1694,12 @@ private fun SongListPage(
                         { fav -> if (!fav) visibleSongs =
                             visibleSongs.filterNot { it.key == song.key } }
                     } else null,
-                    onRemove = onRemove?.let { remove -> { remove(song) } })
+                    onRemove = onRemove?.let { remove -> {
+                        remove(song)
+                        visibleSongs = visibleSongs.filterNot { it.key == song.key }
+                    } },
+                    onRemoveLabel = onRemoveLabel,
+                    metaText = songMeta?.invoke(song).orEmpty())
             }
         }
     }
@@ -1663,6 +1712,7 @@ fun SongRow(
     onRemove: (() -> Unit)? = null,
     onRemoveLabel: String = "移出歌单",
     onFavoriteChanged: ((Boolean) -> Unit)? = null,
+    metaText: String = "",
     /** 点歌曲进歌曲详情（队列内点歌不传，只切歌不重复打开）。 */
     onOpenDetail: (() -> Unit)? = null,
 ) {
@@ -1720,7 +1770,7 @@ fun SongRow(
                 overflow = TextOverflow.Ellipsis,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface)
-            Text(listOf(song.artist, song.album, song.source)
+            Text(listOf(song.artist, song.album, song.source, metaText)
                 .filter { it.isNotBlank() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -1801,7 +1851,7 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
         .background(Brush.linearGradient(listOf(
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .95f))))
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
             MusicBow)
         .clickable { onOpen() }) {
         MusicWaterLines(Modifier.fillMaxWidth().height(44.dp)

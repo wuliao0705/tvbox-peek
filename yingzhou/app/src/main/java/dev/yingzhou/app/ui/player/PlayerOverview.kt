@@ -2,6 +2,7 @@ package dev.yingzhou.app.ui.player
 
 import android.text.Html
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -35,6 +37,7 @@ internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM
 internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, group: Int, episode: Int,
     onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit,
     onSearchTitle: (String) -> Unit = {},
+    onOpenDetail: () -> Unit = {},
     onPerson: ((dev.yingzhou.app.recommendation.CastMember) -> Unit)? = null,
     modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
@@ -53,11 +56,6 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (item.groups.size > 1) PlayerSourceRow(item.groups, group, { target ->
-                val urls = item.groups.getOrNull(target)?.episodes?.map { it.url }.orEmpty()
-                dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(urls, episode)
-                    ?.let { onSelect(target, it) }
-            })
         }
         item(key = "episode-card") {
             // 本集卡：剧照 + E编号/集名/介绍/时长，资料缺失逐层兜底收起。
@@ -68,9 +66,12 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 vodDuration = detail.duration.ifBlank { item.vod.vodDuration },
                 stillFallback = detail.stills.firstOrNull()?.thumb.orEmpty()
                     .ifBlank { detail.backdrop.ifBlank { item.vod.vodBackdrop } })
+            var overviewExpanded by remember(item.vodId, episode) { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
+                // 07：剧照+简介整卡可点开详情弹层（i 键保留）。
+                .clickable { onOpenDetail() }
                 .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (info.stillUrl.isNotBlank()) AsyncImage(info.stillUrl, "本集剧照",
                     contentScale = ContentScale.Crop,
@@ -87,9 +88,21 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                     if (info.overview.isNotBlank()) Text(descriptionText(info.overview),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+                        maxLines = if (overviewExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        // 07：简介文字可点展开/收起（内层点击优先于整卡）。
+                        modifier = Modifier.padding(top = 3.dp)
+                            .clickable { overviewExpanded = !overviewExpanded })
                 }
             }
+        }
+        if (item.groups.size > 1) item(key = "sources") {
+            // 07：顺序 片名→简介卡→播放源→选集。
+            PlayerSourceRow(item.groups, group, { target ->
+                val urls = item.groups.getOrNull(target)?.episodes?.map { it.url }.orEmpty()
+                dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(urls, episode)
+                    ?.let { onSelect(target, it) }
+            })
         }
         item(key = "episodes") {
             // 选集新布局：分段横滑（每段 30 集）+ 本段紧凑 chip 横滑，
@@ -103,7 +116,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             val range = EpisodeLayoutRules.segmentRange(episodes.size, segment)
             Row(Modifier.fillMaxWidth().padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("01 · 选集", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("选集", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Text("共 ${episodes.size} 集" + episodes.getOrNull(episode)?.let { " · 正在播放 ${it.name}" }.orEmpty(),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -140,12 +153,6 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 }
             }
         }
-        item(key = "synopsis") {
-            val text = descriptionText(detail.overview.ifBlank { item.vod.vodContent })
-            if (text.isNotBlank()) Text(text, Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
     }
 }
 
@@ -180,15 +187,22 @@ internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
 internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: () -> Unit,
     onPerson: ((dev.yingzhou.app.recommendation.CastMember) -> Unit)? = null,
     modifier: Modifier = Modifier) {
-    Column(modifier) {
+    Box(modifier) {
+        // 07：弹层空白用海报模糊背景填，内容上提贴合。
+        val bg = detail.backdrop.ifBlank { detail.poster.ifBlank { vod.vodPic } }
+        if (bg.isNotBlank()) AsyncImage(bg, null, contentScale = ContentScale.Crop,
+            alpha = .32f,
+            modifier = Modifier.fillMaxSize().blur(28.dp))
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
             IconButton(onClick = onClose) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭详情") }
         }
         Spacer(Modifier.height(2.dp))
         LazyColumn(Modifier.weight(1f)) {
-            item(key = "header") { TitleDetailHeader(vod, detail) }
+            item(key = "header") { TitleDetailHeader(vod, detail, compact = true) }
             item(key = "sections") { TitleDetailSections(detail, onPerson = onPerson) }
         }
+    }
     }
 }

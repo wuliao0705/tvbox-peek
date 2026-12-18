@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -22,19 +24,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.home.NightSailCardShape
-import dev.yingzhou.app.ui.home.NightSailKeyShape
 import dev.yingzhou.app.ui.home.NightSailPanelShape
-import dev.yingzhou.app.ui.home.NightShelfHeader
-import dev.yingzhou.app.ui.home.NightWake
 import dev.yingzhou.app.ui.medialist.*
 import dev.yingzhou.app.ui.player.*
 
-/** A single bounded scroll owner for global search and the area below the player. */
+/**
+ * 搜索结果：顶部可编辑搜索框（点框改词、提交按原范围重搜，不再有「改词」键），
+ * 下方左右分栏——左站源栏、右选中源结果。单源时左栏收起不占宽。
+ * 全局搜索与播放器下方搜索共用；onResubmit 为空时（播放器内）保留 onEdit 回表单。
+ */
 @Composable
 internal fun SearchResultsBody(
     state: PlayerSearchState,
@@ -46,55 +50,65 @@ internal fun SearchResultsBody(
     modifier: Modifier = Modifier,
     onEdit: (() -> Unit)? = null,
     wallpaperThrough: Boolean = false,
+    onResubmit: ((String) -> Unit)? = null,
 ) {
     val (layout, setLayout) = rememberSearchResultLayout()
     var filter by rememberSaveable(state.keyword) { mutableStateOf("") }
     var showFilter by rememberSaveable(state.keyword) { mutableStateOf(false) }
-    // 换词即换一轮结果：滚动位必须归零，否则新结果停在旧列表深处像串台。
+    var draft by rememberSaveable(state.keyword) { mutableStateOf(state.keyword) }
+    var manualSourceId by rememberSaveable(state.keyword) { mutableStateOf<String?>(null) }
+    // 自动选中锁定首次有结果的源，后续早序源返回不抢右侧（防跳版）；手动选择优先。
+    var autoSourceId by rememberSaveable(state.keyword) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.groups) {
+        if (autoSourceId == null) {
+            autoSourceId = state.groups.firstOrNull { it.items.isNotEmpty() }?.source?.id
+        }
+    }
     val gridState = remember(state.keyword) { LazyGridState() }
     val idle = !state.loading && !state.opening
     val page = searchPageColor(wallpaperThrough)
     val panel = searchPanelColor(wallpaperThrough)
-    // 过滤结果只在结果或筛选词变化时重算，找源状态发布时不重复遍历所有条目。
     val visibleGroups = remember(state.groups, filter) {
         visibleSearchGroups(state.groups, filter)
     }
     val totalItems = remember(state.groups) { state.groups.sumOf { it.items.size } }
     val visibleItems = remember(visibleGroups) { visibleGroups.sumOf { it.second.size } }
     val filtering = filter.isNotBlank()
+    // 左栏：搜索中保持原序计数原地更新，搜完无结果沉底；右侧默认第一个有结果的源。
+    val railGroups = remember(state.groups, state.loading) {
+        searchRailGroups(state.groups, state.loading)
+    }
+    val selectedId = remember(state.groups, manualSourceId, autoSourceId) {
+        defaultSearchSourceId(state.groups, manualSourceId ?: autoSourceId)
+    }
+    // 切源回顶部；同源增量追加不重置。
+    var lastSelectedId by remember(state.keyword) { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedId) {
+        if (lastSelectedId != null && lastSelectedId != selectedId) gridState.scrollToItem(0)
+        lastSelectedId = selectedId
+    }
+    val selectedGroup = state.groups.firstOrNull { it.source.id == selectedId }
+    val selectedVisible = visibleGroups.firstOrNull { it.first.source.id == selectedId }?.second
+        ?: emptyList()
+    val showRail = state.groups.size > 1
 
     Column(modifier.fillMaxWidth().background(page)) {
-        // 头部三层：关键词 / 状态进度 / 视图与筛选控件。
         Column(Modifier.fillMaxWidth().background(panel)
-            .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(state.keyword.ifBlank { "搜索结果" },
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface)
-                    NightWake(Modifier.width(56.dp).height(9.dp),
-                        color = MaterialTheme.colorScheme.primary)
-                }
-                // 「改词」高频带文字胶囊落右端拇指区，不再是小图标猜用途。
-                if (onEdit != null) Row(
-                    Modifier.heightIn(min = 48.dp)
-                        .clip(NightSailKeyShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .8f))
-                        .then(if (!state.opening) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onEdit) else Modifier)
-                        .semantics { contentDescription = "修改关键词和来源" }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("edit"), null, Modifier.size(17.dp),
-                        tint = MaterialTheme.colorScheme.onSurface)
-                    Text("改词", style = MaterialTheme.typography.labelLarge,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                }
+            .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 10.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (onResubmit != null) {
+                // 点框直接改词：预填当前词、清除键与 IME 搜索键在 SearchQuery 内。
+                SearchQuery(draft, { draft = it.take(200) }, "输入片名、演员或导演",
+                    Modifier.fillMaxWidth(),
+                    onSubmit = { if (draft.isNotBlank()) onResubmit(draft.trim()) },
+                    submitEnabled = draft.isNotBlank() && !state.opening,
+                    wallpaperThrough = wallpaperThrough, onPanel = true)
+            } else {
+                Text(state.keyword.ifBlank { "搜索结果" },
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(when {
@@ -112,6 +126,12 @@ internal fun SearchResultsBody(
                     Text(if (state.cancelled) "重新搜索" else "重试")
                 }
             }
+            if (!idle) LinearProgressIndicator(
+                progress = {
+                    if (state.total > 0) (state.searched.toFloat() / state.total).coerceIn(0f, 1f)
+                    else 0f
+                },
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MediaLayoutPicker(
@@ -127,7 +147,6 @@ internal fun SearchResultsBody(
                     }) },
                 )
                 Spacer(Modifier.weight(1f))
-                // 按键重排：布局切换低频靠左，筛选高频靠右端拇指区、带文字。
                 FilterChip(selected = showFilter || filtering,
                     onClick = { showFilter = !showFilter },
                     label = { Text(if (filtering) "筛选中" else "筛选") },
@@ -138,135 +157,201 @@ internal fun SearchResultsBody(
             if (showFilter || filtering) SearchQuery(filter, { filter = it.take(200) }, "本地筛选片名或来源",
                 Modifier.fillMaxWidth(),
                 wallpaperThrough = wallpaperThrough, onPanel = true)
-            if (!idle) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        LazyVerticalGrid(columns = GridCells.Fixed(layout.columns), state = gridState,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            state.error?.let { error ->
-                item(key = "search-error", span = { GridItemSpan(maxLineSpan) }) {
-                    SearchStateCard(
-                        title = "搜索没跑完",
-                        hint = error,
-                        panelColor = panel,
-                        error = true,
-                        primaryLabel = "重新搜索",
-                        onPrimary = if (idle && state.keyword.isNotBlank()) onRetry else null,
-                        secondaryLabel = if (onEdit != null) "换个关键词或来源" else null,
-                        onSecondary = onEdit,
-                    )
-                }
+
+        state.error?.let { error ->
+            Box(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)) {
+                SearchStateCard(
+                    title = "搜索没跑完", hint = error, panelColor = panel, error = true,
+                    primaryLabel = "重新搜索",
+                    onPrimary = if (idle && state.keyword.isNotBlank()) onRetry else null,
+                    secondaryLabel = if (onEdit != null) "换个关键词或来源" else null,
+                    onSecondary = onEdit,
+                )
             }
-            if (state.loading && state.groups.isEmpty() && state.error == null) {
-                // 骨架跟随当前布局：列表是横条、双列/三列是海报卡，数量铺满两行。
-                val skeletonCount = layout.columns * 2
-                items(count = skeletonCount, key = { "search-skeleton:$it" },
-                    contentType = { "search-skeleton:${layout.preference}" }) {
-                    SearchSkeletonCard(layout)
-                }
-            }
-            visibleGroups.forEachIndexed { groupIndex, (group, visible) ->
-                val source = group.source
-                item(key = "group:${source.id}", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(Modifier.fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 4.dp)) {
-                        // 夜航编号组头：来源序号+大字名，加载指示靠右。
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                NightShelfHeader(
-                                    index = groupIndex,
-                                    title = searchSourceLabel(source).ifBlank { source.name },
-                                )
+        }
+
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            if (showRail) {
+                // 左栏站源：源名 + 条数/状态，选中高亮；无结果变灰（搜完沉底）。
+                LazyColumn(
+                    Modifier.width(108.dp).fillMaxHeight()
+                        .background(panel.copy(alpha = .55f)),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(railGroups, key = { "rail:${it.source.id}" },
+                        contentType = { "search-rail" }) { group ->
+                        val chosen = group.source.id == selectedId
+                        val has = group.items.isNotEmpty()
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                                .clip(NightSailCardShape)
+                                .background(
+                                    if (chosen) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent)
+                                .then(if (chosen) Modifier.border(1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = .55f),
+                                    NightSailCardShape) else Modifier)
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                    manualSourceId = group.source.id
+                                }
+                                .semantics {
+                                    selected = chosen
+                                    contentDescription = searchSourceLabel(group.source)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                dev.yingzhou.app.data.FriendlySourceName.of(group.source.name)
+                                    .ifBlank { "未命名源" },
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (chosen)
+                                    androidx.compose.ui.text.font.FontWeight.Bold
+                                else androidx.compose.ui.text.font.FontWeight.Medium,
+                                color = when {
+                                    chosen -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    has || group.loading -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        .copy(alpha = .55f)
+                                })
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (group.loading) CircularProgressIndicator(
+                                    Modifier.size(11.dp), strokeWidth = 1.5.dp)
+                                Text(when {
+                                    group.loading && !has -> "搜索中"
+                                    group.error != null && !has -> "失败"
+                                    else -> "${group.items.size} 条"
+                                }, style = MaterialTheme.typography.labelSmall,
+                                    color = if (chosen)
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (group.loading) CircularProgressIndicator(
-                                Modifier.size(18.dp), strokeWidth = 2.dp)
                         }
-                        Text(buildString {
-                            append("${visible.size} 个结果")
-                            if (filtering && visible.size != group.items.size) {
-                                append("（本来源共 ${group.items.size} 个）")
-                            }
-                            if (group.page > 0) {
-                                append(" · 第 ${group.page} 页")
-                                if (group.pageCount > group.page) append(" / 共 ${group.pageCount} 页")
-                            }
-                        }, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (group.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                        group.error?.let { groupError ->
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text(groupError, Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                // 重试就在出错处，不必滚到组尾去找。
-                                TextButton(onClick = { onSourceMore(source.id) },
-                                    enabled = idle,
-                                    modifier = Modifier.heightIn(min = 48.dp)) {
-                                    Text("重试此来源")
+                    }
+                    if (state.hasMoreSources && !state.loading) item(key = "rail-more") {
+                        TextButton(onClick = onMore, enabled = idle,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("下一批来源", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+
+            // 右侧：选中源结果。切源只换内容，网格滚动位按源保留在 gridState 外层不重置整页。
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            // 窄屏分栏后三列卡太窄：右栏不足 300dp 时三列降两列（不改用户布局偏好本身）。
+            val effectiveColumns = when (layout) {
+                SearchResultLayout.LIST -> 1
+                SearchResultLayout.CARDS -> 2
+                SearchResultLayout.THREE -> if (maxWidth >= 300.dp) 3 else 2
+            }
+            LazyVerticalGrid(columns = GridCells.Fixed(effectiveColumns), state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 10.dp, end = dev.yingzhou.app.ui.YzSpace.page, top = 10.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+                horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (state.loading && state.groups.isEmpty() && state.error == null) {
+                    val skeletonCount = layout.columns * 2
+                    items(count = skeletonCount, key = { "search-skeleton:$it" },
+                        contentType = { "search-skeleton:${layout.preference}" }) {
+                        SearchSkeletonCard(layout)
+                    }
+                }
+                selectedGroup?.let { group ->
+                    item(key = "selected-head:${group.source.id}",
+                        span = { GridItemSpan(maxLineSpan) }) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(searchSourceLabel(group.source).ifBlank { group.source.name },
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text(buildString {
+                                append("${selectedVisible.size} 个结果")
+                                if (filtering && selectedVisible.size != group.items.size) {
+                                    append("（本来源共 ${group.items.size} 个）")
+                                }
+                                if (group.page > 0) {
+                                    append(" · 第 ${group.page} 页")
+                                    if (group.pageCount > group.page) append(" / 共 ${group.pageCount} 页")
+                                }
+                                if (group.loading) append(" · 加载中…")
+                            }, Modifier.padding(top = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            group.error?.let { groupError ->
+                                Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(groupError, Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    TextButton(onClick = { onSourceMore(group.source.id) },
+                                        enabled = idle,
+                                        modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text("重试此来源")
+                                    }
                                 }
                             }
                         }
-                        if (!group.loading && group.error == null && group.items.isEmpty()) InlineEmptyState(
-                            "此来源没有匹配结果", "其他来源可能有，继续往下看或换个关键词。",
-                            icon = dev.yingzhou.app.ui.appGlyph("search"),
-                            modifier = Modifier.padding(top = 8.dp))
+                    }
+                    items(selectedVisible, key = { "${group.source.id}:${it.key}" },
+                        contentType = { "search-result:${layout.preference}" }) { result ->
+                        SearchResultCard(result, group.source, layout, enabled = !state.opening,
+                            panelColor = panel, onClick = { onOpen(result) })
+                    }
+                    if (!group.loading && group.error == null && selectedVisible.isEmpty() &&
+                        state.error == null) item(key = "selected-empty:${group.source.id}",
+                        span = { GridItemSpan(maxLineSpan) }) {
+                        InlineEmptyState(
+                            if (filtering) "此来源没有符合筛选的结果" else "此来源没有匹配结果",
+                            if (showRail) "点左侧其他站源看看，或改个关键词再搜。"
+                            else "换个关键词，或扩大来源范围再试。",
+                            icon = dev.yingzhou.app.ui.appGlyph("search"))
+                    }
+                    if (group.hasMore) item(key = "more:${group.source.id}",
+                        span = { GridItemSpan(maxLineSpan) }) {
+                        dev.yingzhou.app.ui.YzTonalButton(
+                            label = if (group.loading) "正在加载更多…" else "加载此来源的更多结果",
+                            onClick = { onSourceMore(group.source.id) },
+                            enabled = idle,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
-                items(visible, key = { "${source.id}:${it.key}" },
-                    contentType = { "search-result:${layout.preference}" }) { result ->
-                    SearchResultCard(result, source, layout, enabled = !state.opening,
-                        panelColor = panel, onClick = { onOpen(result) })
-                }
-                if (group.hasMore) item(key = "more:${source.id}", span = { GridItemSpan(maxLineSpan) }) {
-                    dev.yingzhou.app.ui.YzTonalButton(
-                        label = if (group.loading) "正在加载更多…" else "加载此来源的更多结果",
-                        onClick = { onSourceMore(source.id) },
-                        enabled = idle,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                item(key = "next-batch", span = { GridItemSpan(maxLineSpan) }) {
+                    when {
+                        !showRail && state.hasMoreSources && !state.loading ->
+                            dev.yingzhou.app.ui.YzTonalButton(
+                                label = "搜索下一批来源", onClick = onMore, enabled = idle,
+                                modifier = Modifier.fillMaxWidth())
+                        state.groups.isEmpty() && !state.loading && state.error == null &&
+                            state.keyword.isNotBlank() -> SearchStateCard(
+                            title = if (state.cancelled) "搜索已取消" else "没有匹配结果",
+                            hint = if (state.cancelled) {
+                                "可以重新搜索，或在上方改个关键词再试。"
+                            } else {
+                                "试试缩短关键词、只搜片名的一部分，或扩大来源范围再搜。"
+                            },
+                            panelColor = panel,
+                            primaryLabel = if (onEdit != null) "换个关键词或来源" else "重新搜索",
+                            onPrimary = onEdit ?: if (idle) onRetry else null,
+                            secondaryLabel = if (onEdit != null) "原样重新搜索" else null,
+                            onSecondary = if (idle) onRetry else null,
+                        )
+                        state.groups.isNotEmpty() && !state.loading && !state.hasMoreSources &&
+                            !filtering -> Text(
+                            "已搜完 ${state.searched}/${state.total} 个来源 · 共 $totalItems 条",
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-            if (visibleGroups.isEmpty() && filtering && !state.loading) item(key = "filter-empty", span = { GridItemSpan(maxLineSpan) }) {
-                InlineEmptyState(
-                    "没有符合筛选的结果", "清空筛选即可看到全部来源的结果。",
-                    icon = dev.yingzhou.app.ui.appGlyph("filter"),
-                    actionLabel = "清空筛选", onAction = { filter = "" })
-            }
-            item(key = "next-batch", span = { GridItemSpan(maxLineSpan) }) {
-                when {
-                    state.hasMoreSources && !state.loading -> dev.yingzhou.app.ui.YzTonalButton(
-                        label = "搜索下一批来源",
-                        onClick = onMore,
-                        enabled = idle,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    // 空结果给明确下一步：换词/换源或原样重搜，不留一句死文案。
-                    state.groups.isEmpty() && !state.loading && state.error == null &&
-                        state.keyword.isNotBlank() -> SearchStateCard(
-                        title = if (state.cancelled) "搜索已取消" else "没有匹配结果",
-                        hint = if (state.cancelled) {
-                            "可以重新搜索，或换个关键词、扩大来源范围再试。"
-                        } else {
-                            "试试缩短关键词、只搜片名的一部分，或切到「全部来源」再搜。"
-                        },
-                        panelColor = panel,
-                        primaryLabel = if (onEdit != null) "换个关键词或来源" else "重新搜索",
-                        onPrimary = onEdit ?: if (idle) onRetry else null,
-                        secondaryLabel = if (onEdit != null) "原样重新搜索" else null,
-                        onSecondary = if (idle) onRetry else null,
-                    )
-                    state.groups.isNotEmpty() && !state.loading && !state.hasMoreSources &&
-                        !filtering -> Text(
-                        "已搜完 ${state.searched}/${state.total} 个来源 · 共 $totalItems 条",
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
     }

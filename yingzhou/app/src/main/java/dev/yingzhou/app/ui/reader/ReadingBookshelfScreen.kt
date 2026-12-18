@@ -288,7 +288,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                             Box(Modifier.fillMaxWidth().combinedClickable(
                                 onClick = { if (managing) selected = if (book.key in selected) selected - book.key else selected + book.key else onRead(book) },
                                 onLongClick = { onBook(book) })) {
-                                Surface(shape = RoundedCornerShape(6.dp), border = if (book.key in selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
+                                Surface(shape = RoundedCornerShape(14.dp), border = if (book.key in selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
                                     ReadingCover(book.vod.vodPic, book.vod.vodName, Modifier.fillMaxWidth().aspectRatio(.75f), book.vod.vodPicHeaders)
                                 }
                                 if (managing) Checkbox(book.key in selected, { selected = if (it) selected + book.key else selected - book.key },

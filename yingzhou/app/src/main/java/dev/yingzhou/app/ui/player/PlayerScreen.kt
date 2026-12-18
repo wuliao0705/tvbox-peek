@@ -2,6 +2,7 @@ package dev.yingzhou.app.ui.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,7 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** A title opens once: resolve -> video or reader, with no intermediate detail/play button page. */
 @Composable
 fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -> Unit,
-    vm: PlayerViewModel = viewModel()) {
+    vm: PlayerViewModel = viewModel(), inline: Boolean = false,
+    onFullscreenChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
@@ -122,7 +124,8 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
     }
     val liveService = playback?.takeUnless { it.isStopped }
     if (visibleItem != null && liveService != null) {
-        VideoPlayerPage(visibleItem, liveService, vm, onBack = exit)
+        VideoPlayerPage(visibleItem, liveService, vm, onBack = exit, inline = inline,
+            onFullscreenChange = onFullscreenChange)
         return
     }
     BackHandler(onBack = exit)
@@ -151,6 +154,6 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
             if (loadGroups.isNotEmpty()) vm.retryEpisode(loadGroup, loadEpisode)
             else vm.open(vodId, groupIndex, episodeIndex)
         }) else null,
-        modifier = Modifier.fillMaxSize(),
+        modifier = if (inline) Modifier.fillMaxWidth().aspectRatio(16f / 9f) else Modifier.fillMaxSize(),
     )
 }

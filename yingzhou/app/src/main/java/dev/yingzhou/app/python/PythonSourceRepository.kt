@@ -65,7 +65,8 @@ class PythonSourceRepository(private val bridge: PythonBridge) {
                 arr.optJSONObject(i)?.let {
                     val (styleType, ratio) = dev.yingzhou.app.subscription.TvBoxJson.styleOf(it)
                     VodClass(it.optString("type_id"), it.optString("type_name"),
-                        styleType = styleType, ratio = ratio)
+                        styleType = styleType, ratio = ratio,
+                        tag = it.optString("vod_tag").ifBlank { it.optString("vodTag") })
                 }
             }
         } ?: emptyList()
@@ -227,6 +228,7 @@ class PythonSourceRepository(private val bridge: PythonBridge) {
                     vodLang = o.optString("vod_lang"),
                     vodDuration = o.optString("vod_duration"),
                     vodClass = o.optString("vod_class"),
+                    vodTag = o.optString("vod_tag").ifBlank { o.optString("vodTag") },
                 )
             )
         }

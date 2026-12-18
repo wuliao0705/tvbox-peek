@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 @Composable
 internal fun RecommendScreen(
     onPlay: (dev.yingzhou.app.ui.player.SourceSearchResult) -> Unit,
+    onBack: (() -> Unit)? = null,
     vm: RecommendViewModel = rememberRecommendViewModel(),
 ) {
     val state by vm.state.collectAsState()
@@ -164,10 +165,15 @@ internal fun RecommendScreen(
             containerColor = Color.Transparent,
             topBar = {
                 dev.yingzhou.app.ui.YzPageHeader(
-                    "发现 · 榜单墙",
-                    "豆瓣 / TMDB 榜单与资料 · 搜索页也可进入",
+                    "榜单墙",
+                    "豆瓣 / TMDB 榜单与资料",
                     Modifier.statusBarsPadding(),
                 ) {
+                    if (onBack != null) dev.yingzhou.app.ui.YzIconButton(
+                        "arrow",
+                        "返回搜索",
+                        onBack,
+                    )
                     dev.yingzhou.app.ui.YzIconButton(
                         "globe",
                         "影视资料设置",
@@ -972,7 +978,7 @@ private fun TitleRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RecommendDetailScreen(
+internal fun RecommendDetailScreen(
     title: DiscoverTitle,
     detail: DiscoverDetail?,
     loading: Boolean,
@@ -1450,7 +1456,7 @@ private fun RecommendDetailScreen(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(
                                 .5.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
                             ),
                         ) {
                             Row(
@@ -1733,7 +1739,7 @@ private fun shelfStableKey(shelf: DiscoverShelf): String {
 }
 
 @Composable
-private fun rememberRecommendViewModel(): RecommendViewModel {
+internal fun rememberRecommendViewModel(): RecommendViewModel {
     val context = LocalContext.current.applicationContext
     val prefs = remember(context) { DiscoverPreferences(context) }
     val config = remember { prefs.read() }

@@ -186,7 +186,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         ViewConfiguration.get(this).scaledTouchSlop
     }
     private val fragmentMap = hashMapOf<Int, Fragment>()
-    private var bottomMenuCount = MainBottomNavConfig.visibleItems().size
+    private var bottomMenuCount = 2 // 09 瘦身：Pager 只留书架/发现两页，底栏四键另含书源管理/返回主页
     private val EXIT_INTERVAL = 2000L
     private val realPositions = arrayOf(idBookshelf, idExplore, idRss, idReadRecord, idMy)
     private val adapter by lazy {
@@ -484,14 +484,10 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             R.id.menu_discovery ->
                 selectFragmentId(resolveDiscoveryNavTarget(), true)
 
-            R.id.menu_rss ->
-                selectFragmentId(idRss, false)
+            R.id.menu_book_source ->
+                startActivity(Intent(this@MainActivity, io.legado.app.ui.book.source.manage.BookSourceActivity::class.java))
 
-            R.id.menu_read_record ->
-                selectFragmentId(idReadRecord, false)
-
-            R.id.menu_my_config ->
-                selectFragmentId(idMy, false)
+            R.id.menu_return_home -> finish()
         }
         if (closeSidebar && isSidebarMode()) {
             closeSideNavigation()
@@ -554,23 +550,9 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             closeSideNavigation()
             startActivity(Intent(this@MainActivity, SearchActivity::class.java))
         }
-        sideSearchButton.setOnLongClickListener {
-            closeSideNavigation()
-            if (AppConfig.aiAssistantEnabled) {
-                startActivity(Intent(this@MainActivity, AiChatActivity::class.java))
-            } else {
-                toastOnUi(R.string.ai_enable_summary)
-            }
-            true
-        }
-        searchButton.setOnLongClickListener {
-            if (AppConfig.aiAssistantEnabled) {
-                startActivity(Intent(this@MainActivity, AiChatActivity::class.java))
-            } else {
-                toastOnUi(R.string.ai_enable_summary)
-            }
-            true
-        }
+        // 09 阅读瘦身：AI 入口恒关，长按不再开 AiChat（旧偏好 true 也不复活）。
+        sideSearchButton.setOnLongClickListener { true }
+        searchButton.setOnLongClickListener { true }
         syncLiquidGlassSampleBackground()
         scheduleLiquidGlassWarmup()
         contentContainer.doOnPreDraw {
@@ -940,9 +922,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     private fun shouldShowAiFloatingBall(): Boolean {
-        return (isStandardBottomMode() || isFloatingSearchHidden()) &&
-                AppConfig.aiAssistantEnabled &&
-                !isSidebarMode()
+        // 09 阅读瘦身：AI 悬浮球恒关。
+        return false
     }
 
     private fun createAiFloatingBall(): FrameLayout {
@@ -1088,8 +1069,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             startActivity(Intent(this@MainActivity, SearchActivity::class.java))
         }
         sideNavAiRow.setOnClickListener {
+            // 09 阅读瘦身：侧栏 AI 行已隐藏，点击恒不打开。
             closeSideNavigation()
-            startActivity(Intent(this@MainActivity, AiChatActivity::class.java))
         }
         sideNavAi.setOnClickListener {
             sideNavAiRow.performClick()
@@ -1168,7 +1149,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         }
         sideNavBookshelfGroups.isVisible = sideBookshelfGroupsExpanded &&
                 bottomNavigationView.menu.findItem(R.id.menu_bookshelf)?.isVisible == true
-        sideNavAiRow.isVisible = AppConfig.aiAssistantEnabled
+        sideNavAiRow.isVisible = false // 09 瘦身：AI 入口删除
         sideNavAi.setImageDrawable(NavigationBarIconConfig.currentDrawable(this@MainActivity, "ai", false))
         sideNavAi.imageTintList = bottomNavigationView.createThemeColorStateList()
         sideNavAi.contentDescription = getString(R.string.side_nav_assistant)
@@ -2119,23 +2100,11 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             } else {
                 R.id.menu_rss
             }
-            idReadRecord -> R.id.menu_read_record
-            else -> R.id.menu_my_config
+            else -> R.id.menu_bookshelf
         }
     }
 
-    private fun resolveDiscoveryNavTarget(): Int {
-        val showDiscovery = MainBottomNavConfig.isVisible(MainBottomNavConfig.KEY_DISCOVERY)
-        val showRss = MainBottomNavConfig.isVisible(MainBottomNavConfig.KEY_RSS)
-        if (!isDiscoveryRssMerged()) {
-            return when {
-                showDiscovery -> idExplore
-                showRss -> idRss
-                else -> idExplore
-            }
-        }
-        return if (AppConfig.mergedDiscoveryRssTarget == "rss") idRss else idExplore
-    }
+    private fun resolveDiscoveryNavTarget(): Int = idExplore // 09 瘦身：发现只走 Explore，RSS 入口已删
 
     private fun toggleMergedDiscoveryNavTarget() {
         if (!isDiscoveryRssMerged()) return
@@ -2318,14 +2287,10 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     private fun upBottomMenu() {
         val visibleItems = MainBottomNavConfig.visibleItems()
-        val mergedDiscovery = isDiscoveryRssMerged()
-        rebuildBottomNavigationMenu(binding.bottomNavigationView.menu, visibleItems, mergedDiscovery)
-        visibleItems.forEachIndexed { index, item ->
-            MainBottomNavConfig.spec(item.key)?.let { spec ->
-                realPositions[index] = spec.fragmentId
-            }
-        }
-        bottomMenuCount = visibleItems.size
+        rebuildBottomNavigationMenu(binding.bottomNavigationView.menu, visibleItems, false)
+        realPositions[0] = idBookshelf
+        realPositions[1] = idExplore
+        bottomMenuCount = 2
         pagePosition = pagePosition.coerceIn(0, bottomMenuCount - 1)
         adapter.notifyDataSetChanged()
         applyBottomNavigationIcons()

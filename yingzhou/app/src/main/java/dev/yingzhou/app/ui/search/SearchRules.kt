@@ -97,3 +97,33 @@ internal fun visibleSearchGroups(
         }
     }
 }
+
+/**
+ * 左右分栏左栏顺序：搜索进行中保持引擎原序（计数原地更新、不跳版）；
+ * 搜完后无结果/失败的源沉底，有结果的保持原序在前。
+ */
+internal fun searchRailGroups(
+    groups: List<SourceSearchGroup>,
+    searching: Boolean,
+): List<SourceSearchGroup> {
+    if (searching) return groups
+    return groups.sortedBy { group ->
+        when {
+            group.items.isNotEmpty() -> 0
+            group.loading -> 1
+            else -> 2
+        }
+    }
+}
+
+/**
+ * 右侧默认展示的源：用户手动点过就尊重手动选择（源还在）；
+ * 否则第一个有结果的源，再否则第一个源。无组返回 null。
+ */
+internal fun defaultSearchSourceId(
+    groups: List<SourceSearchGroup>,
+    manualId: String?,
+): String? {
+    if (manualId != null && groups.any { it.source.id == manualId }) return manualId
+    return (groups.firstOrNull { it.items.isNotEmpty() } ?: groups.firstOrNull())?.source?.id
+}

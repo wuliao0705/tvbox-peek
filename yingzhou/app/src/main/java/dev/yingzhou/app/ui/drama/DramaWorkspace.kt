@@ -101,13 +101,17 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 { if (!catalog.importing) picker.launch(arrayOf("*/*")) },
                                 secondary = { sources = true })
                             playing -> key(site.key) { DramaStage(catalog, site, entry, clean,
-                                onClean = { clean = it }, onSeries = { detail = it }, onBack = if (entry == null) onExit else exitDetail,
+                                onClean = { clean = it }, onSeries = { vod ->
+                                if (vod.isFolder) { detail = null; tab = 1; catalog.openFolder(vod) }
+                                else detail = vod
+                            }, onBack = if (entry == null) onExit else exitDetail,
                                 onSites = { sources = true }, onSearch = { tab = 1; search = true }) }
                             tab == 0 -> DramaRecommendationEmpty(catalog, site, clean,
                                 onClean = { clean = it }, onSites = { sources = true },
                                 onSearch = { tab = 1; search = true })
                             else -> key(site, tab) { DramaBrowse(catalog, site, tab == 2, search, browsing, theater,
-                                { search = it }, { sources = true }, { detail = it }, { navigate(1) }) }
+                                { search = it }, { sources = true }, { detail = it }, { navigate(1) },
+                                onOpenFolder = { tab = 1 }) }
                         }
                     }
                     if (entry == null && !clean) dev.yingzhou.app.ui.GlassBottomBar(tab, ::navigate,

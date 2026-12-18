@@ -35,10 +35,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** The single visible video page. Advanced controls live in the function panel, not duplicate rows. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit) {
+internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit, inline: Boolean = false, onFullscreenChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val session by PlaybackService.state.collectAsStateWithLifecycle()
+    // 17 小窗：进 PiP 只留画面（隐藏信息区/控制 dock/详情列表），回前台原样恢复。
+    val inPip by PictureInPictureSupport.inPip.collectAsStateWithLifecycle()
     val recommendations by vm.recommendations.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
@@ -67,6 +69,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     var speed by remember { mutableFloatStateOf(prefs.normalSpeed) }
     var hold by remember { mutableFloatStateOf(prefs.holdSpeed) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
+    val pipFullscreen = fullscreen || inPip
     var showFunctions by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showHold by remember { mutableStateOf(false) }
@@ -107,7 +110,11 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             }
         }
     }
-    LaunchedEffect(fullscreen, activity) {
+    // 内联形态靠此回调隐藏详情列表：小窗时同样隐藏，只留画面。
+    LaunchedEffect(pipFullscreen) { onFullscreenChange(pipFullscreen) }
+    LaunchedEffect(fullscreen, activity, inPip) {
+        // 小窗期间不强改方向/系统栏，避免与 PiP 窗口打架；退出后按 fullscreen 恢复。
+        if (inPip) return@LaunchedEffect
         activity?.let {
             it.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
@@ -115,22 +122,26 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    BackHandler { if (showFunctions) showFunctions = false else if (showEpisodes) showEpisodes = false else if (fullscreen) fullscreen = false else onBack() }
+    BackHandler(enabled = !inPip) { if (showFunctions) showFunctions = false else if (showEpisodes) showEpisodes = false else if (fullscreen) fullscreen = false else onBack() }
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, playback) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 playback.saveProgress()
-                // 后台播放开关真生效：关时切后台暂停；开时继续播。画中画不暂停。
-                val inPip = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
-                    activity?.isInPictureInPictureMode == true
-                if (!inPip && !dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.backgroundPlay) {
+                // 17 评审 P1-2：小窗可见时 Activity 是 STARTED 不会 ON_STOP；
+                // ON_STOP 即真正不可见（关小窗/切后台），不依赖 PiP 退出回调
+                // 顺序，后台播放关时一律暂停，防关小窗后继续出声。
+                if (!dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.backgroundPlay) {
                     runCatching { player.pause() }
                 }
             }
         }
         lifecycle.lifecycle.addObserver(observer)
-        onDispose { lifecycle.lifecycle.removeObserver(observer); playback.endManualSelection() }
+        onDispose {
+            lifecycle.lifecycle.removeObserver(observer); playback.endManualSelection()
+            // 离开播放页关 autoEnter，防主页切后台误进小窗。
+            activity?.let { PictureInPictureSupport.syncAutoEnter(it, 0, 0, false) }
+        }
     }
     DisposableEffect(player, item.identity) {
         fun updateTracks() {
@@ -197,7 +208,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     }
     LaunchedEffect(display.showSubtitles, player) { playback.kernel.setSubtitlesEnabled(display.showSubtitles) }
     val torrentStatus by dev.yingzhou.app.push.TorrentStatusBus.status.collectAsStateWithLifecycle()
-    LaunchedEffect(session.playing, activity) {
+    // 出画后视频尺寸才有效：renderedFrame 翻转时重同步 autoEnter 宽高比。
+    LaunchedEffect(session.playing, activity, renderedFrame) {
         val size = player.videoSize
         activity?.let { PictureInPictureSupport.syncAutoEnter(it, size.width, size.height, session.playing) }
     }
@@ -379,9 +391,10 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     }
     val resize = when (display.resizeMode) { 1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
-    Column(Modifier.fillMaxSize().background(Color.Transparent)
-        .then(if (fullscreen) Modifier else Modifier.navigationBarsPadding())) {
-        Box(Modifier.fillMaxWidth().then(if (fullscreen) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f)).background(Color.Black)) {
+    Column((if (inline && !pipFullscreen) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+        .background(Color.Transparent)
+        .then(if (pipFullscreen || inline) Modifier else Modifier.navigationBarsPadding())) {
+        Box(Modifier.fillMaxWidth().then(if (pipFullscreen) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f)).background(Color.Black)) {
             KernelVideoSurface(playback.kernel, Modifier.fillMaxSize(), resize, advanced)
             if ((!renderedFrame || audioOnly || advanced.audioMode) && !showOverlay) PlayerMediaPlaceholder(item.vod,
                 dimmed = controlsVisible, modifier = Modifier.fillMaxSize())
@@ -396,7 +409,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             val episodeUrls = episodes.map { it.url }
             val previousIndex = PlaybackChainRules.stepPlayable(episodeUrls, item.episodeIndex, -1)
             val nextIndex = PlaybackChainRules.stepPlayable(episodeUrls, item.episodeIndex, 1)
-            PlayerVideoControls(player, item, fullscreen, previousIndex != null,
+            if (!inPip) PlayerVideoControls(player, item, fullscreen, previousIndex != null,
                 nextIndex != null, hold, display,
                 onBack = { if (fullscreen) fullscreen = false else onBack() },
                 onPrevious = { previousIndex?.let { select(item.groupIndex, it) } },
@@ -444,7 +457,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onTimer = { showTimer = true }, onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
                 onSpeed = { showSpeed = true }, onRatio = { updateDisplay(display.copy(resizeMode = (display.resizeMode + 1) % 3)) })
         }
-        if (!fullscreen) {
+        if (!pipFullscreen && !inline) {
             torrentStatus?.let { status ->
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .7f)) {
                     Text(status, Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),

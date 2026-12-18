@@ -19,6 +19,7 @@ import dev.yingzhou.app.push.PushPlayback
 import dev.yingzhou.app.ui.home.*
 import dev.yingzhou.app.ui.player.PlayerScreen
 import dev.yingzhou.app.ui.detail.DetailScreen
+import dev.yingzhou.app.ui.folder.FolderScreen
 import dev.yingzhou.app.ui.library.*
 import dev.yingzhou.app.ui.settings.*
 import dev.yingzhou.app.ui.push.PushPlaySheet
@@ -36,22 +37,26 @@ import kotlinx.coroutines.withContext
 import dev.yingzhou.app.reader.ReadingSourceClassifier
 
 private enum class RootTab(val key: String) {
-    HOME("home"), RECOMMEND("recommend"), DRAMA("drama"), LIVE("live"), READING("reading"),
-    MUSIC("music"), HTML("html"), SETTINGS("settings");
-    // 直播/HTML 是专门区块且根页保留底栏；短剧/阅读/音乐有自己的底栏/迷你条，
+    HOME("home"), DRAMA("drama"), LIVE("live"), READING("reading"),
+    MUSIC("music"), SETTINGS("settings");
+    // 直播是专门区块且根页保留底栏；短剧/阅读/音乐有自己的底栏/迷你条，
     // 进入后不叠根底栏（音乐口径不变）。
-    val hasRootBar get() = this == HOME || this == RECOMMEND || this == LIVE ||
-        this == HTML || this == SETTINGS
+    val hasRootBar get() = this == HOME || this == LIVE ||
+        this == SETTINGS
 }
 private sealed interface UiRoute {
     /** 影片详情（豆瓣式介绍+选集）：点影片先进这里，点选集才进 Player。 */
     data class Detail(val id: String, val target: SourceSearchResult? = null) : UiRoute
+    /** 文件夹型条目（vod_tag=folder）：带条目快照开列表页，跨源时带 origin。 */
+    data class Folder(val vod: Vod, val target: SourceSearchResult? = null) : UiRoute
     data class Player(val id: String, val group: Int = -1, val episode: Int = -1) : UiRoute
     data class Interfaces(val urlDraft: String? = null) : UiRoute
     data object Custom : UiRoute
     data object Live : UiRoute
     data object Search : UiRoute
     data object SearchResults : UiRoute
+    /** 榜单墙内页：发现区块已删，仅搜索页货架标题点开，返回回搜索页。 */
+    data object Discover : UiRoute
     data object Logs : UiRoute
     data object Appearance : UiRoute
     data object HomeTheme : UiRoute
@@ -74,6 +79,7 @@ fun RefinedNavHost() {
     var showPush by remember { mutableStateOf(false) }
     var showSites by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    var perfTabToken by remember { mutableLongStateOf(0L) }
     var error by remember { mutableStateOf("") }
     var beforeManage by remember { mutableStateOf(AppGraph.settings.sourceFingerprint()) }
     var sourceBeforeManage by remember { mutableStateOf(AppGraph.library.currentSourceId()) }
@@ -95,8 +101,13 @@ fun RefinedNavHost() {
     val hiddenNav = appearance.hiddenNav
     // 正在看的根页被隐藏时回到首页，避免无入口的孤岛页面。
     LaunchedEffect(hiddenNav) {
-        // 发现榜单墙可从搜索进入（C+D），底栏隐藏时也不弹回首页。
-        if (route == null && tab != RootTab.RECOMMEND && tab.key !in NavTabs.visible(hiddenNav)) tab = RootTab.HOME
+        if (route == null && tab.key !in NavTabs.visible(hiddenNav)) tab = RootTab.HOME
+    }
+    // 15 打点：切底栏→新页首帧（组合完成近似）。保活评估：各根页
+    // SaveableStateProvider 保状态，整页保活会让音乐/短剧/阅读多播放器
+    // 常驻内存，不做全保活；以打点数据决定是否单页保活。
+    LaunchedEffect(tab) {
+        dev.yingzhou.app.diagnostics.PerfTrace.end("tab-switch", perfTabToken, "底栏组合完成", tab.key)
     }
     val push: (UiRoute) -> Unit = { next ->
         if (next == UiRoute.Search && route != UiRoute.Search && route != UiRoute.SearchResults) searchVm.beginSession()
@@ -104,13 +115,27 @@ fun RefinedNavHost() {
             beforeManage = AppGraph.settings.sourceFingerprint()
             sourceBeforeManage = AppGraph.library.currentSourceId()
         }
-        if (route != next) { route?.let { stack = stack + it }; route = next }
+        // 文件夹路由按稳定身份去重：同一文件夹连点不重复压栈，
+        // 不依赖整张 Vod/target 快照的 data class 相等性。
+        val sameFolder = route is UiRoute.Folder && next is UiRoute.Folder &&
+            route.vod.vodId == next.vod.vodId &&
+            route.target?.origin?.sourceId == next.target?.origin?.sourceId
+        if (route != next && !sameFolder) { route?.let { stack = stack + it }; route = next }
     }
     val pop: () -> Unit = {
         if (route == UiRoute.SearchResults) searchVm.leaveResults()
         if (route == UiRoute.Search) searchVm.cancelSearch()
         if (AppGraph.settings.sourceFingerprint() != beforeManage && (route is UiRoute.Interfaces || route is UiRoute.Custom)) reload++
         route = stack.lastOrNull(); stack = stack.dropLast(if (stack.isEmpty()) 0 else 1)
+    }
+    // 卡片点击统一分发（全部入口共用）：folder 进文件夹列表页，普通条目进详情。
+    // 判断只认协议 vod_tag（FolderRules），各入口不许各写一份。
+    val openVod: (Vod, SourceSearchResult?) -> Unit = { vod, target ->
+        if (FolderRules.openTarget(vod) == FolderRules.OpenTarget.FOLDER) {
+            push(UiRoute.Folder(vod, target))
+        } else {
+            push(UiRoute.Detail(vod.vodId, target))
+        }
     }
     // 从设置/首页打开被隐藏的区块：先恢复显示（双写旧存储）再切过去，不留孤岛。
     // 阅读区块 = 阅读 Archive 整套嵌入（:archive，GPL-3.0）：点阅读直接启动
@@ -169,8 +194,23 @@ fun RefinedNavHost() {
                     PushPlayback.restore(context, sourceId, if (resume) history?.positionMs ?: 0 else 0)
                 } else {
                     restoreBrowsingSource(sourceId); reload++
-                    // 收藏/历史点开先进详情选集；「继续播放」才直达播放器续播。
-                    push(if (resume) UiRoute.Player(vodId) else UiRoute.Detail(vodId))
+                    // 收藏/历史里的文件夹（主播/播单）点开回文件夹列表，
+                    // 「继续播放」对文件夹无意义，同样进列表选片。
+                    val recorded = AppGraph.library.findHistory(sourceId, vodId)
+                        ?.takeIf { FolderRules.isFolderTag(it.vodTag) }
+                        ?.let { Vod(vodId = it.vodId, vodName = it.vodName, vodPic = it.vodPic,
+                            vodRemarks = it.vodRemarks, typeName = it.typeName, vodTag = it.vodTag) }
+                        ?: AppGraph.library.favorites()
+                            .firstOrNull { it.sourceId == sourceId && it.vodId == vodId }
+                            ?.takeIf { FolderRules.isFolderTag(it.vodTag) }
+                            ?.let { Vod(vodId = it.vodId, vodName = it.vodName, vodPic = it.vodPic,
+                                vodRemarks = it.vodRemarks, typeName = it.typeName, vodTag = it.vodTag) }
+                    if (recorded != null) {
+                        push(UiRoute.Folder(recorded))
+                    } else {
+                        // 收藏/历史点开先进详情选集；「继续播放」才直达播放器续播。
+                        push(if (resume) UiRoute.Player(vodId) else UiRoute.Detail(vodId))
+                    }
                 }
             } catch (e: Exception) { error = e.message ?: "记录恢复失败，请重新选择站源" }
         }
@@ -197,16 +237,11 @@ fun RefinedNavHost() {
         Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
             Box(Modifier.fillMaxSize()) {
                 if (route == null && tab == RootTab.HOME) holder.SaveableStateProvider("home") {
-                    HomeScreen(onOpenDetail = { push(UiRoute.Detail(it.vodId)) }, onOpenSettings = { push(UiRoute.Interfaces()) },
+                    HomeScreen(onOpenDetail = { openVod(it, null) }, onOpenSettings = { push(UiRoute.Interfaces()) },
                         onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
                         onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
                         onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
-                        onOpenCustom = { push(UiRoute.Custom) }, onOpenLive = { openZone(RootTab.LIVE) }, reloadKey = reload, vm = homeVm)
-                }
-                if (route == null && tab == RootTab.RECOMMEND) holder.SaveableStateProvider("recommend") {
-                    dev.yingzhou.app.ui.recommend.RecommendScreen(onPlay = { result ->
-                        push(UiRoute.Detail(result.vod.vodId, result))
-                    })
+                        onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm)
                 }
                 if (route == null && tab == RootTab.DRAMA) holder.SaveableStateProvider("drama") {
                     dev.yingzhou.app.ui.drama.DramaWorkspace(onExit = { tab = RootTab.HOME })
@@ -229,13 +264,6 @@ fun RefinedNavHost() {
                     dev.yingzhou.app.ui.music.MusicZoneScreen(musicRepository, musicPlayer,
                         onExit = { tab = RootTab.HOME })
                 }
-                if (route == null && tab == RootTab.HTML) holder.SaveableStateProvider("html") {
-                    dev.yingzhou.app.ui.htmlzone.HtmlZoneScreen(onSearch = { title ->
-                        searchVm.beginSession()
-                        searchVm.updateForm(searchVm.form.value.copy(keyword = title))
-                        push(UiRoute.Search)
-                    })
-                }
                 if (route == null && tab == RootTab.SETTINGS) {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
@@ -245,8 +273,7 @@ fun RefinedNavHost() {
                         onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
                         onBlocks = { push(UiRoute.Blocks) },
                         onQuickImportInterfaces = { url -> push(UiRoute.Interfaces(url)) },
-                        onMusic = { openZone(RootTab.MUSIC) },
-                        onHtml = { openZone(RootTab.HTML) })
+                        onMusic = { openZone(RootTab.MUSIC) })
                 }
                 route?.let { current -> key(current) {
                     DestinationScope {
@@ -265,6 +292,16 @@ fun RefinedNavHost() {
                                         searchVm.beginSession()
                                         searchVm.updateForm(searchVm.form.value.copy(keyword = title))
                                         push(UiRoute.Search)
+                                    },
+                                )
+                                is UiRoute.Folder -> FolderScreen(
+                                    folder = current.vod,
+                                    target = current.target,
+                                    onBack = pop,
+                                    onOpen = { child ->
+                                        // 子条目同源：跨源文件夹的孩子继续带 origin 快照，
+                                        // 文件夹套文件夹递归开层，普通片进详情。
+                                        openVod(child, current.target?.copy(vod = child))
                                     },
                                 )
                                 is UiRoute.Player -> PlayerScreen(current.id, current.group, current.episode, pop)
@@ -298,11 +335,14 @@ fun RefinedNavHost() {
                                         push(UiRoute.Player(vod.vodId))
                                     })
                                 UiRoute.Search -> SearchScreen(onBack = pop, vm = searchVm,
-                                    onOpenSourceResult = { result -> push(UiRoute.Detail(result.vod.vodId, result)) },
+                                    onOpenSourceResult = { result -> openVod(result.vod, result) },
                                     onStartResults = { push(UiRoute.SearchResults) },
-                                    onOpenDiscover = { route = null; stack = emptyList(); tab = RootTab.RECOMMEND })
+                                    onOpenDiscover = { push(UiRoute.Discover) })
                                 UiRoute.SearchResults -> SearchResultsScreen(vm = searchVm, onBack = pop,
-                                    onOpenSourceResult = { result -> push(UiRoute.Detail(result.vod.vodId, result)) })
+                                    onOpenSourceResult = { result -> openVod(result.vod, result) })
+                                UiRoute.Discover -> dev.yingzhou.app.ui.recommend.RecommendScreen(
+                                    onPlay = { result -> openVod(result.vod, result) },
+                                    onBack = pop)
                                 UiRoute.Logs -> LogScreen(pop)
                                 UiRoute.Appearance -> AppearanceCenter(pop, homeVm)
                                 UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm)
@@ -331,6 +371,7 @@ fun RefinedNavHost() {
                     openArchiveReading()
                 } else {
                     if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
+                    if (next != tab) perfTabToken = dev.yingzhou.app.diagnostics.PerfTrace.begin("tab-switch")
                     tab = next
                 }
             }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),

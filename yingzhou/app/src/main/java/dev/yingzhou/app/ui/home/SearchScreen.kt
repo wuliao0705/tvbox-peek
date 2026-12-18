@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.text.style.TextOverflow
 import dev.yingzhou.app.ui.medialist.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -45,6 +47,36 @@ fun SearchScreen(
     onOpenDiscover: (() -> Unit)? = null,
 ) {
     val showResults by vm.showResults.collectAsState()
+    // 榜单货架直显复用发现页同一 VM（同 key 共享缓存），不新编接口/数据。
+    val discoverVm = dev.yingzhou.app.ui.recommend.rememberRecommendViewModel()
+    val discoverState by discoverVm.state.collectAsState()
+    LaunchedEffect(onOpenDiscover != null) {
+        if (onOpenDiscover != null) discoverVm.load()
+    }
+    // 详情归属隔离：只有本页点海报打开的详情才接管搜索页，榜单墙残留状态不串页。
+    var discoverOpenedHere by rememberSaveable { mutableStateOf(false) }
+    val discoverDetail = discoverState.selected
+    if (onOpenDiscover != null && discoverOpenedHere && discoverDetail != null) {
+        BackHandler { discoverOpenedHere = false; discoverVm.closeDetail() }
+        dev.yingzhou.app.ui.recommend.RecommendDetailScreen(
+            discoverDetail, discoverState.detail, discoverState.detailLoading,
+            discoverState.playback, discoverState.playbackLoading, discoverState.playbackError,
+            discoverState.selectedSeason, discoverState.seasonLoading,
+            discoverVm::loadSeason,
+            onCancel = discoverVm::cancelPlaybackSearch,
+            onBack = { discoverOpenedHere = false; discoverVm.closeDetail() },
+            onFind = { discoverVm.findPlayback(discoverDetail) },
+            onPlay = { result ->
+                discoverVm.play(result)
+                discoverVm.takePlayback()?.let { hit ->
+                    if (onOpenSourceResult != null) onOpenSourceResult(hit)
+                    else onOpenDetail(hit.vod)
+                }
+            },
+            state = discoverState, vm = discoverVm,
+        )
+        return
+    }
 
     // Old call sites still get two mutually exclusive pages; navigation hosts use two routes.
     if (onStartResults == null && showResults) {
@@ -125,7 +157,7 @@ fun SearchScreen(
                 Column(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape)
                     .clip(NightSailPanelShape)
                     .background(searchPanelColor(wallpaperThrough = true))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f), NightSailPanelShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f), NightSailPanelShape)
                     .padding(vertical = 8.dp)) {
                     // 夜航大字页眉：kicker + 大标题 + 水痕，搜索框在其下放大。
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
@@ -197,27 +229,92 @@ fun SearchScreen(
                 }
             }
 
-            // C+D：发现榜单墙并入搜索发现区（底栏不占格，榜单墙本体保留）。
-            if (onOpenDiscover != null) item(key = "search-discover", contentType = "search-discover-panel") {
-                Row(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape).clip(NightSailPanelShape)
-                    .background(searchPanelColor(wallpaperThrough = true))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.border), NightSailPanelShape)
-                    .clickable(role = Role.Button, onClickLabel = "打开发现榜单墙") { dismissInput(); onOpenDiscover() }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("library"), null,
-                        Modifier.size(dev.yingzhou.app.ui.YzIcon.inline),
-                        tint = MaterialTheme.colorScheme.primary)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("发现 · 榜单墙", style = MaterialTheme.typography.titleMedium,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        Text("豆瓣 / TMDB 热门、高分与趋势，不搜也能逛",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 05：删榜单墙入口卡，榜单数据在搜索页直接显示（多货架横滑海报）。
+            // 数据来自发现页同一数据层（豆瓣/TMDB 等真实榜单），失败货架隐藏不编数据；
+            // 点海报进发现详情（可找源播放），点货架标题进榜单墙本体看全部。
+            if (onOpenDiscover != null) {
+                val shelves = discoverState.shelves
+                    .filter { it.items.isNotEmpty() }
+                    .distinctBy { it.key.ifBlank { it.title } }
+                    .take(8)
+                if (discoverState.loading && shelves.isEmpty()) {
+                    item(key = "search-shelves-skeleton", contentType = "search-shelf") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("榜单加载中…", style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(4) {
+                                    Box(Modifier.width(104.dp).aspectRatio(2f / 3f)
+                                        .clip(NightSailCardShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant
+                                            .copy(alpha = .55f)))
+                                }
+                            }
+                        }
                     }
-                    Text("›", style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!discoverState.loading && shelves.isEmpty() &&
+                    discoverState.error.isNotBlank()) {
+                    item(key = "search-shelves-error", contentType = "search-shelf") {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("榜单暂时加载失败", Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { discoverVm.load(true) },
+                                modifier = Modifier.heightIn(min = 48.dp)) { Text("重新加载") }
+                        }
+                    }
+                }
+                shelves.forEach { shelf ->
+                    item(key = "search-shelf:${shelf.key.ifBlank { shelf.title }}",
+                        contentType = "search-shelf") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth()
+                                .clickable(role = Role.Button,
+                                    onClickLabel = "查看全部${shelf.title}") {
+                                    dismissInput(); onOpenDiscover()
+                                }
+                                .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(shelf.title.ifBlank { "榜单" },
+                                    Modifier.weight(1f), maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                Text("${shelf.items.size} 条 · 全部 ›",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(shelf.items.distinctBy {
+                                        it.key.ifBlank { "${it.provider}|${it.providerId}|${it.title}|${it.year}" }
+                                    }.take(20),
+                                    key = { it.key.ifBlank {
+                                        "${it.provider}|${it.providerId}|${it.title}|${it.year}" } },
+                                    contentType = { "search-shelf-card" }) { title ->
+                                    Column(Modifier.width(104.dp)
+                                        .clickable(role = Role.Button,
+                                            onClickLabel = "打开${title.title}详情") {
+                                            dismissInput(); discoverOpenedHere = true; discoverVm.open(title)
+                                        }) {
+                                        MediaPoster(title.poster, title.title,
+                                            Modifier.fillMaxWidth())
+                                        Text(title.title,
+                                            Modifier.padding(top = 6.dp),
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                        val meta = listOf(title.rating, title.year)
+                                            .filter { it.isNotBlank() }.joinToString(" · ")
+                                        if (meta.isNotBlank()) Text(meta,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -318,19 +415,21 @@ fun SearchScreen(
                             }
                         }
 
-                        // 历史编号行：最近的在上、编号索引，整行提交搜索，
-                        // 删除键独立落右端拇指区（与提交同级触控，不嵌套）。
-                        recent.forEachIndexed { historyIndex, word ->
-                            key(word) {
-                                SearchHistoryChip(
-                                    word = word,
-                                    index = historyIndex,
-                                    isSelected = currentKeyword.isNotEmpty() &&
-                                        currentKeyword == word.trim(),
-                                    enabled = historyEnabled,
-                                    onSearch = { submit(word) },
-                                    onRemove = { vm.history.remove(word) },
-                                )
+                        // 历史紧凑胶囊行：横向流式排布，不再一条占一整行。
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            recent.forEachIndexed { historyIndex, word ->
+                                key(word) {
+                                    SearchHistoryChip(
+                                        word = word,
+                                        index = historyIndex,
+                                        isSelected = currentKeyword.isNotEmpty() &&
+                                            currentKeyword == word.trim(),
+                                        enabled = historyEnabled,
+                                        onSearch = { submit(word) },
+                                        onRemove = { vm.history.remove(word) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -410,16 +509,15 @@ private fun SearchHistoryChip(
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth()
-            .heightIn(min = 54.dp)
+        modifier = Modifier.wrapContentWidth()
+            .heightIn(min = 44.dp)
             .clip(shape)
             .background(container)
             .border(1.dp, outline, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.weight(1f, fill = false)
-                .widthIn(min = 48.dp)
+            modifier = Modifier.widthIn(min = 48.dp, max = 180.dp)
                 .heightIn(min = 48.dp)
                 .semantics { selected = isSelected }
                 .clickable(

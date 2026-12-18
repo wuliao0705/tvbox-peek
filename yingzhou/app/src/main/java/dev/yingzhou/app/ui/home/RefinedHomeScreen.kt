@@ -35,7 +35,7 @@ import dev.yingzhou.app.ui.*
 fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {}, onOpenPush: () -> Unit = {},
     onOpenHistory: () -> Unit = {}, onOpenFavorites: () -> Unit = {},
-    onOpenCustom: () -> Unit = {}, onOpenLive: () -> Unit = {}, reloadKey: Int = 0, vm: HomeViewModel = viewModel(),
+    onOpenCustom: () -> Unit = {}, reloadKey: Int = 0, vm: HomeViewModel = viewModel(),
     previewLayout: HomeLayoutSpec? = null, previewFocus: String? = null) {
     val preview = previewLayout != null
     val home by vm.home.collectAsState()
@@ -161,8 +161,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             HomeSourceToolbar(source, group, content.size,
                 filterVisible = filtersVisible, hasFilters = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty(),
                 onToggleFilter = { filtersVisible = !filtersVisible }, onSite = { showSites = true },
-                onInterface = { showInterfaces = true }, onSearch = onOpenSearch, onPush = onOpenPush,
-                onHistory = onOpenHistory, onFavorites = onOpenFavorites, onRefresh = { if (!preview) vm.refreshCurrent() }, onLive = onOpenLive,
+                onInterface = { showInterfaces = true }, onPush = onOpenPush,
+                onHistory = onOpenHistory, onFavorites = onOpenFavorites, onRefresh = { if (!preview) vm.refreshCurrent() },
                 showSource = false)
         }
         if (blockShown("categories")) item(key = "primary-categories", span = { GridItemSpan(maxLineSpan) }) {
@@ -170,7 +170,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 item { HomeCategoryPill("精选", mode == HomeViewModel.Mode.HOME, { if (!preview) vm.backToHome() }) }
                 items(data?.classes.orEmpty().distinctBy { it.typeId }, key = { it.typeId }) { category ->
                     HomeCategoryPill(category.typeName, mode == HomeViewModel.Mode.CATEGORY && activeType == category.typeId,
-                        onClick = { if (!preview) { filtersVisible = true; vm.openCategory(category.typeId, category.typeName) } })
+                        onClick = { if (!preview) { filtersVisible = true; vm.openCategory(category.typeId, category.typeName, category.tag) } })
                 }
             }
         }
@@ -195,7 +195,9 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "rail" }) { railIndex, section ->
             HomeSectionRail(section, onOpenDetail, index = railIndex,
                 onOpenAll = if (section.typeId.isNotBlank() && !preview) {
-                    { filtersVisible = true; vm.openCategory(section.typeId, section.title) }
+                    { filtersVisible = true
+                      vm.openCategory(section.typeId, section.title,
+                          data?.classes?.firstOrNull { it.typeId == section.typeId }?.tag.orEmpty()) }
                 } else null)
         }
         if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty() && blockShown("featured"))

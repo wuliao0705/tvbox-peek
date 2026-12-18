@@ -1,6 +1,7 @@
 package dev.yingzhou.app
 
 import android.os.Bundle
+import android.content.res.Configuration
 import android.content.Intent
 import androidx.activity.viewModels
 import dev.yingzhou.app.importing.PythonImportIntents
@@ -28,6 +29,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 17 评审 P1-1：进程级 inPip 状态流以真实模式校准，防关闭小窗后残留 true。
+        dev.yingzhou.app.player.PictureInPictureSupport.onModeChanged(
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                isInPictureInPictureMode)
         AppGraph.init(this)
         importModel.restore(importRoot, savedInstanceState?.getStringArrayList(importSessionsKey).orEmpty())
         // Temporary provider grants are read immediately, independently of theme recovery.
@@ -58,8 +63,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // 17 小窗修复：PiP 进出只通知状态流，不重建、不清导航；
+    // 播放页（内联/独立）据此切换小窗布局，回前台恢复原页。
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean, newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        dev.yingzhou.app.player.PictureInPictureSupport.onModeChanged(isInPictureInPictureMode)
+    }
+
     override fun onStart() {
         super.onStart()
+        dev.yingzhou.app.player.PictureInPictureSupport.onModeChanged(
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                isInPictureInPictureMode)
         dev.yingzhou.app.diagnostics.SessionDiagnostics.lifecycle("进入前台")
     }
 

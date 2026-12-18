@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.htmlzone
 
+// HTML 界面已于 2026-12-19 删除（优化清单 11）：本文件只保留播放还原层
+// （HtmlPlayback 供旧 HTML 历史/收藏续播切集、HtmlMagnetRules 供网盘磁力归一），
+// fm 桥/WebView 相关代码随界面无入口，待有编译环境时再清理，不在此硬删防误伤还原管线。
+
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -554,7 +558,7 @@ object HtmlPlayback {
             ) {
                 throw YingzhouException(
                     "这一集要靠页面现场解析，但 HTML 页面已关闭",
-                    "回 HTML 专区重新打开该页面再点播；切集解析依赖页面保活。",
+                    "HTML 界面已删除，这条旧记录靠页面现场解析已无法还原；换其他站源或用推送播放同一资源。",
                 )
             }
         }
@@ -611,19 +615,19 @@ object HtmlPlayback {
                         )
                         is CloudPanResolver.Result.FileList -> throw YingzhouException(
                             "分享里有 ${result.files.size} 个文件，需先选文件",
-                            "在 HTML 页点该资源的「播放」走网盘选文件，或只分享单个视频文件。",
+                            "把分享链接粘到首页「推送」的网盘模式选文件播放，或只分享单个视频文件。",
                         )
                     }
                 } else {
                     throw YingzhouException(
                         "这是网盘分享链接，不能直接播放",
-                        "先在 HTML 专区点「网盘登录」登录对应网盘（夸克/百度登录后自动转存播放），或配置 AList 后走网盘播放。",
+                        "先在设置「网盘一键登录」登录对应网盘（夸克/百度登录后自动转存播放），再把分享链接粘到首页「推送」网盘模式；或配置 AList 后走网盘播放。",
                     )
                 }
             }
             HtmlRestoreRules.Kind.MAGNET -> throw YingzhouException(
                 "这是磁力链接，需先选文件",
-                "回 HTML 页点该资源播放，会直接打开磁力选文件（与推送播放同一磁力引擎）。",
+                "把磁力链接粘到首页「推送」的磁力模式选文件播放。",
             )
             HtmlRestoreRules.Kind.EMPTY -> throw YingzhouException("播放地址为空")
             HtmlRestoreRules.Kind.UNKNOWN_SCHEME -> {
@@ -633,7 +637,7 @@ object HtmlPlayback {
                 } else {
                     throw YingzhouException(
                         "页面给的地址不是可播媒体：${cleanUrl.take(60)}",
-                        "回 HTML 专区重新点播，或换一条直链线路。",
+                        "换一条直链线路，或把链接粘到首页「推送」播放。",
                     )
                 }
             }

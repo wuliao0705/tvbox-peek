@@ -14,7 +14,7 @@ data class LogEntry(val id: Long, val time: Long, val level: String, val categor
     val status: Int = 0, val elapsedMs: Long = 0)
 object AppLog {
     private const val MAX_ROWS = 1600
-    private val categories = setOf("上次退出", "换集", "应用", "源调用", "播放", "阅读", "图片", "搜索", "弹幕", "接口", "网络", "导入", "收藏", "缓存", "推送")
+    private val categories = setOf("上次退出", "换集", "应用", "源调用", "播放", "阅读", "图片", "搜索", "弹幕", "接口", "网络", "导入", "收藏", "缓存", "推送", "性能")
     private val levels = setOf("INFO", "WARN", "ERROR", "DEBUG")
     private val methods = setOf("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
     private val ids = AtomicLong(System.currentTimeMillis())
@@ -35,6 +35,16 @@ object AppLog {
     private val pending = ArrayDeque<LogEntry>()
     private var publishJob: Job? = null
     private var epoch = 0L
+    private val highFreqCategories = setOf("图片", "播放", "源调用", "接口")
+    private val highFreqWindow = mutableMapOf<String, LongArray>() // cat -> [windowStartMs, count]
+    @Synchronized private fun allowHighFreq(category: String): Boolean {
+        val now = System.currentTimeMillis()
+        val slot = highFreqWindow.getOrPut(category) { longArrayOf(now, 0) }
+        if (now - slot[0] >= 60_000L) { slot[0] = now; slot[1] = 0 }
+        if (slot[1] >= 60) return false
+        slot[1]++
+        return true
+    }
     @Volatile private var app: Context? = null
     @Synchronized fun init(context: Context) {
         if (app != null) return
@@ -91,6 +101,9 @@ object AppLog {
         if (!_enabled.value) return
         // 级别门槛：低于门槛直接丢弃不落盘；「上次退出」报告是诊断证据，永远保留。
         if (category != "上次退出" && LogLevel.parse(level).rank < _minLevel.value.rank) return
+        // 高频类别 INFO 采样：图片/播放分片/源调用每分钟最多记 60 条，
+        // 超出丢弃计数，避免日志队列与落盘被海报墙/HLS 分片打满。
+        if (level.equals("INFO", true) && category in highFreqCategories && !allowHighFreq(category)) return
         val safe = sanitize(LogEntry(0, System.currentTimeMillis(), level, category,
             title, detail, method, url, status, elapsedMs))
         synchronized(this) {
@@ -123,11 +136,11 @@ object AppLog {
         _entries.value = if (list.size > MAX_ROWS && report != null && report !in list.takeLast(MAX_ROWS))
             listOf(report) + list.takeLast(MAX_ROWS - 1) else list.takeLast(MAX_ROWS)
     }
-    /** 调用方须持有 this 锁。落盘防抖 600ms，发布与落盘共用同一节奏。 */
+    /** 调用方须持有 this 锁。落盘防抖 5s（旧 600ms 整文件重写在 HLS 播放时近乎持续 IO），发布与落盘共用同一节奏。 */
     private fun schedulePersistLocked() {
         val writeEpoch = epoch
         if (flushJob == null) flushJob = scope.launch {
-            delay(600)
+            delay(5_000)
             synchronized(this@AppLog) {
                 if (epoch != writeEpoch) return@launch
                 flushJob = null

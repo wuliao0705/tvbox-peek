@@ -72,6 +72,20 @@ object SubscriptionCodec {
             }
         }
         val candidate: String = when {
+            // 通用 ** 封装：任意短前缀 + "**" + base64（儿童线路 PNG 尾随
+            // "dOSgoCvw**eyA..." 实测；242x 是其特例）。前缀不校验内容，
+            // 解出后仍须 looksLikeConfig 才接受，不乱解。
+            "**" in compact && compact.substringAfter("**").length >= 40 -> {
+                val after = compact.substringAfter("**")
+                // hex 字符集是 base64 子集：先 hex 后 base64，且解出不可
+                // 识别时继续试下一个，不互斥吞掉（Ai868 评审 P2-05）。
+                val attempts = listOfNotNull(
+                    if (isHex(after)) hexDecode(after) else null,
+                    if (isBase64(after)) base64Decode(after) else null)
+                attempts.firstNotNullOfOrNull { bytes ->
+                    strictText(bytes, "UTF-8")?.takeIf { looksLikeConfig(it) }
+                } ?: attempts.firstNotNullOfOrNull { strictText(it, "UTF-8") }
+            }
             compact.length >= 4 && compact.substring(0, 4) in setOf("2423", "2424", "2425", "2426") &&
                 isHex(compact) -> {
                 val hexText = hexDecode(compact)?.let { strictText(it, "UTF-8") }

@@ -9,10 +9,12 @@ import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.data.PlayUrlParser
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.YingzhouException
+import dev.yingzhou.app.diagnostics.PerfTrace
 import dev.yingzhou.app.player.PlaybackChainRules
 import dev.yingzhou.app.recommendation.EnrichedTitleDetail
 import dev.yingzhou.app.recommendation.TitleDetailRepository
 import dev.yingzhou.app.recommendation.TitleDetailRules
+import dev.yingzhou.app.recommendation.TmdbMatchStore
 import dev.yingzhou.app.ui.player.SourceSearchResolver
 import dev.yingzhou.app.ui.player.SourceSearchResult
 import kotlinx.coroutines.CancellationException
@@ -62,6 +64,9 @@ class DetailViewModel : ViewModel() {
 
     private val _enriching = MutableStateFlow(false)
     val enriching: StateFlow<Boolean> = _enriching.asStateFlow()
+
+    private val _sourceId = MutableStateFlow("")
+    val sourceId: StateFlow<String> = _sourceId.asStateFlow()
 
     private var generation = 0
     private var enrichGeneration = 0
@@ -252,6 +257,7 @@ class DetailViewModel : ViewModel() {
         // 同片重试保留已有资料，跨片时清理全部关联状态。
         if (changedTitle) resetForNewTitle()
 
+        val perfFirst = PerfTrace.begin("detail-first-screen")
         loadJob = viewModelScope.launch {
             try {
                 val vod = if (searchTarget != null) {
@@ -305,6 +311,7 @@ class DetailViewModel : ViewModel() {
                 }
 
                 loadedSourceId = sourceId
+                _sourceId.value = sourceId
                 _groups.value = parsed.first
 
                 restoreHistory(
@@ -317,10 +324,17 @@ class DetailViewModel : ViewModel() {
                 _detail.value = TitleDetailRules.merge(vod, null, null)
                 _enriching.value = true
                 _state.value = LoadState.Success(vod)
+                PerfTrace.end("detail-first-screen", perfFirst, "详情数据就绪", vod.vodName)
 
-                recordHistory(vod, sourceId)
-                startEnrichment(vod, gen)
-                if (searchTarget == null) prefetchSelectedEpisode(vod)
+                // 文件夹条目正常不进详情（导航层已分发）；万一源在详情里回
+                // folder 标记，也不写历史、不做 TMDB/豆瓣补齐、不预载假选集。
+                if (!vod.isFolder) {
+                    recordHistory(vod, sourceId)
+                    startEnrichment(vod, gen)
+                    if (searchTarget == null) prefetchSelectedEpisode(vod)
+                } else {
+                    _enriching.value = false
+                }
                 // 全局预载层：详情页空闲时预热历史/收藏（内部节流+WiFi 门控）。
                 dev.yingzhou.app.player.PreloadCoordinator.warmGlobal(
                     AppGraph.settings.applicationContext)
@@ -357,11 +371,14 @@ class DetailViewModel : ViewModel() {
         enrichJob?.cancel()
         _enriching.value = true
 
+        val perfEnrich = PerfTrace.begin("detail-enrich")
         enrichJob = viewModelScope.launch {
             try {
-                val enriched = TitleDetailRepository(
-                    AppGraph.settings.applicationContext,
-                ).enrich(vod, forceTmdb)
+                val ctx = AppGraph.settings.applicationContext
+                val override = TmdbMatchStore(ctx).override(
+                    loadedSourceId.ifBlank { library.currentSourceId() }, vod.vodId)
+                val enriched = TitleDetailRepository(ctx)
+                    .enrich(vod, forceTmdb, override)
 
                 if (detailGeneration == generation &&
                     requestGeneration == enrichGeneration
@@ -377,6 +394,9 @@ class DetailViewModel : ViewModel() {
                     requestGeneration == enrichGeneration
                 ) {
                     _enriching.value = false
+                    PerfTrace.end("detail-enrich", perfEnrich, "TMDB/豆瓣补齐", vod.vodName)
+                } else {
+                    PerfTrace.cancel("detail-enrich", perfEnrich)
                 }
             }
         }
@@ -448,6 +468,7 @@ class DetailViewModel : ViewModel() {
                                 vodPic = vod.vodPic,
                                 vodRemarks = vod.vodRemarks,
                                 typeName = vod.typeName,
+                                vodTag = vod.vodTag,
                             ),
                         )
                     }
@@ -482,6 +503,7 @@ class DetailViewModel : ViewModel() {
                     vodPic = vod.vodPic,
                     vodRemarks = vod.vodRemarks,
                     typeName = vod.typeName,
+                    vodTag = vod.vodTag,
                 ),
             )
         }

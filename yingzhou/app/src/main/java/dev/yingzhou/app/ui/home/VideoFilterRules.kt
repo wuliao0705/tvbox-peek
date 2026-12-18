@@ -4,18 +4,38 @@ package dev.yingzhou.app.ui.home
 internal fun filterViewportHeight(rowCount: Int, rowHeight: Float): Float =
     rowHeight.coerceAtLeast(48f) * rowCount.coerceIn(0, 2)
 
-/** Greedy fit for one line. Input widths include text and horizontal padding. */
-internal fun visibleFilterIndices(widths: List<Int>, available: Int, selected: Int, gap: Int): List<Int> {
-    if (widths.isEmpty() || available <= 0) return emptyList()
-    val chosen = selected.takeIf { it in widths.indices }
-    if (chosen != null && widths[chosen] > available) return listOf(chosen)
-    val result = arrayListOf<Int>()
-    if (chosen != null) result += chosen
-    fun occupied() = result.sumOf { widths[it] } + gap * (result.size - 1).coerceAtLeast(0)
-    for (index in widths.indices) {
-        if (index == chosen) continue
-        if (occupied() + (if (result.isEmpty()) 0 else gap) + widths[index] <= available) result += index
-    }
-    if (result.isEmpty()) result += 0
-    return result.sorted()
+/**
+ * First item shown when a horizontally scrolling filter row first appears.
+ * Start one item before the selection so the selected chip keeps a neighbour
+ * as context instead of sitting flush against the dimension label.
+ */
+internal fun filterRowInitialIndex(selected: Int, optionCount: Int): Int {
+    if (optionCount <= 0 || selected <= 0) return 0
+    return (selected - 1).coerceAtMost(optionCount - 1)
 }
+
+/**
+ * Whether the selected chip must be scrolled into the row viewport.
+ * Fully inside counts as visible; so does an over-wide chip that already
+ * covers the whole viewport (scrolling could not reveal more of it).
+ */
+internal fun filterItemNeedsScroll(
+    itemOffset: Int,
+    itemSize: Int,
+    viewportStart: Int,
+    viewportEnd: Int,
+): Boolean {
+    if (itemSize <= 0 || viewportEnd <= viewportStart) return true
+    val itemEnd = itemOffset + itemSize
+    val fullyInside = itemOffset >= viewportStart && itemEnd <= viewportEnd
+    val coversViewport = itemOffset <= viewportStart && itemEnd >= viewportEnd
+    return !fullyInside && !coversViewport
+}
+
+/**
+ * Scroll offset when bringing the selected chip into view: leave a slice of
+ * the previous chip as context only when chip + context fit the viewport,
+ * otherwise align to the start so a wide chip is not clipped further.
+ */
+internal fun filterRowScrollOffsetPx(itemWidthPx: Int, viewportWidthPx: Int, contextPx: Int): Int =
+    if (contextPx > 0 && itemWidthPx + contextPx <= viewportWidthPx) -contextPx else 0

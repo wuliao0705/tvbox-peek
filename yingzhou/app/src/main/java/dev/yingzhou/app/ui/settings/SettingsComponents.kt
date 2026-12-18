@@ -71,8 +71,14 @@ internal fun SettingsSection(
 
 @Composable
 internal fun SettingsDivider() {
-    // Inset to the text column (18 page + 36 icon chip + 12 gap), not the card edge.
-    Spacer(Modifier.height(2.dp))
+    // 12 条：真画发丝线（原为 2dp 空 Spacer，分组内行与行无界）。
+    // 内缩对齐文字列（页边距+图标托+间距），不贴卡边。
+    HorizontalDivider(
+        modifier = Modifier.padding(start = YzSpace.page + 54.dp, end = YzSpace.page),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant
+            .copy(alpha = dev.yingzhou.app.ui.YzAlpha.hairline),
+    )
 }
 
 @Composable
@@ -152,7 +158,7 @@ internal fun SettingsRowIcon(icon: String?) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
             MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .60f),
         )))
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
             NightBowSmall),
         contentAlignment = Alignment.Center) {
         if (icon != null) SvgIcon(icon, null, Modifier.size(21.dp),

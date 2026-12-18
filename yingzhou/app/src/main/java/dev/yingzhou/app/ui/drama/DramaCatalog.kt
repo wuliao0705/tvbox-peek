@@ -17,7 +17,9 @@ internal data class DramaSite(val record: LocalSource, val adapter: String, val 
 internal data class Series(val vod: Vod, val groups: List<PlayGroup>)
 internal data class DramaList(val cards: List<Vod> = emptyList(), val category: String = "",
     val keyword: String = "", val filters: List<VodFilter> = emptyList(), val picks: Map<String,String> = emptyMap(),
-    val page: Int = 0, val more: Boolean = false, val busy: Boolean = false, val error: String = "")
+    val page: Int = 0, val more: Boolean = false, val busy: Boolean = false, val error: String = "",
+    /** 文件夹型条目（vod_tag=folder）打开时的标题；非空表示当前列表是文件夹子条目。 */
+    val folderTitle: String = "")
 
 /** Short-drama browsing never activates a homepage source. Every change retires the old slot. */
 internal class DramaCatalog(context: Context, private val scope: CoroutineScope) {
@@ -139,6 +141,11 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         val filters = home?.filters?.get(id).orEmpty()
         load(DramaList(category = id, filters = filters, picks = DramaRules.initialPicks(filters)))
     }
+    /** 文件夹卡点开：拿 vod_id 当 tid 拉子条目列表，不进剧场详情假选集。 */
+    fun openFolder(vod: Vod) {
+        if (vod.vodId.isBlank()) return
+        load(DramaList(category = vod.vodId, folderTitle = vod.vodName))
+    }
     fun filter(key: String, value: String) {
         val picks = if (value.isEmpty()) list.picks - key else list.picks + (key to value)
         load(DramaList(category = list.category, filters = list.filters, picks = picks))
@@ -203,7 +210,13 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
                     list = effective.copy(busy = false, error = "导入源暂时无法返回内容")
                     return@launch
                 }
-                val (cards, more) = DramaRules.page(initial, result.list, result.hasNext(), result.page, page)
+                // 分类级 folder 继承：主播/播单类分类下未声明条目默认文件夹；
+                // 文件夹子列表（folderTitle 非空）不继承，子条目以显式标记为准。
+                val classTag = if (base.keyword.isBlank() && base.folderTitle.isBlank())
+                    classes.firstOrNull { it.typeId == id }?.tag else null
+                val (cards, more) = DramaRules.page(initial,
+                    FolderRules.inheritClassTag(result.list, classTag),
+                    result.hasNext(), result.page, page)
                 val dimensions = DramaRules.filtersFor(result.filters, effective.filters, homeFilters)
                 list = effective.copy(cards = cards, filters = dimensions, page = page, more = more ||
                     (featured && page == 1 && result.hasNext() && result.list.isNotEmpty()), busy = false, error = "")

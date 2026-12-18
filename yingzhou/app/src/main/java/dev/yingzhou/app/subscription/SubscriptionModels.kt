@@ -45,9 +45,13 @@ data class SubscriptionSite(
     /** 配置/网盘 Guard 类站：没配网盘登录基本用不了，默认选站与排序靠后并标注。 */
     val needsPanConfig: Boolean get() = kind == AdapterKind.CATVOD &&
         Regex("Guard|Config|MyDrive|PanConfig|Market|Local$", RegexOption.IGNORE_CASE).containsMatchIn(api.removePrefix("csp_"))
+    /** XBPQ/XYQ 规则站：ext 是明文规则，映舟自研引擎可直接跑（规则先行回退 jar）。 */
+    val isRuleSite: Boolean get() = kind == AdapterKind.CATVOD &&
+        dev.yingzhou.app.subscription.rule.RuleSite.isRuleApi(api)
     /** csp 站但接口没带 spider/jar（meijia 实测：32 站无 spider 字段）：
-     *  jarFile 必抛「没有 spider/JAR」，不能标可运行、不能当默认站。 */
-    val missingSpider: Boolean get() = kind == AdapterKind.CATVOD && spider.isBlank()
+     *  jarFile 必抛「没有 spider/JAR」，不能标可运行、不能当默认站。
+     *  规则站豁免：无 spider 靠规则引擎救活，正是引擎的价值。 */
+    val missingSpider: Boolean get() = kind == AdapterKind.CATVOD && spider.isBlank() && !isRuleSite
     val searchableFlag: Boolean get() = raw.optInt("searchable", 1) != 0
     /** 默认选站优先级：CMS 直连最稳，其次 py/csp 普通站，配置/网盘站最后。 */
     val defaultRank: Int get() = when {
@@ -57,6 +61,7 @@ data class SubscriptionSite(
         needsPanConfig -> 80
         kind in setOf(AdapterKind.CMS_JSON, AdapterKind.CMS_XML, AdapterKind.T4) -> 0
         kind == AdapterKind.REMOTE_PYTHON -> 10
+        isRuleSite -> 15
         searchableFlag -> 20
         else -> 30
     }
@@ -64,6 +69,8 @@ data class SubscriptionSite(
         missingSpider -> "接口未带 spider/JAR，此站无法运行，请用同接口的 py/CMS 站"
         needsPanConfig -> "需先在网盘配置里登录/填凭据，未配置时基本用不了"
         kind == AdapterKind.JAVASCRIPT -> unsupportedReason
+        kind == AdapterKind.CAT_NODE && raw.optString("yzCatError").isNotBlank() ->
+            "猫源展开失败：${raw.optString("yzCatError")}，打开此站会重试"
         else -> ""
     }
     /** Specific unsupported reason for UI; empty when runnable. */
@@ -80,13 +87,31 @@ data class SubscriptionConfig(val id: String, val url: String, val label: String
     val baseUrl: String = url, val importedFromFile: Boolean = false) {
     val runnableCount: Int get() = sites.count { it.runtimeSupported }
     val unsupportedCount: Int get() = sites.size - runnableCount
+    /** Guard 打包站：jar 内校验宿主包名/签名，映舟可能整站不可用（牛二
+     *  97/97 全 Guard、饭太硬三方 46/49 实测）。导入预检明示占比，
+     *  不等用户点开才发现全灭。 */
+    val guardCount: Int get() = sites.count {
+        it.kind == AdapterKind.CATVOD && it.api.contains("Guard", true) }
+    val guardNote: String get() = if (guardCount == 0 || sites.isEmpty()) "" else
+        "Guard 站 $guardCount/${sites.size}（约${guardCount * 100 / sites.size}%，签名校验可能不可用" +
+            (if (guardCount == sites.size) "，此接口大概率整站不能播" else "") + "）"
     val invalidCount: Int get() = raw.optInt("yzInvalidCount", 0)
     /** First isolation reasons recorded at parse time (sanitized, no URLs). */
     val invalidReasons: List<String> get() {
         val array = raw.optJSONArray("yzInvalidReasons") ?: return emptyList()
         return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
     }
+    val catError: String get() = raw.optString("yzCatError")
+    /** 直播分流明示（23 条）：接口入口导入的 M3U/TXT 按内容识别为直播站，
+     *  LiveScreen 从全部接口收集，导入摘要与成功提示都要告诉用户去直播看。 */
+    val liveCount: Int get() = sites.count {
+        it.kind == AdapterKind.LIVE_M3U || it.kind == AdapterKind.LIVE_TXT }
+    val liveNote: String get() = if (liveCount == 0) "" else
+        "含直播源 $liveCount 个，已转到直播区块"
     val importSummary: String get() = "可运行 $runnableCount · 已识别未支持 $unsupportedCount" +
+        (if (liveNote.isNotBlank()) " · $liveNote" else "") +
+        (if (guardNote.isNotBlank()) " · $guardNote" else "") +
+        (if (catError.isNotBlank()) " · 猫源展开失败：$catError" else "") +
         (if (invalidCount > 0) " · 无效已隔离 $invalidCount" else "") +
         invalidReasons.take(3).takeIf { it.isNotEmpty() }
             ?.joinToString("；", prefix = "（隔离原因：", postfix = "）").orEmpty()

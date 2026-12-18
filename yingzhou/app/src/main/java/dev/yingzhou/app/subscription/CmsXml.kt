@@ -45,7 +45,9 @@ object CmsXml {
         find("class")?.children("ty")?.forEach { ty ->
             classes.put(JSONObject()
                 .put("type_id", ty.getAttribute("id").orEmpty())
-                .put("type_name", ty.textContent.orEmpty().trim()))
+                .put("type_name", ty.textContent.orEmpty().trim())
+                .put("vod_tag", ty.getAttribute("vod_tag").orEmpty()
+                    .ifBlank { ty.getAttribute("tag").orEmpty() }))
         }
 
         val listNode = find("list")
@@ -70,7 +72,8 @@ object CmsXml {
                 .put("vod_director", video.text("director"))
                 .put("vod_content", video.text("des"))
                 .put("vod_play_from", flags.joinToString("$$$"))
-                .put("vod_play_url", urls.joinToString("$$$")))
+                .put("vod_play_url", urls.joinToString("$$$"))
+                .put("vod_tag", video.text("vod_tag")))
         }
 
         return JSONObject()

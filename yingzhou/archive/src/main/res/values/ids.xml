@@ -10,6 +10,10 @@
 
     <item name="menu_1" type="id" />
     <item name="menu_rss" type="id" />
+    <item name="menu_return_home" type="id" />
+    <item name="menu_book_source" type="id" />
+    <item name="menu_my_config" type="id" />
+    <item name="menu_read_record" type="id" />
     <item name="menu_ai" type="id" />
 
     <item name="fast_scroller" type="id" />

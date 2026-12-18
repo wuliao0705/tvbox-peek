@@ -15,7 +15,10 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 
 /**
  * 播放磁盘缓存（起播/回拖/重播加速）：分片与渐进文件落盘 LRU，
@@ -143,30 +146,36 @@ object PlaybackDiskCache {
      * 拉清单解析首分片下进缓存——旧版对 m3u8 直接放弃，HLS 下一集
      * 预载实际无效。失败静默，绝不影响正在播的集。同 URL 去重。
      */
-    fun preloadHead(
+    /**
+     * 真限流版：suspend 执行体，调用方信号量 permit 覆盖整个下载
+     * 生命周期（旧版内部 launch 后立即返回，permit 在下载开始前就
+     * 释放，并发上限形同虚设）。阻塞 CacheWriter 用 runInterruptible
+     * 包裹，cancel 能真正打断；当前 Job 入表供 cancelPreloads 取消。
+     */
+    suspend fun preloadHead(
         context: Context,
         url: String,
         headers: Map<String, String>,
         userAgent: String,
         maxBytes: Long = 8L * 1024 * 1024,
     ) {
-        // 网关回环地址播放时绕缓存，预载进缓存也命中不了，还会占网关工作线程。
         if (!url.startsWith("http", true) || isLoopbackGatewayUrl(url) || maxBytes <= 0) return
-        if (preloadJobs.containsKey(url)) return
-        val appContext = context.applicationContext
-        // LAZY 先入表再启动：否则 job 先完成移除、后入表残留已完成
-        // job，同 URL 以后永远被去重挡住。
-        val job = preloadScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            try {
+        val job = currentCoroutineContext()[kotlinx.coroutines.Job] ?: return
+        if (preloadJobs.putIfAbsent(url, job) != null) return
+        try {
+            val appContext = context.applicationContext
+            runInterruptible {
                 if (isManifestUrl(url)) preloadHlsHead(appContext, url, headers, userAgent, maxBytes)
                 else writeHead(appContext, url, headers, userAgent, maxBytes)
-            } catch (_: Throwable) {
-                // 预载是优化项，任何失败都不冒泡。
-            } finally {
-                preloadJobs.remove(url)
             }
+            currentCoroutineContext().ensureActive()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // 预载是优化项，任何失败都不冒泡。
+        } finally {
+            preloadJobs.remove(url, job)
         }
-        if (preloadJobs.putIfAbsent(url, job) == null) job.start() else job.cancel()
     }
 
     private fun writeHead(

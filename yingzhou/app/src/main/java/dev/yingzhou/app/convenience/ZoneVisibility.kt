@@ -9,11 +9,9 @@ object Zones {
     const val MUSIC = "music"
     const val TELEGRAM = "telegram"
     const val CLOUD_PAN = "cloudpan"
-    const val HTML = "html"
     val ALL = listOf(
         LIVE to "直播专区",
         MUSIC to "音乐专区",
-        HTML to "HTML 专区",
         TELEGRAM to "TG 频道",
         CLOUD_PAN to "网盘一键登录",
     )

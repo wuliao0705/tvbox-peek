@@ -1,7 +1,9 @@
 package dev.yingzhou.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -12,24 +14,108 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
-internal data class SiteLabel(val title:String, val family:String, val note:String)
+internal data class SiteLabel(val title:String, val family:String, val note:String,
+    val tags:List<String> = emptyList())
 internal fun SitePickerSite.siteLabel():SiteLabel {
     val parts = name.split('·', limit=3).map { it.trim() }
     val tech = when(type) { "PYTHON", "REMOTE_PYTHON" -> "PY"; "CMS_JSON" -> "CMS"; "CATVOD" -> "JAR"; else -> type }
     val note = if (badge.isNotBlank()) "$tech · $badge" else tech
     return if (parts.size == 3 && parts.all { it.isNotBlank() } && parts[1] in listOf("正经", "涩涩"))
-        SiteLabel(dev.yingzhou.app.data.FriendlySourceName.of(parts[2]), parts[0], "${parts[0]} · ${parts[1]}  /  $note") else SiteLabel(dev.yingzhou.app.data.FriendlySourceName.of(name),tech,note)
+        SiteLabel(dev.yingzhou.app.data.FriendlySourceName.of(parts[2]), parts[0],
+            "${parts[0]} · ${parts[1]}  /  $note",
+            listOf(parts[0], parts[1], tech, badge).filter { it.isNotBlank() }.distinct())
+    else SiteLabel(dev.yingzhou.app.data.FriendlySourceName.of(name), tech, note,
+        listOf(tech, badge).filter { it.isNotBlank() }.distinct())
+}
+
+/** 站源/接口卡片统一形状：网格/列表/排序行/接口行同一套卡片语言（优化清单 03/04）。 */
+internal val SiteCardShape = RoundedCornerShape(14.dp)
+
+@Composable
+internal fun siteCardFill(chosen: Boolean): Color {
+    val colors = MaterialTheme.colorScheme
+    // 未选中也要有可见底色，不再与弹层同色隐形；选中底色加深。
+    return if (chosen) colors.primary.copy(alpha = .14f)
+    else colors.surfaceVariant.copy(alpha = .38f)
+}
+
+@Composable
+internal fun siteCardBorder(chosen: Boolean, dragging: Boolean = false): BorderStroke {
+    val colors = MaterialTheme.colorScheme
+    return when {
+        dragging -> BorderStroke(2.dp, colors.primary)
+        chosen -> BorderStroke(1.5.dp, colors.primary)
+        else -> BorderStroke(1.dp, colors.outlineVariant)
+    }
+}
+
+/** 首字头像块：按名称确定性在主题容器色系内轮换，日夜都成立、不刺眼。 */
+@Composable
+internal fun SiteAvatar(title: String, size: androidx.compose.ui.unit.Dp) {
+    val colors = MaterialTheme.colorScheme
+    val palette = listOf(
+        colors.primaryContainer to colors.onPrimaryContainer,
+        colors.secondaryContainer to colors.onSecondaryContainer,
+        colors.tertiaryContainer to colors.onTertiaryContainer,
+        colors.surfaceVariant to colors.onSurfaceVariant,
+    )
+    val seed = title.trim().ifBlank { "源" }
+    val (fill, ink) = palette[(seed.hashCode() and Int.MAX_VALUE) % palette.size]
+    // 装饰头像：按 Unicode 码点取首字（不截断代理对），且不进无障碍语义树。
+    val initial = String(Character.toChars(seed.codePointAt(0)))
+    Box(Modifier.size(size).clip(RoundedCornerShape(11.dp)).background(fill)
+        .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center) {
+        Text(initial, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 18.sp))
+    }
+}
+
+/** 元信息小胶囊：分类 / 正经·涩涩 / PY·CMS·JAR / badge，不再斜杠拼接。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SiteMetaChips(tags: List<String>, chosen: Boolean) {
+    if (tags.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp), maxLines = 2) {
+        tags.forEach { tag ->
+            Surface(shape = CircleShape,
+                color = if (chosen) colors.primaryContainer
+                else colors.surfaceVariant.copy(alpha = .7f)) {
+                Text(tag, Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = if (chosen) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** 选中实心对勾徽标；未选中不占位。 */
+@Composable
+internal fun ChosenBadge() {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(22.dp).clip(CircleShape).background(colors.primary),
+        contentAlignment = Alignment.Center) {
+        Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
+            Modifier.size(13.dp), tint = colors.onPrimary)
+    }
 }
 
 @Composable
@@ -37,19 +123,42 @@ internal fun SitePickerCard(site: SitePickerSite, chosen: Boolean, grid: Boolean
     onSelect: () -> Unit, modifier: Modifier = Modifier) {
     val label = site.siteLabel()
     val colors = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth().heightIn(min = if (grid) 78.dp else 62.dp)
+    Surface(modifier.fillMaxWidth().heightIn(min = if (grid) 116.dp else 78.dp)
+        .alpha(if (enabled) 1f else .55f)
         .semantics { contentDescription = site.name }
         .selectable(selected = chosen, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
-        shape = RoundedCornerShape(8.dp),
-        color = if (chosen) colors.primary.copy(alpha = .10f) else dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, colors.surface),
-        border = null) {
-        Column(Modifier.padding(horizontal=10.dp, vertical=9.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(label.title, style = MaterialTheme.typography.titleSmall, fontWeight=FontWeight.SemiBold,
-                color = if (chosen) colors.primary else colors.onSurface, lineHeight=20.sp)
-            Row(Modifier.fillMaxWidth().padding(top=5.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text(label.note, Modifier.weight(1f),style=MaterialTheme.typography.labelSmall.copy(fontSize=11.sp),
-                    color=colors.onSurfaceVariant, maxLines=1,overflow=TextOverflow.Ellipsis)
-                Box(Modifier.size(18.dp)) { if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check-circle"),"当前站源", tint=colors.primary) }
+        shape = SiteCardShape,
+        color = siteCardFill(chosen),
+        border = siteCardBorder(chosen)) {
+        if (grid) {
+            Column(Modifier.fillMaxSize().padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SiteAvatar(label.title, 36.dp)
+                    Spacer(Modifier.weight(1f))
+                    if (chosen) ChosenBadge()
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(label.title, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (chosen) colors.primary else colors.onSurface,
+                        lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    SiteMetaChips(label.tags, chosen)
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                SiteAvatar(label.title, 44.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(label.title, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (chosen) colors.primary else colors.onSurface,
+                        lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    SiteMetaChips(label.tags, chosen)
+                }
+                if (chosen) ChosenBadge()
             }
         }
     }
@@ -66,12 +175,12 @@ internal fun SitePickerSortRow(site: SitePickerSite, chosen: Boolean, index: Int
     val latestListTop by rememberUpdatedState(listTop)
     Card(Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f).graphicsLayer {
         translationY = if (dragging) drag.translation(listState.layoutInfo) else 0f
-        alpha = if (dragging) .85f else 1f
-    }, shape = RoundedCornerShape(8.dp), border = null,
-        colors = CardDefaults.cardColors(containerColor =
-            if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .10f)
-            else dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, MaterialTheme.colorScheme.surface))) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        alpha = 1f
+    }, shape = SiteCardShape, border = siteCardBorder(chosen, dragging),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (dragging) 6.dp else 0.dp),
+        colors = CardDefaults.cardColors(containerColor = siteCardFill(chosen))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).onGloballyPositioned { handleTop = it.positionInRoot().y }
                 .semantics { contentDescription = "长按拖动 ${site.name}" }
                 .pointerInput(site.id, canSort) {
@@ -91,11 +200,15 @@ internal fun SitePickerSortRow(site: SitePickerSite, chosen: Boolean, index: Int
             val label = site.siteLabel()
             val color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             Text("${index + 1}".padStart(2, '0'), Modifier.widthIn(min=27.dp),color=color.copy(.7f),style=MaterialTheme.typography.labelMedium)
-            Column(Modifier.weight(1f).padding(vertical=9.dp)) {
-                Text(label.title,style=MaterialTheme.typography.titleSmall,color=color)
-                Text(label.note,style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+            SiteAvatar(label.title, 38.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(label.title,style=MaterialTheme.typography.titleSmall,color=color,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SiteMetaChips(label.tags, chosen)
             }
-            if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check"),"当前站源",Modifier.size(18.dp),tint=color)
+            if (chosen) ChosenBadge()
             Box {
                 var more by remember(site.id) { mutableStateOf(false) }
                 IconButton({ more = true }, enabled = enabled) { Icon(dev.yingzhou.app.ui.appGlyph("more"),"调整 ${site.name}") }

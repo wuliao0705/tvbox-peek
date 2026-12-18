@@ -84,7 +84,8 @@ class PushResolver(private val context: Context) {
         val original = payload
         val target = if (parseService.isBlank()) payload.url else {
             require(parseService.startsWith("http://") || parseService.startsWith("https://")) { "解析服务须为 HTTP(S)" }
-            if (parseService.contains("{url}")) parseService.replace("{url}", Uri.encode(payload.url)) else parseService + Uri.encode(payload.url)
+            // 裸服务地址须补 ?url=（同仓 ParseServiceRules 已有正确拼接，勿尾拼成必 404）。
+            ParseServiceRules.targetUrl(parseService, payload.url) { Uri.encode(it) }
         }
         val result = probe(target, SubscriptionParser.scopedHeaders(payload.url, target, payload.headers))
         if (result.media) return@withTimeout PushPayload(result.url, original.title, result.mime, result.headers)

@@ -95,7 +95,13 @@ open class App : Application() {
         if (isDebuggable) {
             ThreadUtils.setThreadAssertsDisabledForTesting(true)
         }
-        repairReaderDataBeforeUi()
+        // 映舟性能补丁：开库+数据修复不再堵主线程冷启动，延后到
+        // 首帧后 IO 线程；进阅读页 BaseReadBookActivity 还会再调
+        // repairOnAppStart 兜底，不进阅读不付费。
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            kotlinx.coroutines.delay(2_000L)
+            repairReaderDataBeforeUi()
+        }
         oldConfig = Configuration(resources.configuration)
         applyDayNightInit(this)
         registerActivityLifecycleCallbacks(LifecycleHelp)

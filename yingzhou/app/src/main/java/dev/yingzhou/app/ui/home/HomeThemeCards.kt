@@ -33,26 +33,47 @@ fun HomeThemeScope(spec: HomeLayoutSpec, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalHomeLayout provides spec, content = content)
 }
 
+/**
+ * 文件夹角标：vod_tag=folder 的卡（主播/播单/合集）右上角小药丸，
+ * 与普通片卡区分——点开是列表不是详情。两套卡片共用。
+ */
+@Composable
+internal fun FolderBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(topStart = 10.dp, topEnd = 3.dp, bottomEnd = 10.dp, bottomStart = 3.dp))
+            .background(Color.Black.copy(alpha = .58f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        dev.yingzhou.app.ui.SvgIcon("folder", null, tint = Color.White, size = 12.dp)
+        Text("文件夹", color = Color.White,
+            style = MaterialTheme.typography.labelSmall.copy(
+                shadow = androidx.compose.ui.graphics.Shadow.None),
+            fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
 @Composable
 fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spec = LocalHomeLayout.current
     // 夜航船头形海报：主题半径派生对角。
     val shape = nightSailShape(spec.radiusDp.dp)
     val colors = MaterialTheme.colorScheme
-    val outline = if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = 0f), shape) else Modifier
+    val outline = if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .55f), shape) else Modifier
     val title = MaterialTheme.typography.bodySmall.let { it.copy(fontSize = it.fontSize * spec.fontScale, lineHeight = it.lineHeight * spec.fontScale, fontWeight = FontWeight.Medium) }
     val displayName = vod.vodName.trim().ifBlank { "未知片名" }
     val remark = vod.vodRemarks.trim().ifBlank { vod.subtitle.trim() }
     if (spec.cardStyle == "list") {
         val listShape = NightSailCardShape
         val listOutline = if (spec.borderWidthDp > 0f) {
-            Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = 0f), listShape)
+            Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .55f), listShape)
         } else {
             Modifier
         }
         Row(
             modifier.fillMaxWidth().heightIn(min = 64.dp)
-                .semantics { contentDescription = "打开影片：$displayName" }
+                .semantics { contentDescription = if (vod.isFolder) "打开文件夹：$displayName" else "打开影片：$displayName" }
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -71,12 +92,13 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
         }
     } else {
         Column(
-            modifier.semantics { contentDescription = "打开影片：$displayName" }
+            modifier.semantics { contentDescription = if (vod.isFolder) "打开文件夹：$displayName" else "打开影片：$displayName" }
                 .clickable(role = Role.Button, onClick = onClick),
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(when (spec.cardStyle) { "landscape" -> 16f / 9f; "square" -> 1f; else -> 2f / 3f })
                 .shadow(6.dp, shape).clip(shape).then(outline)) {
                 HomeCardImage(vod, Modifier.fillMaxSize())
+                if (vod.isFolder) FolderBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
                 val badges = HomeRules.posterBadges(vod, limit = 2)
                 val strip = (badges + listOf(remark).filter { it.isNotBlank() && it !in badges })
                     .distinct().joinToString("  ")

@@ -121,6 +121,15 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
     val selected = single ?: feed.getOrNull(feedPager.settledPage)
     // 同名季数搜索防抖：快速竖滑逐卡 settled 不逐卡发搜索，停稳 800ms 才查。
     LaunchedEffect(selected?.vodId) { delay(800); catalog.loadRelated(selected) }
+    // 预载下一条详情目录+海报（只一条、停稳后才预载，切条取消旧预载）（08）。
+    val nextCard = if (single == null) feed.getOrNull(feedPager.settledPage + 1) else null
+    LaunchedEffect(nextCard?.vodId, foreground) {
+        if (!foreground || nextCard == null) return@LaunchedEffect
+        delay(1500)
+        session.prefetch(nextCard)
+        if (nextCard.vodPic.isNotBlank()) coil.Coil.imageLoader(context).enqueue(
+            coil.request.ImageRequest.Builder(context).data(nextCard.vodPic).build())
+    }
     LaunchedEffect(active, selected?.vodId, foreground) {
         if (foreground && selected != null) session.show(active, selected)
     }
@@ -164,6 +173,9 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
             { showPicker = true }, { selected?.let(onSeries) }, { showDanmakuSettings = true }, catalog::refreshFeed,
             siteName = site.record.name,
             related = catalog.related, onOpenRelated = { onSeries(it) })
+        session.gallery?.let { gallery ->
+            DramaGalleryViewer(gallery) { session.closeGallery() }
+        }
         if (!clean && single == null && catalog.feed.error.isNotEmpty()) {
             TextButton(catalog::moreFeed, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)) {
                 Text("重试加载更多", color = Color.White)
@@ -205,7 +217,9 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
         else if (player.playWhenReady) player.pause() else player.play()
     }) {
         if (item == null) {
-            AsyncImage(model = vod.vodPic, contentDescription = vod.vodName, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (vod.vodPic.isBlank()) Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color(0xff2a2438), Color(0xff14101f), Color.Black))))
+            else AsyncImage(model = vod.vodPic, contentDescription = vod.vodName, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                 Color.Black.copy(alpha = .18f), Color.Transparent,
                 Color.Black.copy(alpha = .46f)))))

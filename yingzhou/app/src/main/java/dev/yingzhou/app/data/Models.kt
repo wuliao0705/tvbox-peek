@@ -30,15 +30,31 @@ data class Vod(
     val tvgId: String = "",
     /** 源声明的更新时间（ruleSearch/ruleExplore/ruleBookInfo.updateTime）；无此规则为空。放末尾保位置参数兼容。 */
     val updateTime: String = "",
+    /**
+     * TVBox 条目标记（vod_tag）：「folder」表示这张卡是文件夹（主播/播单/合集等），
+     * 点开应拿 vodId 当 tid 再调 categoryContent 铺列表，而不是进详情选集。
+     * 空串为普通条目。末尾字段保位置参数兼容。
+     */
+    val vodTag: String = "",
 ) {
     val subtitle: String
         get() = listOf(vodRemarks, vodYear, vodArea).filter { it.isNotBlank() }.joinToString(" · ")
+
+    /** 是否文件夹型条目（只认协议 vod_tag=folder，不猜 id 前缀/源名）。 */
+    val isFolder: Boolean get() = FolderRules.isFolderTag(vodTag)
 }
 
 data class VodClass(val typeId: String, val typeName: String,
     val section: String = "", val channel: String = "", val block: String = "",
     /** 分类海报样式（TVBox class style）：land 横版 / rect 竖版矩形，空为默认竖版。末尾字段保位置参数兼容。 */
-    val styleType: String = "", val ratio: Float = 0f)
+    val styleType: String = "", val ratio: Float = 0f,
+    /**
+     * 分类级 TVBox 标记（class 的 vod_tag）：「folder」表示该分类下条目默认是
+     * 文件夹（如主播/播单分类），条目自身显式 vod_tag 优先。末尾字段保兼容。
+     */
+    val tag: String = "") {
+    val isFolderClass: Boolean get() = FolderRules.isFolderTag(tag)
+}
 
 /** 筛选下拉的单个可选项（TVBox filter value 项：n=显示名, v=提交值）。 */
 data class FilterOption(val name: String = "", val value: String = "")

@@ -18,8 +18,8 @@ data class AppearanceState(
     val accent: String = "",
     /** 液态玻璃：关时底栏与面板退回实色极简样式。 */
     val glassEnabled: Boolean = true,
-    /** 底部导航隐藏项；推荐页默认隐藏（与首页货架重复），可在设置重新启用。 */
-    val hiddenNav: Set<String> = setOf("recommend"),
+    /** 底部导航隐藏项；发现区块已删除，旧值归一化剔除。 */
+    val hiddenNav: Set<String> = emptySet(),
 ) {
     /** The compositor must always use this path instead of the retained source path. */
     val activeWallpaperPath: String? get() = wallpaperEffectivePath(wallpaperPath, wallpaperEnabled)

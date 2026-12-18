@@ -52,7 +52,7 @@ object CatNodeRuntime {
     @Volatile private var runningBundle = ""
     @Volatile private var runningPort = 0
     private val client = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
     fun portFor(bundleUrl: String): Int =
         10700 + (MessageDigest.getInstance("MD5").digest(bundleUrl.toByteArray())[0].toInt() and 0x3f)
@@ -89,13 +89,23 @@ object CatNodeRuntime {
         }
     }
 
+    /** 逐镜像下载：原链失败换镜像，全部失败抛最后一个错误（人话）。 */
+    private fun downloadWithMirrors(url: String, target: File, limit: Long) {
+        var last: Exception? = null
+        for (candidate in CatNodeSource.mirrorUrls(url)) {
+            try { download(candidate, target, limit); return }
+            catch (e: Exception) { last = e }
+        }
+        throw last ?: YingzhouException("猫源下载失败，请检查网络后重试")
+    }
+
     /** libnode 就绪（缺失/损坏时下载官方包提取 arm64 并校验）。 */
     fun ensureLibnode(context: Context): File {
         val dir = File(context.codeCacheDir, "catnode").apply { mkdirs() }
         val lib = File(dir, "libnode.so")
         if (lib.length() == LIBNODE_SIZE && sha256(lib) == LIBNODE_SHA256) return lib
         val zip = File(dir, "nodejs-mobile.zip")
-        download(LIBNODE_ZIP_URL, zip, 80L * 1024 * 1024)
+        downloadWithMirrors(LIBNODE_ZIP_URL, zip, 80L * 1024 * 1024)
         if (sha256(zip) != LIBNODE_ZIP_SHA256) {
             zip.delete(); throw YingzhouException("猫源运行时校验失败，请重试", "官方包哈希不一致，已丢弃。")
         }
@@ -123,17 +133,26 @@ object CatNodeRuntime {
         val dir = File(context.codeCacheDir, "catnode/bundles/" +
             CatNodeSource.md5Hex(jsUrl.toByteArray())).apply { mkdirs() }
         val bundle = File(dir, "index.js")
-        if (bundle.isFile && bundle.length() > 0) return bundle
-        // 样本矩阵实测：有作者更新 bundle 没同步 md5（maflya v3），严格拒绝会挡活源；
-        // 猫源本就是用户自选代码，MD5 不一致只记日志放行，缓存以文件本身为准。
-        // bundle 上限按样本最大值 29.65MiB 放宽到 64MiB。
-        download(jsUrl, bundle, 64L * 1024 * 1024)
-        if (expectedMd5.isNotBlank() && !CatNodeSource.verify(bundle.readBytes(), expectedMd5))
-            android.util.Log.w("yz-catnode", "bundle md5 mismatch, author may not have synced md5 file")
+        // 缓存自愈：bundle 在但 runner/config 缺失（上次中断）时补齐，不直接返回。
+        if (!bundle.isFile || bundle.length() == 0L) {
+            // 样本矩阵实测：有作者更新 bundle 没同步 md5（maflya v3），严格拒绝会挡活源；
+            // 猫源本就是用户自选代码，MD5 不一致只记日志放行，缓存以文件本身为准。
+            // bundle 上限按样本最大值 29.65MiB 放宽到 64MiB。
+            downloadWithMirrors(jsUrl, bundle, 64L * 1024 * 1024)
+            val headBytes = ByteArray(256)
+            val headLen = bundle.inputStream().use { it.read(headBytes) }.coerceAtLeast(0)
+            val head = String(headBytes, 0, headLen, Charsets.UTF_8).trimStart().lowercase()
+            if (head.startsWith("<!doctype") || head.startsWith("<html")) {
+                bundle.delete()
+                throw YingzhouException("猫源 bundle 下载到的是网页不是脚本，请确认链接有效")
+            }
+            if (expectedMd5.isNotBlank() && !CatNodeSource.verify(bundle.readBytes(), expectedMd5))
+                android.util.Log.w("yz-catnode", "bundle md5 mismatch, author may not have synced md5 file")
+        }
         // config 兄弟文件近乎标配（19/19 一致样本都带）：下载 index.config.js 供启动器合并。
-        runCatching {
+        if (!File(dir, "index.config.js").isFile) runCatching {
             val configUrl = jsUrl.substringBefore('?').removeSuffix("index.js") + "index.config.js"
-            download(configUrl, File(dir, "index.config.js"), 4L * 1024 * 1024)
+            downloadWithMirrors(configUrl, File(dir, "index.config.js"), 4L * 1024 * 1024)
         }
         // 通用启动器随 bundle 目录落盘，require 相对路径与配置合并都以此为根。
         val runner = File(dir, "runner.js")
@@ -159,8 +178,8 @@ object CatNodeRuntime {
         mutex.withLock {
             withContext(Dispatchers.IO) {
                 val port = portFor(jsUrl)
-                if (runningBundle == jsUrl && probeConfig(port) != null)
-                    return@withContext "http://127.0.0.1:$port"
+                if (runningBundle == jsUrl && runningPort > 0 && probeConfig(runningPort) != null)
+                    return@withContext "http://127.0.0.1:$runningPort"
                 // 别的 bundle 在跑或残留进程占端口：先停服务（进程自杀）再启新的。
                 context.stopService(Intent(context, CatNodeService::class.java))
                 if (runningBundle.isNotBlank() && runningBundle != jsUrl) delay(600)
@@ -174,11 +193,15 @@ object CatNodeRuntime {
                     .putExtra("port", port)
                     .putExtra("log", log.absolutePath)
                 context.startService(intent)
+                // bundle 可能忽略注入端口自选默认端口：探活带常见默认口兜底。
+                val probePorts = listOf(port, 10723, 10724, 9988).distinct()
                 val deadline = System.currentTimeMillis() + 90_000
                 while (System.currentTimeMillis() < deadline) {
-                    if (probeConfig(port) != null) {
-                        runningBundle = jsUrl; runningPort = port
-                        return@withContext "http://127.0.0.1:$port"
+                    for (candidate in probePorts) {
+                        if (probeConfig(candidate) != null) {
+                            runningBundle = jsUrl; runningPort = candidate
+                            return@withContext "http://127.0.0.1:$candidate"
+                        }
                     }
                     delay(500)
                 }
@@ -190,7 +213,8 @@ object CatNodeRuntime {
     /** 展开 /config 站点目录（video/read/cartoon 等多形态全收）。 */
     suspend fun catalog(context: Context, jsUrl: String, expectedMd5: String): Pair<String, List<JSONObject>> {
         val base = ensureRunning(context, jsUrl, expectedMd5)
-        val config = withContext(Dispatchers.IO) { probeConfig(portFor(jsUrl)) }
+        val actualPort = base.substringAfterLast(':').toIntOrNull() ?: portFor(jsUrl)
+        val config = withContext(Dispatchers.IO) { probeConfig(actualPort) }
             ?: throw YingzhouException("猫源目录读取失败")
         return base to CatNodeSource.catalogSites(config)
     }

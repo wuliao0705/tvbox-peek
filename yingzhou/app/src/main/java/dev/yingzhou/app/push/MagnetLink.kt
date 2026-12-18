@@ -61,7 +61,10 @@ object MagnetLink {
                         lower.startsWith("urn:btmh:") -> {
                             val hash = value.substring(9)
                             if (!btmh.matches(hash)) return null
-                            v2 = hash.lowercase().removePrefix("1220")
+                            val parsedV2 = hash.lowercase().removePrefix("1220")
+                            // 与 v1 同口径：两个不同 v2 hash 是拼坏的链接，拒绝而非静默覆盖。
+                            if (v2 != null && v2 != parsedV2) return null
+                            v2 = parsedV2
                         }
                         // 其他 xt（如 urn:sha1）不作为 BT 资源标识，忽略。
                     }

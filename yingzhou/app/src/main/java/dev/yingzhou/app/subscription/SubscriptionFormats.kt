@@ -20,7 +20,15 @@ internal object SubscriptionFormats {
         if (trimmed.matches(Regex("[0-9a-fA-F]{32}")) && origin.contains("md5", true))
             return CatNodeSource.importDocument(origin, trimmed)
                 ?: throw SubscriptionFailure("格式", "CAT_NODEJS", "猫源 index.js.md5 正文不是32位MD5，请确认链接有效")
-        require(!trimmed.startsWith("<!doctype html", true) && !trimmed.startsWith("<html", true)) { "返回的是HTML网页" }
+        if (trimmed.startsWith("<!doctype html", true) || trimmed.startsWith("<html", true)) {
+            // 落地页（嗷呜/星河/饭太硬/菜妮丝/肥猫实测）：正文是官网页不是配置。
+            // 页内若有真实配置候选（./jm/、IP/tv 等）抛线路选择让用户点选，
+            // 不假装导入成功；没有候选给人话原因（白名单/特定路径/官网）。
+            val candidates = landingCandidates(origin, trimmed)
+            if (candidates.isNotEmpty()) throw SubscriptionLineSelection(candidates, 0, origin)
+            throw SubscriptionFailure("格式", "HTML_LANDING",
+                "该地址返回的是官网落地页，不是接口配置；可能需要白名单、特定路径（如 /tv、/jm）或在官网获取真实接口地址后再导入")
+        }
         // XMLTV 是节目单不是频道流：明确识别，直播专区会存为备用 EPG，不误判加密/CMS。
         if (EpgGuide.isXmltv(trimmed))
             throw SubscriptionFailure("格式", "EPG_XMLTV",
@@ -39,6 +47,31 @@ internal object SubscriptionFormats {
         fun note(error: Exception) {
             if (reasons.size < 5) SubscriptionParser.isolationReason(error)
                 ?.let { if (it !in reasons) reasons += it }
+        }
+        // 多仓形态：{"storeHouse":[{"sourceName":..,"sourceUrl":..}]}（猫影视系）
+        // 与纯线路数组 [{"name":..,"url":..}]（无 api）：都是选仓后下载，
+        // 与 urls 多线路同走线路选择，不当站点硬解析。
+        (value as? JSONObject)?.optJSONArray("storeHouse")?.let { houses ->
+            val lines = (0 until houses.length()).mapNotNull { i ->
+                val item = houses.optJSONObject(i) ?: return@mapNotNull null
+                val raw = item.optString("sourceUrl").ifBlank { item.optString("url") }.trim()
+                if (raw.isBlank()) null else SubscriptionLine(
+                    item.optString("sourceName").ifBlank { item.optString("name") }.ifBlank { "仓库${i + 1}" },
+                    SubscriptionParser.resolve(origin, raw))
+            }.filter { runCatching { URI(it.url).scheme in setOf("http", "https") }.getOrDefault(false) }
+            if (lines.isNotEmpty()) throw SubscriptionLineSelection(lines, houses.length() - lines.size, origin)
+        }
+        if (value is JSONArray && value.length() in 1..5000 &&
+            (0 until value.length()).all { value.optJSONObject(it)?.optString("api").isNullOrBlank() } &&
+            (0 until value.length()).any { value.optJSONObject(it)?.optString("url")?.isNotBlank() == true }) {
+            val lines = (0 until value.length()).mapNotNull { i ->
+                val item = value.optJSONObject(i) ?: return@mapNotNull null
+                val raw = item.optString("url").trim()
+                if (raw.isBlank()) null else SubscriptionLine(
+                    item.optString("name").ifBlank { "线路${i + 1}" },
+                    SubscriptionParser.resolve(origin, raw))
+            }.filter { runCatching { URI(it.url).scheme in setOf("http", "https") }.getOrDefault(false) }
+            if (lines.isNotEmpty()) throw SubscriptionLineSelection(lines, value.length() - lines.size, origin)
         }
         val root = when (value) {
             is JSONArray -> arrayDocument(value)
@@ -220,11 +253,23 @@ internal object SubscriptionFormats {
                 clean.startsWith("<") -> JSONObject().put("key", "xml").put("name", "CMS XML").put("api", origin).put("type", 0)
                 pyContent || path.endsWith(".py") -> JSONObject().put("key", "python").put("name", "Python").put("api", origin).put("type", 3).put("yzKind", "python")
                 jsContent || path.endsWith(".js") -> JSONObject().put("key", "js").put("name", "JavaScript").put("api", origin).put("type", 3).put("yzKind", "js")
-                else -> error("未识别的订阅或接口：需要TVBox站点、CMS列表或直播M3U/TXT")
+                else -> {
+                    // 白名单提示文本（easy单仓实测）：正文是说明文字+真实接口
+                    // 地址，提取候选让用户点选；无候选才报未识别。
+                    val candidates = landingCandidates(origin, clean)
+                    if (candidates.isNotEmpty()) throw SubscriptionLineSelection(candidates, 0, origin)
+                    error("未识别的订阅或接口：需要TVBox站点、CMS列表或直播M3U/TXT")
+                }
             }
             entries.put(site)
         }
         require(entries.length() > 0) { "配置里没有站点（sites 为空且无直播站点），原配置不会替换" }
+        // 配置自带 hosts 映射（FongMi 形态 ["host=ip", ...]）：登记给 DNS
+        // 兜底层，导入与播放取链共用；只登记不落盘，重启后随接口更新恢复。
+        root.optJSONArray("hosts")?.let { hosts ->
+            dev.yingzhou.app.net.HostsRegistry.register(
+                (0 until hosts.length()).map { hosts.optString(it) })
+        }
         return root.put("sites", entries).put("yzInvalidCount", invalid)
             .put("yzInvalidReasons", JSONArray(reasons.take(5))).put("yzNormalized", true)
     }
@@ -250,6 +295,63 @@ internal object SubscriptionFormats {
         val cms = (0 until array.length()).any { array.optJSONObject(it)?.has("vod_id") == true } &&
             (0 until array.length()).none { array.optJSONObject(it)?.has("api") == true }
         return JSONObject().put(if (cms) "list" else "sites", array)
+    }
+
+    /**
+     * 落地页/提示文本里的真实配置候选：绝对 URL + HTML 相对 href。
+     * 只收配置形态（.json/.txt/.jpg伪装/.m3u 或 /tv /stv /jm /api 等路径、
+     * IP 主机），排除网盘分享/社交/统计/CDN 静态资源，避免把官网链接
+     * 当接口让用户白点。候选经线路选择 UI 由用户确认，不自动跟随。
+     */
+    internal fun landingCandidates(origin: String, text: String): List<SubscriptionLine> {
+        val excludedHosts = listOf("pan.quark.cn", "pan.baidu.com", "qm.qq.com", "cdnjs.cloudflare.com",
+            "googletagmanager.com", "google-analytics.com", "gstatic.com", "googleapis.com",
+            "qlogo.cn", "xiaomark.com", "github.com")
+        val excludedExt = listOf(".apk", ".css", ".js", ".gif", ".svg", ".ico",
+            ".woff", ".woff2", ".mp4", ".zip", ".webp", ".jpeg")
+        val configExt = listOf(".json", ".txt", ".jpg", ".png", ".m3u")
+        val configPaths = setOf("tv", "stv", "jm", "api", "config", "tvbox", "jk")
+        val found = LinkedHashMap<String, SubscriptionLine>()
+        fun consider(raw: String) {
+            val cleaned = raw.replace("&amp;", "&").trim().trimEnd('.', ',', ';', ')', ']', '。', '，')
+            if (cleaned.isBlank() || cleaned.startsWith("#")) return
+            val url = SubscriptionParser.resolve(origin, cleaned)
+            val uri = runCatching { URI(url) }.getOrNull() ?: return
+            if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
+            val host = uri.host.lowercase()
+            if (excludedHosts.any { host == it || host.endsWith(".$it") }) return
+            val path = uri.path.orEmpty().lowercase()
+            if (excludedExt.any { path.endsWith(it) }) return
+            val ipHost = host.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))
+            val lastSegment = path.trimEnd('/').substringAfterLast('/')
+            // .jpg 多半是收款码/头像/配图（菜妮丝 alipay.jpg、肥猫 avatar.jpg
+            // 实测），只有文件名像接口（tv/config/api/jk）或托管在代码/网盘
+            // 直链域时才算伪装配置候选。
+            val jpgConfigLike = !(path.endsWith(".jpg") || path.endsWith(".png")) ||
+                listOf("tv", "config", "api", "jk", "interface").any { it in lastSegment } ||
+                host.contains("kstore") || host.contains("githubusercontent") ||
+                host.startsWith("gh-proxy") || host.startsWith("ghproxy")
+            val configLike = jpgConfigLike &&
+                (configExt.any { path.endsWith(it) } || lastSegment in configPaths ||
+                    (ipHost && path.isNotBlank() && path != "/"))
+            if (!configLike) return
+            if (SubscriptionLineSelection.identity(url) ==
+                SubscriptionLineSelection.identity(origin)) return
+            found.putIfAbsent(SubscriptionLineSelection.identity(url),
+                SubscriptionLine("$host$path".take(60), url))
+        }
+        Regex("(?i)https?://[^\\s\"'<>]+").findAll(text).forEach { consider(it.value) }
+        Regex("(?i)(?:href|src)\\s*=\\s*[\"']([^\"']+)[\"']").findAll(text).forEach { consider(it.groupValues[1]) }
+        // 高置信候选排前再截断，页面资源不挤掉真实线路（评审 P3-01）。
+        fun score(line: SubscriptionLine): Int {
+            val path = runCatching { URI(line.url).path.orEmpty().lowercase() }.getOrDefault("")
+            return when {
+                path.endsWith(".json") || path.endsWith(".txt") -> 0
+                path.trimEnd('/').substringAfterLast('/') in configPaths -> 1
+                else -> 2
+            }
+        }
+        return found.values.sortedBy(::score).take(20)
     }
 
     private fun display(value: String) = value.replace('\r', ' ').replace('\n', ' ')

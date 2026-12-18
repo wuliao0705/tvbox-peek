@@ -7,7 +7,9 @@ import dev.yingzhou.app.cloudpan.CloudPanLinkParser
  * 免得用户先选模式再粘贴。识别顺序：磁力 > 网盘 > 接口配置 > 直链 > 解析。
  */
 object PushRecognizer {
-    data class Result(val mode: PushMode, val reason: String, val extracted: String = "")
+    data class Result(val mode: PushMode, val reason: String, val extracted: String = "",
+        /** 接口模式建议用途：配置/直播源→导入配置，媒体 JSON→媒体；null=不干预。 */
+        val interfaceAction: InterfaceAction? = null)
 
     private val ed2k = Regex("(?i)ed2k://\\|file\\|[^\\s]+")
     private val thunder = Regex("(?i)thunder://[a-z0-9+/=]+")
@@ -38,12 +40,22 @@ object PushRecognizer {
             }
         }
         CloudPanLinkParser.parse(text)?.let {
-            return Result(PushMode.CLOUD, "识别为${it.provider.label}分享", it.url)
+            // 提取码随链接一起带入，分享文案里单独写的码不能在自动填入时丢掉。
+            return Result(PushMode.CLOUD, "识别为${it.provider.label}分享", CloudPanLinkParser.urlWithExtractCode(it))
         }
         if (text.startsWith("{")) {
             return if ("\"sites\"" in text || "\"spider\"" in text)
-                Result(PushMode.INTERFACE, "识别为接口配置 JSON")
-            else Result(PushMode.INTERFACE, "识别为媒体 JSON")
+                Result(PushMode.INTERFACE, "识别为接口配置 JSON", interfaceAction = InterfaceAction.IMPORT_CONFIG)
+            else Result(PushMode.INTERFACE, "识别为媒体 JSON", interfaceAction = InterfaceAction.MEDIA_JSON)
+        }
+        // .torrent 种子文件/地址（明显特征才切）：仅当整段输入是单个种子
+        // 路径/地址（多链接分享文案、JSON、说明文字不抢占、不截取覆盖原输入）；
+        // 本地种子仍走导入按钮，粘贴的种子地址在磁力模式内给出导入引导。
+        if (!text.contains(Regex("\\s"))) {
+            val path = text.substringBefore('?').substringBefore('#')
+            val fileName = path.substringAfterLast('/')
+            if (fileName.lowercase().endsWith(".torrent") && fileName.length > ".torrent".length)
+                return Result(PushMode.MAGNET, "识别为 .torrent 种子", text)
         }
         val firstUrl = url.find(text)?.value?.trimEnd(')', ']', '}', ',', '。')
         if (firstUrl != null) {
@@ -56,11 +68,11 @@ object PushRecognizer {
                             p.endsWith("index.js.md5") || p.endsWith("/index.js") ||
                             "drpy" in p
                     } ->
-                    Result(PushMode.INTERFACE, "识别为接口地址", firstUrl)
+                    Result(PushMode.INTERFACE, "识别为接口地址", firstUrl, InterfaceAction.IMPORT_CONFIG)
                 firstUrl.substringBefore('?').lowercase().let { p ->
                     p.endsWith(".m3u") || p.endsWith(".txt")
                 } ->
-                    Result(PushMode.INTERFACE, "识别为直播源地址", firstUrl)
+                    Result(PushMode.INTERFACE, "识别为直播源地址", firstUrl, InterfaceAction.IMPORT_CONFIG)
                 else -> Result(PushMode.PARSE, "识别为网页链接，将解析播放地址", firstUrl)
             }
         }

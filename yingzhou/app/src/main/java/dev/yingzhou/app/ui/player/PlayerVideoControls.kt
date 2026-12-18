@@ -156,6 +156,16 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         if (gestureTick > 0) { delay(900); gestureLabel = "" }
     }
     DisposableEffect(player) { onDispose { runCatching { boost.end() } } }
+    // 竖滑亮度只作用于播放页：离开时恢复进入前窗口亮度，不带到整个 App。
+    DisposableEffect(Unit) {
+        val window = activity?.window
+        val original = window?.attributes?.screenBrightness ?: -1f
+        onDispose {
+            if (window != null) runCatching {
+                window.attributes = window.attributes.apply { screenBrightness = original }
+            }
+        }
+    }
     fun action(block: () -> Unit) { interaction++; block() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val safePadding = WindowInsets.safeDrawing.asPaddingValues()

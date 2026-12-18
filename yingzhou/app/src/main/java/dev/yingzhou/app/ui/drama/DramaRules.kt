@@ -59,9 +59,12 @@ internal object DramaRules {
         listOf("榜", "排行", "热播", "热门", "热搜", "必看", "收藏榜", "预约榜").any { name.contains(it) }
     fun cards(items: List<Vod>) = items.filter { it.vodId.isNotBlank() && it.vodName.isNotBlank() }.distinctBy { it.vodId }
     fun initial(groups: List<PlayGroup>, savedLine: Int, savedIndex: Int, savedToken: String): Pair<Int, Int>? {
-        if (savedToken.isNotBlank() && groups.getOrNull(savedLine)?.episodes?.getOrNull(savedIndex)?.url == savedToken)
+        // 图集线路不进播放器：初始选集与历史恢复都跳过（08）。
+        if (savedToken.isNotBlank() && groups.getOrNull(savedLine)?.let { !DramaGalleryRules.isGalleryGroup(it) } == true &&
+            groups[savedLine].episodes.getOrNull(savedIndex)?.url == savedToken)
             return savedLine to savedIndex
         groups.forEachIndexed { line, group ->
+            if (DramaGalleryRules.isGalleryGroup(group)) return@forEachIndexed
             val index = group.episodes.indexOfFirst { it.url.isNotBlank() }
             if (index >= 0) return line to index
         }
@@ -69,7 +72,8 @@ internal object DramaRules {
     }
     /** 路线（vod_play_from 多组，如自动优选/高清1080/省流480）尝试顺序：选中路线优先，其余按源顺序兜底。 */
     fun routeOrder(groups: List<PlayGroup>, preferred: Int): List<Int> =
-        groups.indices.filter { groups[it].episodes.any { ep -> ep.url.isNotBlank() } }
+        groups.indices.filter { !DramaGalleryRules.isGalleryGroup(groups[it]) &&
+            groups[it].episodes.any { ep -> ep.url.isNotBlank() } }
             .sortedBy { if (it == preferred) 0 else 1 }
     /** 按路线名找回上次选择（组序变化也不串），找不到返回 -1。 */
     fun routeIndexByName(groups: List<PlayGroup>, name: String): Int =
@@ -105,7 +109,7 @@ internal object DramaRules {
         val key = titleKey(current.vodName)
         if (key.length < 2) return emptyList()
         return cards(candidates)
-            .filter { it.vodId != current.vodId && titleKey(it.vodName) == key }
+            .filter { !it.isFolder && it.vodId != current.vodId && titleKey(it.vodName) == key }
             .sortedWith(compareBy({ seasonNumber(it.vodName) ?: Int.MAX_VALUE }, { it.vodName }))
             .take(12)
     }

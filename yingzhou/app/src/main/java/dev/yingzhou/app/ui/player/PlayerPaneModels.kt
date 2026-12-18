@@ -85,6 +85,7 @@ data class PlayerSearchState(
 fun PlaybackItem.favoriteEntry() = LibraryStore.FavoriteEntry(
     sourceId = sourceId, vodId = vodId, vodName = vod.vodName,
     vodPic = vod.vodPic, vodRemarks = vod.vodRemarks, typeName = vod.typeName,
+    vodTag = vod.vodTag,
 )
 
 /** Preserve source-provided IDs. No synthetic IDs or guessed category identifiers. */

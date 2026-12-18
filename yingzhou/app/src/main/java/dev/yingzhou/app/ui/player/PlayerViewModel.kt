@@ -718,7 +718,11 @@ class PlayerViewModel : ViewModel() {
 
     private fun resumeFor(sourceId: String, vodId: String, group: Int, episode: Int, token: String): Long {
         val existing = library.findHistory(sourceId, vodId) ?: return 0L
-        return if (existing.episodeUrl == token && existing.groupIndex == group && existing.episodeIndex == episode &&
+        // 同集换线（手动/自动/失败一键换线）也要续播：线路与 token 不同但集号相同，
+        // 此前要求同线路同 token，换线恒从头播。
+        val sameEpisode = existing.episodeIndex == episode &&
+            (existing.episodeUrl == token || existing.groupIndex != group)
+        return if (sameEpisode &&
             (existing.durationMs <= 0 || existing.positionMs < existing.durationMs - 1500)) existing.positionMs else 0L
     }
 

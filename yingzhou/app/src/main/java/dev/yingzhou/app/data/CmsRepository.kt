@@ -36,6 +36,7 @@ class CmsRepository(private val settings: SettingsStore) {
                     VodClass(
                         typeId = o.optString("type_id"),
                         typeName = o.optString("type_name"),
+                        tag = o.optString("vod_tag").ifBlank { o.optString("vodTag") },
                     )
                 )
             }
@@ -149,6 +150,7 @@ class CmsRepository(private val settings: SettingsStore) {
                     vodDuration = o.optString("vod_duration"),
                     vodClass = o.optString("vod_class"),
                     vodPicHeaders = o.optString("vod_pic_headers"),
+                    vodTag = o.optString("vod_tag").ifBlank { o.optString("vodTag") },
                 )
             )
         }

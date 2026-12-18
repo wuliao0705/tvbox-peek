@@ -26,15 +26,15 @@ fun SearchResultsScreen(
     BackHandler(onBack = back)
     // 顶栏只做导航，关键词大标题在正文头部，避免同一词出现两次。
     Scaffold(containerColor = Color.Transparent, topBar = {
-        MediaTopBar("搜索结果", back) {
-            MediaAction(dev.yingzhou.app.ui.appGlyph("edit"), "修改关键词和来源", onClick = back)
-        }
+        // 改词在正文搜索框直接改，顶栏不再放重复铅笔入口。
+        MediaTopBar("搜索结果", back)
     }) { padding ->
         SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourceMore,
             vm::cancelSearch, onOpen = { result ->
                 if (onOpenSourceResult != null) onOpenSourceResult(result) else onOpenDetail(result.vod)
             }, onRetry = vm::retrySearch, modifier = Modifier.fillMaxSize().padding(padding),
-            onEdit = back, wallpaperThrough = true)
+            wallpaperThrough = true,
+            onResubmit = { word -> vm.submitSearch(word) })
     }
 }
 

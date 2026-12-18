@@ -236,18 +236,6 @@ private fun DetailWaterlines(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** 分区舱位编号：按分区身份固定编号（选集01/简介02/演职03…），跨页同号。 */
-private fun detailSectionIndex(title: String, glyph: String?): String = when {
-    title.contains("选集") || title.contains("季集") || glyph == "list" -> "01"
-    title.contains("简介") || glyph == "book" -> "02"
-    title.contains("演职") || title.contains("演员") || title.contains("主创") || glyph == "user" -> "03"
-    title.contains("剧照") || glyph == "image" -> "04"
-    title.contains("预告") || glyph == "play-circle" -> "05"
-    title.contains("评") || glyph == "danmaku" -> "06"
-    title.contains("相关") || glyph == "film" -> "07"
-    title.contains("播放源") || glyph == "source" -> "01"
-    else -> "00"
-}
 
 /**
  * 豆瓣样式详情信息区：大图头图 + 海报标题 + 评分 + 简介 + 演员/剧照/预告/短评。
@@ -272,6 +260,7 @@ internal fun TitleDetailHeader(
     vod: Vod,
     detail: EnrichedTitleDetail,
     sourceName: String = "",
+    compact: Boolean = false,
     overlay: @Composable () -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
@@ -287,7 +276,7 @@ internal fun TitleDetailHeader(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(if (wideStyle) 300.dp else 256.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (compact) 190.dp else if (wideStyle) 300.dp else 256.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> DetailFallbackImage(
                         TitleDetailRules.imageCandidates(detail.backdrop, detail.poster, vod.vodPic),
@@ -333,7 +322,7 @@ internal fun TitleDetailHeader(
                         .padding(end = 6.dp, bottom = 54.dp))
                 overlay()
             }
-            Spacer(Modifier.height(72.dp))
+            Spacer(Modifier.height(if (compact) 18.dp else 72.dp))
         }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -532,10 +521,6 @@ internal fun DetailSectionTitle(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(detailSectionIndex(title, glyph),
-            fontFamily = FontFamily.Monospace,
-            fontSize = if (compact) 15.sp else 17.sp, fontWeight = FontWeight.Bold,
-            color = c.primary.copy(alpha = .85f), maxLines = 1)
         Text(
             title,
             fontSize = if (compact) 17.sp else 19.sp, lineHeight = 24.sp,
@@ -683,7 +668,7 @@ internal fun DetailCastSection(
                 Box(
                     Modifier.size(width = 68.dp, height = 78.dp).clip(detailBowPoster)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
                             detailBowPoster),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1164,14 +1149,6 @@ internal fun DetailCommentsSection(
                     onClick = { shownReviews += 4 }) {
                     Text("更多长评（还剩 ${detail.reviews.size - shownReviews} 篇）")
                 } else Spacer(Modifier.width(1.dp))
-                // 长评原文入口：豆瓣条目页（短评/长评全量在那边）。
-                if (detail.doubanId.isNotBlank()) TextButton(onClick = {
-                    val url = "https://movie.douban.com/subject/${detail.doubanId}/reviews"
-                    runCatching {
-                        context.startActivity(android.content.Intent(
-                            android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                    }
-                }) { Text("去豆瓣看全部长评") }
             }
         }
     }

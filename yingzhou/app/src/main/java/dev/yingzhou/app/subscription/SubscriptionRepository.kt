@@ -42,11 +42,13 @@ class SubscriptionRepository(private val context: Context, private val settings:
     private val owners = java.util.Collections.synchronizedMap(
         java.util.WeakHashMap<SubscriptionSite, SubscriptionConfig>())
     private var payloads = emptyMap<String, String>()
+    /** 索引损坏/丢条：启动禁止回写覆盖原文件，避免接口永久丢失。 */
+    @Volatile private var indexDamaged = false
     private val loaded = scope.async {
         mutex.withLock {
             val restored = readIndex()
             synchronized(guard) { publish(restored) }
-            persistLatest()
+            if (!indexDamaged) persistLatest()
         }
     }
     suspend fun awaitLoaded() { loaded.await() }
@@ -181,7 +183,7 @@ class SubscriptionRepository(private val context: Context, private val settings:
                 val catPlaceholders = parsed.sites.filter {
                     it.kind == AdapterKind.CAT_NODE && it.raw.optString("yzCatBundle").isBlank() }
                 if (catPlaceholders.isNotEmpty()) {
-                    runCatching {
+                    val catResult = runCatching {
                         val expandedSites = org.json.JSONArray()
                         parsed.sites.filter { it.kind != AdapterKind.CAT_NODE }
                             .forEach { expandedSites.put(it.raw) }
@@ -195,11 +197,22 @@ class SubscriptionRepository(private val context: Context, private val settings:
                             val arr = doc.getJSONArray("sites")
                             for (i in 0 until arr.length()) expandedSites.put(arr.getJSONObject(i))
                         }
-                        if (expandedSites.length() > 0) {
-                            val root = JSONObject(parsed.raw.toString()).put("sites", expandedSites)
-                            effective = SubscriptionParser.parse(target, root.toString(), name)
-                                .copy(id = parsed.id, url = target, importedFromFile = document != null)
-                        }
+                        require(expandedSites.length() > 0) { "猫源目录为空" }
+                        val root = JSONObject(parsed.raw.toString()).put("sites", expandedSites)
+                        effective = SubscriptionParser.parse(target, root.toString(), name)
+                            .copy(id = parsed.id, url = target, importedFromFile = document != null)
+                    }
+                    // 展开失败不再静默：原因落盘到配置与占位站，导入摘要可见，
+                    // 占位站保留，打开时 align 重试展开。
+                    catResult.exceptionOrNull()?.let { failure ->
+                        val reason = (failure as? dev.yingzhou.app.data.YingzhouException)?.message
+                            ?: failure.message ?: "未知错误"
+                        val root = JSONObject(parsed.raw.toString()).put("yzCatError", reason)
+                        val sites = root.optJSONArray("sites")
+                        if (sites != null) for (i in 0 until sites.length())
+                            sites.optJSONObject(i)?.put("yzCatError", reason)
+                        effective = SubscriptionParser.parse(target, root.toString(), name)
+                            .copy(id = parsed.id, url = target, importedFromFile = document != null)
                     }
                 }
                 val stable = id.ifBlank { parsed.id }
@@ -300,6 +313,10 @@ class SubscriptionRepository(private val context: Context, private val settings:
                 refs[id] = ref
                 c.copy(id = id, sites = c.sites.map { it.copy(id = "sub:$id:${SubscriptionParser.hash(it.key).take(20)}", groupId = id) })
             }.getOrNull() }
+            if (configs.size < entries.length()) {
+                indexDamaged = true
+                runCatching { index.copyTo(File(dir, "index.json.bak-${System.currentTimeMillis()}")) }
+            }
             payloads = refs
             val last = root.optJSONObject("lastChildren")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty().toMutableMap()
             val selected = if (legacy) settings.activeSubscriptionSiteId else root.optString("selectedSiteId")
@@ -314,20 +331,42 @@ class SubscriptionRepository(private val context: Context, private val settings:
             } }.orEmpty()
             SubscriptionState(configs, group, child?.id.orEmpty(), last, errors,
                 maxOf(root.optLong("revision"), settings.subscriptionRevision), true)
-        } catch (_: Exception) { SubscriptionState(revision = settings.subscriptionRevision, loaded = true) }
+        } catch (_: Exception) {
+            indexDamaged = true
+            runCatching { index.copyTo(File(dir, "index.json.bak-${System.currentTimeMillis()}")) }
+            SubscriptionState(revision = settings.subscriptionRevision, loaded = true)
+        }
     }
     suspend fun jarFile(site: SubscriptionSite): File = withContext(Dispatchers.IO) {
         awaitLoaded()
         val config = config(site)
         require(site.spider.isNotBlank()) { "站点声明了 CatVod，但没有 spider/JAR" }
         val spec = ResourceSpec.parse(config.baseUrl, site.spider)
-        resources.resource(spec, SubscriptionParser.scopedHeaders(config.url, spec.url, site.headers), "jar", 32 * 1024 * 1024).also { file ->
+        // Guard 打包 jar 常以 .jpg 等伪装扩展名托管（aiwex 实测），按内容
+        // （ZIP 头 + classes.dex）判定不看扩展名；上限放宽到 64MiB。
+        val file = try {
+            resources.resource(spec, SubscriptionParser.scopedHeaders(config.url, spec.url, site.headers), "jar", 64 * 1024 * 1024)
+        } catch (e: Exception) {
+            val reason = when {
+                e.message?.contains("完整性校验") == true ->
+                    "spider 文件 MD5 校验对不上，接口可能刚更新，请更新接口后重试"
+                e.message?.contains("不是 ZIP/JAR") == true ->
+                    "spider 下载到的不是 JAR 文件（可能是防盗链拦截页），请更新接口后重试"
+                else -> "spider JAR 下载失败：${e.message ?: e.javaClass.simpleName}，请检查网络后重试"
+            }
+            throw dev.yingzhou.app.data.YingzhouException("${site.name}：$reason")
+        }
+        try {
             ZipFile(file).use { zip ->
                 require(zip.entries().asSequence().any { it.name.matches(Regex("classes[0-9]*\\.dex")) }) {
                     "JAR 中没有 classes.dex；纯 JVM class JAR 不能直接在 Android 执行"
                 }
             }
+        } catch (e: Exception) {
+            throw dev.yingzhou.app.data.YingzhouException(
+                "${site.name}：spider JAR 无法打开（${e.message ?: e.javaClass.simpleName}）")
         }
+        file
     }
     suspend fun pythonPath(site: SubscriptionSite): String = withContext(Dispatchers.IO) {
         awaitLoaded()

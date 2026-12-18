@@ -4,6 +4,9 @@ package dev.yingzhou.app.music
 // 洛雪音源可选预置（2026-12-16 整理自 https://awaw.cc/post/lx-music-source）。
 // 只保存公开链接、不内置脚本本体；用户点选后才下载导入，可用性以上游每日检测与真机导入为准。
 // 每种音源两个链接：GitHub 原始链接 + gh-proxy 加速链接；加速失效时可换备用加速域名重试。
+// 10 条复核（2026-12-19）：17 条原始链接逐个探活均 206 可达，无证据删除任何一条；
+// 推荐序把有实测取链记录的排前（星澜/长青/幻音/星海），其余标注未实测播放，
+// 导入后用音源卡「检测」+播放健康统计判可用，不再写死状态。
 
 object LxSourcePresets {
     data class Preset(val name: String, val slug: String, val note: String) {
@@ -34,23 +37,23 @@ object LxSourcePresets {
     )
 
     val ALL: List<Preset> = listOf(
-        Preset("ChangQing 长青", "changqing", "长青SVIP音源 · 实测取到直链"),
-        Preset("FeiChangDao 非常刀", "feichangdao", "非常刀 by 群主要进去"),
-        Preset("Fish", "fish", "fish_music by 大鱼吃小鱼"),
-        Preset("Flower", "flower", "pdone/lx-music-source 收录"),
-        Preset("Grass", "grass", "pdone/lx-music-source 收录"),
-        Preset("HelloWorld", "helloworld", "by hello world"),
-        Preset("HuanYin 幻音", "huanyin", "幻音音源 · 实测取到直链"),
-        Preset("Huibq", "huibq", "Huibq/keep-alive"),
-        Preset("HYW", "hyw", "HYWmusic 公益版"),
-        Preset("JieXiang", "jiexiang", "JieXiang"),
-        Preset("JuheApi 聚合", "juhe", "聚合 API 音源"),
-        Preset("QDY", "qdy", "pdone/lx-music-source 收录"),
-        Preset("QingLiang 轻量", "qingliang", "轻量音源（四平台多源并行）by 本地定制"),
-        Preset("SuYin 溯音", "suyin", "溯音音源 by 竹佀"),
-        Preset("XingHai 星海", "xinghai", "星海音乐源 · 2026-12-16 实测取流通（206 audio/mpeg）"),
-        Preset("XingLan 星澜", "xinglan", "星澜聚合音源 by 星澜团队"),
-        Preset("YuNingXi 玉宁熙", "yuningxi", "lx-玉宁熙-Pro by ynx"),
+        Preset("XingLan 星澜", "xinglan", "推荐 · 星澜聚合音源 by 星澜团队"),
+        Preset("ChangQing 长青", "changqing", "推荐 · 长青SVIP音源 · 实测取到直链"),
+        Preset("HuanYin 幻音", "huanyin", "推荐 · 幻音音源 · 实测取到直链"),
+        Preset("XingHai 星海", "xinghai", "推荐 · 星海音乐源 · 2026-12-16 实测取流通（206 audio/mpeg）"),
+        Preset("Fish", "fish", "fish_music by 大鱼吃小鱼 · 未实测播放"),
+        Preset("HelloWorld", "helloworld", "by hello world · 未实测播放"),
+        Preset("FeiChangDao 非常刀", "feichangdao", "非常刀 by 群主要进去 · 未实测播放"),
+        Preset("Flower", "flower", "pdone/lx-music-source 收录 · 未实测播放"),
+        Preset("Grass", "grass", "pdone/lx-music-source 收录 · 未实测播放"),
+        Preset("Huibq", "huibq", "Huibq/keep-alive · 未实测播放"),
+        Preset("HYW", "hyw", "HYWmusic 公益版 · 未实测播放"),
+        Preset("JieXiang", "jiexiang", "JieXiang · 未实测播放"),
+        Preset("JuheApi 聚合", "juhe", "聚合 API 音源 · 未实测播放"),
+        Preset("QDY", "qdy", "pdone/lx-music-source 收录 · 未实测播放"),
+        Preset("QingLiang 轻量", "qingliang", "轻量音源（四平台多源并行）by 本地定制 · 未实测播放"),
+        Preset("SuYin 溯音", "suyin", "溯音音源 by 竹佀 · 未实测播放"),
+        Preset("YuNingXi 玉宁熙", "yuningxi", "lx-玉宁熙-Pro by ynx · 未实测播放"),
     )
 
     fun valid(): List<Preset> = ALL.filter { preset ->

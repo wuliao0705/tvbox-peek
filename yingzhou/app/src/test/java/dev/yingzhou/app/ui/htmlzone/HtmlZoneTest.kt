@@ -50,47 +50,6 @@ class HtmlZoneTest {
         assertFalse(HtmlLinkLoader.isHtmlContentType("video/mp4"))
     }
 
-    @Test fun builtinPagesCoverUserZip() {
-        // 内置 assets 四页
-        assertEquals(
-            listOf("哔哩哔哩", "YouTube", "盘链", "Pomo"),
-            HtmlPages.assetPages.map { it.title },
-        )
-        assertTrue(HtmlPages.assetPages.all { it.asset.startsWith("htmlzone/") })
-        // ARCHIVE 998 的 17 个入口逐个直达（发布页只留来源，用户实测发布页打不开）
-        assertEquals(17, HtmlPages.archivePages.size)
-        assertEquals(
-            listOf(
-                "https://vvee.ccwu.cc/",
-                "https://nostr.aws.dpdns.org/",
-                "https://nostrtv.aws.dpdns.org/",
-                "https://noir-cmp.pages.dev/",
-                "https://live-a3r.pages.dev/",
-                "https://wo.vivas.cc.cd",
-                "https://pomo.920410.xyz/",
-                "https://cyber.920410.xyz/",
-                "https://pl-d8z.pages.dev/",
-                "https://q-16a.pages.dev/",
-                "https://am-4u2.pages.dev/",
-                "https://ts-agk.pages.dev/",
-                "https://hk-bbo.pages.dev/",
-                "https://av-9du.pages.dev/",
-                "https://bili-1k4.pages.dev/",
-                "https://yt-cas.pages.dev/",
-                "https://wook.eu.cc/",
-            ),
-            HtmlPages.archivePages.map { it.url },
-        )
-        assertTrue(HtmlPages.archivePages.all { it.builtin && it.asset.isBlank() })
-        val tmd = HtmlPages.archiveSource
-        assertTrue(tmd.builtin)
-        assertEquals("https://tmd.920410.xyz/", tmd.url)
-        // 全部预置 = 内置 4 + 直达 17 + 来源 1，id 不重复（列表 key 靠它）
-        assertEquals(22, HtmlPages.builtin.size)
-        assertEquals(22, HtmlPages.builtin.map { it.id }.distinct().size)
-        assertEquals(tmd, HtmlPages.builtin.last())
-    }
-
     @Test fun episodeTokenV2KeepsResolveMetaAndHeaders() {
         val ep = HtmlEpisode(
             name = "第3集", url = "meep://2",

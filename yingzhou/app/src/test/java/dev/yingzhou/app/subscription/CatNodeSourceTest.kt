@@ -46,6 +46,14 @@ class CatNodeSourceTest {
         assertEquals("http://127.0.0.1:10723/spider/a/3", config.sites[0].api)
     }
 
+    @Test fun mirrorUrlsGithubOnly() {
+        val mirrors = CatNodeSource.mirrorUrls("https://github.com/a/b/releases/download/v1/x.zip")
+        assertEquals("https://github.com/a/b/releases/download/v1/x.zip", mirrors.first())
+        assertTrue(mirrors.size > 1 && mirrors.drop(1).all { it.endsWith(mirrors.first()) })
+        assertEquals(listOf("https://example.com/index.js"),
+            CatNodeSource.mirrorUrls("https://example.com/index.js"))
+    }
+
     @Test fun badMd5BodyRejected() {
         assertEquals(null, CatNodeSource.bundleOf(
             "https://example.com/index.js.md5", "404: Not Found"))

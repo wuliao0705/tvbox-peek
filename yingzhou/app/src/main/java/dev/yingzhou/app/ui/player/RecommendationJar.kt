@@ -96,7 +96,7 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
             SpiderBridge.parseResult(method.invoke(instance, *args)?.toString())
         } }
     }
-    suspend fun home(): HomeData {
+    private suspend fun homeJar(): HomeData {
         var home = TvBoxJson.home(call("homeContent", true), ::normalize)
         if (home.list.isEmpty()) {
             val videos = try { TvBoxJson.list(call("homeVideoContent"), ::normalize) }
@@ -109,12 +109,12 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
     var nextCursor: String? = null
         private set
     suspend fun category(id: String): List<Vod> = categoryPage(id, 1).list
-    suspend fun categoryPage(id: String, page: Int, cursor: String? = null, filters: Map<String,String> = emptyMap()): PageData {
+    private suspend fun categoryPageJar(id: String, page: Int, cursor: String? = null, filters: Map<String,String> = emptyMap()): PageData {
         val data = call("categoryContent", id, cursor ?: page.toString(), true, HashMap(filters))
         nextCursor = data.optString("next").ifBlank { data.optString("next_page") }.takeIf { it.isNotBlank() && it != "null" }
         return TvBoxJson.page(data, page, id, ::normalize)
     }
-    suspend fun search(keyword: String, page: Int, quick: Boolean): PageData {
+    private suspend fun searchJar(keyword: String, page: Int, quick: Boolean): PageData {
         ensure()
         val methods = checkNotNull(spider).javaClass.methods
         val paged = methods.any { it.name == "searchContent" && it.parameterCount == 3 && it.declaringClass != Spider::class.java }
@@ -123,7 +123,28 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
         val parsed = TvBoxJson.page(data, page, normalize = ::normalize)
         return if (paged) parsed else parsed.copy(pageCount = 1)
     }
-    suspend fun detail(id: String): Vod? = TvBoxJson.list(call("detailContent", listOf(id)), ::normalize).firstOrNull()
+    private suspend fun detailJar(id: String): Vod? = TvBoxJson.list(call("detailContent", listOf(id)), ::normalize).firstOrNull()
+
+    // XBPQ/XYQ 规则站：推荐/搜索/详情同样规则先行、失败回退 jar，不漏到 jar 必抛路径。
+    private suspend fun engine() = AppGraph.content.rule.engine(site)
+    suspend fun home(): HomeData = if (!site.isRuleSite) homeJar() else
+        dev.yingzhou.app.subscription.rule.ruleFirst<HomeData>(site,
+            { it.classes.isEmpty() && it.list.isEmpty() }, false,
+            { engine().home() }, { homeJar() })
+    suspend fun categoryPage(id: String, page: Int, cursor: String? = null, filters: Map<String,String> = emptyMap()): PageData =
+        if (!site.isRuleSite) categoryPageJar(id, page, cursor, filters) else
+        dev.yingzhou.app.subscription.rule.ruleFirst<PageData>(site,
+            { it.list.isEmpty() }, true,
+            { engine().category(id, page, filters) },
+            { categoryPageJar(id, page, cursor, filters) })
+    suspend fun search(keyword: String, page: Int, quick: Boolean): PageData =
+        if (!site.isRuleSite) searchJar(keyword, page, quick) else
+        dev.yingzhou.app.subscription.rule.ruleFirst<PageData>(site,
+            { it.list.isEmpty() }, true,
+            { engine().search(keyword, page) }, { searchJar(keyword, page, quick) })
+    suspend fun detail(id: String): Vod? = if (!site.isRuleSite) detailJar(id) else
+        dev.yingzhou.app.subscription.rule.ruleFirst<Vod?>(site,
+            { it == null }, false, { engine().detail(id) }, { detailJar(id) })
     fun close() = synchronized(lock) {
         if (!closed) {
             closed = true

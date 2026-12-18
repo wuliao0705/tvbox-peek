@@ -66,7 +66,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     onHomeTheme: () -> Unit = {}, onLive: () -> Unit = {}, onCloudPan: () -> Unit = {},
     onTelegram: () -> Unit = {}, onPlugins: () -> Unit = {},
     onBlocks: () -> Unit = {}, onQuickImportInterfaces: (String) -> Unit = {},
-    onMusic: () -> Unit = {}, onHtml: () -> Unit = {}) {
+    onMusic: () -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
     val context = LocalContext.current
@@ -82,12 +82,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val appearance by dev.yingzhou.app.ui.appearance.AppearanceStore.get(context)
         .state.collectAsState()
     fun blockVisible(key: String) = key !in appearance.hiddenNav
-    fun toggleBlock(key: String, shown: Boolean) {
-        dev.yingzhou.app.ui.appearance.AppearanceStore.get(context).update { state ->
-            state.copy(hiddenNav = if (shown) state.hiddenNav - key else state.hiddenNav + key)
-        }
-        zoneStore.setVisible(key, shown); zoneTick++
-    }
     val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { !blockVisible(it) } +
         listOf(dev.yingzhou.app.convenience.Zones.TELEGRAM,
             dev.yingzhou.app.convenience.Zones.CLOUD_PAN).count { !zoneVisible(it) }
@@ -100,11 +94,11 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     fun openEntry(key: String) {
         when (key) {
             "interfaces" -> onInterfaces(); "live" -> onLive(); "cloudpan" -> onCloudPan()
-            "telegram" -> onTelegram(); "music" -> onMusic(); "html" -> onHtml()
+            "telegram" -> onTelegram(); "music" -> onMusic()
             "blocks" -> onBlocks(); "player" -> onPlaybackSettings()
             "appearance" -> onHomeTheme(); "plugins" -> onPlugins()
             "logs" -> onLogs()
-            // 页内区块（TMDB/区块开关/缓存/备份/更新）跳到所属分类页查看。
+            // 页内区块（TMDB/缓存/备份/更新）跳到所属分类页查看。
             else -> { selected = SettingsCatalog.ENTRIES.firstOrNull { it.key == key }?.category
                 query = "" }
         }
@@ -249,11 +243,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                                 if (blockVisible("music")) "" else " · 已隐藏",
                             onMusic, icon = "headphones")
                         SettingsDivider()
-                        SettingsNavigationRow("HTML 专区",
-                            "自定义页面 · fm 桥 · 网盘登录播放" +
-                                if (blockVisible("html")) "" else " · 已隐藏",
-                            onHtml, icon = "globe")
-                        SettingsDivider()
                         SettingsNavigationRow("更多区块", "音乐音源", onBlocks, icon = "layers")
                     }
                 }
@@ -270,35 +259,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     item(key = "cat-appearance") {
                         SettingsSection("外观") {
                             SettingsNavigationRow("外观个性化",
-                                "主题、首页布局、底栏与字号", onHomeTheme, icon = "palette")
-                        }
-                    }
-                    item(key = "cat-zones") {
-                        SettingsSection("区块显示与启用",
-                            description = "关掉的区块从底栏隐藏，数据保留；首页与设置常驻，防把自己锁在外面") {
-                            dev.yingzhou.app.ui.NavTabs.HIDEABLE.forEachIndexed { index, key ->
-                                if (index > 0) SettingsDivider()
-                                SettingsSwitchRow(
-                                    dev.yingzhou.app.ui.NavTabs.LABELS[key] ?: key,
-                                    (dev.yingzhou.app.ui.NavTabs.DESCRIPTIONS[key] ?: "") +
-                                        if (blockVisible(key)) " · 显示中" else " · 已隐藏",
-                                    checked = blockVisible(key),
-                                    onCheckedChange = { shown -> toggleBlock(key, shown) },
-                                    icon = dev.yingzhou.app.ui.NavTabs.ICONS[key])
-                            }
-                            listOf(
-                                dev.yingzhou.app.convenience.Zones.TELEGRAM to ("TG 频道" to "send"),
-                                dev.yingzhou.app.convenience.Zones.CLOUD_PAN to ("网盘一键登录" to "cloud-sync"),
-                            ).forEach { (zone, labelIcon) ->
-                                SettingsDivider()
-                                SettingsSwitchRow(labelIcon.first,
-                                    if (zoneVisible(zone)) "入口显示中" else "入口已隐藏",
-                                    checked = zoneVisible(zone),
-                                    onCheckedChange = { shown ->
-                                        zoneStore.setVisible(zone, shown); zoneTick++
-                                    },
-                                    icon = labelIcon.second)
-                            }
+                                "主题库、首页布局、显示与区块显隐", onHomeTheme, icon = "palette")
                         }
                     }
                 }
@@ -361,7 +322,7 @@ private fun CategoryTile(category: SettingsCategory, index: Int, mirror: Boolean
         .background(Brush.linearGradient(listOf(
             c.primaryContainer.copy(alpha = .42f),
             c.surfaceContainerLow.copy(alpha = .94f))))
-        .border(1.dp, c.outlineVariant.copy(alpha = 0f), shape)
+        .border(1.dp, c.outlineVariant.copy(alpha = .55f), shape)
         .clickable(onClick = onClick)
         .heightIn(min = 168.dp)) {
         NightWaterLines(Modifier.fillMaxWidth().height(72.dp)

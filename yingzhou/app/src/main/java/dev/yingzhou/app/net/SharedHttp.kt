@@ -35,6 +35,9 @@ object SharedHttp {
                 // 默认单主机 5 并发，海报墙同图床时明显排队；提到 10。
                 maxRequestsPerHost = 10
             })
+            // DNS 兜底：hosts 映射→系统→DoH 多提供商（污染识别），
+            // 接口导入与播放取链共用；各处自带 .dns() 覆盖的不受影响。
+            .dns(DohDns)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)

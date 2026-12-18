@@ -96,35 +96,6 @@ internal fun AppearanceScreen(nav: StudioNav) {
                     Switch(checked = state.glassEnabled, onCheckedChange = null)
                 }
             }
-            DisplayRow("底部导航", "首页与设置常驻，发现/导入源/直播/阅读/音乐/HTML 可隐藏或启用",
-                dev.yingzhou.app.ui.appGlyph("grid")) {
-                dev.yingzhou.app.ui.NavTabs.HIDEABLE.forEach { key ->
-                    Row(Modifier.fillMaxWidth()
-                        .toggleable(value = key !in state.hiddenNav, role = Role.Switch,
-                            onValueChange = { shown ->
-                                save {
-                                    it.copy(hiddenNav = if (shown) it.hiddenNav - key else it.hiddenNav + key)
-                                }
-                                // 与设置「区块显示与启用」同一开关：双写旧存储，
-                                // 首页直播入口等旧读取点同步显隐。
-                                dev.yingzhou.app.convenience.ZoneVisibilityStore(context)
-                                    .setVisible(key, shown)
-                            })
-                        .heightIn(min = 56.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("显示「${dev.yingzhou.app.ui.NavTabs.LABELS[key]}」",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(if (key in state.hiddenNav) "已隐藏，底栏不显示" else "底栏显示中",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = key !in state.hiddenNav, onCheckedChange = null)
-                    }
-                }
-                StudioNote("隐藏后底栏自动收窄；正在看的页面被隐藏时会回到首页。")
-            }
             DisplayRow("字体大小", "${percent(state.fontScale)} · 保留系统字号缩放",
                 dev.yingzhou.app.ui.appGlyph("font-size")) {
                 Text("阅读与观影，保持清晰舒适", fontSize = (14f * fontDraft / state.fontScale).sp,

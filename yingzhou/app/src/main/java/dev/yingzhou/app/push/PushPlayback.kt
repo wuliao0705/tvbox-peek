@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** Push owns source identity and transient leases; PlaybackService remains the only player owner. */
 object PushPlayback {
     private val leases = ConcurrentHashMap<String, TorrentLease>()
+    private val restoring = ConcurrentHashMap.newKeySet<String>()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     fun release(key: String): Boolean {
         if (!key.startsWith("push-lease:")) return false
@@ -74,6 +75,9 @@ object PushPlayback {
     }
     /** Call this before activating browsing sources on a history card with sourceId=push:*. */
     suspend fun restore(context: Context, sourceId: String, resumeMs: Long = 0): PlaybackItem {
+        // 防重入：磁力恢复最长等元数据 120 秒，连点不能开出多个 lease 竞态。
+        check(restoring.add(sourceId)) { "正在恢复这条推送记录，请稍候" }
+        try {
         val obj = withContext(Dispatchers.IO) {
             val text = prefs(context).getString(sourceId, null) ?: error("推送记录已不存在，请重新推送")
             JSONObject(text)
@@ -92,12 +96,35 @@ object PushPlayback {
                         token.removePrefix("torrent-file:"))
                     require(torrentFile.isFile) { "种子文件已被清理，请重新导入 .torrent" }
                     torrentFile.absolutePath
-                } else token
+                } else {
+                    // 旧记录 token 可能是整段分享文案或 thunder 壳：恢复时同样抽取/解内层。
+                    val raw = token.trim()
+                    when {
+                        raw.startsWith("thunder://", true) ->
+                            MagnetLink.decodeThunder(raw)?.takeIf { MagnetLink.isValid(it) }
+                                ?: error("迅雷链接内层不是磁力链接，请重新推送")
+                        else -> MagnetLink.extract(raw) ?: error(MagnetLink.errorMessage(raw))
+                    }
+                }
                 lease = TorrentLease.open(source, java.io.File(context.cacheDir, "push-torrent")) { }
                 file = lease.files.firstOrNull { it.index == obj.optInt("fileIndex", -1) } ?: error("原媒体文件已不存在")
                 val subtitle = lease.subtitleUrl(file) ?: obj.optString("subtitle")
                 payload = PushPayload(lease.select(file), obj.optString("title"),
                     obj.optString("format"), subtitle = subtitle)
+            } else if (mode == PushMode.PARSE || mode == PushMode.INTERFACE || mode == PushMode.CLOUD) {
+                // 解析/接口/网盘的存档直链多为过期签名地址：用原 token 重新解析，
+                // 不再拿旧直链必 403。网盘文件列表型记录需重新选文件时明确报错。
+                file = null
+                payload = if (mode == PushMode.CLOUD) {
+                    when (val result = dev.yingzhou.app.cloudpan.CloudPanResolver.resolve(
+                        token, dev.yingzhou.app.cloudpan.CloudPanStore(context))) {
+                        is dev.yingzhou.app.cloudpan.CloudPanResolver.Result.Playable -> result.payload
+                        is dev.yingzhou.app.cloudpan.CloudPanResolver.Result.FileList ->
+                            error("网盘分享含多个文件，请在推送中重新打开选择")
+                    }
+                } else PushResolver(context).resolve(token, mode)
+                if (payload.subtitle.isBlank() && obj.optString("subtitle").isNotBlank())
+                    payload = payload.copy(subtitle = obj.optString("subtitle"))
             } else {
                 file = null
                 payload = PushPayloadCodec.decode(JSONObject().put("url", obj.getString("url")).put("title", obj.optString("title"))
@@ -115,6 +142,7 @@ object PushPlayback {
             val owned = lease; lease = null // play owns cleanup even when binding is cancelled
             return play(context, payload, token, mode, owned, file, obj.getString("id"), resumeMs)
         } catch (e: Throwable) { withContext(NonCancellable + Dispatchers.IO) { lease?.close() }; throw e }
+        } finally { restoring.remove(sourceId) }
     }
     /** Single-episode PUSH groups never need global repository resolution. */
     suspend fun resolveToken(sourceId: String, token: String): PlayerData {

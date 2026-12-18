@@ -1,7 +1,12 @@
 package dev.yingzhou.app.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,7 +17,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -36,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.FilterOption
 import dev.yingzhou.app.data.VodFilter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val FilterOption.homeDisplayName: String
     get() = name.trim().ifBlank { value.trim().ifBlank { "全部" } }
@@ -270,9 +283,10 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     }
     val currentName = options.getOrNull(currentIndex)?.homeDisplayName
         ?: current.ifBlank { "全部" }
-    val gapPx = with(density) { 3.dp.roundToPx() }
+    // Measured once per option set so LazyRow items keep stable widths while
+    // scrolling (no reflow/jump when chips enter or leave the viewport).
     val widths = remember(options, selectedStyle, density, measurer) {
-        val horizontalPadding = with(density) { 16.dp.roundToPx() }
+        val horizontalPadding = with(density) { 20.dp.roundToPx() }
         val minimumWidth = with(density) { 48.dp.roundToPx() }
         val maximumWidth = with(density) { 220.dp.roundToPx() }
         options.map { option ->
@@ -285,8 +299,41 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
             (textWidth + horizontalPadding).coerceIn(minimumWidth, maximumWidth)
         }
     }
+    // Every option lives in the row now: swipe sideways past 爱情 to reach
+    // 家庭/家族/萌宝… and tap directly; the v sheet stays for all/search.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = filterRowInitialIndex(currentIndex, options.size),
+    )
+    // Selection changed outside the row (v sheet pick, reset, source reload):
+    // bring the selected chip into view. Taps on already-visible chips and
+    // manual swipes do not trigger this (keyed on the selection only).
+    // Keyed on the option content too: a source reload that swaps labels or
+    // widths at the same length/index must re-check the selection position.
+    LaunchedEffect(currentIndex, options) {
+        if (currentIndex !in options.indices) return@LaunchedEffect
+        // Wait for the row to lay out the current options instead of giving
+        // up on a not-yet-measured (or stale) layout.
+        val info = withTimeoutOrNull(2_000) {
+            snapshotFlow { listState.layoutInfo }
+                .first { it.totalItemsCount == options.size }
+        } ?: return@LaunchedEffect
+        val item = info.visibleItemsInfo.firstOrNull { it.index == currentIndex }
+        val needsScroll = item == null || filterItemNeedsScroll(
+            item.offset, item.size, info.viewportStartOffset, info.viewportEndOffset,
+        )
+        if (needsScroll) listState.animateScrollToItem(
+            currentIndex,
+            scrollOffset = filterRowScrollOffsetPx(
+                itemWidthPx = widths[currentIndex],
+                viewportWidthPx = info.viewportEndOffset - info.viewportStartOffset,
+                contextPx = with(density) { 56.dp.roundToPx() },
+            ),
+        )
+    }
+    // Caller already floors rowHeight at 48dp; keep the guarantee local too.
+    val touchHeight = maxOf(rowHeight, 48.dp)
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
-    Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(touchHeight), verticalAlignment = Alignment.CenterVertically) {
         Text(dimensionName, Modifier.width(48.dp).heightIn(min = 48.dp)
             .clickable(
                 role = Role.Button,
@@ -299,40 +346,49 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
             .wrapContentHeight(Alignment.CenterVertically),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp), color = c.onSurfaceVariant)
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val rowWidth = constraints.maxWidth
-            val minimumOptionWidth = with(density) { 48.dp.roundToPx() }
-            val fit = remember(widths, rowWidth, currentIndex, gapPx, minimumOptionWidth) {
-                if (rowWidth < minimumOptionWidth) {
-                    emptyList<Int>()
-                } else {
-                    visibleFilterIndices(widths, rowWidth, currentIndex, gapPx)
-                        .filter { it in options.indices }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                fit.forEach { index ->
-                    val option = options[index]
-                    val selected = current == option.value
-                    val label = option.homeDisplayName
-                    key(option.value) {
-                        Surface(Modifier.width(with(density) { widths[index].coerceAtMost(rowWidth).toDp() }).heightIn(min = 48.dp)
-                            .semantics { contentDescription = "$dimensionName，$label" }
-                            .selectable(
-                                selected,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    if (!selected) onPick(option.value)
-                                },
-                            ),
-                            shape = RoundedCornerShape(d.n("filterRadiusDp").dp),
-                            color = if (selected) c.onSurface else Color.Transparent,
-                            contentColor = if (selected) c.surface else c.onSurfaceVariant) {
-                            Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
-                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = style, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
-                                        else androidx.compose.ui.text.font.FontWeight.Medium)
-                            }
+        LazyRow(
+            state = listState,
+            modifier = Modifier.weight(1f).height(touchHeight).filterRowEdgeFade(listState),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(
+                options,
+                key = { _, option -> homeFilterOptionKey(option.value) },
+                contentType = { _, _ -> "filter-option" },
+            ) { index, option ->
+                val selected = current == option.value
+                val label = option.homeDisplayName
+                val shape = RoundedCornerShape(d.n("filterRadiusDp").dp)
+                Surface(Modifier.width(with(density) { widths[index].toDp() }).height(touchHeight)
+                    .clip(shape)
+                    .semantics { contentDescription = "$dimensionName，$label" }
+                    .selectable(
+                        selected,
+                        role = Role.RadioButton,
+                        onClick = {
+                            if (!selected) onPick(option.value)
+                        },
+                    ),
+                    shape = shape,
+                    color = Color.Transparent,
+                    contentColor = if (selected) c.surface else c.onSurfaceVariant) {
+                    // Touch target stays the full row height (>=48dp); only the
+                    // visible selected pill is tightened so it stops towering
+                    // over the row like the old full-height white block.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.heightIn(min = 36.dp)
+                                .background(
+                                    if (selected) c.onSurface else Color.Transparent,
+                                    shape,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = style, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    else androidx.compose.ui.text.font.FontWeight.Medium)
                         }
                     }
                 }
@@ -350,6 +406,33 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     }
     }
 }
+
+/**
+ * Alpha-fade whichever row edge still has options beyond it, hinting the row
+ * swipes sideways. Same idea as the home toolbar scroll hint, but a real
+ * alpha mask so it works over the page gradient instead of painting a band.
+ * Scroll state is read in the draw phase only; swiping never recomposes.
+ */
+private fun Modifier.filterRowEdgeFade(state: LazyListState): Modifier =
+    this.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val band = 16.dp.toPx().coerceAtMost(size.width / 3f)
+            if (band <= 0f || size.width <= 0f) return@drawWithContent
+            val leftAlpha = if (state.canScrollBackward) 0f else 1f
+            val rightAlpha = if (state.canScrollForward) 0f else 1f
+            if (leftAlpha == 1f && rightAlpha == 1f) return@drawWithContent
+            val edge = (band / size.width).coerceIn(0f, 0.5f)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = leftAlpha),
+                    edge to Color.Black,
+                    (1f - edge) to Color.Black,
+                    1f to Color.Black.copy(alpha = rightAlpha),
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
 
 private fun filterEntries(dimension: VodFilter): List<FilterOption> =
     (if (dimension.values.none { it.value.isEmpty() }) listOf(FilterOption("全部", "")) else emptyList()) +

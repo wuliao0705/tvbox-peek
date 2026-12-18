@@ -51,10 +51,42 @@ internal fun BoxScope.DramaOverlay(
             .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(failure, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            TextButton({ session.retry(service) }) { Text("重新加载") }
+            Row {
+                TextButton({ session.retry(service) }) { Text("重新加载") }
+                if (DramaRules.routeOrder(session.series?.groups.orEmpty(), session.line).size > 1)
+                    TextButton({ session.chooseNextRoute(service) }) { Text("换线路") }
+            }
         }
-    } else if (session.loading || state.resolvingNext) {
-        CircularProgressIndicator(Modifier.size(34.dp).align(Alignment.Center), strokeWidth = 2.dp, color = Color.White)
+    } else if (session.loading || state.resolvingNext || session.galleryBusy) {
+        // 加载给阶段文案+慢提示+换线入口，不无限黑屏转圈（08）。
+        var slow by remember(session.loading, session.galleryBusy) { mutableStateOf(false) }
+        LaunchedEffect(session.loading, session.galleryBusy) {
+            slow = false; kotlinx.coroutines.delay(8000); slow = true
+        }
+        Column(Modifier.align(Alignment.Center).clip(dramaBowCard)
+            .background(Color.Black.copy(.45f))
+            .border(1.dp, Color.White.copy(alpha = .14f), dramaBowCard)
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(Modifier.size(34.dp), strokeWidth = 2.dp, color = Color.White)
+            Text(when {
+                session.galleryBusy -> "正在打开图集"
+                state.resolvingNext -> "正在加载下一集"
+                session.loadingStage.isNotBlank() -> session.loadingStage
+                else -> "正在加载"
+            }, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 10.dp))
+            if (slow) {
+                Text("源响应较慢，可继续等或换线路", color = Color.White.copy(alpha = .75f),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 4.dp))
+                Row {
+                    TextButton({ session.retry(service) }) { Text("重试") }
+                    if (DramaRules.routeOrder(session.series?.groups.orEmpty(), session.line).size > 1)
+                        TextButton({ session.chooseNextRoute(service) }) { Text("换线路") }
+                }
+            }
+        }
     } else if (item != null && !state.playing) {
         Box(Modifier.align(Alignment.Center).size(84.dp)
             .clip(dramaBowCard)
@@ -118,7 +150,9 @@ internal fun BoxScope.DramaOverlay(
                         lineHeight = if (compact) 24.sp else 31.sp,
                         letterSpacing = (-.3).sp,
                         maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    if (!compact && !detail?.vodContent.isNullOrBlank()) Text(detail!!.vodContent.trim(),
+                    val intro = DramaGalleryRules.introAfterTitle(
+                        detail?.vodName.orEmpty(), detail?.vodContent.orEmpty())
+                    if (!compact && intro.isNotBlank()) Text(intro,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .92f))
                     if (state.nextError != null && item != null) TextButton(service::retryNext) { Text("下集加载失败，重试") }
                     if (related.isNotEmpty()) {
@@ -144,19 +178,31 @@ internal fun BoxScope.DramaOverlay(
                         item { Text("路线", color = Pearl, style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(top = 9.dp)) }
                         items(routes.size) { idx ->
-                            val selectedRoute = idx == session.line
+                            val galleryRoute = DramaGalleryRules.isGalleryGroup(routes[idx])
+                            val selectedRoute = idx == session.line && !galleryRoute
                             Surface(onClick = {
-                                if (!selectedRoute) session.choose(service, idx,
+                                if (galleryRoute) session.openGallery(idx)
+                                else if (!selectedRoute) session.choose(service, idx,
                                     session.episode.coerceIn(0, (routes[idx].episodes.size - 1).coerceAtLeast(0)))
                             }, color = if (selectedRoute) Spark.copy(alpha = .30f) else Color.White.copy(.14f),
                                 contentColor = Color.White, shape = dramaBowChip,
                                 border = androidx.compose.foundation.BorderStroke(1.dp,
                                     if (selectedRoute) Spark.copy(alpha = .70f) else Color.White.copy(alpha = .18f))) {
-                                Text(routes[idx].name,
-                                    Modifier.heightIn(min = 38.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selectedRoute) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1)
+                                Row(Modifier.heightIn(min = 38.dp)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(routes[idx].name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selectedRoute) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1)
+                                    if (galleryRoute) Text("图集",
+                                        color = Spark, style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(start = 6.dp)
+                                            .clip(dramaBowChip)
+                                            .background(Spark.copy(alpha = .20f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
                             }
                         }
                     }

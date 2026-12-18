@@ -401,7 +401,7 @@ fun LegacyHomeScreen(
                     state = home,
                     grid = grid,
                     onOpenDetail = onOpenDetail,
-                    onOpenCategory = { c -> vm.openCategory(c.typeId, c.typeName) },
+                    onOpenCategory = { c -> vm.openCategory(c.typeId, c.typeName, c.tag) },
                     onRetry = { vm.loadHome(true) },
                 )
                 HomeViewModel.Mode.CATEGORY -> CategoryBody(

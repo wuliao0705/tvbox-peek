@@ -1160,8 +1160,10 @@ private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone:
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    val urlValid = url.trim().startsWith("http://", true) ||
-        url.trim().startsWith("https://", true)
+    // 与接口入口同一粘贴清洗：整段文字提取地址、中文路径不截断（23 条）。
+    val cleanedUrl = dev.yingzhou.app.subscription.SubscriptionUrls.cleanInput(url)
+    val urlValid = cleanedUrl.startsWith("http://", true) ||
+        cleanedUrl.startsWith("https://", true)
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("添加直播源") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1179,7 +1181,10 @@ private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone:
                 OutlinedButton(onClick = {
                     val pasted = clipboard.getText()?.text.orEmpty().trim()
                     if (pasted.isBlank()) error = "剪贴板里没有文本，先复制直播源地址再粘贴。"
-                    else { url = pasted; error = "" }
+                    else {
+                        url = dev.yingzhou.app.subscription.SubscriptionUrls.cleanInput(pasted)
+                        error = ""
+                    }
                 }, enabled = !busy) {
                     Icon(appGlyph("paste"), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -1195,13 +1200,15 @@ private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone:
                 busy = true; error = ""
                 scope.launch {
                     try {
-                        val label = name.trim().ifBlank { LiveRules.hostLabel(url.trim()) }
-                        AppGraph.content.subscriptions.edit("", label, url.trim())
-                        onDone()
+                        val label = name.trim().ifBlank { LiveRules.hostLabel(cleanedUrl) }
+                        val imported = AppGraph.content.subscriptions.edit("", label, cleanedUrl)
+                        if (imported.liveCount > 0) onDone()
+                        else error = "这是点播接口，已导入接口管理，可在首页选择站点；" +
+                            "直播区块没有新增频道，直播请填 M3U/TXT 地址"
                     } catch (e: dev.yingzhou.app.subscription.SubscriptionFailure) {
                         if (e.code == "EPG_XMLTV") {
                             // 节目单不是频道源：存为备用 EPG 并立即给当前源加载，不再误判加密配置。
-                            prefs.customEpgUrl = url.trim(); onDone()
+                            prefs.customEpgUrl = cleanedUrl; onDone()
                         } else error = e.message ?: "导入失败，请检查地址"
                     } catch (e: Exception) {
                         error = e.message ?: "导入失败，请检查地址"

@@ -122,7 +122,15 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
         )
         SettingsDivider()
         SettingsSwitchRow(
-            "内联播放",
+            "详情页内联播放",
+            if (config.detailInlinePlay) "点播在详情页顶部展开播放" else "点播进入独立播放页",
+            checked = config.detailInlinePlay,
+            onCheckedChange = { config = config.copy(detailInlinePlay = it) },
+            icon = "play",
+        )
+        SettingsDivider()
+        SettingsSwitchRow(
+            "预告片内联播放",
             if (config.inlinePlayer) "预告片在详情页内播放" else "预告片交给外部应用打开",
             checked = config.inlinePlayer,
             onCheckedChange = { config = config.copy(inlinePlayer = it) },

@@ -22,9 +22,11 @@ class SettingsCatalogTest {
             SettingsCatalog.search("弹幕").map { it.key })
         assertTrue(SettingsCatalog.entriesIn("tools").map { it.key }
             .containsAll(listOf("tmdb", "danmaku")))
-        assertEquals(listOf("cloudpan", "html"),
+        assertEquals(listOf("cloudpan"),
             SettingsCatalog.search("网盘").map { it.key })
         assertEquals(listOf("backup"), SettingsCatalog.search("数据 备份").map { it.key })
+        assertEquals(listOf("appearance"),
+            SettingsCatalog.search("区块").map { it.key })
         assertTrue(SettingsCatalog.search("").isEmpty())
         assertTrue(SettingsCatalog.search("不存在的功能xyz").isEmpty())
     }

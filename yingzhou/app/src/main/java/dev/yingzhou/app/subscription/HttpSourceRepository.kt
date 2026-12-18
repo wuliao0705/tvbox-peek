@@ -130,11 +130,14 @@ class LiveSourceRepository(private val subscriptions: SubscriptionRepository) {
             if (System.currentTimeMillis() - at < 6 * 3600_000L) return@withContext guide
         }
         val guide = runCatching {
-            val bytes = subscriptions.resources.download(url, site.headers, 32 * 1024 * 1024).bytes
+            // EPG 常为第三方 x-tvg-url：跨域不带站点 Cookie/Authorization。
+            val headers = SubscriptionParser.scopedHeaders(site.api, url, site.headers)
+            val bytes = subscriptions.resources.download(url, headers, 32 * 1024 * 1024).bytes
             val xml = SubscriptionCodec.decode(bytes)
             EpgGuide.parse(xml).takeIf { it.programmeCount > 0 }
         }.getOrNull()
-        synchronized(epgCache) { epgCache[url] = System.currentTimeMillis() to guide }
+        // 失败不缓存：一次网络抖动不能让该源 6 小时无节目单，下次进直播可重试。
+        if (guide != null) synchronized(epgCache) { epgCache[url] = System.currentTimeMillis() to guide }
         guide
     }
 }

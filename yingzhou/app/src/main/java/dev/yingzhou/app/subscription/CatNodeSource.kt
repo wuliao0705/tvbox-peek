@@ -125,4 +125,15 @@ object CatNodeSource {
     }
 
     fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    /** GitHub 系地址的镜像兜底（原链优先）：国内直连 github/raw 常慢或断，
+     *  运行时 zip 有双哈希钉死、bundle 有 MD5 可验，镜像只影响可达性不影响可信度。 */
+    fun mirrorUrls(url: String): List<String> {
+        val github = url.contains("://github.com/") || url.contains("://raw.githubusercontent.com/")
+        if (!github) return listOf(url)
+        return listOf(url,
+            "https://gh-proxy.org/$url",
+            "https://ghfast.top/$url",
+            "https://gh-proxy.com/$url").distinct()
+    }
 }

@@ -31,6 +31,8 @@ class LibraryStore(context: Context) {
         val positionMs: Long = 0,
         val durationMs: Long = 0,
         val updatedAt: Long = 0,
+        /** TVBox vod_tag 快照：folder 条目从历史点开仍进文件夹列表。末尾字段兼容旧数据。 */
+        val vodTag: String = "",
     )
 
     /** 收藏记录。 */
@@ -42,6 +44,8 @@ class LibraryStore(context: Context) {
         val vodRemarks: String = "",
         val typeName: String = "",
         val createdAt: Long = 0,
+        /** TVBox vod_tag 快照：收藏的主播/播单点开仍进文件夹列表。末尾字段兼容旧数据。 */
+        val vodTag: String = "",
     )
 
     /** 依据当前源配置计算 sourceId（Python 源优先，其次 CMS，否则 "none"）。 */
@@ -245,6 +249,7 @@ class LibraryStore(context: Context) {
         positionMs = o.optLong("positionMs"),
         durationMs = o.optLong("durationMs"),
         updatedAt = o.optLong("updatedAt"),
+        vodTag = o.optString("vodTag"),
     )
 
     private fun serializeHistory(e: HistoryEntry): JSONObject = JSONObject().apply {
@@ -261,6 +266,7 @@ class LibraryStore(context: Context) {
         put("positionMs", e.positionMs)
         put("durationMs", e.durationMs)
         put("updatedAt", e.updatedAt)
+        put("vodTag", e.vodTag)
     }
 
     private fun parseFavorite(o: JSONObject): FavoriteEntry = FavoriteEntry(
@@ -271,6 +277,7 @@ class LibraryStore(context: Context) {
         vodRemarks = o.optString("vodRemarks"),
         typeName = o.optString("typeName"),
         createdAt = o.optLong("createdAt"),
+        vodTag = o.optString("vodTag"),
     )
 
     private fun serializeFavorite(e: FavoriteEntry): JSONObject = JSONObject().apply {
@@ -281,6 +288,7 @@ class LibraryStore(context: Context) {
         put("vodRemarks", e.vodRemarks)
         put("typeName", e.typeName)
         put("createdAt", e.createdAt)
+        put("vodTag", e.vodTag)
     }
 
     companion object {

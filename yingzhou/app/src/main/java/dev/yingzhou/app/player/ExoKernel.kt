@@ -53,6 +53,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         // 带宽估计持久化：上次测得的网速作本次 ABR 起点，
         // 不再每集从保守低估重新爬码率（首帧慢、开头糊的来源之一）。
         .setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(appContext).build())
+        // seek 增量与双击手势 10 秒对齐：媒体键/通知栏/耳机线控快进快退同口径。
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
         .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(options.buffer.minMs, options.buffer.maxMs,
                 options.buffer.startMs, options.buffer.rebufferMs)
@@ -115,7 +118,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             "mpd", "dash", "application/dash+xml" -> mediaItem.setMimeType("application/dash+xml")
             "mp4", "video/mp4" -> mediaItem.setMimeType("video/mp4")
         }
-        if (data.subtitle.isNotBlank() && data.subtitle.startsWith("http", true)) {
+        // 本地外挂字幕（file/content，此前只放行 http 导致选了不加载）同样挂载。
+        if (data.subtitle.isNotBlank() && (data.subtitle.startsWith("http", true) ||
+                data.subtitle.startsWith("file:", true) || data.subtitle.startsWith("content:", true))) {
             val extension = data.subtitle.substringBefore('?').substringBefore('#')
                 .substringAfterLast('.', "").lowercase()
             val mime = when (extension) {

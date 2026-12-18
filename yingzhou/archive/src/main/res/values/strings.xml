@@ -2580,4 +2580,5 @@ Selected text or question:
     <string name="auto_task_import_duplicate_id">Task IDs must be unique</string>
     <string name="auto_task_import_done">Tasks imported</string>
     <string name="auto_task_import_select_none">Select at least one task</string>
+    <string name="return_home">Home</string>
 </resources>

@@ -55,7 +55,8 @@ internal class DramaBrowseState {
 @Composable
 internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean, search: Boolean,
     browsing: DramaBrowseState, theater: DramaPosition,
-    onSearch: (Boolean) -> Unit, onSites: () -> Unit, open: (Vod) -> Unit, explore: () -> Unit) {
+    onSearch: (Boolean) -> Unit, onSites: () -> Unit, open: (Vod) -> Unit, explore: () -> Unit,
+    onOpenFolder: () -> Unit = {}) {
     val data = catalog.list
     val favorites = browsing.favorites
     val position = if (!shelf) theater else if (favorites) browsing.collection else browsing.history
@@ -70,9 +71,11 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                     val library = AppGraph.library
                     val id = site.origin.sourceId
                     val history = library.history().filter { it.sourceId == id }.map {
-                        Vod(it.vodId, it.vodName, it.vodPic, "看到${it.episodeName.ifBlank { "第${it.episodeIndex + 1}集" }}") }
+                        Vod(it.vodId, it.vodName, it.vodPic,
+                            "看到${it.episodeName.ifBlank { "第${it.episodeIndex + 1}集" }}",
+                            vodTag = it.vodTag) }
                     val collected = library.favorites().filter { it.sourceId == id }.map {
-                        Vod(it.vodId, it.vodName, it.vodPic, it.vodRemarks) }
+                        Vod(it.vodId, it.vodName, it.vodPic, it.vodRemarks, vodTag = it.vodTag) }
                     DramaRules.cards(history) to DramaRules.cards(collected)
                 })
             } catch (e: CancellationException) { throw e }
@@ -198,6 +201,17 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             if (panel) item(span = { GridItemSpan(maxLineSpan) }) {
                 VideoFilterPanel(data.filters, data.picks, catalog::filter) { catalog.category(data.category) }
             }
+            if (!shelf && data.folderTitle.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("folder"), null,
+                        tint = Spark, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(data.folderTitle, Modifier.weight(1f), color = Color.White,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton({ category("") }, Modifier.heightIn(min = 48.dp)) { Text("返回精选") }
+                }
+            }
             if (!shelf && data.keyword.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("“${data.keyword}” 的搜索结果", Modifier.weight(1f), color = Pearl, maxLines = 1,
@@ -206,7 +220,10 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                 }
             }
             itemsIndexed(cards, key = { _, card -> "show:${card.vodId}" }, contentType = { _, _ -> "poster" }) { index, card ->
-                DramaPoster(card, posterRatio, rank = if (rankingCategory) index + 1 else null) { open(card) }
+                DramaPoster(card, posterRatio, rank = if (rankingCategory) index + 1 else null) {
+                    // 文件夹卡（主播/播单）进子列表，普通剧卡进剧场。
+                    if (card.isFolder) { catalog.openFolder(card); onOpenFolder() } else open(card)
+                }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 when {
@@ -292,6 +309,18 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             // 集数只做左下紧凑药丸（高约20dp、宽≤72%）：横卡双列封面高仅约92dp，
             // 旧整宽渐变条(top22+bottom8+字高≈50dp)遮掉过半封面。
+            if (card.isFolder) Row(
+                Modifier.align(Alignment.TopEnd).padding(6.dp)
+                    .clip(dramaBrowseChip).background(Color.Black.copy(.55f))
+                    .border(1.dp, Color.White.copy(alpha = .16f), dramaBrowseChip)
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(dev.yingzhou.app.ui.appGlyph("folder"), null,
+                    tint = Color.White, modifier = Modifier.size(12.dp))
+                Text("文件夹", color = Color.White,
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
             if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks,
                 Modifier.align(Alignment.BottomStart).padding(7.dp).fillMaxWidth(.72f)
                     .clip(dramaBrowseChip).background(Color.Black.copy(.55f))

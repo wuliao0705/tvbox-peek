@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 画中画（PiP）：API 26+ 且设备声明支持时可用；API 31+ 设置 autoEnter，
@@ -13,6 +16,14 @@ import android.util.Rational
  * 进出 PiP 不重建播放器、不停播。minSdk 24/25 隐藏入口。
  */
 object PictureInPictureSupport {
+    // 17 小窗修复：PiP 进出状态单一事实源。MainActivity 的
+    // onPictureInPictureModeChanged 回调写入，播放页据此只留画面、
+    // 不再强改方向/系统栏。进程内状态，进出小窗不重建 Activity
+    // （Manifest 已声明 smallestScreenSize），导航栈与播放页不丢。
+    private val _inPip = MutableStateFlow(false)
+    val inPip: StateFlow<Boolean> = _inPip.asStateFlow()
+    fun onModeChanged(inPictureInPicture: Boolean) { _inPip.value = inPictureInPicture }
+
     fun isSupported(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)

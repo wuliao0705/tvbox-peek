@@ -70,11 +70,15 @@ import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackChainRules
 import dev.yingzhou.app.recommendation.DiscoverPreferences
+import dev.yingzhou.app.recommendation.TitleDetailRepository
 import dev.yingzhou.app.recommendation.TitleDetailRules
+import dev.yingzhou.app.recommendation.TmdbMatchOverride
+import dev.yingzhou.app.recommendation.TmdbMatchStore
 import dev.yingzhou.app.ui.ErrorBlock
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.player.EpisodeLayoutRules
+import dev.yingzhou.app.ui.player.PlayerScreen
 import dev.yingzhou.app.ui.player.PlayerSourceRow
 import dev.yingzhou.app.ui.player.SourceSearchResult
 
@@ -110,26 +114,32 @@ fun DetailScreen(
     val resume by vm.resume.collectAsState()
     val context = LocalContext.current
 
-    var showTmdb by rememberSaveable(vodId, searchTarget?.key) {
+    // 06：TMDB 重复页已删，单页沉浸详情；未匹配弹层每条目只弹一次。
+    var matchPrompted by rememberSaveable(vodId, searchTarget?.key) {
         mutableStateOf(false)
     }
+    var showManualMatch by remember(vodId, searchTarget?.key) {
+        mutableStateOf(false)
+    }
+    var inlinePlay by remember(vodId, searchTarget?.key) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
+    var inlineFullscreen by remember(vodId, searchTarget?.key) {
+        mutableStateOf(false)
+    }
+    val sourceId by vm.sourceId.collectAsState()
     // 人物层状态按条目记：换片不串台。旧版详情页演员表根本没接点击，
     // 点演员毫无反应——现在全员可点进统一人物页（介绍/相关作品）。
     var person by remember(vodId, searchTarget?.key) {
         mutableStateOf<dev.yingzhou.app.recommendation.CastMember?>(null)
     }
-    var showSourceChoice by remember(vodId, searchTarget?.key) {
-        mutableStateOf(false)
-    }
     var lastSearchNanos by remember(vodId, searchTarget?.key) {
         mutableStateOf(0L)
     }
-    var tmdbConfigured by remember(context) {
-        mutableStateOf(
-            DiscoverPreferences(context.applicationContext)
-                .read().tmdbActive,
-        )
+    val discoverConfig = remember(context) {
+        DiscoverPreferences(context.applicationContext).read()
     }
+    val tmdbConfigured = discoverConfig.tmdbActive
 
     // 这里只加载当前条目及已有的详情资料补齐。
     LaunchedEffect(vm, vodId, searchTarget?.key) {
@@ -148,8 +158,6 @@ fun DetailScreen(
             (lastSearchNanos == 0L || now - lastSearchNanos >= 700_000_000L)
         ) {
             lastSearchNanos = now
-            showTmdb = false
-            showSourceChoice = false
             person = null
             onSearchTitle(query)
         }
@@ -231,10 +239,15 @@ fun DetailScreen(
                     }
                 }
 
-                val playSelected: () -> Unit = {
-                    if (playIndex != null) {
-                        onPlay(vodId, selected, playIndex)
+                val startPlay: (Int, Int) -> Unit = { group, episode ->
+                    // 跨源条目 origin 快照靠导航交接，内联绕不过去，走独立播放页防播错站。
+                    if (discoverConfig.detailInlinePlay && searchTarget == null) {
+                        inlinePlay = group to episode
                     }
+                    else onPlay(vodId, group, episode)
+                }
+                val playSelected: () -> Unit = {
+                    if (playIndex != null) startPlay(selected, playIndex)
                 }
 
                 val share: () -> Unit = {
@@ -269,15 +282,20 @@ fun DetailScreen(
                     }
                 }
 
-                val entryState = TitleDetailRules.tmdbEntryState(
-                    detail,
-                    tmdbConfigured,
-                    enriching,
-                )
-
                 key(vodId, searchTarget?.key) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize()
+                  Column(Modifier.fillMaxSize()) {
+                    inlinePlay?.let { (group, episode) ->
+                        // 不按集 key 重建：同一 PlayerViewModel 内切集，
+                        // 避免旧组合 dispose 关掉共享播放服务。
+                        PlayerScreen(
+                            vodId, group, episode,
+                            onBack = { inlinePlay = null; inlineFullscreen = false },
+                            inline = true,
+                            onFullscreenChange = { inlineFullscreen = it },
+                        )
+                    }
+                    if (!inlineFullscreen) LazyColumn(
+                        modifier = Modifier.weight(1f)
                             .navigationBarsPadding(),
                         contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                     ) {
@@ -436,7 +454,7 @@ fun DetailScreen(
                                         if (episodes.getOrNull(index)
                                                 ?.url?.isNotBlank() == true
                                         ) {
-                                            onPlay(vodId, selected, index)
+                                            startPlay(selected, index)
                                         }
                                     },
                                     onReload = reload,
@@ -463,57 +481,46 @@ fun DetailScreen(
                             }
                         }
 
-                        item(
-                            key = "tmdb-entry",
-                            contentType = "tmdb-entry",
-                        ) {
-                            val score = detail.ratings.firstOrNull {
-                                it.source.equals("TMDB", ignoreCase = true) &&
-                                    it.score > 0.0 && it.score <= 10.0
-                            }?.score
-
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
-                            ) {
-                                // TMDB/豆瓣资料是低频入口：选集之后才出现，矮行船头形，
-                                // 不再与播放键同宽同高抢拇指热区。
-                                OutlinedButton(
-                                    onClick = { showTmdb = true },
-                                    modifier = Modifier.fillMaxWidth()
-                                        .padding(top = 14.dp)
-                                        .heightIn(min = 48.dp),
-                                    shape = detailSlimBow,
-                                    contentPadding = PaddingValues(
-                                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
-                                        vertical = 12.dp,
-                                    ),
-                                ) {
-                                    Icon(
-                                        appGlyph("film"),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        TitleDetailRules.tmdbEntryLabel(
-                                            entryState,
-                                            score,
-                                        ),
-                                        modifier = Modifier.weight(1f),
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Icon(
-                                        appGlyph("next"),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                        // 06：删 TMDB 重复页入口；季集资料并入单页，
+                        // 匹配状态只留一行小入口（改匹配/解除/手动匹配）。
+                        if (detail.tmdbSeasons.isNotEmpty()) {
+                            item(key = "seasons", contentType = "tmdb-seasons") {
+                                val repository = remember(context) {
+                                    TitleDetailRepository(context.applicationContext)
                                 }
-
-                                // TMDB 匹配失败/超时静默：不弹窗、不占位、不挡播放；
-                                // 手动匹配入口在上方 TMDB 详情内。
+                                val panel = rememberSeasonPanel(
+                                    repository, detail, detail.tmdbSeasons, vod.vodName)
+                                TmdbSeasonsSection(panel, detail.backdrop,
+                                    vodId + ":" + detail.tmdbId)
+                            }
+                        }
+                        if (tmdbConfigured) {
+                            item(key = "match-entry", contentType = "match-entry") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(
+                                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                                        vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        if (detail.tmdbId > 0) "影视信息 · TMDB 已匹配"
+                                        else "影视信息 · 原生详情",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { showManualMatch = true }) {
+                                        Text(if (detail.tmdbId > 0) "改匹配" else "手动匹配")
+                                    }
+                                    if (detail.tmdbId > 0) {
+                                        TextButton(onClick = {
+                                            TmdbMatchStore(context.applicationContext)
+                                                .setOverride(sourceId, vodId,
+                                                    TmdbMatchOverride(-1))
+                                            vm.refreshEnriched()
+                                        }) { Text("解除匹配") }
+                                    }
+                                }
                             }
                         }
 
@@ -530,6 +537,15 @@ fun DetailScreen(
                                 title = "演职人员",
                                 onPerson = { person = it },
                             )
+                        }
+                        if (detail.crew.isNotEmpty()) {
+                            item(key = "crew", contentType = "crew") {
+                                DetailCastSection(
+                                    detail.crew,
+                                    title = "主创团队",
+                                    onPerson = { person = it },
+                                )
+                            }
                         }
 
                         item(key = "stills", contentType = "stills") {
@@ -548,36 +564,45 @@ fun DetailScreen(
                             DetailRelatedSection(detail, manualSearch)
                         }
                     }
+                  }
                 }
 
-                if (showTmdb) {
-                    TmdbDetailOverlay(
-                        vod = vod,
-                        detail = detail,
-                        tmdbConfigured = tmdbConfigured,
-                        enriching = enriching,
-                        isFavorite = isFavorite,
-                        onToggleFavorite = vm::toggleFavorite,
-                        onPlay = {
-                            if (playIndex != null) {
-                                showTmdb = false
-                                playSelected()
-                            } else {
-                                showSourceChoice = true
-                            }
+                // 06 智能分流：匹配完成仍未匹配且非跳过类目时弹一次；
+                // 跳过走原生，手动搜索选片，此源不再提示记记忆。
+                val matchStore = remember(context) {
+                    TmdbMatchStore(context.applicationContext)
+                }
+                val skipCategory = TitleDetailRules.shouldSkipTmdbMatch(
+                    vod.typeName, vod.vodClass, vod.contentType, vod.vodRemarks)
+                if (!matchPrompted && !enriching && enriched != null &&
+                    detail.tmdbId <= 0 && tmdbConfigured && !skipCategory &&
+                    sourceId.isNotBlank() && !matchStore.noPrompt(sourceId) &&
+                    matchStore.override(sourceId, vodId) == null
+                ) {
+                    TmdbUnmatchedSheet(
+                        title = searchName.ifBlank { vod.vodName },
+                        onSkip = { matchPrompted = true },
+                        onManualSearch = {
+                            matchPrompted = true
+                            showManualMatch = true
                         },
-                        onSearchTitle = manualSearch,
-                        onBack = {
-                            showSourceChoice = false
-                            showTmdb = false
+                        onNoPromptSource = {
+                            matchStore.setNoPrompt(sourceId)
+                            matchPrompted = true
                         },
-                        onTmdbConfigSaved = {
-                            tmdbConfigured = DiscoverPreferences(
-                                context.applicationContext,
-                            ).read().tmdbActive
+                    )
+                }
+                if (showManualMatch) {
+                    TmdbManualMatchDialog(
+                        initialQuery = searchName.ifBlank { vod.vodName },
+                        onPick = { candidate ->
+                            matchStore.setOverride(
+                                sourceId, vodId,
+                                TmdbMatchOverride(candidate.tmdbId, candidate.mediaType))
+                            showManualMatch = false
                             vm.refreshEnriched()
                         },
-                        onRetryMatch = vm::refreshEnriched,
+                        onDismiss = { showManualMatch = false },
                     )
                 }
 
@@ -592,39 +617,6 @@ fun DetailScreen(
                     }
                 }
 
-                if (showSourceChoice && showTmdb) {
-                    AlertDialog(
-                        onDismissRequest = {
-                            showSourceChoice = false
-                        },
-                        title = { Text("当前线路暂无可播集") },
-                        text = {
-                            Text("可以返回详情切换线路，或手动查找其他片源。")
-                        },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    manualSearch(searchName)
-                                },
-                                enabled = searchName.isNotBlank(),
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("找片源")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(
-                                onClick = {
-                                    showSourceChoice = false
-                                    showTmdb = false
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("返回选集")
-                            }
-                        },
-                    )
-                }
             }
         }
 

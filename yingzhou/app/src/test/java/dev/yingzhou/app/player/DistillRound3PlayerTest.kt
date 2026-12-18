@@ -68,7 +68,8 @@ class DistillRound3PlayerTest {
             PreloadPolicy.Input(PreloadPolicy.Network.WIFI, remainingMs = 60_000, upcomingCount = 5, cacheFreeBytes = 512L*1024*1024, shortDrama = true),
         )
         assertTrue(wifi.enabled)
-        assertEquals(3, wifi.count)
+        assertEquals(2, wifi.count)
+        assertEquals(8L*1024*1024, wifi.maxBytesEach)
         // 计量网络默认不偷流量；允许后也只 1 集。
         assertFalse(
             PreloadPolicy.decide(

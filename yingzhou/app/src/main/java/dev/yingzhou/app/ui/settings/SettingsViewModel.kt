@@ -76,17 +76,26 @@ class SettingsViewModel : ViewModel() {
         selectedLineAction = { line -> importAddress(id, name.ifBlank { line.name }, line.url, success, path, onSuccess) }
     }
     private fun importAddress(id: String, name: String, url: String, success: String,
-        visited: Set<String> = emptySet(), onSuccess: () -> Unit = {}): Unit =
-        interfaceAction(success, onSuccess, { offerLines(it, id, name, success, onSuccess, visited + url) }) {
-            subscriptions.edit(id, name, url)
+        visited: Set<String> = emptySet(), onSuccess: () -> Unit = {}) {
+        var imported: dev.yingzhou.app.subscription.SubscriptionConfig? = null
+        interfaceAction(success, onSuccess,
+            { offerLines(it, id, name, success, onSuccess, visited + url) },
+            successText = {
+                // 直播分流明示：接口入口导进 M3U/TXT 时告诉用户去直播区块看。
+                imported?.liveNote?.takeIf { it.isNotBlank() }
+                    ?.let { "已导入，$it" } ?: success
+            }) {
+            imported = subscriptions.edit(id, name, url)
         }
+    }
     private fun interfaceAction(success: String, onSuccess: () -> Unit = {},
-        onLines: ((dev.yingzhou.app.subscription.SubscriptionLineSelection) -> Unit)? = null, action: suspend () -> Unit) {
+        onLines: ((dev.yingzhou.app.subscription.SubscriptionLineSelection) -> Unit)? = null,
+        successText: () -> String = { success }, action: suspend () -> Unit) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch {
             subscriptionError.value = ""
-            try { action(); _message.value = Message(success); onSuccess() }
+            try { action(); _message.value = Message(successText()); onSuccess() }
             catch (e: CancellationException) { throw e }
             catch (e: dev.yingzhou.app.subscription.SubscriptionLineSelection) {
                 if (onLines != null) onLines(e) else subscriptionError.value = "此接口含多线路，请重新选择接口地址"
@@ -268,7 +277,10 @@ class SettingsViewModel : ViewModel() {
     fun deleteSource(path: String) {
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { File(path).delete() }
+                val deleted = withContext(Dispatchers.IO) {
+                    val file = File(path); !file.exists() || file.delete()
+                }
+                check(deleted) { "源文件删除失败，请重试" }
                 repo.evict(path)
                 if (settings.activeSourcePath == path) {
                     settings.activeSourcePath = ""

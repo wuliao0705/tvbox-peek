@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.scrollBy
@@ -14,8 +16,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.SolidColor
@@ -144,11 +148,17 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             drag.hitTest(listState.layoutInfo)
         }
     }
-    PickerDialog("切换站源", onDismiss = { if (!busy && drag.id == null) onDismiss() }, compact = true) {
+    // 弹层高度随内容收缩：列表只设上限（LazyColumn 少量内容自收缩），
+    // 不按固定行高估算，避免字体放大/行高变化时估算失准；上限随屏高收紧防小屏溢出。
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val listMaxHeightDp = minOf(460, (screenHeightDp * 0.52f).toInt().coerceAtLeast(120))
+    PickerDialog("切换站源", onDismiss = { if (!busy && drag.id == null) onDismiss() },
+        compact = true, adaptiveHeight = true) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(Modifier.weight(1f), shape = RoundedCornerShape(8.dp),
-                color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceVariant)) {
+            Surface(Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceVariant),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))) {
                 BasicTextField(query, { query = it; drag.cancel() },
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "搜索站源" },
                     singleLine = true, enabled = !busy && drag.id == null,
@@ -171,7 +181,8 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                     })
             }
             if (!sorting) IconButton(onClick = { grid = !grid; layoutPrefs.edit().putBoolean("grid", grid).apply() }, enabled = !sorting && !busy && drag.id == null,
-                modifier = Modifier.size(48.dp)) {
+                modifier = Modifier.size(48.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))) {
                 Icon(if (grid) dev.yingzhou.app.ui.appGlyph("list") else dev.yingzhou.app.ui.appGlyph("grid"), if (grid) "切换为列表" else "切换为网格", Modifier.size(22.dp))
             }
         }
@@ -189,9 +200,11 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                         onClick = { filter = false; category = label }) }
                 }
             }
-            if (isLocal) TextButton(onClick = { sorting = !sorting; category = ""; drag.cancel(); error = "" },
+            if (isLocal) FilledTonalButton(onClick = { sorting = !sorting; category = ""; drag.cancel(); error = "" },
                 enabled = enabled && drag.id == null && (sorting || (sites.isNotEmpty() && query.isEmpty())),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                modifier = Modifier.heightIn(min = 40.dp),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
                 if (!sorting) { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
                 Text(if (sorting) "完成" else "排序管理")
             } else TextButton(onClick = onManage, enabled = !busy) { Text("管理接口") }
@@ -218,7 +231,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             if (isLocal && sorting && enabled && drag.id == null) { error = ""; deleting = site }
         }
         if (sorting && isLocal) {
-            LazyColumn(Modifier.weight(1f).onGloballyPositioned { listTop = it.positionInRoot().y }, state = listState,
+            LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp).onGloballyPositioned { listTop = it.positionInRoot().y }, state = listState,
                 verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
                 items(displayed, key = { it.id }) { site ->
                     val index = if (drag.id == null) sites.indexOfFirst { it.id == site.id } else displayed.indexOfFirst { it.id == site.id }
@@ -233,10 +246,10 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             }
         } else if (grid) {
             // One lazy item is a complete pair. Each pair takes the taller title's actual height.
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp), contentPadding = PaddingValues(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown.chunked(2), key = { it.first().id }) { pair ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         pair.forEach { site -> key(site.id) {
                             SitePickerCard(site, site.id == active, true, enabled, { selectSite(site) },
                                 Modifier.weight(1f).fillMaxHeight())
@@ -247,7 +260,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                 if (shown.isEmpty()) item { SitePickerEmpty(sites.isEmpty()) }
             }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp),
+            LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 8.dp)) {
                 items(shown, key = { it.id }) { site ->
                     SitePickerCard(site, site.id == active, grid = false, enabled = enabled,

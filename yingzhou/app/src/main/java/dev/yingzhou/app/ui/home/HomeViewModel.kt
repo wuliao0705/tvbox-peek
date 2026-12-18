@@ -47,7 +47,11 @@ class HomeViewModel : ViewModel() {
     private var pageJob: Job? = null
     private var moreJob: Job? = null
     private var sourceFingerprint = ""
+    /** 当前分类的 class 级 vod_tag：folder 时其下条目默认文件夹。 */
+    private var activeClassTag = ""
     private var generation = 0L
+    /** 连续无新增页计数：防源重复回页+恒报有下一页时无限拉页。 */
+    private var emptyPageStreak = 0
     enum class Mode { HOME, CATEGORY, SEARCH }
 
     fun refreshSourceLabel() { _sourceLabel.value = repo.describeActive() }
@@ -79,7 +83,9 @@ class HomeViewModel : ViewModel() {
                 val result = repo.home()
                 if (current(gen)) {
                     _home.value = LoadState.Success(result)
-                    if (result.list.isNotEmpty()) _banners.value = result.list.take(10)
+                    // 横幅是「立即观看」位，文件夹不进横幅（点开是列表不是播放）。
+                    val bannerItems = result.list.filter { !it.isFolder }
+                    if (bannerItems.isNotEmpty()) _banners.value = bannerItems.take(10)
                     loadSections(gen, result)
                 }
             } catch (e: CancellationException) { throw e }
@@ -99,8 +105,9 @@ class HomeViewModel : ViewModel() {
             val loaded = mutableListOf<HomeSection>()
             for (category in classes) {
                 if (!current(gen)) return@launch
-                val items = runCatching { repo.category(category.typeId, 1).list }
-                    .getOrDefault(emptyList()).take(12)
+                val items = FolderRules.inheritClassTag(
+                    runCatching { repo.category(category.typeId, 1).list }
+                        .getOrDefault(emptyList()), category.tag).take(12)
                 if (items.size >= 3) {
                     loaded += HomeSection(category.typeId, HomeRules.sectionTitle(category), items)
                     if (current(gen)) _sections.value = loaded.toList()
@@ -111,9 +118,10 @@ class HomeViewModel : ViewModel() {
             }
         }
     }
-    fun openCategory(typeId: String, typeName: String) {
+    fun openCategory(typeId: String, typeName: String, classTag: String = "") {
         if (_mode.value == Mode.CATEGORY && _activeTypeId.value == typeId) return
         homeJob?.cancel()
+        activeClassTag = classTag
         _activeTypeId.value = typeId; _mode.value = Mode.CATEGORY
         _selectedFilters.value = emptyMap()
         _filters.value = (_home.value as? LoadState.Success<HomeData>)?.data?.filters?.get(typeId).orEmpty()
@@ -138,14 +146,19 @@ class HomeViewModel : ViewModel() {
         val type = _activeTypeId.value
         val filters = _selectedFilters.value.toMap()
         val key = _keyword.value.trim()
+        val requestClassTag = activeClassTag
         _hasMore.value = false; _page.value = LoadState.Loading
         pageJob = viewModelScope.launch {
             try {
-                val result = if (mode == Mode.SEARCH) repo.search(key, 1) else repo.category(type, 1, filters)
+                val raw = if (mode == Mode.SEARCH) repo.search(key, 1) else repo.category(type, 1, filters)
+                val result = if (mode == Mode.CATEGORY)
+                    raw.copy(list = FolderRules.inheritClassTag(raw.list, requestClassTag)) else raw
                 if (current(gen)) {
                     if (mode == Mode.CATEGORY) {
                         result.filters?.let { _filters.value = it }
-                        if (_banners.value.isEmpty() && result.list.isNotEmpty()) _banners.value = result.list.take(10)
+                        val bannerItems = result.list.filter { !it.isFolder }
+                        if (_banners.value.isEmpty() && bannerItems.isNotEmpty())
+                            _banners.value = bannerItems.take(10)
                     }
                     _hasMore.value = result.hasNext()
                     _page.value = LoadState.Success(result)
@@ -162,21 +175,29 @@ class HomeViewModel : ViewModel() {
         val previous = (_page.value as? LoadState.Success<PageData>)?.data ?: return
         val gen = generation; val mode = _mode.value
         val type = _activeTypeId.value; val filters = _selectedFilters.value.toMap()
-        val key = _keyword.value.trim()
+        val key = _keyword.value.trim(); val requestClassTag = activeClassTag
         _loadingMore.value = true; _pagingError.value = ""
         moreJob = viewModelScope.launch {
             try {
-                val next = if (mode == Mode.SEARCH) repo.search(key, previous.page + 1)
+                val rawNext = if (mode == Mode.SEARCH) repo.search(key, previous.page + 1)
                     else repo.category(type, previous.page + 1, filters)
+                val next = if (mode == Mode.CATEGORY)
+                    rawNext.copy(list = FolderRules.inheritClassTag(rawNext.list, requestClassTag))
+                    else rawNext
                 if (!current(gen)) return@launch
                 val known = previous.list.map { it.vodId }.toHashSet()
                 val additions = next.list.filter { known.add(it.vodId) }
-                _hasMore.value = next.hasNext() && additions.isNotEmpty() && next.page > previous.page
-                _page.value = LoadState.Success(next.copy(list = previous.list + additions))
+                // 游标以请求页推进：源不回 page 或整页重复时也不能永久停分页，
+                // 后面可能还有新内容；是否还有下一页只看源声明的 hasNext。
+                val requestedPage = previous.page + 1
+                emptyPageStreak = if (additions.isEmpty()) emptyPageStreak + 1 else 0
+                _hasMore.value = next.hasNext(requestedPage) && emptyPageStreak < 2
+                _page.value = LoadState.Success(next.copy(
+                    page = maxOf(next.page, requestedPage), list = previous.list + additions))
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (current(gen)) {
-                    _hasMore.value = false
+                    // 失败保留 hasMore，错误行有重试按钮可再拉这一页，不丢已加载页。
                     _pagingError.value = e.message ?: "后续页加载失败，已保留当前列表"
                 }
             } finally { if (current(gen)) _loadingMore.value = false }
@@ -187,7 +208,7 @@ class HomeViewModel : ViewModel() {
     }
     fun backToHome() {
         homeJob?.cancel()
-        invalidate(); _activeTypeId.value = ""; _mode.value = Mode.HOME; _keyword.value = ""
+        invalidate(); _activeTypeId.value = ""; activeClassTag = ""; _mode.value = Mode.HOME; _keyword.value = ""
         _selectedFilters.value = emptyMap(); _filters.value = emptyList()
         _page.value = LoadState.Idle; _hasMore.value = false
     }

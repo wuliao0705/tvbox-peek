@@ -33,10 +33,12 @@ import kotlin.coroutines.resumeWithException
 class TitleDetailRepository internal constructor(
     private val config: DiscoverConfig,
     private val client: OkHttpClient,
+    private val cacheDir: java.io.File? = null,
 ) {
     constructor(context: Context) : this(
         DiscoverPreferences(context).read(),
         DiscoverRepository.publicClient(),
+        java.io.File(context.applicationContext.cacheDir, "title-detail"),
     )
 
     /** 单分区失败只丢该分区；协程取消必须上抛。 */
@@ -49,29 +51,123 @@ class TitleDetailRepository internal constructor(
     }
 
     /** 进程内缓存：同一片在详情/播放页反复进出不重复打豆瓣。 */
-    suspend fun enrich(vod: Vod, forceTmdb: Boolean = false): EnrichedTitleDetail {
-        val key = enrichCacheKey(vod, config)
-        cache[key]?.takeIf { System.currentTimeMillis() < it.expiresAtMs }?.let {
-            return TitleDetailRules.merge(vod, it.douban, it.tmdb)
-        }
+    suspend fun enrich(
+        vod: Vod, forceTmdb: Boolean = false, override: TmdbMatchOverride? = null,
+    ): EnrichedTitleDetail {
+        val key = enrichCacheKey(vod, config) +
+            "|ov=" + (override?.let { "${it.tmdbId}/${it.mediaType}" } ?: "")
         if (!config.enabled || vod.vodName.isBlank()) return TitleDetailRules.merge(vod, null, null)
+        // 06：手动重新匹配/覆盖必须绕缓存，旧版 force 不绕缓存导致空转。
+        if (!forceTmdb && override == null) {
+            cache[key]?.takeIf { System.currentTimeMillis() < it.expiresAtMs }?.let {
+                dev.yingzhou.app.diagnostics.PerfTrace.record("资料缓存命中", 0, "内存")
+                return TitleDetailRules.merge(vod, it.douban, it.tmdb)
+            }
+            // 15：磁盘缓存——进程重启后重复进片不再重打豆瓣/TMDB。
+            val diskStart = android.os.SystemClock.elapsedRealtime()
+            readDiskCache(key)?.let { disk ->
+                if (cache.size > 64) cache.clear()
+                cache[key] = disk
+                dev.yingzhou.app.diagnostics.PerfTrace.record("资料缓存命中",
+                    android.os.SystemClock.elapsedRealtime() - diskStart, "磁盘")
+                return TitleDetailRules.merge(vod, disk.douban, disk.tmdb)
+            }
+        }
         val (douban, tmdb) = coroutineScope {
-            val doubanJob = async { safe { fetchDouban(vod) } }
+            val doubanJob = async { safe { kotlinx.coroutines.withTimeoutOrNull(10_000) { fetchDouban(vod) } } }
             val tmdbJob = async {
                 // 短剧/成人等无 TMDB 类目跳过自动匹配；超时静默丢弃，永不挡播放。
-                val skip = !forceTmdb && TitleDetailRules.shouldSkipTmdbMatch(
+                val skip = !forceTmdb && override == null && TitleDetailRules.shouldSkipTmdbMatch(
                     vod.typeName, vod.vodClass, vod.contentType, vod.vodRemarks)
-                if (!config.tmdbActive || skip) null
-                else safe { kotlinx.coroutines.withTimeoutOrNull(8_000) { fetchTmdb(vod) } }
+                when {
+                    !config.tmdbActive || skip -> null
+                    // 解除匹配负标记：不再自动匹配，走原生。
+                    override != null && override.tmdbId <= 0 -> null
+                    override != null -> safe {
+                        kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                            fetchTmdbById(override.tmdbId, override.mediaType)
+                        }
+                    }
+                    else -> safe { kotlinx.coroutines.withTimeoutOrNull(8_000) { fetchTmdb(vod) } }
+                }
             }
             doubanJob.await() to tmdbJob.await()
         }
         if (cache.size > 64) cache.clear()
         // 全空（双源失败或双未匹配）只短缓存：旧版永久缓存，临时断网
         // 一次就整进程「未匹配」，配置/网络恢复也不再重试。
-        cache[key] = CacheEntry(douban, tmdb,
-            System.currentTimeMillis() + cacheTtlMs(douban, tmdb))
+        // 手动覆盖结果不占用普通自动匹配缓存键，防旧请求覆盖人工选择。
+        if (override == null) {
+            val entry = CacheEntry(douban, tmdb,
+                System.currentTimeMillis() + cacheTtlMs(douban, tmdb))
+            cache[key] = entry
+            writeDiskCache(key, entry)
+        }
         return TitleDetailRules.merge(vod, douban, tmdb)
+    }
+
+    // ---------- 磁盘缓存（15） ----------
+    // 键含配置指纹，文件名只存键的 SHA-256，不落片名/Token 明文。
+    // 磁盘过期封顶 7 天（内存双源命中近乎永久，落盘不能永久）；
+    // 全空/单源沿用短 TTL，临时失败不被磁盘钉死。
+    private fun diskFile(key: String): java.io.File? {
+        val dir = cacheDir ?: return null
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return java.io.File(dir, "$digest.json")
+    }
+
+    private data class DiskEntry(val version: Int = 1, val entry: CacheEntry? = null)
+
+    private fun validExternal(detail: ExternalDetail?): Boolean =
+        detail == null || (detail.source.isNotBlank() &&
+            @Suppress("SENSELESS_COMPARISON") (detail.genres != null && detail.cast != null &&
+            detail.stills != null && detail.comments != null && detail.reviews != null &&
+            detail.related != null && detail.seasons != null && detail.crew != null))
+
+    private suspend fun readDiskCache(key: String): CacheEntry? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val file = diskFile(key) ?: return@withContext null
+                if (!file.isFile || file.length() > LIMIT) return@withContext null
+                val disk = gson.fromJson(file.readText(), DiskEntry::class.java)
+                val entry = disk?.takeIf { it.version == 1 }?.entry
+                val valid = entry != null &&
+                    System.currentTimeMillis() < entry.expiresAtMs &&
+                    validExternal(entry.douban) && validExternal(entry.tmdb)
+                if (!valid) file.delete()
+                if (valid) entry else null
+            }.getOrNull()
+        }
+
+    // 有界后台写入：不阻塞资料返回，同目录临时文件+原子替换防截断，
+    // 全局锁串行写防同键并发互踩（写量小，不串行网络请求）。
+    private fun writeDiskCache(key: String, entry: CacheEntry) {
+        val dir = cacheDir ?: return
+        diskScope.launch {
+            synchronized(diskLock) {
+                runCatching {
+                    dir.mkdirs()
+                    val capped = entry.copy(expiresAtMs = minOf(
+                        entry.expiresAtMs, System.currentTimeMillis() + 7L * 24 * 3600 * 1000))
+                    val text = gson.toJson(DiskEntry(1, capped))
+                    if (text.toByteArray().size > LIMIT) return@launch
+                    val target = diskFile(key) ?: return@launch
+                    val tmp = java.io.File(dir, target.name + ".tmp")
+                    tmp.writeText(text)
+                    if (!tmp.renameTo(target)) {
+                        target.writeText(text); tmp.delete()
+                    }
+                    val files = dir.listFiles()
+                        ?.filter { it.isFile && it.name.endsWith(".json") }.orEmpty()
+                    if (files.size > 128) {
+                        files.sortedBy { it.lastModified() }
+                            .take(files.size - 128).forEach { it.delete() }
+                    }
+                }
+            }
+        }
     }
 
     // ---------- 豆瓣 ----------
@@ -159,6 +255,49 @@ class TitleDetailRepository internal constructor(
             "credits,videos,images,recommendations"
         }
         val data = obj(tmdb("/3/$media/${hit.number("id")}", mapOf("append_to_response" to append)))
+        return parseTmdbExternal(data, media)
+    }
+
+
+    /** 手动匹配候选：真实 TMDB 搜索结果（电影/剧集），失败返回空不编造。 */
+    suspend fun searchTmdbCandidates(query: String): List<TmdbCandidate> {
+        if (!config.tmdbActive || query.isBlank()) return emptyList()
+        return safe {
+            kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                val search = obj(tmdb("/3/search/multi",
+                    mapOf("query" to query.trim().take(120), "include_adult" to "false")))
+                search.rows("results").mapNotNull { row ->
+                    val media = row.text("media_type")
+                    if (media != "movie" && media != "tv") return@mapNotNull null
+                    val id = row.number("id"); if (id <= 0) return@mapNotNull null
+                    if (row.text("title").isBlank() && row.text("name").isBlank() &&
+                        row.text("original_title").isBlank() &&
+                        row.text("original_name").isBlank()) return@mapNotNull null
+                    TmdbCandidate(
+                        tmdbId = id, mediaType = media,
+                        title = row.text("title").ifBlank { row.text("name") },
+                        originalTitle = row.text("original_title").ifBlank { row.text("original_name") },
+                        year = TitleDetailRules.yearOf(
+                            row.text("release_date").ifBlank { row.text("first_air_date") })
+                            .takeIf { it > 0 }?.toString().orEmpty(),
+                        poster = image(row.text("poster_path"), "w342"),
+                        rating = row.text("vote_average").toDoubleOrNull()
+                            ?.takeIf { it > 0 }?.let { String.format(java.util.Locale.ROOT, "%.1f", it) }
+                            .orEmpty(),
+                    )
+                }.take(20)
+            }
+        } ?: emptyList()
+    }
+
+    private suspend fun fetchTmdbById(id: Int, mediaType: String): ExternalDetail? {
+        val media = if (mediaType == "tv") "tv" else "movie"
+        val append = if (media == "tv") {
+            "aggregate_credits,videos,images,recommendations"
+        } else {
+            "credits,videos,images,recommendations"
+        }
+        val data = obj(tmdb("/3/$media/$id", mapOf("append_to_response" to append)))
         return parseTmdbExternal(data, media)
     }
 
@@ -428,6 +567,11 @@ class TitleDetailRepository internal constructor(
 
     companion object {
         private const val LIMIT = 2 * 1024 * 1024
+        private val gson = com.google.gson.Gson()
+        private val diskLock = Any()
+        private val diskScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() +
+                kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2))
 
         internal data class CacheEntry(
             val douban: ExternalDetail?, val tmdb: ExternalDetail?, val expiresAtMs: Long,

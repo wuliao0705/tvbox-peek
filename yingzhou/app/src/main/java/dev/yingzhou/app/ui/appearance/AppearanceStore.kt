@@ -81,8 +81,7 @@ class AppearanceStore private constructor(context: Context) {
         }
         return mode
     }
-    // 推荐页默认隐藏：无标记存量一次性隐藏 recommend 并打标记，
-    // 之后手动启用带标记持久化，不再被迁回去。见 NavTabs.migratedHidden。
+    // 发现区块已删除：存量 hidden_nav 里的 recommend 归一化剔除。见 NavTabs.migratedHidden。
     private fun readHiddenNav(): Set<String> {
         val versioned = prefs.getString("hidden_nav_schema", null) == "recommend_hidden_v1"
         val hidden = dev.yingzhou.app.ui.NavTabs.migratedHidden(
@@ -116,7 +115,7 @@ class AppearanceStore private constructor(context: Context) {
             customDark = field("") { prefs.getString("theme_dark", "").orEmpty() },
             accent = field("") { prefs.getString("accent", "").orEmpty() },
             glassEnabled = field(true) { prefs.getBoolean("glass", true) },
-            hiddenNav = field(setOf("recommend")) { readHiddenNav() }).normalized()
+            hiddenNav = field(emptySet()) { readHiddenNav() }).normalized()
     }
     private val current = MutableStateFlow(read())
     val state: StateFlow<AppearanceState> = current.asStateFlow()

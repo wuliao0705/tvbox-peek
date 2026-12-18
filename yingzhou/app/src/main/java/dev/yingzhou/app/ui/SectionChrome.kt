@@ -32,18 +32,16 @@ import androidx.compose.ui.unit.sp
 
 /**
  * 主界面编号与英文眉题（夜航排版）：编号与底栏顺序同源
- * （首页 01 / 推荐 02 / 短剧 03 / 直播 04 / 阅读 05 / 音乐 06 /
- * HTML 07 / 设置 08），页头编号与底栏选中位一眼对位；
+ * （首页 01 / 推荐 02 / 短剧 03 / 直播 04 / 阅读 05 / 音乐 06 / 设置 07），页头编号与底栏选中位一眼对位；
  * 调用方传 index/eyebrowEn 可覆盖，未知标题不编造、只显示原眉题。
  */
 private val YZ_PAGE_INDEX = mapOf(
     "首页" to 1, "推荐" to 2, "短剧" to 3, "直播" to 4,
-    "阅读" to 5, "音乐" to 6, "HTML" to 7, "HTML 专区" to 7, "设置" to 8,
+    "阅读" to 5, "音乐" to 6, "设置" to 7,
 )
 private val YZ_PAGE_EYEBROW_EN = mapOf(
     "首页" to "HOME", "推荐" to "DISCOVER", "短剧" to "DRAMA", "直播" to "LIVE",
-    "阅读" to "READING", "音乐" to "MUSIC", "HTML" to "HTML ZONE",
-    "HTML 专区" to "HTML ZONE", "设置" to "SETTINGS", "片库" to "LIBRARY",
+    "阅读" to "READING", "音乐" to "MUSIC", "设置" to "SETTINGS", "片库" to "LIBRARY",
 )
 
 /** 页头收尾水痕线：左端船头强调段 + 向右渐隐拖尾，与区块引线同源。 */

@@ -76,13 +76,13 @@ class HomeRulesTest {
 
     @Test
     fun `底部导航隐藏规则首页设置常驻`() {
-        assertEquals(listOf("home", "drama", "live", "reading", "music", "html", "settings"),
-            NavTabs.visible(setOf("recommend")))
+        assertEquals(listOf("home", "drama", "live", "reading", "music", "settings"),
+            NavTabs.visible(emptySet()))
         assertEquals(NavTabs.ALL, NavTabs.visible(setOf("home", "settings", "unknown")))
         assertEquals("home", NavTabs.resolveSelected("drama", setOf("drama")))
         assertEquals("reading", NavTabs.resolveSelected("reading", setOf("drama")))
-        assertEquals(setOf("recommend", "reading"), NavTabs.parseHidden("reading,home,recommend"))
-        assertEquals("recommend,reading", NavTabs.encodeHidden(setOf("reading", "recommend")))
+        assertEquals(setOf("reading"), NavTabs.parseHidden("reading,home,recommend"))
+        assertEquals("reading", NavTabs.encodeHidden(setOf("reading", "recommend")))
     }
 
     @Test

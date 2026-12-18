@@ -1,32 +1,45 @@
 package dev.yingzhou.app.ui
 
-import dev.yingzhou.app.ui.home.visibleFilterIndices
+import dev.yingzhou.app.ui.home.filterItemNeedsScroll
+import dev.yingzhou.app.ui.home.filterRowInitialIndex
+import dev.yingzhou.app.ui.home.filterRowScrollOffsetPx
 import dev.yingzhou.app.ui.appearance.*
 import org.junit.Assert.*
 import org.junit.Test
-import kotlin.random.Random
 
 class FilterLegibilityTest {
-    @Test fun selectedOptionStaysVisibleWithoutGrowingPastRow() {
-        val random = Random(91)
-        repeat(4000) {
-            val widths = List(random.nextInt(1, 40)) { random.nextInt(24, 240) }
-            val available = random.nextInt(30, 420)
-            val selected = random.nextInt(-1, widths.size)
-            val fit = visibleFilterIndices(widths, available, selected, 3)
-            assertTrue(fit.isNotEmpty())
-            assertEquals(fit.distinct().sorted(), fit)
-            if (selected >= 0) assertTrue("Selected option disappeared", selected in fit)
-            if (fit.all { widths[it] <= available })
-                assertTrue("Row overflow", fit.sumOf { widths[it] } + 3 * (fit.size - 1) <= available)
-            else assertEquals("Overlong label must have the row to itself", 1, fit.size)
-        }
+    // 二级分类行内横滑（优化清单01）：旧 visibleFilterIndices 静态塞行已删，
+    // 改测横滑行的起始位置与选中项滚入判定。
+    @Test fun filterRowStartsOneBeforeSelection() {
+        assertEquals(0, filterRowInitialIndex(-1, 20))
+        assertEquals(0, filterRowInitialIndex(0, 20))
+        assertEquals(0, filterRowInitialIndex(1, 20))
+        assertEquals(4, filterRowInitialIndex(5, 20))
+        assertEquals(19, filterRowInitialIndex(25, 20))
+        assertEquals(0, filterRowInitialIndex(5, 0))
     }
-    @Test fun narrowRowsStillHaveSelectedAndFullMenuRemainsSeparate() {
-        assertEquals(listOf(4), visibleFilterIndices(listOf(42, 44, 120, 140, 260), 190, 4, 3))
-        assertEquals(emptyList<Int>(), visibleFilterIndices(listOf(60), 0, 0, 3))
-        assertEquals(emptyList<Int>(), visibleFilterIndices(emptyList(), 280, -1, 3))
-        assertEquals(listOf(0, 1, 2, 3, 4), visibleFilterIndices(List(5) { 42 }, 240, 2, 3))
+    @Test fun filterItemScrollsOnlyWhenNotVisible() {
+        // Fully inside the viewport: leave the row where the user put it.
+        assertFalse(filterItemNeedsScroll(10, 60, 0, 300))
+        assertFalse(filterItemNeedsScroll(240, 60, 0, 300))
+        // Clipped at either edge or wholly outside: scroll it in.
+        assertTrue(filterItemNeedsScroll(-20, 60, 0, 300))
+        assertTrue(filterItemNeedsScroll(270, 60, 0, 300))
+        assertTrue(filterItemNeedsScroll(400, 60, 0, 300))
+        // Over-wide chip already covering the viewport: scrolling reveals no more.
+        assertFalse(filterItemNeedsScroll(-50, 400, 0, 300))
+        // Degenerate geometry: ask for a scroll rather than trusting it.
+        assertTrue(filterItemNeedsScroll(0, 0, 0, 300))
+        assertTrue(filterItemNeedsScroll(0, 60, 300, 300))
+    }
+    @Test fun filterRowContextOffsetOnlyWhenChipStillFits() {
+        // Chip + context slice fit: keep the previous chip peeking in.
+        assertEquals(-56, filterRowScrollOffsetPx(120, 300, 56))
+        assertEquals(-56, filterRowScrollOffsetPx(244, 300, 56))
+        // Wide chip: align to start instead of clipping it further.
+        assertEquals(0, filterRowScrollOffsetPx(245, 300, 56))
+        assertEquals(0, filterRowScrollOffsetPx(400, 300, 56))
+        assertEquals(0, filterRowScrollOffsetPx(120, 300, 0))
     }
     @Test fun textCorrectionKeepsGoodInkAndRaisesPoorContrast() {
         assertEquals(0xff172033L, legibleInk(0xff172033, 0xfff7f8fa))

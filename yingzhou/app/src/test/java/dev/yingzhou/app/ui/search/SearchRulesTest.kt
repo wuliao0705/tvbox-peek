@@ -105,4 +105,29 @@ class SearchRulesTest {
         assertTrue(visibleSearchGroups(groups, "乙站").isEmpty())
         assertTrue(visibleSearchGroups(groups, "不存在").isEmpty())
     }
+
+    @Test fun railKeepsOrderWhileSearchingAndSinksEmptyWhenDone() {
+        val a = source("a"); val b = source("b"); val c = source("c")
+        val groups = listOf(
+            SourceSearchGroup(a, emptyList()),
+            SourceSearchGroup(b, listOf(result(b, "1", "片"))),
+            SourceSearchGroup(c, emptyList(), error = "失败"),
+        )
+        assertEquals(listOf("a", "b", "c"),
+            searchRailGroups(groups, searching = true).map { it.source.id })
+        assertEquals(listOf("b", "a", "c"),
+            searchRailGroups(groups, searching = false).map { it.source.id })
+    }
+
+    @Test fun defaultSourcePrefersManualThenFirstWithResults() {
+        val a = source("a"); val b = source("b")
+        val groups = listOf(
+            SourceSearchGroup(a, emptyList()),
+            SourceSearchGroup(b, listOf(result(b, "1", "片"))),
+        )
+        assertEquals("b", defaultSearchSourceId(groups, null))
+        assertEquals("a", defaultSearchSourceId(groups, "a"))
+        assertEquals("b", defaultSearchSourceId(groups, "gone"))
+        assertNull(defaultSearchSourceId(emptyList(), null))
+    }
 }

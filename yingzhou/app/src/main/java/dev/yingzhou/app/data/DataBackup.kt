@@ -34,14 +34,14 @@ object DataBackup {
                 put("groupIndex", e.groupIndex); put("episodeIndex", e.episodeIndex)
                 put("episodeName", e.episodeName); put("episodeUrl", e.episodeUrl)
                 put("positionMs", e.positionMs); put("durationMs", e.durationMs)
-                put("updatedAt", e.updatedAt)
+                put("updatedAt", e.updatedAt); put("vodTag", e.vodTag)
             }) }
         })
         root.put("favorites", JSONArray().apply {
             favorites.forEach { e -> put(JSONObject().apply {
                 put("sourceId", e.sourceId); put("vodId", e.vodId); put("vodName", e.vodName)
                 put("vodPic", e.vodPic); put("vodRemarks", e.vodRemarks); put("typeName", e.typeName)
-                put("createdAt", e.createdAt)
+                put("createdAt", e.createdAt); put("vodTag", e.vodTag)
             }) }
         })
         root.put("follows", JSONArray().apply {
@@ -96,7 +96,8 @@ object DataBackup {
                     episodeUrl = guard.field(o.optString("episodeUrl"), url = true),
                     positionMs = guard.position(o.optLong("positionMs"), duration),
                     durationMs = duration,
-                    updatedAt = guard.timestamp(o.optLong("updatedAt"), now))
+                    updatedAt = guard.timestamp(o.optLong("updatedAt"), now),
+                    vodTag = guard.field(o.optString("vodTag")))
             }
         }
         val favorites = mutableListOf<LibraryStore.FavoriteEntry>()
@@ -111,7 +112,8 @@ object DataBackup {
                     vodPic = guard.field(o.optString("vodPic"), url = true),
                     vodRemarks = guard.field(o.optString("vodRemarks")),
                     typeName = guard.field(o.optString("typeName")),
-                    createdAt = guard.timestamp(o.optLong("createdAt"), now))
+                    createdAt = guard.timestamp(o.optLong("createdAt"), now),
+                    vodTag = guard.field(o.optString("vodTag")))
             }
         }
         val followsByKey = LinkedHashMap<String, dev.yingzhou.app.follow.FollowItem>()

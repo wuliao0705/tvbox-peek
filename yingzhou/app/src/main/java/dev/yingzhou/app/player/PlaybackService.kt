@@ -141,6 +141,27 @@ class PlaybackService : MediaSessionService() {
     private var serviceListener: Player.Listener? = null
     private var switchTimeout: Job? = null
     private var switchError: String? = null
+    // 15 播放打点/卡顿监测：accept→READY 记起播耗时；BUFFERING 超 8s
+    // 记性能日志并提示换线（不自动换线打断用户判断）；网络错误自动重试一次。
+    private var bufferingSinceMs = 0L
+    private var stallJob: Job? = null
+    private var stallHint: String? = null
+    private var networkRetryJob: Job? = null
+    private var networkRetriedIdentity: Any? = null
+    private var playGeneration = 0L
+    private var perfPlayToken = 0L
+
+    /** 结束一轮缓冲监测（READY/错误/切集/停止共用，防跨集误报）。 */
+    private fun endStallWatch(recordRecovery: Boolean) {
+        if (recordRecovery && bufferingSinceMs > 0L) {
+            val stalled = SystemClock.elapsedRealtime() - bufferingSinceMs
+            if (stalled >= 2_000L) dev.yingzhou.app.diagnostics.PerfTrace.record(
+                "播放卡顿恢复", stalled, "第 ${(current?.episodeIndex ?: 0) + 1} 集")
+        }
+        bufferingSinceMs = 0L
+        stallJob?.cancel(); stallJob = null
+        if (stallHint != null) { stallHint = null; publish() }
+    }
     private data class Rollback(val old: VideoKernel, val item: PlaybackItem, val position: Long,
         val speed: Float, val playing: Boolean)
     private var rollback: Rollback? = null
@@ -237,12 +258,17 @@ class PlaybackService : MediaSessionService() {
             return false
         }
         expireSleep()
+        playGeneration++
+        networkRetryJob?.cancel(); networkRetryJob = null
+        networkRetriedIdentity = null
+        endStallWatch(recordRecovery = false)
         finishSwitch()
         if (nextJob != null) cancelNext()
         saveProgress()
         val old = current
         val request = pendingTrace.takeIf { it > 0 } ?: dev.yingzhou.app.diagnostics.SessionDiagnostics.request()
         trace("准备播放器", request, "第 ${item.episodeIndex + 1} 集 · ${item.sourceKind}")
+        perfPlayToken = dev.yingzhou.app.diagnostics.PerfTrace.begin("playback-start")
         // Until prepare succeeds the caller owns the candidate, not the service.
         transitioning = true
         try { kernel.prepare(item.data, item.identity.toString(), item.title, item.episodeName, item.resumeMs) }
@@ -302,12 +328,65 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) {
                 if (kernel !== target || destroyed) return
                 cancelNext()
+                // 15 断线重连：网络类错误自动重试一次（同集同位置），
+                // 第二次失败走原错误提示，不无限重试。
+                val item = current
+                val networkError = error.errorCode in setOf(
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                )
+                if (networkError && item != null && rollback == null &&
+                    networkRetriedIdentity != item.identity) {
+                    networkRetriedIdentity = item.identity
+                    val generation = playGeneration
+                    val targetKernel = kernel
+                    trace("网络错误自动重试", text = error.javaClass.simpleName)
+                    networkRetryJob?.cancel()
+                    networkRetryJob = scope.launch {
+                        delay(1_000)
+                        if (!destroyed && generation == playGeneration &&
+                            current === item && kernel === targetKernel && rollback == null &&
+                            kernel.exoPlayer().playWhenReady) {
+                            guarded("自动重试失败") {
+                                kernel.prepare(item.data, item.identity.toString(),
+                                    item.title, item.episodeName, kernel.positionMs)
+                                kernel.play()
+                            }
+                            publish()
+                        }
+                    }
+                    return
+                }
+                endStallWatch(recordRecovery = false)
                 trace("播放内核错误", text = error.javaClass.simpleName, level = "ERROR")
                 if (rollback != null) restoreSwitch("新内核打开失败，已恢复原内核") else publish()
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (kernel !== target || destroyed || transitioning) return
-                if (state == Player.STATE_READY) { finishSwitch(); trace("播放器就绪") }
+                if (state == Player.STATE_READY) {
+                    finishSwitch(); trace("播放器就绪")
+                    dev.yingzhou.app.diagnostics.PerfTrace.end(
+                        "playback-start", perfPlayToken, "播放器就绪",
+                        "第 ${(current?.episodeIndex ?: 0) + 1} 集")
+                    endStallWatch(recordRecovery = true)
+                }
+                if (state == Player.STATE_BUFFERING && bufferingSinceMs == 0L) {
+                    bufferingSinceMs = SystemClock.elapsedRealtime()
+                    stallJob?.cancel()
+                    val generation = playGeneration
+                    val targetKernel = kernel
+                    stallJob = scope.launch {
+                        delay(8_000)
+                        if (!destroyed && generation == playGeneration &&
+                            kernel === targetKernel && bufferingSinceMs > 0L &&
+                            kernel.exoPlayer().playbackState == Player.STATE_BUFFERING) {
+                            dev.yingzhou.app.diagnostics.PerfTrace.record(
+                                "播放卡顿超8秒", SystemClock.elapsedRealtime() - bufferingSinceMs)
+                            stallHint = "缓冲较久，可尝试换线或降低清晰度"
+                            publish()
+                        }
+                    }
+                }
                 if (state == Player.STATE_ENDED) guarded("处理播放结束失败") {
                     if (target.exoPlayer().playbackState == Player.STATE_ENDED) advanceAtEnd()
                 }
@@ -572,7 +651,7 @@ class PlaybackService : MediaSessionService() {
         guarded("更新播放状态失败") {
             val player = kernel.exoPlayer()
             _state.value = PlaybackState(current, player.playWhenReady, kernel.positionMs, kernel.durationMs,
-                switchError ?: player.playerError?.let(PlaybackErrorText::describe), kernel.id, rendererRevision, order,
+                switchError ?: stallHint ?: player.playerError?.let(PlaybackErrorText::describe), kernel.id, rendererRevision, order,
                 sleepDeadline, if (failedNext != null && failedNext === current) "下一集解析失败，请重试或手动选集" else null,
                 nextJob != null)
         }
@@ -581,6 +660,9 @@ class PlaybackService : MediaSessionService() {
     /** Explicit UI/notification STOP: save before clearing, then release player and source slots. */
     fun stopPlayback() {
         if (destroyed) return
+        playGeneration++
+        networkRetryJob?.cancel(); networkRetryJob = null
+        endStallWatch(recordRecovery = false)
         cancelNext()
         saveProgress()
         val key = current?.sourceKey.orEmpty()
