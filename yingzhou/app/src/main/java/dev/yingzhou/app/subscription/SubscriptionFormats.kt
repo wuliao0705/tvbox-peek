@@ -25,8 +25,13 @@ internal object SubscriptionFormats {
         if (EpgGuide.isXmltv(trimmed))
             throw SubscriptionFailure("格式", "EPG_XMLTV",
                 "这是 EPG 节目单（XMLTV），不是直播频道源；已可作为节目单使用，频道请导入 M3U/TXT 直播源")
-        val clean = if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith("//") || trimmed.startsWith("/*"))
-            SubscriptionDocument.clean(trimmed) else trimmed
+        // JSONP 回调 / JS 赋值封装：callback({...})、var config = {...};
+        // 不剥壳整份配置会被判未识别。
+        val unwrappedJson = Regex(
+            "(?s)^(?:[A-Za-z_$][\\w$]*\\s*\\(\\s*|(?:var|let|const)\\s+[A-Za-z_$][\\w$]*\\s*=\\s*)(\\{.*\\}|\\[.*\\])\\s*\\)?\\s*;?$")
+            .matchEntire(trimmed)?.groupValues?.get(1) ?: trimmed
+        val clean = if (unwrappedJson.startsWith("{") || unwrappedJson.startsWith("[") || unwrappedJson.startsWith("//") || unwrappedJson.startsWith("/*"))
+            SubscriptionDocument.clean(unwrappedJson) else unwrappedJson
         val value = if (clean.startsWith("{") || clean.startsWith("[")) JSONTokener(clean).nextValue() else null
         var invalid = 0
         val reasons = mutableListOf<String>()
@@ -44,10 +49,15 @@ internal object SubscriptionFormats {
                     val nested = when (val data = current.opt("data")) {
                         is JSONObject -> JSONObject(data.toString())
                         is JSONArray -> arrayDocument(data)
-                        is String -> when (val parsed = JSONTokener(SubscriptionDocument.clean(data)).nextValue()) {
-                            is JSONObject -> parsed
-                            is JSONArray -> arrayDocument(parsed)
-                            else -> error("data不是配置对象或数组")
+                        is String -> {
+                            // data 可能是 JSON 字符串，也可能是 base64/hex 封装的配置正文。
+                            val inner = SubscriptionCodec.decodeText(data)
+                                ?: data
+                            when (val parsed = JSONTokener(SubscriptionDocument.clean(inner)).nextValue()) {
+                                is JSONObject -> parsed
+                                is JSONArray -> arrayDocument(parsed)
+                                else -> error("data不是配置对象或数组")
+                            }
                         }
                         else -> error("data不是配置对象或数组")
                     }
@@ -77,6 +87,18 @@ internal object SubscriptionFormats {
         }
         // Re-parse the immutable normalized snapshot without expanding lives again.
         if (root.optBoolean("yzNormalized")) return root
+        // sites 键值对象形态 {"sites":{"a":{...},"b":{...}}}：打捞为数组，
+        // 键名补作 key；此前整份导入直接报错。
+        (root.opt("sites") as? JSONObject)?.let { keyed ->
+            val array = JSONArray()
+            keyed.keys().forEach { name ->
+                keyed.optJSONObject(name)?.let { site ->
+                    if (!site.has("key")) site.put("key", name)
+                    array.put(site)
+                }
+            }
+            root.put("sites", array)
+        }
         val entries = root.optJSONArray("sites") ?: JSONArray()
         if (root.has("sites")) require(root.opt("sites") is JSONArray) { "sites须为站点数组" }
         if (!root.has("sites") && root.opt("api") is String) entries.put(JSONObject(root.toString()))
@@ -162,20 +184,46 @@ internal object SubscriptionFormats {
             }
             val path = runCatching { URI(SubscriptionUrls.normalize(origin) ?: origin).path }
                 .getOrNull().orEmpty().lowercase()
+            // 纯地址逐行直播表（无 #EXTM3U、无频道名逗号）：LivePlaylist 能播，
+            // 此前识别层直接拒。
+            val plainUrls = !m3u && !txt && clean.lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+                .let { lines -> lines.any() && lines.all {
+                    it.startsWith("http://", true) || it.startsWith("https://", true) ||
+                        it.startsWith("rtsp://", true) || it.startsWith("rtmp://", true) } }
+            // 脚本内容识别（地址无后缀时）：类名不叫 Spider 的 py 源、drpy 规则。
+            val head = clean.take(8192)
+            val pyContent = "class Spider" in clean || "from base.spider" in head || "(Spider)" in head ||
+                Regex("(?m)^\\s*def\\s+(homeContent|categoryContent|detailContent|playerContent|searchContent)\\s*\\(")
+                    .containsMatchIn(head)
+            val jsContent = "var rule" in head || "__jsEvalReturn" in head ||
+                Regex("(?m)^\\s*rule\\s*=\\s*\\{").containsMatchIn(head)
+            // 单直播对象 {"name":"..","url":"..m3u"}（无 sites/lives 包裹）。
+            val singleLiveUrl = (root.opt("url") as? String)?.trim().orEmpty()
             val site = when {
-                m3u || txt -> {
+                m3u || txt || plainUrls -> {
                     validatePlaylist(origin, clean)
                     JSONObject().put("key", "live").put("name", "直播").put("api", origin).put("type", 99)
                         .put("yzLiveFormat", if (m3u) "m3u" else "txt").put("yzPlaylistText", clean)
                 }
+                (singleLiveUrl.startsWith("http://", true) || singleLiveUrl.startsWith("https://", true)) &&
+                    (root.optInt("type", -1) == 99 ||
+                        singleLiveUrl.substringBefore('?').lowercase()
+                            .let { it.endsWith(".m3u") || it.endsWith(".m3u8") || it.endsWith(".txt") }) ->
+                    JSONObject().put("key", "live")
+                        .put("name", root.optString("name").ifBlank { "直播" })
+                        .put("api", SubscriptionParser.resolve(origin, singleLiveUrl)).put("type", 99)
+                        .put("yzLiveFormat",
+                            if (singleLiveUrl.substringBefore('?').endsWith(".txt", true)) "txt" else "m3u")
                 cms -> JSONObject().put("key", "api").put("name", "CMS JSON").put("api", origin).put("type", 1)
                 clean.startsWith("<") -> JSONObject().put("key", "xml").put("name", "CMS XML").put("api", origin).put("type", 0)
-                clean.contains("class Spider") || path.endsWith(".py") -> JSONObject().put("key", "python").put("name", "Python").put("api", origin).put("type", 3)
-                path.endsWith(".js") -> JSONObject().put("key", "js").put("name", "JavaScript").put("api", origin).put("type", 3)
+                pyContent || path.endsWith(".py") -> JSONObject().put("key", "python").put("name", "Python").put("api", origin).put("type", 3).put("yzKind", "python")
+                jsContent || path.endsWith(".js") -> JSONObject().put("key", "js").put("name", "JavaScript").put("api", origin).put("type", 3).put("yzKind", "js")
                 else -> error("未识别的订阅或接口：需要TVBox站点、CMS列表或直播M3U/TXT")
             }
             entries.put(site)
         }
+        require(entries.length() > 0) { "配置里没有站点（sites 为空且无直播站点），原配置不会替换" }
         return root.put("sites", entries).put("yzInvalidCount", invalid)
             .put("yzInvalidReasons", JSONArray(reasons.take(5))).put("yzNormalized", true)
     }

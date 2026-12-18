@@ -7,25 +7,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DramaBuiltinTest {
-    @Test fun builtinMarkerRecognizedWithoutHongguo() {
+    @Test fun noBuiltinDramaSourceAnymore() {
+        // 内置短剧已删除：只有旧精选标记、无通用方法定义的脚本不再准入。
         val file = File.createTempFile("builtin_drama", ".py")
         try {
             file.writeText("# 映舟内置短剧 · 精选\nclass Spider: pass\n")
-            val found = DramaRules.inspect(file)
-            assertEquals(DramaRules.BUILTIN, found?.first)
-            assertTrue(DramaRules.isBuiltin(found!!.first))
+            assertNull(DramaRules.inspect(file))
+            assertTrue(DramaRules.isLegacyBundledKey("builtin_drama_v1"))
+            assertTrue(DramaRules.isLegacyBundledKey("huangguo_drama_v1"))
+            assertTrue(!DramaRules.isLegacyBundledKey("local_abc123"))
         } finally {
             file.delete()
         }
     }
 
-    @Test fun huangguoMarkerRecognizedAsBundled() {
+    @Test fun importedHuangguoMarkerRecognized() {
         val file = File.createTempFile("huangguo_drama", ".py")
         try {
             file.writeText("# 黄果短剧 · 映舟内置\nclass Spider: pass\n")
             val found = DramaRules.inspect(file)
             assertEquals(DramaRules.YELLOW, found?.first)
-            assertTrue(DramaRules.isBundled(found!!.first))
+            assertTrue(DramaRules.isMarked(found!!.first))
         } finally {
             file.delete()
         }
@@ -68,7 +70,7 @@ class DramaBuiltinTest {
     }
 
     @Test fun markedSourcesOutrankGeneric() {
-        assertTrue(DramaRules.priority(DramaRules.BUILTIN) < DramaRules.priority(DramaRules.RED))
+        assertTrue(DramaRules.priority(DramaRules.RED) < DramaRules.priority(DramaRules.GENERIC))
         assertTrue(DramaRules.priority(DramaRules.YELLOW) < DramaRules.priority(DramaRules.GENERIC))
         assertTrue(DramaRules.isMarked(DramaRules.RED))
         assertTrue(!DramaRules.isMarked(DramaRules.GENERIC))

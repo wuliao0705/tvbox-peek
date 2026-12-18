@@ -28,8 +28,16 @@ data class SubscriptionSite(
 ) {
     val ext: Any? get() {
         val value = raw.opt("ext")?.takeUnless { it === JSONObject.NULL }
+        // ext 相对文件除 ./ ../ / 外还有裸相对形 lib/x.json：不解析 spider
+        // 拿到相对路径必拉不到。只认无空格、带目录、以已知文件后缀结尾的
+        // 形态，普通 ext 参数串（如 token/键值）不误改。
+        val relativeFile = value is String && value.none { it.isWhitespace() } &&
+            !value.contains("://") && '/' in value &&
+            value.substringBefore('?').lowercase().let { p ->
+                listOf(".json", ".txt", ".py", ".js", ".xml", ".m3u").any { p.endsWith(it) }
+            }
         return if (value is String && resourceBaseUrl.isNotBlank() &&
-            (value.startsWith("./") || value.startsWith("../") || value.startsWith("/")))
+            (value.startsWith("./") || value.startsWith("../") || value.startsWith("/") || relativeFile))
             SubscriptionParser.resolve(resourceBaseUrl, value) else value
     }
     val extend: String get() = when (val value = ext) { null -> ""; is String -> value; else -> value.toString() }
@@ -149,8 +157,20 @@ object SubscriptionParser {
         return SubscriptionUrls.normalize(resolved) ?: resolved
     }
     fun headers(value: Any?): Map<String, String> {
-        val obj = when (value) { is JSONObject -> value; is String -> runCatching { JSONObject(value) }.getOrNull(); else -> null } ?: return emptyMap()
-        return obj.keys().asSequence().associateWith { obj.optString(it) }.filter { (key, value) ->
+        // header 三形态：对象 / JSON 字符串 / 原始行串 "User-Agent: x\r\nReferer: y"
+        // （py spider 与部分配置常用行串，此前整串丢弃表现为播放 403）。
+        val raw: Map<String, String> = when (value) {
+            is JSONObject -> value.keys().asSequence().associateWith { value.optString(it) }
+            is org.json.JSONArray -> (0 until value.length())
+                .mapNotNull { value.optString(it).takeIf { s -> ':' in s } }
+                .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+            is String -> runCatching { JSONObject(value) }.getOrNull()?.let { obj ->
+                obj.keys().asSequence().associateWith { obj.optString(it) }
+            } ?: value.lineSequence().map { it.trim() }.filter { ':' in it }
+                .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+            else -> return emptyMap()
+        }
+        return raw.filter { (key, value) ->
             key.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) && '\r' !in value && '\n' !in value && !key.equals("host", true)
         }
     }
@@ -169,6 +189,10 @@ object SubscriptionParser {
             a.matches(Regex("[A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)+")) ||
             a.matches(Regex("[A-Z][\\w$]*"))
     }
+    /** type=3 槽位里的裸类名（含小写开头，如 mySpider）：JAR 类名形态。 */
+    fun isBareClassName(api: String): Boolean =
+        api.trim().matches(Regex("[A-Za-z_$][\\w$]*"))
+
     fun recognize(type: Int, api: String): AdapterKind {
         val path = api.substringBefore('?').substringBefore(';').substringBefore('#').lowercase()
         val http = path.startsWith("http://") || path.startsWith("https://") || path.startsWith("file:")
@@ -177,15 +201,18 @@ object SubscriptionParser {
             path.endsWith(".py") || api.startsWith("py_") -> AdapterKind.REMOTE_PYTHON
             // T4 是远程 HTTP 服务，端点可能带 .js/.php 后缀，type=4 优先于后缀猜测
             type == 4 && http -> AdapterKind.T4
+            // 显式 type=0/1/2 是 CMS 声明，优先于 drpy 字样猜测：
+            // api 在 drpy 子域/路径下的 CMS 站此前被误判 JS 不可用。
+            type == 0 -> AdapterKind.CMS_XML
+            type == 1 || type == 2 -> AdapterKind.CMS_JSON
             path.endsWith(".js") || api.contains("drpy", true) || api.startsWith("js_") -> AdapterKind.JAVASCRIPT
             path.endsWith(".m3u") || path.endsWith(".m3u8") -> AdapterKind.LIVE_M3U
             path.endsWith(".txt") -> AdapterKind.LIVE_TXT
-            isJarApi(api) -> AdapterKind.CATVOD
+            isJarApi(api) || (type == 3 && isBareClassName(api)) -> AdapterKind.CATVOD
             type == 4 -> AdapterKind.T4
             // type=3 是本地脚本/JAR 槽位：HTTP 地址按 JS 脚本源识别，不再 UNKNOWN 丢站
             type == 3 && http -> AdapterKind.JAVASCRIPT
-            type == 0 || path.endsWith(".xml") -> AdapterKind.CMS_XML
-            type == 1 || type == 2 -> AdapterKind.CMS_JSON
+            path.endsWith(".xml") -> AdapterKind.CMS_XML
             else -> AdapterKind.UNKNOWN
         }
     }
@@ -219,18 +246,24 @@ object SubscriptionParser {
                     else -> ""
                 }
                 if (scriptExt.isNotEmpty()) site.put("ext", "")
+                // type=3 裸类名（含小写）是 JAR 类名，不能当相对 URL 解析。
+                val bareClass = site.optInt("type", -1) == 3 && isBareClassName(rawApi)
                 val api = when {
                     scriptExt.isNotEmpty() -> resolve(url, scriptExt)
-                    isJarApi(rawApi) || rawApi.startsWith("py_") || rawApi.startsWith("js_") -> rawApi
+                    isJarApi(rawApi) || bareClass || rawApi.startsWith("py_") || rawApi.startsWith("js_") -> rawApi
                     else -> resolve(url, rawApi)
                 }
                 val uri = URI(api)
                 val protocol = uri.scheme?.lowercase()
                 require((protocol in setOf("http", "https") && !uri.host.isNullOrBlank()) || protocol == "file" ||
-                    isJarApi(api) || api.startsWith("py_") || api.startsWith("js_")) { "站点地址协议无效" }
+                    isJarApi(api) || bareClass || api.startsWith("py_") || api.startsWith("js_")) { "站点地址协议无效" }
                 var kind = recognize(site.optInt("type", -1), api)
                 if (site.optString("yzLiveFormat") == "m3u") kind = AdapterKind.LIVE_M3U
                 if (site.optString("yzLiveFormat") == "txt") kind = AdapterKind.LIVE_TXT
+                // 内容识别的脚本源（地址无后缀）：识别层结论优先于后缀猜测，
+                // 否则无后缀 py 源会被 type=3+http 误判 JS。
+                if (site.optString("yzKind") == "python") kind = AdapterKind.REMOTE_PYTHON
+                if (site.optString("yzKind") == "js") kind = AdapterKind.JAVASCRIPT
                 val jar = site.optString("jar").ifBlank { site.optString("spider").ifBlank { spider } }
                 if (jar.isNotBlank()) ResourceSpec.parse(url, jar)
                 val key = site.optString("key").ifBlank { "site-$index" }

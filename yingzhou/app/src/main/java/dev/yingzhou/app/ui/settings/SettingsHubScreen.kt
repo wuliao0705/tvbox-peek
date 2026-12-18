@@ -65,7 +65,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     onPlaybackSettings: () -> Unit = {}, onLogs: () -> Unit = {},
     onHomeTheme: () -> Unit = {}, onLive: () -> Unit = {}, onCloudPan: () -> Unit = {},
     onTelegram: () -> Unit = {}, onPlugins: () -> Unit = {},
-    onBlocks: () -> Unit = {}, onConvenience: () -> Unit = {},
+    onBlocks: () -> Unit = {}, onQuickImportInterfaces: (String) -> Unit = {},
     onMusic: () -> Unit = {}, onHtml: () -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
@@ -103,7 +103,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
             "telegram" -> onTelegram(); "music" -> onMusic(); "html" -> onHtml()
             "blocks" -> onBlocks(); "player" -> onPlaybackSettings()
             "appearance" -> onHomeTheme(); "plugins" -> onPlugins()
-            "convenience" -> onConvenience(); "logs" -> onLogs()
+            "logs" -> onLogs()
             // 页内区块（TMDB/区块开关/缓存/备份/更新）跳到所属分类页查看。
             else -> { selected = SettingsCatalog.ENTRIES.firstOrNull { it.key == key }?.category
                 query = "" }
@@ -254,7 +254,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                                 if (blockVisible("html")) "" else " · 已隐藏",
                             onHtml, icon = "globe")
                         SettingsDivider()
-                        SettingsNavigationRow("更多区块", "音乐音源 · 弹幕聚合", onBlocks, icon = "layers")
+                        SettingsNavigationRow("更多区块", "音乐音源", onBlocks, icon = "layers")
                     }
                 }
                 "playback" -> {
@@ -265,7 +265,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                                 onPlaybackSettings, icon = "equalizer")
                         }
                     }
-                    item(key = "cat-tmdb") { TmdbSettingsSection() }
                 }
                 "appearance" -> {
                     item(key = "cat-appearance") {
@@ -303,14 +302,28 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                         }
                     }
                 }
-                "tools" -> item(key = "cat-tools") {
-                    SettingsSection("工具与插件") {
-                        SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流",
-                            onPlugins, icon = "plug")
-                        SettingsDivider()
-                        SettingsNavigationRow("便捷功能",
-                            "区块编辑 · 快捷导入 · 弹幕API配置 · 文件管理 · 备份文件",
-                            onConvenience, icon = "touch")
+                "tools" -> {
+                    item(key = "cat-tools") {
+                        SettingsSection("工具与插件") {
+                            SettingsNavigationRow("插件", "安装启用更新 · 沙箱运行 · 只描述取流",
+                                onPlugins, icon = "plug")
+                        }
+                    }
+                    item(key = "cat-quickimport") {
+                        QuickImportSection(onQuickImportInterfaces, onBlocks)
+                    }
+                    // TMDB 与弹幕设置统一收在本页（2026-12-18），不再散落播放/内容分类。
+                    item(key = "cat-tmdb") { TmdbSettingsSection() }
+                    item(key = "cat-danmaku") {
+                        var danmakuExpanded by rememberSaveable { mutableStateOf(true) }
+                        var danmakuMessage by remember { mutableStateOf("") }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (danmakuMessage.isNotBlank()) Text(danmakuMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary)
+                            DanmakuSection(danmakuExpanded,
+                                { danmakuExpanded = !danmakuExpanded }) { danmakuMessage = it }
+                        }
                     }
                 }
                 "data" -> {

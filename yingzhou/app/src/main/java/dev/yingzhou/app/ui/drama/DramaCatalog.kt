@@ -46,7 +46,9 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
     private var importedId = ""
 
     suspend fun scan(records: List<LocalSource>) {
-        val next = withContext(Dispatchers.IO) { records.filter { it.kind == LocalSourceKind.PYTHON }.mapNotNull {
+        val next = withContext(Dispatchers.IO) { records.filter {
+            it.kind == LocalSourceKind.PYTHON && !DramaRules.isLegacyBundledKey(it.sourceKey)
+        }.mapNotNull {
             ensureActive()
             val (kind, sha) = DramaRules.inspect(File(it.path)) ?: return@mapNotNull null
             DramaSite(it, kind, sha)
@@ -54,15 +56,16 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         // 标记源优先排前；自动选择也先标记源、后通用源。
         sites = next.sortedBy { DramaRules.priority(it.adapter) }; scanning = false
         val saved = prefs.getString("source", "")
-        val match = sites.firstOrNull { it.key == saved }
-            ?: sites.firstOrNull { DramaRules.isBuiltin(it.adapter) }
+        // 一键导入后即短剧源：导入的源直接选中并落盘，覆盖升级不丢。
+        val imported = sites.firstOrNull { it.record.id == importedId }
+        val match = imported
+            ?: sites.firstOrNull { it.key == saved }
             ?: sites.firstOrNull { DramaRules.isBundledRevision(it.hash) }
             ?: sites.firstOrNull { DramaRules.isMarked(it.adapter) }
             ?: sites.firstOrNull()
-        // 通用源自动选中不落盘：内置精选随后落盘时，标记源仍能优先接管。
-        if (match != site) select(match, save = match?.adapter != DramaRules.GENERIC || match.key == saved)
+        if (match != site) select(match)
         if (importedId.isNotBlank()) {
-            if (next.none { it.record.id == importedId }) note = "文件已保存到自定义源；短剧专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
+            if (imported == null) note = "文件已保存到自定义源；短剧专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
             importedId = ""
         }
     }
@@ -75,7 +78,7 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
                 val record = local.importFromUri(uri, LocalSourceDraft(name.ifBlank { "短剧" }, LocalSourceKind.PYTHON))
                 importedId = record.id
                 val recognized = withContext(Dispatchers.IO) { DramaRules.inspect(File(record.path)) != null }
-                note = if (recognized) "已导入，选择下方来源即可观看" else "已保存到自定义源；专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
+                note = if (recognized) "已导入并设为短剧源，覆盖升级不丢" else "已保存到自定义源；专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { note = "导入失败，请选择完整的短剧 .py 文件。" }
             finally { importing = false }

@@ -66,12 +66,4 @@ class ConvenienceTest {
             DanmakuConfigs.extractBases("分享 https://a.example.com/api/v2 和 https://b.example.com 好"))
     }
 
-    @Test fun fileHubKindAndSize() {
-        assertEquals(FileKind.SCRIPT, FileHub.kindOf("source.js"))
-        assertEquals(FileKind.BACKUP, FileHub.kindOf("yingzhou-backup-1.json"))
-        assertEquals(FileKind.CACHE, FileHub.kindOf("anything.bin", inCache = true))
-        assertEquals("512 B", FileHub.formatSize(512))
-        assertEquals("1.5 KB", FileHub.formatSize(1536))
-        assertEquals("2.0 MB", FileHub.formatSize(2 * 1024 * 1024))
-    }
 }

@@ -49,7 +49,7 @@ class TitleDetailRepository internal constructor(
     }
 
     /** 进程内缓存：同一片在详情/播放页反复进出不重复打豆瓣。 */
-    suspend fun enrich(vod: Vod): EnrichedTitleDetail {
+    suspend fun enrich(vod: Vod, forceTmdb: Boolean = false): EnrichedTitleDetail {
         val key = enrichCacheKey(vod, config)
         cache[key]?.takeIf { System.currentTimeMillis() < it.expiresAtMs }?.let {
             return TitleDetailRules.merge(vod, it.douban, it.tmdb)
@@ -58,7 +58,11 @@ class TitleDetailRepository internal constructor(
         val (douban, tmdb) = coroutineScope {
             val doubanJob = async { safe { fetchDouban(vod) } }
             val tmdbJob = async {
-                if (!config.tmdbActive) null else safe { fetchTmdb(vod) }
+                // 短剧/成人等无 TMDB 类目跳过自动匹配；超时静默丢弃，永不挡播放。
+                val skip = !forceTmdb && TitleDetailRules.shouldSkipTmdbMatch(
+                    vod.typeName, vod.vodClass, vod.contentType, vod.vodRemarks)
+                if (!config.tmdbActive || skip) null
+                else safe { kotlinx.coroutines.withTimeoutOrNull(8_000) { fetchTmdb(vod) } }
             }
             doubanJob.await() to tmdbJob.await()
         }

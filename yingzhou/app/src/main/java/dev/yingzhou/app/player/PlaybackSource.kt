@@ -90,14 +90,25 @@ object PlaybackSource {
         }
         val path = pythonPath
         val bridge = AppGraph.pythonBridge
-        // Playback owns a separate instance from browsing. Rebuild detail context
-        // unless this exact audited revision and complete token prove it unnecessary.
-        if (vodId.isNotBlank() && PlaybackPreparationPolicy.requiresDetail(path, token, vodId)) bridge.call("detailContent", mapOf(
-            "path" to path, "extend" to extend, "sourceKey" to key, "ids" to listOf(vodId),
-        ))
-        val result = bridge.call("playerContent", mapOf(
+        // 起播优化：多数 py 的 playerContent 自带完整 token 可直连，先直连取链；
+        // 只有直连失败/空地址时才补跑 detailContent 重建上下文再重试。
+        // 旧版每次串行先跑一遍详情（多一趟网络+解析），是短剧起播慢于 py 直连的主因。
+        suspend fun playerCall() = bridge.call("playerContent", mapOf(
             "path" to path, "extend" to extend, "sourceKey" to key, "flag" to flag, "id" to token,
         ))
+        val needsDetail = vodId.isNotBlank() && PlaybackPreparationPolicy.requiresDetail(path, token, vodId)
+        val result = if (!needsDetail) playerCall() else try {
+            val direct = playerCall()
+            if (dev.yingzhou.app.subscription.PlayerResultRules.playUrl(direct).isBlank() &&
+                !token.startsWith("http")) throw YingzhouException("源返回的播放地址为空")
+            direct
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) {
+            bridge.call("detailContent", mapOf(
+                "path" to path, "extend" to extend, "sourceKey" to key, "ids" to listOf(vodId),
+            ))
+            playerCall()
+        }
         // parse=true/"1"、url 数组、playUrl、headers 复数统一归一（PlayerResultRules）。
         val parse = dev.yingzhou.app.subscription.PlayerResultRules.parseFlag(result)
         val headers = dev.yingzhou.app.subscription.PlayerResultRules.headers(result)

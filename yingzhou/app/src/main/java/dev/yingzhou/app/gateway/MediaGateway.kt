@@ -28,8 +28,14 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
     val port: Int get() = server.localPort
     val baseUrl: String get() = "http://127.0.0.1:$port"
     @Volatile private var running = true
-    private val workers = ThreadPoolExecutor(2, 8, 30, TimeUnit.SECONDS,
-        ArrayBlockingQueue<Runnable>(40), ThreadPoolExecutor.AbortPolicy())
+    // 核心线程数必须等于上限：ThreadPoolExecutor 先填满队列才扩到 max，
+    // 旧口径 core=2/queue=40 实际只有 2 条并发——DASH 视频+音频两条轨
+    // 的流式 copyTo 长时间占满后，封面/新分片请求全在队列里等，
+    // ExoPlayer 读超时（20s）先到，报 ERROR_CODE_IO_UNSPECIFIED。
+    // B站/油管同走网关、同时失败就是这条共用链路。流式连接一条占一线程，
+    // 16 条覆盖双轨+封面+预载，队列只作突发缓冲。
+    private val workers = ThreadPoolExecutor(16, 16, 30, TimeUnit.SECONDS,
+        ArrayBlockingQueue<Runnable>(64), ThreadPoolExecutor.AbortPolicy())
     private val client = dev.yingzhou.app.net.SharedHttp.builder()
         .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("网络"))
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -219,6 +225,13 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
             }
             output.flush()
         } catch (e: Exception) {
+            // 已发出响应头后上游断流：只能关 socket，播放器看到的是截断的
+            // body（IO_UNSPECIFIED）。留一条诊断，别让它无声消失。
+            if (committed) runCatching {
+                dev.yingzhou.app.diagnostics.AppLog.record(
+                    "网络", "网关上游断流", "WARN",
+                    detail = e.javaClass.simpleName + ": " + (e.message ?: "").take(80))
+            }
             if (!committed) try {
                 val status = if (e is IllegalArgumentException) 400 else 502
                 send(output, status, "text/plain; charset=utf-8", (e.message ?: "媒体代理请求失败").take(500).toByteArray(), head = head)
@@ -230,6 +243,13 @@ class MediaGateway(private val bridge: PythonBridge) : AutoCloseable {
     private fun fetchUpstream(url: String, headers: Map<String, String>, head: Boolean): Fetched {
         var target = url
         var effective = headers.filter { (key, value) -> validHeader(key, value) }
+        // 媒体分片禁止透明 gzip：不显式声明时 OkHttp 自动加 Accept-Encoding: gzip，
+        // 上游若压缩，OkHttp 解压后剥掉 Content-Length/Content-Encoding，
+        // 网关只能 close-delimited 转发，播放器拿不到长度、Range 语义也对不上。
+        // 页面绑定头里显式给了 Accept-Encoding 的以页面为准。
+        if (effective.keys.none { it.equals("accept-encoding", true) }) {
+            effective = effective + ("Accept-Encoding" to "identity")
+        }
         var crossedOrigin = false
         for (hop in 0..5) {
             val request = Request.Builder().url(target)

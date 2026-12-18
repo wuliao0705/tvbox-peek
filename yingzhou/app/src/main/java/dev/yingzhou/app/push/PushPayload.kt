@@ -36,17 +36,51 @@ object PushPayloadCodec {
         fun string(name: String): String = obj.get(name)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
         // 部分解析/py 源 url 是数组（多清晰度）或 parse 是布尔 true，旧版直接判无 url/parse=0。
         val raw = string("url").ifBlank { string("playUrl") }.ifBlank {
-            obj.get("url")?.takeIf { it.isJsonArray }?.asJsonArray
-                ?.firstOrNull { it.isJsonPrimitive }?.asString.orEmpty()
+            // url 数组元素可能是对象 {"url":".."}，url 本身也可能是对象。
+            val node = obj.get("url") ?: obj.get("urls")
+            when {
+                node == null -> ""
+                node.isJsonArray -> node.asJsonArray.firstNotNullOfOrNull { item ->
+                    when {
+                        item.isJsonPrimitive -> item.asString
+                        item.isJsonObject -> listOf("url", "src", "href").firstNotNullOfOrNull { k ->
+                            item.asJsonObject.get(k)?.takeIf { it.isJsonPrimitive }?.asString
+                        }
+                        else -> null
+                    }?.takeIf { it.isNotBlank() }
+                }.orEmpty()
+                node.isJsonObject -> listOf("url", "src", "href").firstNotNullOfOrNull { k ->
+                    node.asJsonObject.get(k)?.takeIf { it.isJsonPrimitive }?.asString
+                }.orEmpty()
+                else -> ""
+            }
         }
         require(raw.isNotBlank()) { "接口没有返回可播放的 url" }
         val headers = linkedMapOf<String, String>()
         listOf("headers", "header").forEach { name ->
             val value = obj.get(name)
-            val map = when { value == null -> null; value.isJsonObject -> value.asJsonObject
-                value.isJsonPrimitive -> runCatching { JsonParser.parseString(value.asString).asJsonObject }.getOrNull(); else -> null }
-            map?.entrySet()?.forEach { (key, value) ->
-                val v = if (value.isJsonPrimitive) value.asString else ""
+            // header 三形态：对象 / JSON 字符串 / 原始行串 "User-Agent: x\r\n.."，
+            // 另有数组 ["User-Agent: x"]。行串此前整串丢弃。
+            val pairs: List<Pair<String, String>> = when {
+                value == null -> emptyList()
+                value.isJsonObject -> value.asJsonObject.entrySet()
+                    .map { (k, v) -> k to if (v.isJsonPrimitive) v.asString else "" }
+                value.isJsonArray -> value.asJsonArray.mapNotNull { item ->
+                    item.takeIf { it.isJsonPrimitive }?.asString
+                        ?.takeIf { ':' in it }
+                        ?.let { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+                }
+                value.isJsonPrimitive -> {
+                    val text = value.asString
+                    runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+                        ?.entrySet()?.map { (k, v) -> k to if (v.isJsonPrimitive) v.asString else "" }
+                        ?: text.lineSequence().map { it.trim() }.filter { ':' in it }
+                            .map { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+                            .toList()
+                }
+                else -> emptyList()
+            }
+            pairs.forEach { (key, v) ->
                 if (key.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) && key.lowercase() !in setOf("host", "content-length", "connection", "range") && '\r' !in v && '\n' !in v)
                     headers[key] = v
             }

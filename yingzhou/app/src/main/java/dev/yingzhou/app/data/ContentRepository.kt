@@ -56,11 +56,11 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     }
     fun describeActive(): String {
         val selected = selectedSite()
-        if (selected != null) return if (selected.groupId == "local") "${local.groupName()} · ${selected.name}"
-            else "${subscriptions.config(selected).label} · ${selected.name}"
+        if (selected != null) return if (selected.groupId == "local") "${FriendlySourceName.of(local.groupName(), "自定义接口")} · ${FriendlySourceName.of(selected.name)}"
+            else "${FriendlySourceName.of(subscriptions.config(selected).label, "当前接口")} · ${FriendlySourceName.of(selected.name)}"
         if (settings.activeInterfaceId != "local") return "当前接口待选择站源"
-        if (settings.hasSource) return local.recordByPath(settings.activeSourcePath)?.name
-            ?: settings.activeSourcePath.substringAfterLast('/').removeSuffix(".py")
+        if (settings.hasSource) return FriendlySourceName.of(local.recordByPath(settings.activeSourcePath)?.name
+            ?: settings.activeSourcePath)
         return if (settings.hasCms) "CMS 接口" else "选择站源"
     }
     private suspend fun requireSource(): SourceKind { awaitReady(); return activeKind

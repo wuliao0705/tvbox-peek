@@ -36,6 +36,8 @@ fun MusicCoverImage(
     placeholderSize: Dp = 36.dp,
     /** 某候选确认加载失败时回调（播放器据此剔除死链并回写本地库）。 */
     onCandidateFailed: ((String) -> Unit)? = null,
+    /** 模糊氛围底传小值（如 160）只解码小图；0 = 按布局尺寸。 */
+    targetPx: Int = 0,
 ) {
     // 统一走 MusicCover.candidates：归一/去重之外，http 图先试
     // https 同址再回落原址（此前 UI 直传候选绕过了升级，旧图床
@@ -52,8 +54,8 @@ fun MusicCoverImage(
         if (url != null) {
             val context = LocalContext.current
             AsyncImage(
-                model = remember(context, url, retry) {
-                    CoverUrl.request(context, url, attempt = retry,
+                model = remember(context, url, retry, targetPx) {
+                    CoverUrl.request(context, url, attempt = retry, targetPx = targetPx,
                         onError = {
                             if (retry == 0) {
                                 retry = 1

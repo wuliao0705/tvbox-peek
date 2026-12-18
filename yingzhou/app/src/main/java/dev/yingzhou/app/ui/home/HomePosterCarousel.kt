@@ -42,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
+import androidx.compose.ui.platform.LocalContext
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
 import kotlinx.coroutines.delay
@@ -79,7 +80,14 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                 // 海报色晕染到 Hero 边缘，切换时氛围随当前页走。
                 run {
                     val backdrop = active.vodBackdrop.ifBlank { active.vodPic }
-                    if (backdrop.isNotBlank()) AsyncImage(model = backdrop, contentDescription = null,
+                    val backdropContext = LocalContext.current
+                    // 模糊底只解码 160px 小图：此前按 Hero 全尺寸解码再
+                    // blur(16.dp)，轮播滑动时逐帧全屏模糊是掉帧大头。
+                    val backdropModel = remember(backdropContext, backdrop) {
+                        dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                            backdropContext, backdrop, targetPx = 160)
+                    }
+                    if (backdrop.isNotBlank()) AsyncImage(model = backdropModel, contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(16.dp).graphicsLayer { alpha = .48f })
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                         Color(0xFF15181B).copy(alpha = .04f), Color(0xFF15181B).copy(alpha = .28f),

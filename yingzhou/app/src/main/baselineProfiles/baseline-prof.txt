@@ -1,0 +1,9 @@
+# 映舟 Baseline Profile（手写最小集，2026-12-18）。
+# 只收冷启动必经路径：Application 初始化与 MainActivity 首帧入口。
+# 规则须与真实签名一致（release 不混淆，类名/方法名原样）；
+# 后续有真机时用 Macrobenchmark 生成全量 profile 替换本文件。
+HSPLdev/yingzhou/app/YingzhouApp;-><init>()V
+HSPLdev/yingzhou/app/YingzhouApp;->onCreate()V
+HSPLdev/yingzhou/app/MainActivity;-><init>()V
+HSPLdev/yingzhou/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLdev/yingzhou/app/MainActivity;->onStart()V

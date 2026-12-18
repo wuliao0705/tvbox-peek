@@ -377,6 +377,21 @@ object TitleDetailRules {
      * 合并版、tmdbId 必为 0，旧版直接报「未匹配」是误报（进页先闪
      * 未匹配、几秒后才补齐）。未配置不等待，直接 NOT_CONFIGURED。
      */
+    /**
+     * 无 TMDB 条目的类目直接跳过自动匹配（短剧/漫剧/成人等）：
+     * 匹配不到是常态，弹窗/等待只挡播放。手动匹配仍可从详情内发起。
+     */
+    fun shouldSkipTmdbMatch(typeName: String, vodClass: String, contentType: String, remarks: String): Boolean {
+        val text = listOf(typeName, vodClass, contentType, remarks).joinToString(" ").lowercase()
+        if (text.isBlank()) return false
+        val keywords = listOf(
+            "短剧", "漫剧", "真人短剧", "ai剧", "微短剧", "竖屏剧",
+            "成人", "伦理", "福利", "涩", "18+", "av", "写真", "直播",
+            "综艺直播", "体育直播", "音乐", "mv", "演唱会",
+        )
+        return keywords.any { it in text }
+    }
+
     fun tmdbEntryState(
         detail: EnrichedTitleDetail, tmdbConfigured: Boolean,
         enriching: Boolean = false,
@@ -392,8 +407,9 @@ object TitleDetailRules {
             if (rating != null && rating > 0) "TMDB 详情 · ${String.format(Locale.ROOT, "%.1f", rating)}"
             else "TMDB 详情"
         TmdbEntryState.NOT_CONFIGURED -> "TMDB 详情 · 未配置"
-        TmdbEntryState.NOT_MATCHED -> "TMDB 详情 · 未匹配"
-        TmdbEntryState.LOADING -> "TMDB 详情 · 匹配中…"
+        // 匹配失败/进行中不挂在入口上吓人：中性文案，手动匹配在详情内。
+        TmdbEntryState.NOT_MATCHED -> "TMDB 详情"
+        TmdbEntryState.LOADING -> "TMDB 详情"
     }
 
     /** 季标题：优先源名（非「第 N 季」空名时），否则「第 N 季」；特别篇 season 0 单独标注。 */

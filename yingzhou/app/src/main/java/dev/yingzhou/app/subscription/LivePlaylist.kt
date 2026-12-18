@@ -114,6 +114,7 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
             val base = origin.toHttpUrlOrNull()
             val out = linkedMapOf<String, Channel>()
             var group = DEFAULT_GROUP
+            var pendingGroup = ""
             var info: Info? = null
             var pendingHeaders = linkedMapOf<String, String>()
             var m3u = false
@@ -135,8 +136,12 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                         info = metadata(line)
                     }
                     line.startsWith("#EXTGRP:", true) -> {
-                        val current = info ?: Info()
-                        if (current.group.isBlank()) info = current.copy(group = line.substringAfter(':').trim())
+                        // EXTGRP 在 EXTINF 之前出现的写法：先记下，下一频道采用，
+                        // 此前被随后的 EXTINF 覆盖丢失分组。
+                        val grp = line.substringAfter(':').trim()
+                        val current = info
+                        if (current != null && current.group.isBlank()) info = current.copy(group = grp)
+                        else if (current == null) pendingGroup = grp
                     }
                     line.startsWith("#EXTVLCOPT:", true) -> {
                         // #EXTVLCOPT:http-user-agent=.. / http-referrer=..
@@ -185,17 +190,25 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                         }
                         if (!txt && !m3u && !line.startsWith('/') && !line.startsWith('.') &&
                             !line.contains("://") && !line.endsWith(".m3u8", true)) continue
-                        // 管道参数：url|User-Agent=..|Referer=..
-                        val pipeHeaders = pipeHeaders(value)
-                        val url = resolve(base, value.substringBefore('|')) ?: continue
-                        if (url in out) continue
-                        val headers = vlcHeaders + pending?.headers.orEmpty() + pipeHeaders
-                        out[url] = Channel(title.ifBlank { "频道${out.size + 1}" }, url,
-                            pending?.group.orEmpty().ifBlank { group },
-                            resolve(base, pending?.logo.orEmpty()).orEmpty(), headers,
-                            pending?.tvgId.orEmpty(),
-                            pending?.catchup ?: LiveCatchupResolver.Spec())
-                        if (out.size == 20_000) break
+                        // TXT 多地址：频道名,url1#url2#url3（# 分隔备用线路，
+                        // 此前只留第一条、其余静默丢失）。M3U 行不拆 #（片段合法）。
+                        val values = if (txt) value.split('#').map { it.trim() }
+                            .filter { it.isNotEmpty() } else listOf(value)
+                        for (single in values) {
+                            // 管道参数：url|User-Agent=..|Referer=..
+                            val pipeHeaders = pipeHeaders(single)
+                            val url = resolve(base, single.substringBefore('|')) ?: continue
+                            if (url in out) continue
+                            val headers = vlcHeaders + pending?.headers.orEmpty() + pipeHeaders
+                            out[url] = Channel(title.ifBlank { "频道${out.size + 1}" }, url,
+                                pending?.group.orEmpty().ifBlank { pendingGroup }.ifBlank { group },
+                                resolve(base, pending?.logo.orEmpty()).orEmpty(), headers,
+                                pending?.tvgId.orEmpty(),
+                                pending?.catchup ?: LiveCatchupResolver.Spec())
+                            if (out.size >= 20_000) break
+                        }
+                        pendingGroup = ""
+                        if (out.size >= 20_000) break
                     }
                 }
             }
@@ -278,8 +291,10 @@ private fun resolve(base: HttpUrl?, value: String): String? {
     // Fragments are not part of the HTTP request. Pipe headers are parsed by the caller.
     val path = SubscriptionUrls.encodeLoose(value.substringBefore('#').substringBefore('|').trim())
     if (path.isEmpty() || path.any { it.isISOControl() || it == '\\' }) return null
-    // rtsp/rtmp 直播源真实存在，OkHttp 解析不了但播放器可播，原样放行。
-    if (path.startsWith("rtsp://", true) || path.startsWith("rtmp://", true)) return path
+    // rtsp/rtmp/udp/rtp 直播源真实存在（组播 IPTV 常用 udp://@239.x），
+    // OkHttp 解析不了但播放器可播，原样放行；此前 udp/rtp 频道被静默丢弃。
+    if (path.startsWith("rtsp://", true) || path.startsWith("rtmp://", true) ||
+        path.startsWith("udp://", true) || path.startsWith("rtp://", true)) return path
     val url = when {
         path.startsWith("http://", true) || path.startsWith("https://", true) -> path.toHttpUrlOrNull()
         path.startsWith("//") -> "https:$path".toHttpUrlOrNull()

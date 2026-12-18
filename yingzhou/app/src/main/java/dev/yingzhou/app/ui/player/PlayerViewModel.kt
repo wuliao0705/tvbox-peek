@@ -35,6 +35,7 @@ class PlayerViewModel : ViewModel() {
     val loadStage: StateFlow<PlaybackLoadStage?> = _loadStage.asStateFlow()
     private var generation = 0L
     private var resolveJob: Job? = null
+    private var prefetchJob: Job? = null
     private data class EpisodeRequest(
         val origin: RecommendationSnapshot, val identity: dev.yingzhou.app.player.PlaybackIdentity, val flag: String,
     )
@@ -402,6 +403,7 @@ class PlayerViewModel : ViewModel() {
     }
 
     fun open(vodId: String, groupIndex: Int, episodeIndex: Int) {
+        dev.yingzhou.app.player.StartupTimer.start()
         generation++
         val gen = generation
         val requested = PlaybackNavigation.takeTarget(vodId, groupIndex, episodeIndex)
@@ -434,6 +436,7 @@ class PlayerViewModel : ViewModel() {
                 pythonPath = if (sourceKind == "PYTHON") site?.let { repo.subscriptions.pythonPath(it) }
                     ?: AppGraph.settings.activeSourcePath else ""
                 val vod = repo.detail(vodId) ?: throw YingzhouException("找不到该条目")
+                dev.yingzhou.app.player.StartupTimer.mark(dev.yingzhou.app.player.StartupTimer.Stage.DETAIL)
                 if (gen != generation || source != library.currentSourceId()) return@attempt
                 val parsed = PlayUrlParser.parse(vod.vodPlayFrom, vod.vodPlayUrl)
                 _vod.value = vod
@@ -485,6 +488,7 @@ class PlayerViewModel : ViewModel() {
                     current.item.vodId, groupIndex, episodeIndex, current.episodeToken))))
             return
         }
+        dev.yingzhou.app.player.StartupTimer.start()
         generation++
         val gen = generation
         resolveJob?.cancel()
@@ -620,6 +624,9 @@ class PlayerViewModel : ViewModel() {
         val sourceExtend = origin.extend
         val sourceKind = origin.kind
         val site = origin.site
+        // 用户已点播放：详情/全局预载与头部下载让路首帧，不抢带宽。
+        dev.yingzhou.app.player.PreloadCoordinator.cancelBackground()
+        prefetchJob?.cancel()
         val group = groups.getOrNull(groupIndex) ?: throw YingzhouException("没有可用的播放线路")
         val episode = group.episodes.getOrNull(episodeIndex) ?: throw YingzhouException("没有该集")
         if (episode.url.isBlank()) throw YingzhouException("该集没有播放地址", "详情返回的原始选集 token 为空。")
@@ -656,6 +663,7 @@ class PlayerViewModel : ViewModel() {
         _groups.value = groups
         _groupIndex.value = groupIndex
         _episodeIndex.value = episodeIndex
+        dev.yingzhou.app.player.StartupTimer.mark(dev.yingzhou.app.player.StartupTimer.Stage.RESOLVE)
         _loadStage.value = PlaybackLoadStage.STARTING
         _state.value = LoadState.Success(Resolved(PlaybackItem(vod.vodName, episode.name, data,
             sourceId, vod.vodId, groupIndex, episodeIndex, episode.url, resume, vod, groups, sourceExtend, key, pythonPath, site, sourceKind), gen, force))
@@ -663,28 +671,43 @@ class PlayerViewModel : ViewModel() {
     }
 
     /**
-     * 下一集预取（只无状态站源 CMS/T4/LIVE）：后台先把下一集取址还原
-     * 进短缓存、媒体头部进磁盘缓存，点下一集/自动连播直接起播。
-     * py/jar 取址绑播放槽位，预取会串槽，一律不碰。失败静默。
+     * 下一集预载层（只无状态站源 CMS/T4/LIVE）：后台先把下一集取址
+     * 还原进短缓存、媒体头部（含 HLS 首分片）进磁盘缓存，点下一集/
+     * 自动连播直接起播。py/jar 取址绑播放槽位，预取会串槽，一律不碰。
+     *
+     * 与旧版区别：过 [dev.yingzhou.app.player.PreloadPlanner] 门控
+     * （开关/WiFi-移动策略/省流/电量/缓存空间，旧版无条件执行、
+     * 移动流量也下 8MB），且延迟 8 秒避开当前集首帧窗口再执行
+     * （旧版取链一完成就与首帧抢带宽）。失败静默。
      */
     private fun prefetchNext(sourceId: String, vod: Vod, groups: List<PlayGroup>,
                              groupIndex: Int, episodeIndex: Int, origin: RecommendationSnapshot) {
-        if (origin.kind !in setOf("CMS", "T4", "LIVE") || origin.pythonPath.isNotBlank()) return
+        if (!dev.yingzhou.app.player.PreloadCoordinator.isStateless(origin.kind, origin.pythonPath)) return
         val group = groups.getOrNull(groupIndex) ?: return
         val nextIndex = dev.yingzhou.app.player.PlaybackChainRules.stepPlayable(
             group.episodes.map { it.url }, episodeIndex, 1) ?: return
         val next = group.episodes.getOrNull(nextIndex) ?: return
         if (next.url.isBlank()) return
-        viewModelScope.launch {
-            runCatching {
-                val data = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                    PlaybackSource.resolve(sourceId, origin.extend, group.name, next.url,
-                        "", "", origin.site, origin.kind, vod.vodId)
-                } ?: return@launch
-                dev.yingzhou.app.player.PlaybackDiskCache.preloadHead(
-                    AppGraph.settings.applicationContext, data.url, data.header,
-                    dev.yingzhou.app.player.ExoKernel.USER_AGENT)
-            }
+        val upcoming = group.episodes.drop(nextIndex).count { it.url.isNotBlank() }
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // 避开首帧窗口：当前集先攒够缓冲，预载再进场。
+            kotlinx.coroutines.delay(8_000L)
+            val context = AppGraph.settings.applicationContext
+            val decision = dev.yingzhou.app.player.PreloadPlanner.nextEpisode(
+                dev.yingzhou.app.player.PreloadSettingsStore(context).read(),
+                dev.yingzhou.app.player.NetworkEnv.read(context),
+                dev.yingzhou.app.player.PlaybackDiskCache.freeBytes(context),
+                // 本层拿不到实时剩余时长（service 持有），传 0=未知；
+                // 已用 8 秒延迟 + 限并发保证不与首帧抢带宽。
+                remainingMs = 0L,
+                upcomingCount = upcoming,
+            )
+            if (!decision.enabled) return@launch
+            dev.yingzhou.app.player.PreloadCoordinator.prefetchEpisode(
+                context, sourceId, origin.extend, group.name, next.url,
+                origin.site, origin.kind, vod.vodId, decision,
+            )?.join()
         }
     }
 

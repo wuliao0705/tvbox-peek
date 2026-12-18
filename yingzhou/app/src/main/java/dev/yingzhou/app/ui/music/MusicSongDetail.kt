@@ -271,6 +271,7 @@ fun MusicSongDetailScreen(
                             .blur(48.dp).alpha(0.32f),
                         placeholderIcon = "headphones",
                         placeholderSize = 1.dp,
+                        targetPx = 160,
                     )
                     Box(
                         Modifier.fillMaxSize().background(

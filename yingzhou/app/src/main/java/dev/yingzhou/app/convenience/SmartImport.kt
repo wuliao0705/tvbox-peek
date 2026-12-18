@@ -68,8 +68,18 @@ object SmartImport {
                     val base = DanmuApi.normalizeBase(url)
                     if (base.isNotBlank()) hits += SmartHit(SmartKind.DANMAKU_API, base, "保存为弹幕服务")
                 }
-                path.endsWith(".m3u") || path.endsWith(".m3u8") && "live" in lower ->
+                path.endsWith(".m3u") || (path.endsWith(".m3u8") && "live" in lower) ->
                     hits += SmartHit(SmartKind.LIVE_SOURCE, url, "添加直播源")
+                // 猫源 bundle 与 drpy 规则也是 .js：先于音源判定，
+                // 否则粘贴猫源/drpy 接口会被下载成音源脚本导入失败。
+                path.endsWith("index.js.md5") || path.endsWith("/index.js") ->
+                    hits += SmartHit(SmartKind.INTERFACE, url, "添加猫源（CatVod Node.js）接口")
+                "drpy" in path || path.endsWith(".py") ->
+                    hits += SmartHit(SmartKind.INTERFACE, url, "添加影视接口（脚本源）")
+                path.endsWith(".txt") ->
+                    hits += SmartHit(SmartKind.LIVE_SOURCE, url, "添加直播源（TXT）")
+                path.endsWith(".xml") || path.endsWith(".xml.gz") ->
+                    hits += SmartHit(SmartKind.LIVE_SOURCE, url, "添加直播节目单（EPG XMLTV）")
                 path.endsWith(".js") || "lxmusic" in lower || "musicfree" in lower ->
                     hits += SmartHit(SmartKind.MUSIC_LINK, url, "下载并导入音源脚本")
                 path.endsWith(".m3u8") || path.endsWith(".mp4") || path.endsWith(".mkv") ||
@@ -86,8 +96,12 @@ object SmartImport {
 
     fun isMusicScript(text: String): Boolean {
         val head = text.take(4000)
+        // 与 MusicPluginParser 同口径：混淆源解构改名后只剩 globalThis.lx /
+        // @update_url / 洛雪字样，整段粘贴此前识别不出音源。
         return ("module.exports" in head && "platform" in head) ||
-            ("@name" in head && ("lx.on" in text || "EVENT_NAMES" in text)) ||
+            ("@name" in head && ("lx.on" in text || "EVENT_NAMES" in text ||
+                "globalThis.lx" in text || "@update_url" in head ||
+                "lxmusic" in head || "洛雪" in head.take(2000))) ||
             ("lx.on('request'" in text || "lx.on(\"request\"" in text)
     }
 

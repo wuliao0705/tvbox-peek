@@ -70,13 +70,13 @@ class EpgGuide private constructor(
 
     companion object {
 
-        /** XMLTV 时间：yyyyMMddHHmmss +0800（时区可缺省按 +0800）。 */
+        /** XMLTV 时间：yyyyMMddHHmmss +0800（时区可缺省按 +0800；秒可缺省 12 位）。 */
         fun parseXmltvTime(value: String): Long? {
             val text = value.trim()
-            if (text.length < 14) return null
-            val digits = text.take(14)
-            if (!digits.all { it.isDigit() }) return null
-            val zone = text.drop(14).trim().ifBlank { "+0800" }
+            val digitCount = text.takeWhile { it.isDigit() }.length
+            if (digitCount != 14 && digitCount != 12) return null
+            val digits = text.take(digitCount).padEnd(14, '0')
+            val zone = text.drop(digitCount).trim().ifBlank { "+0800" }
             val sign = if (zone.startsWith('-')) -1 else 1
             val zoneDigits = zone.drop(1).filter { it.isDigit() }.padEnd(4, '0')
             val offsetMinutes = sign * (zoneDigits.take(2).toInt() * 60 + zoneDigits.drop(2).take(2).toInt())
@@ -100,41 +100,62 @@ class EpgGuide private constructor(
         }
 
         fun parse(xml: String): EpgGuide {
+            // 属性任意顺序、单/双引号、CDATA 标题都认：固定 start/stop/channel
+            // 顺序的正则在属性换序的节目单上整表解析为 0（空结果冒充无节目）。
+            fun attrs(tag: String): Map<String, String> =
+                Regex("""([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""").findAll(tag)
+                    .associate { it.groupValues[1].lowercase() to
+                        (it.groups[2]?.value ?: it.groups[3]?.value.orEmpty()) }
+            fun innerText(body: String, tag: String): String {
+                val match = Regex(
+                    """<$tag(?:\s[^>]*)?>(?:<!\[CDATA\[(.*?)\]\]>|([^<]*))</$tag>""",
+                    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+                ).find(body) ?: return ""
+                return decodeXml((match.groups[1]?.value ?: match.groups[2]?.value.orEmpty()).trim())
+            }
             val names = linkedMapOf<String, String>()
-            val channelRegex = Regex("""<channel\s+id="([^"]+)"[^>]*>(.*?)</channel>""", RegexOption.DOT_MATCHES_ALL)
-            val nameRegex = Regex("""<display-name[^>]*>([^<]*)</display-name>""")
-            channelRegex.findAll(xml).forEach { match ->
-                val name = nameRegex.find(match.groupValues[2])?.groupValues?.get(1)?.trim().orEmpty()
-                if (name.isNotBlank()) names[match.groupValues[1]] = decodeXml(name)
-            }
+            Regex("""<channel\b([^>]*)>(.*?)</channel>""",
+                setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+                .findAll(xml).forEach { match ->
+                    val id = attrs(match.groupValues[1])["id"]?.trim().orEmpty()
+                    val name = innerText(match.groupValues[2], "display-name")
+                    if (id.isNotBlank() && name.isNotBlank()) names[id] = name
+                }
             val byChannel = linkedMapOf<String, MutableList<EpgProgramme>>()
-            val programmeRegex = Regex(
-                """<programme\s+start="([^"]+)"\s+stop="([^"]+)"\s+channel="([^"]+)"[^>]*>(.*?)</programme>""",
-                RegexOption.DOT_MATCHES_ALL,
-            )
-            val titleRegex = Regex("""<title[^>]*>([^<]*)</title>""")
-            val descRegex = Regex("""<desc[^>]*>([^<]*)</desc>""")
-            programmeRegex.findAll(xml).forEach { match ->
-                val start = parseXmltvTime(match.groupValues[1]) ?: return@forEach
-                val stop = parseXmltvTime(match.groupValues[2]) ?: return@forEach
-                if (stop <= start) return@forEach
-                val body = match.groupValues[4]
-                val title = titleRegex.find(body)?.groupValues?.get(1)?.trim().orEmpty()
-                if (title.isBlank()) return@forEach
-                byChannel.getOrPut(match.groupValues[3]) { mutableListOf() } += EpgProgramme(
-                    channelId = match.groupValues[3],
-                    title = decodeXml(title),
-                    startMillis = start,
-                    stopMillis = stop,
-                    description = decodeXml(descRegex.find(body)?.groupValues?.get(1)?.trim().orEmpty()),
-                )
-            }
+            Regex("""<programme\b([^>]*)>(.*?)</programme>""",
+                setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+                .findAll(xml).forEach { match ->
+                    val attr = attrs(match.groupValues[1])
+                    val channel = attr["channel"]?.trim().orEmpty()
+                    val start = attr["start"]?.let { parseXmltvTime(it) } ?: return@forEach
+                    val stop = attr["stop"]?.let { parseXmltvTime(it) } ?: return@forEach
+                    if (channel.isBlank() || stop <= start) return@forEach
+                    val body = match.groupValues[2]
+                    val title = innerText(body, "title")
+                    if (title.isBlank()) return@forEach
+                    byChannel.getOrPut(channel) { mutableListOf() } += EpgProgramme(
+                        channelId = channel,
+                        title = title,
+                        startMillis = start,
+                        stopMillis = stop,
+                        description = innerText(body, "desc"),
+                    )
+                }
             byChannel.values.forEach { it.sortBy { programme -> programme.startMillis } }
             return EpgGuide(byChannel, names)
         }
 
-        private fun decodeXml(value: String): String = value
-            .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-            .replace("&apos;", "'").replace("&amp;", "&")
+        private fun decodeXml(value: String): String {
+            val numeric = Regex("""&#(x[0-9a-fA-F]+|\d+);""").replace(value) { match ->
+                val raw = match.groupValues[1]
+                val code = if (raw.startsWith("x")) raw.drop(1).toIntOrNull(16)
+                    else raw.toIntOrNull()
+                code?.takeIf { it in 1..0x10FFFF }
+                    ?.let { String(Character.toChars(it)) } ?: match.value
+            }
+            return numeric
+                .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                .replace("&apos;", "'").replace("&amp;", "&")
+        }
     }
 }

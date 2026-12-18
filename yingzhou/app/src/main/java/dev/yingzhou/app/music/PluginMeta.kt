@@ -60,7 +60,7 @@ object MusicPluginParser {
 
     private fun parseMusicFree(s: String): MusicPluginMeta {
         fun strField(key: String): String =
-            Regex("""["']?${Regex.escape(key)}["']?\s*:\s*["']([^"']*)["']""")
+            Regex("""["']?${Regex.escape(key)}["']?\s*:\s*["'`]([^"'`]*)["'`]""")
                 .find(s)?.groupValues?.get(1)?.trim().orEmpty()
         fun listField(key: String): List<String> {
             val body = Regex(
@@ -86,7 +86,8 @@ object MusicPluginParser {
 
     private fun parseLx(s: String): MusicPluginMeta {
         fun tag(name: String): String =
-            Regex("""@${Regex.escape(name)}\s+(.+)""").find(s)
+            // @name 值 与 @name: 值 / @name：值 三种头写法都认。
+            Regex("""@${Regex.escape(name)}[\s:：]+(.+)""").find(s)
                 ?.groupValues?.get(1)?.trim()?.removeSuffix("*/")?.trim().orEmpty()
         // ICU 正则：字面 } 必须转义为 \}，未转义在 Android 直接崩（JVM 不崩，
         // 单测测不出来）。sources 多为动态拼装/混淆（2026-12-16 实测 17 条

@@ -744,7 +744,7 @@ private fun TmdbHero(
                         modifier = if (hasBackdrop) {
                             Modifier.fillMaxSize()
                         } else {
-                            Modifier.fillMaxSize().blur(24.dp)
+                            Modifier.fillMaxSize()
                         },
                     )
                 }

@@ -21,7 +21,6 @@ import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.recommendation.EnrichedTitleDetail
-import dev.yingzhou.app.ui.detail.DetailSectionTitle
 import dev.yingzhou.app.ui.detail.TitleDetailHeader
 import dev.yingzhou.app.ui.detail.TitleDetailSections
 
@@ -39,17 +38,22 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
     onPerson: ((dev.yingzhou.app.recommendation.CastMember) -> Unit)? = null,
     modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
-    val sourceName = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
-        ?: item.pythonPath.substringAfterLast('/').removeSuffix(".py").takeIf { it.isNotBlank() }
-        ?: item.sourceKind
+    val sourceName = dev.yingzhou.app.data.FriendlySourceName.of(
+        item.subscriptionSite?.name?.takeIf { it.isNotBlank() } ?: item.pythonPath,
+        item.sourceKind.ifBlank { "自定义源" })
+    // 去重：播放页下半区不再复制详情头图/简介/演员（详情页已有，完整资料点ⓘ），
+    // 只留正在播放一行 + 路线（全页仅此一处）+ 选集 + 一句简介。
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
-        item(key = "header") {
-            TitleDetailHeader(item.vod, detail, sourceName = sourceName)
-        }
-        item(key = "sources") {
-            HorizontalDivider(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-            DetailSectionTitle("播放源", "source")
-            PlayerSourceRow(item.groups, group, { target ->
+        item(key = "now") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.vod.vodName, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(sourceName, episodes.getOrNull(episode)?.name.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (item.groups.size > 1) PlayerSourceRow(item.groups, group, { target ->
                 val urls = item.groups.getOrNull(target)?.episodes?.map { it.url }.orEmpty()
                 dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(urls, episode)
                     ?.let { onSelect(target, it) }
@@ -104,9 +108,11 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 }
             }
         }
-        item(key = "sections") {
-            // 评论已移到「评论」页签，简介页不再重复铺短评/长评。
-            TitleDetailSections(detail, onSearchTitle, onPerson = onPerson, includeComments = false)
+        item(key = "synopsis") {
+            val text = descriptionText(detail.overview.ifBlank { item.vod.vodContent })
+            if (text.isNotBlank()) Text(text, Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }

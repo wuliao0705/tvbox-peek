@@ -100,7 +100,7 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
             var directoryErrorDismissed by remember(state) { mutableStateOf(false) }
             if (directoryFailure != null && !directoryErrorDismissed) AlertDialog(onDismissRequest = { directoryErrorDismissed = true; documentOpen = false },
                 title = { Text("章节加载失败") }, text = { Text(directoryFailure.message) },
-                confirmButton = { TextButton(onClick = { vm.retryEpisode(vm.groupIndex.value, vm.episodeIndex.value) }) { Text("重试本章") } },
+                confirmButton = { TextButton(onClick = { directoryErrorDismissed = true; vm.retryEpisode(vm.groupIndex.value, vm.episodeIndex.value) }) { Text("重试本章") } },
                 dismissButton = { TextButton(onClick = { directoryErrorDismissed = true; documentOpen = false }) { Text("留在目录") } })
             return
         }
@@ -114,6 +114,7 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
         if (failure != null && !dismissed) AlertDialog(onDismissRequest = { dismissed = true },
             title = { Text("章节未打开") }, text = { Text(failure.message) },
             confirmButton = { TextButton(onClick = {
+                dismissed = true
                 vm.retryEpisode(vm.groupIndex.value, vm.episodeIndex.value)
             }) { Text("重试本章") } },
             dismissButton = { TextButton(onClick = { dismissed = true }) { Text("留在当前章节") } })

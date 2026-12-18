@@ -14,7 +14,7 @@ EXPECTED_CERT = (
     "285dccfa9cb0f40f7229c6cfa4f7325fe"
     "981489e65a5f7546e3f42ee280e93f9"
 )
-# 对应 workflow 的 assembleDebug 渠道（applicationIdSuffix .debug）。
+# 对应 workflow 的 assembleRelease 渠道（release 构建类型保留 applicationIdSuffix .debug，包名不变）。
 EXPECTED_PACKAGE = "dev.yingzhou.app.debug"
 
 
@@ -82,9 +82,9 @@ def require_update_integrity(config: dict) -> None:
 
 
 def main() -> None:
-    apks = sorted(Path("app/build/outputs/apk/debug").glob("*.apk"))
+    apks = sorted(Path("app/build/outputs/apk/release").glob("*.apk"))
     if len(apks) != 1:
-        raise ValueError(f"Expected exactly one debug APK, found {len(apks)}")
+        raise ValueError(f"Expected exactly one release APK, found {len(apks)}")
     apk = apks[0]
     tools = Path(os.environ["ANDROID_HOME"]) / "build-tools" / "36.0.0"
     verified = subprocess.run(
@@ -106,7 +106,7 @@ def main() -> None:
     require_update_integrity(config)
     code, name = require_update_metadata(badging, config)
     with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
-        output.write(f"YINGZHOU_ARTIFACT_NAME=yingzhou-{name}-{code}-debug\n")
+        output.write(f"YINGZHOU_ARTIFACT_NAME=yingzhou-{name}-{code}-release\n")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -149,7 +150,14 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
             if (layered || mode == "immersive") Box(Modifier.fillMaxWidth().height(height).clip(curve)) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                 if (items[active].vodPic.isNotBlank()) {
-                    AsyncImage(items[active].vodPic, null, Modifier.fillMaxSize().blur(24.dp).alpha(.66f), contentScale = ContentScale.Crop)
+                    // 模糊底只解码 160px 小图（同 HomePosterCarousel）。
+                    val backdropContext = LocalContext.current
+                    val backdropPic = items[active].vodPic
+                    val backdropModel = remember(backdropContext, backdropPic) {
+                        dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                            backdropContext, backdropPic, targetPx = 160)
+                    }
+                    AsyncImage(backdropModel, null, Modifier.fillMaxSize().blur(24.dp).alpha(.66f), contentScale = ContentScale.Crop)
                 }
                 Box(Modifier.fillMaxSize().background(shade.copy(.28f)))
             }

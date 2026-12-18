@@ -12,7 +12,7 @@ class MusicDiscoverTest {
     @Test fun builtinKuwoChartsForLxOnlyFallback() {
         val groups = KuwoSearch.builtinTopGroups()
         assertEquals(1, groups.size)
-        assertEquals(listOf("93", "16", "17", "145"),
+        assertEquals(listOf("93", "16", "17", "145", "153", "104", "105", "106"),
             groups[0].items.map { it.id })
         assertTrue(groups[0].items.all { it.isTopList })
         assertTrue(groups[0].items.all { KuwoSearch.isBuiltinSheet(it) })
@@ -24,7 +24,7 @@ class MusicDiscoverTest {
     @Test fun parseBangSongsPlayableViaLxKw() {
         val json = """{"total":2,"musiclist":[
             {"id":"228908","name":"晴天","artist":"周杰伦","album":"叶惠美",
-             "duration":269,"hasLossless":true},
+             "duration":"1","song_duration":"269","hasLossless":true},
             {"musicrid":"MUSIC_123","NAME":"用大写字段","ARTIST":"歌手",
              "DURATION":"200","MVPIC":"324/s4s75/52/1458871193.jpg"},
             {"id":"","name":"无 id 丢弃"},

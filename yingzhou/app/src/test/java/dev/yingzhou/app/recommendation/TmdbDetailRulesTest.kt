@@ -170,7 +170,7 @@ class TmdbDetailRulesTest {
         assertEquals(TitleDetailRules.TmdbEntryState.NOT_CONFIGURED,
             TitleDetailRules.tmdbEntryState(unmatched, tmdbConfigured = false, enriching = true))
         assertTrue(TitleDetailRules.tmdbEntryLabel(
-            TitleDetailRules.TmdbEntryState.LOADING, null).contains("匹配中"))
+            TitleDetailRules.TmdbEntryState.LOADING, null) == "TMDB 详情")
         assertTrue(TitleDetailRules.tmdbEmptyHint(
             TitleDetailRules.TmdbEntryState.LOADING, "季集").contains("正在匹配"))
     }

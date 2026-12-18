@@ -21,21 +21,26 @@ import java.security.MessageDigest
 object CatNodeSource {
     data class Bundle(val md5Url: String, val jsUrl: String, val expectedMd5: String)
 
-    /** index.js.md5 -> index.js；index.js 原样；其它地址返回空。 */
+    /** index.js.md5 -> index.js；index.js 原样；其它地址返回空。查询串保留（签名地址）。 */
     fun jsUrlOf(url: String): String {
         val clean = url.substringBefore('?').substringBefore('#')
+        val query = url.substringAfter('?', "").substringBefore('#')
+            .takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
         return when {
-            clean.endsWith("index.js.md5", true) -> clean.removeSuffix(".md5").removeSuffix(".MD5")
-            clean.endsWith("/index.js", true) -> clean
+            clean.endsWith("index.js.md5", true) ->
+                clean.removeSuffix(".md5").removeSuffix(".MD5") + query
+            clean.endsWith("/index.js", true) -> clean + query
             else -> ""
         }
     }
 
-    /** 导入文本解析：md5 正文须为 32 位 hex；index.js 直链无预期 MD5。 */
+    /** 导入文本解析：md5 正文须为 32 位 hex（兼容 md5sum 的 "hash  index.js" 形）；
+     *  index.js 直链无预期 MD5。 */
     fun bundleOf(url: String, text: String): Bundle? {
         val js = jsUrlOf(url)
         if (js.isBlank()) return null
-        val md5 = text.trim().lowercase()
+        val md5 = text.trim().lowercase().substringBefore(' ').substringBefore('\t')
+            .substringBefore('\n').trim()
         val expected = if (md5.matches(Regex("[0-9a-f]{32}"))) md5 else ""
         if (url.substringBefore('?').endsWith(".md5", true) && expected.isBlank()) return null
         return Bundle(url, js, expected)

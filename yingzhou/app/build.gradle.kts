@@ -28,8 +28,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 58
-        versionName = "0.16.24"
+        versionCode = 59
+        versionName = "0.16.25"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         androidResources {
@@ -124,7 +124,15 @@ android {
     buildTypes {
         release {
             if (hasFixedSigning) signingConfig = signingConfigs.getByName("fixed")
-            isMinifyEnabled = false
+            // 2026-12-18 卡顿+包体积施工：此前 CI 出 assembleDebug 包
+            // （debuggable、无 R8、39 个 dex 共 49.7MB、ui-tooling 进包），
+            // 是卡顿与 104MB 体积的头号根源。release 渠道保留 .debug
+            // 后缀与固定签名，包名/签名与旧版一致可覆盖装、数据不丢；
+            // 只是构建类型换 release（debuggable 关、R8 收缩+资源收缩）。
+            applicationIdSuffix = ".debug"
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -151,6 +159,14 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // 侧载分发（无 Play 分包）：.so 压缩进 APK、安装时解压。
+            // 0.16.23 实测 lib/ 30.9MB stored，deflate 后约 11.9MB，
+            // 下载体积直降约 19MB；代价是安装多解压一步、磁盘多占
+            // 一份解压后的 .so，运行时加载路径不变。若真机反馈安装
+            // 异常或启动变慢，改回 false 即恢复 stored+mmap。
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             // 纯构建元数据，运行时不读；DebugProbes 只在调试协程时用。
@@ -224,6 +240,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
+    // Baseline Profile 安装器：配合 src/main/baselineProfiles/ 的启动
+    // 热路径规则，安装时 AOT 编译冷启动方法（release 包才生成 .prof）。
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-tooling-preview")

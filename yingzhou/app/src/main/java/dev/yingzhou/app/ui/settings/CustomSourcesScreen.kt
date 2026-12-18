@@ -204,14 +204,14 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
                         val index = if (showHandles) state.entries.indexOfFirst { it.id == record.id } else -1
                         val isHttp = record.kind == LocalSourceKind.HTTP
                         SourceSummary(
-                            name = record.name, selected = selected,
+                            name = dev.yingzhou.app.data.FriendlySourceName.of(record.name), selected = selected,
                             icon = when {
                                 showHandles -> null
                                 isHttp -> dev.yingzhou.app.ui.appGlyph("globe")
                                 else -> dev.yingzhou.app.ui.appGlyph("code")
                             },
                             subtitle = if (showHandles) "${index + 1} / ${state.entries.size}" else
-                                if (isHttp) "HTTP · ${record.sourceKey}" else "${customKindLabel(record)} · ${record.path.substringAfterLast('/')}",
+                                if (isHttp) "HTTP 接口" else customKindLabel(record),
                             detail = if (record.kind == LocalSourceKind.JS) "暂不支持运行此脚本" else null,
                         )
                         if (showHandles) {
@@ -246,7 +246,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
     }
     if (adding || editing != null) CustomSourceEditor(editing, vm) { adding = false; editing = null }
     deleting?.let { record -> AlertDialog(onDismissRequest = { if (!busy) deleting = null },
-        title = { Text("删除这个站源？") }, text = { Text("将从列表移除「${record.name}」。${if (record.id == state.selectedId) "当前选择会清空，请重新选择站源。" else ""}脚本保留供后台播放与历史使用，不会再次自动导入。") },
+        title = { Text("删除这个站源？") }, text = { Text("将从列表移除「${dev.yingzhou.app.data.FriendlySourceName.of(record.name)}」。${if (record.id == state.selectedId) "当前选择会清空，请重新选择站源。" else ""}脚本保留供后台播放与历史使用，不会再次自动导入。") },
         confirmButton = { TextButton(enabled = !busy, onClick = { vm.remove(record.id) { deleting = null } }) { Text("确认删除") } },
         dismissButton = { TextButton(enabled = !busy, onClick = { deleting = null }) { Text("取消") } }) }
     if (rename) CustomNameDialog("接口名称", state.groupName, busy, error,

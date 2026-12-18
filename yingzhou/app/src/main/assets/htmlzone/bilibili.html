@@ -1809,9 +1809,14 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     var vs=dash.video||[], as=dash.audio||[], i, f;
     var vids=[]; for(i=0;i<vs.length;i++){ f=vs[i]; vids.push({f:f,q:f.id,h:f.height||0,codec:f.codecid||7,bw:f.bandwidth||0}); }
     var auds=[]; for(i=0;i<as.length;i++){ f=as[i]; auds.push({f:f,bw:f.bandwidth||0}); }
-    // 加上 dolby / flac 音轨
-    if(dash.dolby&&dash.dolby.audio) for(i=0;i<dash.dolby.audio.length;i++) auds.push({f:dash.dolby.audio[i],bw:dash.dolby.audio[i].bandwidth||0});
-    if(dash.flac&&dash.flac.audio) auds.push({f:dash.flac.audio,bw:dash.flac.audio.bandwidth||0});
+    // dolby(ec-3)/flac 只在没有 AAC 时才考虑：旧逻辑按码率最高选，
+    // FLAC/Dolby 码率最高必被选中，Exo 很多机型解不了/选不中音轨。
+    var hiFi=[];
+    if(dash.dolby&&dash.dolby.audio) for(i=0;i<dash.dolby.audio.length;i++) hiFi.push({f:dash.dolby.audio[i],bw:dash.dolby.audio[i].bandwidth||0});
+    if(dash.flac&&dash.flac.audio) hiFi.push({f:dash.flac.audio,bw:dash.flac.audio.bandwidth||0});
+    function isAac(x){ var m=(x.f.mimeType||x.f.mime_type||''); var c=(x.f.codecs||''); return m.indexOf('audio/mp4')===0 && (c.indexOf('mp4a')===0||!c); }
+    var aac=auds.filter(isAac);
+    if(aac.length) auds=aac; else if(!auds.length) auds=hiFi;
     if(!vids.length||!auds.length) throw new Error('没有可用的分离流');
 
     var cap=+want||127;
@@ -1844,12 +1849,20 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
       return (good[0]||cands[0]);
     }
     function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-    function seg(f){ var sb=f.SegmentBase||f.segment_base||{}; var idx=sb.indexRange||sb.index_range||'0-0'; var ini=sb.Initialization||sb.initialization||'0-0'; return '<SegmentBase indexRange="'+idx+'"><Initialization range="'+ini+'"/></SegmentBase>'; }
+    function seg(f){ var sb=f.SegmentBase||f.segment_base||{}; var idx=sb.indexRange||sb.index_range||''; var ini=sb.Initialization||sb.initialization||'';
+      // 范围缺失/非法时拼出的 MPD 必挂（Exo 拉 init/index 直接 IO 错），
+      // 在这里抛错让调用方退整合流备用线，而不是把坏清单推给播放器。
+      if(!/^\d+-\d+$/.test(idx)||!/^\d+-\d+$/.test(ini)) throw new Error('DASH 分片范围无效');
+      var ip=idx.split('-'), np=ini.split('-');
+      if(+ip[1]<=+ip[0]||+np[1]<+np[0]) throw new Error('DASH 分片范围无效');
+      return '<SegmentBase indexRange="'+idx+'"><Initialization range="'+ini+'"/></SegmentBase>'; }
     function rep(x,extra){ var f=x.f; return '<Representation id="'+f.id+'" bandwidth="'+(f.bandwidth||500000)+'" codecs="'+esc(f.codecs||'')+'" mimeType="'+esc((f.mimeType||f.mime_type||'').split(';')[0])+'"'+extra+'><BaseURL>'+esc(gwUrl(base(f)))+'</BaseURL>'+seg(f)+'</Representation>'; }
 
     var vcodec=(v.f.mimeType||v.f.mime_type||'video/mp4').split(';')[0];
     var acodec=(a.f.mimeType||a.f.mime_type||'audio/mp4').split(';')[0];
-    var mpd='<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT'+(dash.duration||0)+'S" minBufferTime="PT1.5S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period start="PT0S"><AdaptationSet mimeType="'+vcodec+'" segmentAlignment="true" startWithSAP="1">'+rep(v,' width="'+(v.f.width||0)+'" height="'+(v.f.height||0)+'"')+'</AdaptationSet><AdaptationSet mimeType="'+acodec+'" segmentAlignment="true" startWithSAP="1" lang="und">'+rep(a,'')+'</AdaptationSet></Period></MPD>';
+    var dur=+dash.duration||0;
+    if(dur<=0) throw new Error('DASH 时长无效');
+    var mpd='<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT'+dur+'S" minBufferTime="PT1.5S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period id="1" start="PT0S" duration="PT'+dur+'S"><AdaptationSet contentType="video" mimeType="'+vcodec+'" segmentAlignment="true" startWithSAP="1">'+rep(v,' width="'+(v.f.width||0)+'" height="'+(v.f.height||0)+'"')+'</AdaptationSet><AdaptationSet contentType="audio" mimeType="'+acodec+'" segmentAlignment="true" startWithSAP="1" lang="und">'+rep(a,'')+'</AdaptationSet></Period></MPD>';
     return { xml: mpd, q: v.q, h: v.f.height||0 };
   }
 
@@ -1873,8 +1886,40 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     var name=(ep&&ep.name)||'';
     var url=(ep&&ep.url)||'';
 
+    // ext 带标识的主线/备用线：每次 resolve 现场重取 playurl。
+    // 旧逻辑命中 inlineMap 就回同一份 MPD/同一签名地址，自动重试同址必再挂；
+    // 现场重取拿到新签名（也可能换 CDN 主机），重试才有意义。
+    var bx=ep&&ep.ext&&ep.ext.bili;
+    if(bx&&(bx.bvid||bx.aid||bx.epId)){
+      var bitem={ kind:'video', bvid:bx.bvid||'', aid:bx.aid||0, cid:bx.cid||0, epId:bx.epId||0, title:name };
+      try{
+        if(bx.kind==='durl'){
+          var alt=await durlAlt(bitem, name);
+          if(alt) return {url:alt.url,format:alt.format,headers:alt.headers||{}};
+        }else{
+          var pd0=await playInfo(bitem);
+          if(pd0.dash){
+            var built0=biliMpd(pd0.dash, prefs.quality, prefs.codec);
+            var r0={ url:'data:application/dash+xml;base64,'+btoa(unescape(encodeURIComponent(built0.xml))), format:'application/dash+xml', headers:{}, kind:'dash' };
+            inlineMap[name]=r0;
+            return {url:r0.url,format:r0.format,headers:{}};
+          }
+          var alt2=await durlAlt(bitem, name);
+          if(alt2) return {url:alt2.url,format:alt2.format,headers:alt2.headers||{}};
+        }
+      }catch(e){ /* 现场重取失败再退 inlineMap 旧址，不直接判死 */ }
+    }
+
     var hit=inlineMap[name];
     if(hit) return {url:hit.url,format:hit.format,headers:hit.headers||{}};
+
+    // 推送列表里没预热到的集：现场解析（旧逻辑只查 inlineMap/meep，
+    // 未预热集直接「找不到集」掉网页嗅探）。
+    if(lazyEps[name]){
+      await warmOne(lazyEps[name], name);
+      hit=inlineMap[name];
+      if(hit) return {url:hit.url,format:hit.format,headers:hit.headers||{}};
+    }
 
     // 番剧：从 url 里的索引取集（meep://N），不靠名字匹配
     var it=null;
@@ -1963,28 +2008,40 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
       step='取 playInfo';
       var pd = await playInfo(item);
 
+      var built=null;
       if(pd.dash){
         step='拼 MPD';
-        var built=biliMpd(pd.dash, prefs.quality, prefs.codec);
+        try{ built=biliMpd(pd.dash, prefs.quality, prefs.codec); }
+        catch(e1){ built=null; lastPlay={ kind:'dash拼失败退整合流', msg:e1.message, time:new Date().toLocaleTimeString() }; }
+      }
+      if(built){
         inlineMap={};
         var name=(built.h||'')+'P';
         var uri='data:application/dash+xml;base64,'+btoa(unescape(encodeURIComponent(built.xml)));
-        inlineMap[name]={ url:uri, format:'application/dash+xml', headers:{} };
+        inlineMap[name]={ url:uri, format:'application/dash+xml', headers:{}, kind:'dash' };
 
         lastPlay={ kind:'dash', got:name, q:built.q, mpdKB:Math.round(uri.length/1024), via:(native&&fm.vodInline)?'vodInline':'fm.play', time:new Date().toLocaleTimeString() };
 
         step='推给播放器';
         if(native&&fm.vodInline){
           var art=resUrl(item.pic||'', 1280, 720), wp=wallOf(item);
-          await fm.vodInline({ vod_id:'bili_'+item.bvid, vod_name:item.title||'bilibili', vod_pic:art, wallPic:wp, vod_play_from:'最高画质', mark:name, episodes:[{name:name,url:uri,resolve:true,pageUrl:'https://www.bilibili.com/video/'+item.bvid}] });
+          // 主线 DASH + 备用线 durl 整合流（同集下标）：主线分片链路挂掉
+          // 播放器自动换备用线，不再同址重试后放弃。
+          var altEp=await durlAlt(item, name);
+          var groups=[{ name:'最高画质', episodes:[{name:name,url:uri,resolve:true,pageUrl:'https://www.bilibili.com/video/'+item.bvid,ext:biliExt(item,'dash')}] }];
+          if(altEp) groups.push({ name:'整合流备用', episodes:[altEp] });
+          await fm.vodInline({ vod_id:'bili_'+item.bvid, vod_name:item.title||'bilibili', vod_pic:art, wallPic:wp, vod_play_from:'最高画质', mark:name, episodes:groups[0].episodes, groups:groups });
         } else if(native&&fm.play){
           var artP=resUrl(item.pic||'', 1280, 720); await fm.play(uri, item.title||'bilibili', { pic:artP, wallPic:wallOf(item) });
         } else { window.open('https://www.bilibili.com/video/'+item.bvid,'_blank'); }
         toast(name+(pd.needVip?'（大会员）':'')+(pd.needLogin&&!prefs.cookie?'（未登录受限）':''));
-      } else if(pd.durl){
+      } else if(pd.durl || pd.dash){
         step='整合流';
+        var durlUrl=pd.durl;
+        if(!durlUrl){ var altOnly=await durlAlt(item, '整合流'); durlUrl=altOnly?altOnly.url:''; }
+        if(!durlUrl){ toast('拿不到播放地址'); playing=false; return; }
         lastPlay={ kind:'durl', got:'低清', time:new Date().toLocaleTimeString() };
-        if(native&&fm.play){ var artD=resUrl(item.pic||'', 1280, 720); await fm.play(gwUrl(pd.durl), item.title||'bilibili', { pic:artD, wallPic:wallOf(item), headers:{'User-Agent':DEF_UA,Referer:'https://www.bilibili.com/'} }); }
+        if(native&&fm.play){ var artD=resUrl(item.pic||'', 1280, 720); await fm.play(durlUrl.indexOf('/webResource')!==-1?durlUrl:gwUrl(durlUrl), item.title||'bilibili', { pic:artD, wallPic:wallOf(item), headers:{'User-Agent':DEF_UA,Referer:'https://www.bilibili.com/'} }); }
         toast('整合流（低清）');
       } else {
         toast('拿不到播放地址');
@@ -2114,17 +2171,26 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     } else {
       // 注意：不能调 play()，此刻 playing 已是 true 会被挡；直接解析
       var pd = await playInfo(vitem);
-      if(pd.dash){
-        var built = biliMpd(pd.dash, prefs.quality, prefs.codec);
+      var built=null;
+      if(pd.dash){ try{ built=biliMpd(pd.dash, prefs.quality, prefs.codec); }catch(e1){ built=null; } }
+      if(built){
         var uri='data:application/dash+xml;base64,'+btoa(unescape(encodeURIComponent(built.xml)));
         var art=resUrl(item.pic||''), wp=wallOf(item);
-        inlineMap={}; window.__fmWebHomeInlineResolver=function(ep2){ return {url:uri,format:'application/dash+xml',headers:{}}; };
-        await fm.vodInline({ vod_id:'pgc1_'+item.seasonId, vod_name:vitem.title, vod_pic:art, wallPic:wp, vod_play_from:'最高画质', mark:built.h+'P', episodes:[{name:built.h+'P',url:uri,resolve:true}] });
+        // 不再覆盖全局 resolver（旧写法把后续所有集都解析成这一集的 MPD）：
+        // 走 inlineMap + ext 现场重取，与普通视频同一套。
+        inlineMap={}; inlineMap[built.h+'P']={ url:uri, format:'application/dash+xml', headers:{}, kind:'dash' };
+        var altEp=await durlAlt(vitem, built.h+'P');
+        var groups=[{ name:'最高画质', episodes:[{name:built.h+'P',url:uri,resolve:true,ext:biliExt(vitem,'dash')}] }];
+        if(altEp) groups.push({ name:'整合流备用', episodes:[altEp] });
+        await fm.vodInline({ vod_id:'pgc1_'+item.seasonId, vod_name:vitem.title, vod_pic:art, wallPic:wp, vod_play_from:'最高画质', mark:built.h+'P', episodes:groups[0].episodes, groups:groups });
         toast(built.h+'P');
-      } else if(pd.durl){
+      } else {
+        var altOnly=await durlAlt(vitem, '整合流');
+        var durlUrl=pd.durl?gwUrl(pd.durl):(altOnly?altOnly.url:'');
+        if(!durlUrl) throw new Error('无可用流');
         var artD=resUrl(item.pic||'');
-        await fm.play(gwUrl(pd.durl), vitem.title, { pic:artD, wallPic:wallOf(item), headers:{'User-Agent':DEF_UA,Referer:'https://www.bilibili.com/'} });
-      } else { throw new Error('无可用流'); }
+        await fm.play(durlUrl, vitem.title, { pic:artD, wallPic:wallOf(item), headers:{'User-Agent':DEF_UA,Referer:'https://www.bilibili.com/'} });
+      }
     }
   }
 
@@ -2142,7 +2208,7 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     toast('已推送 '+list.length+' 集');
   }
 
-  async function playInfo(item){
+  async function playInfo(item, fnval){
     if(!item.bvid && !item.aid && !item.epId) throw new Error('缺标识');
     var cid=item.cid;
     if(!cid){
@@ -2150,16 +2216,37 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
       var vj=await req(API+'/x/web-interface/view?'+key, {responseType:'json'});
       cid=vj&&vj.data&&vj.data.cid;
       if(vj&&vj.data){ item._dur=vj.data.duration; if(!item.bvid&&vj.data.bvid) item.bvid=vj.data.bvid; }
+      if(cid) item.cid=cid;
     }
     if(!cid) throw new Error('拿不到 cid');
 
-    var p={ cid:cid, qn:prefs.quality, fnval:4048, fnver:0, fourk:1 };
+    // fnval=4048 给 DASH 分离流（主线）；fnval=1 给 durl 整合流 mp4（备用线，
+    // 未登录 qn64 实测 206 带 Referer）。整合流画质低但链路最短，
+    // DASH 分片链路挂掉时自动换它，不再同址重试后放弃。
+    var fv=fnval||4048;
+    var p={ cid:cid, qn:(fv===1?Math.min(+prefs.quality||64,64):prefs.quality), fnval:fv, fnver:0, fourk:1 };
     if(item.bvid) p.bvid=item.bvid; else p.avid=item.aid;
+    if(item.epId && !item.bvid && !item.aid) p.ep_id=item.epId;
     var j=await apiWbi('/x/player/wbi/playurl', p);
     var d=j&&j.data;
     if(!d){ throw new Error((j&&j.message)||'playurl 失败'); }
     if(d.dash&&!d.dash.duration&&item._dur) d.dash.duration=item._dur;
-    return { dash:d.dash, durl:(d.durl&&d.durl[0]&&d.durl[0].url), needLogin:(prefs.quality>=80), needVip:(prefs.quality>=112) };
+    return { dash:d.dash, durl:(d.durl&&d.durl[0]&&d.durl[0].url), durlFormat:d.format||'', needLogin:(prefs.quality>=80), needVip:(prefs.quality>=112) };
+  }
+
+  /* 整合流备用线一集：直链走网关带 Referer，resolve+ext 让重试/换线时现场重取签名。 */
+  async function durlAlt(item, name){
+    try{
+      var pd=await playInfo(item, 1);
+      if(!pd.durl) return null;
+      return { name:name, url:gwUrl(pd.durl), resolve:true,
+        format:(pd.durlFormat==='mp4'?'video/mp4':''),
+        headers:{'User-Agent':DEF_UA,Referer:'https://www.bilibili.com/'},
+        ext:{ bili:{ bvid:item.bvid||'', aid:item.aid||0, cid:item.cid||0, epId:item.epId||0, kind:'durl' } } };
+    }catch(e){ return null; }
+  }
+  function biliExt(item, kind){
+    return { bili:{ bvid:item.bvid||'', aid:item.aid||0, cid:item.cid||0, epId:item.epId||0, kind:kind } };
   }
 
   /* ---------- UP 主页 ---------- */

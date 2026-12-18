@@ -68,6 +68,15 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
     }
     private var released = false
 
+    init {
+        // 起播计时首帧打点（内部监听，与上层 listener 并存不互斥）。
+        player.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                StartupTimer.markFirstFrameAndLog()
+            }
+        })
+    }
+
     override var listener: Player.Listener? = null
         set(value) {
             field?.let { player.removeListener(it) }
@@ -121,8 +130,11 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             mediaItem.setSubtitleConfigurations(listOf(subtitle))
         }
         val mediaSource = DefaultMediaSourceFactory(factory).createMediaSource(mediaItem.build())
+        // 首帧窗口让路：取消在飞的头部预载，带宽全给当前集。
+        PlaybackDiskCache.cancelPreloads()
         player.setMediaSource(mediaSource, resumeMs.coerceAtLeast(0))
         player.prepare()
+        StartupTimer.mark(StartupTimer.Stage.PREPARE)
     }
 
     override fun play() {

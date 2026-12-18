@@ -286,17 +286,20 @@ internal fun TitleDetailHeader(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(if (wideStyle) 372.dp else 304.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (wideStyle) 300.dp else 256.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> DetailFallbackImage(
                         TitleDetailRules.imageCandidates(detail.backdrop, detail.poster, vod.vodPic),
                         "${vod.vodName}剧照大图", Modifier.fillMaxSize(),
                     )
-                    detail.poster.isNotBlank() || vod.vodPic.isNotBlank() -> DetailFallbackImage(
-                        TitleDetailRules.imageCandidates(detail.poster, vod.vodPic), null,
-                        // 无横版大图时海报放大模糊作氛围底（API<31 自动无模糊，仍有蒙层兜底）。
-                        Modifier.fillMaxSize().blur(28.dp),
-                    )
+                    // 无横版大图时不再放大海报做大模糊块（用户反馈丑且卡）：
+                    // 夜航干净渐变底 + 下方小海报信息层。
+                    detail.poster.isNotBlank() || vod.vodPic.isNotBlank() -> Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
+                                MaterialTheme.colorScheme.surface,
+                            ))))
                     else -> Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(
@@ -407,7 +410,7 @@ internal fun TitleDetailHeader(
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 )
                 if (sourceName.isNotBlank()) Text(
-                    "当前源：$sourceName", style = MaterialTheme.typography.labelSmall,
+                    "当前源：${dev.yingzhou.app.data.FriendlySourceName.label(sourceName)}", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

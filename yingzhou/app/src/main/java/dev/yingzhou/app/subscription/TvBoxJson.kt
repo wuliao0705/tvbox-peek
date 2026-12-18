@@ -17,7 +17,13 @@ object TvBoxJson {
      */
     private fun rows(data: JSONObject): JSONArray? {
         data.optJSONArray("list")?.let { return it }
-        for (key in listOf("data", "books", "items", "result", "results", "rows")) {
+        // list 本身是键值对象 {"list":{"id1":{...}}} 时同样打捞。
+        data.optJSONObject("list")?.let { keyed ->
+            val values = JSONArray()
+            keyed.keys().forEach { name -> keyed.optJSONObject(name)?.let { values.put(it) } }
+            if (values.length() > 0) return values
+        }
+        for (key in listOf("data", "books", "items", "result", "results", "rows", "vod", "videos", "list2")) {
             data.optJSONArray(key)?.let { return it }
             data.optJSONObject(key)?.let { nested ->
                 rows(nested)?.let { return it }

@@ -126,6 +126,14 @@ object SubscriptionCodec {
             return !lower.startsWith("<!doctype html") && !lower.startsWith("<html")
         }
         if (t.contains("#genre#", true) || t.contains("class Spider")) return true
+        // py/js 脚本源正文（地址无 .py/.js 后缀或 base64 封装时靠内容认）：
+        // 类名不叫 Spider 的 py 源与 drpy 规则此前被判加密/未识别。
+        val head = t.take(8192)
+        if ("from base.spider" in head || "(Spider)" in head ||
+            Regex("(?m)^\\s*def\\s+(homeContent|categoryContent|detailContent|playerContent|searchContent)\\s*\\(")
+                .containsMatchIn(head)) return true
+        if ("var rule" in head || "__jsEvalReturn" in head || "module.exports" in head ||
+            Regex("(?m)^\\s*rule\\s*=\\s*\\{").containsMatchIn(head)) return true
         return t.lineSequence().take(50).any { line ->
             val split = line.indexOfAny(charArrayOf(',', '，'))
             split > 0 && line.substring(split + 1).trim().let {

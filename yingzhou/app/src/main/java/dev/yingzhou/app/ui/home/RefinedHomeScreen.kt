@@ -65,8 +65,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val site = AppGraph.content.selectedSite()
     val source = if (activeGroup != null && site == null) "选择站源" else site?.name?.takeIf { it.isNotBlank() }
         ?: localState.entries.firstOrNull { it.path == AppGraph.settings.activeSourcePath }?.name?.takeIf { it.isNotBlank() }
-        ?: AppGraph.settings.activeSourcePath.substringAfterLast('/').removeSuffix(".py")
-            .ifBlank { if (AppGraph.settings.hasCms) "CMS 接口" else "选择站源" }
+        ?: dev.yingzhou.app.data.FriendlySourceName.of(AppGraph.settings.activeSourcePath,
+                if (AppGraph.settings.hasCms) "CMS 接口" else "选择站源")
     val group = activeGroup?.label ?: localState.groupName
     val selectRefresh = {
         vm.refreshSourceLabel(); vm.loadHome(true)

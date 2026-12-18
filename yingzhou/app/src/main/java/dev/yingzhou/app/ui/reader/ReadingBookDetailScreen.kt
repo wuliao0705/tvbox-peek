@@ -735,7 +735,8 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
                 val coverContext = LocalContext.current
                 val backdropModel = remember(coverContext, book.vodPic, book.vodPicHeaders) {
                     dev.yingzhou.app.ui.imaging.CoverUrl.request(
-                        coverContext, book.vodPic, book.vodPicHeaders, 0, onError = {})
+                        coverContext, book.vodPic, book.vodPicHeaders, 0,
+                        targetPx = 160, onError = {})
                 }
                 coil.compose.AsyncImage(
                     model = backdropModel, contentDescription = null,

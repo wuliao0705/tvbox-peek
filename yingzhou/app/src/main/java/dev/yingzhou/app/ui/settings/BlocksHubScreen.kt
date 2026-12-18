@@ -34,7 +34,7 @@ import dev.yingzhou.app.ui.InlineEmptyState
 import kotlin.math.roundToInt
 
 // 作者：无聊
-// 更多区块：音乐音源、弹幕聚合。公众号视频/B站抖音订阅/追剧日历/换源自愈探活已撤（2026-12-16）。
+// 更多区块：音乐音源。弹幕设置已收进设置-工具与插件（2026-12-18）。公众号视频/B站抖音订阅/追剧日历/换源自愈探活已撤（2026-12-16）。
 // 2026-12-17 重做：手风琴单展开 + 区内分段页签，只显一个面板；
 // 所有列表行文字整行展示、操作按钮另起一行，杜绝文字列被控件挤成竖排。
 
@@ -43,19 +43,20 @@ import kotlin.math.roundToInt
 fun BlocksHubScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var message by remember { mutableStateOf("") }
-    // 区块编辑模式：顺序/隐藏来自便捷中心，立即生效。
+    // 区块顺序/隐藏（编辑入口已删，默认布局）。
     val musicVisible = dev.yingzhou.app.convenience.ZoneVisibilityStore(context)
         .visible(dev.yingzhou.app.convenience.Zones.MUSIC)
     val visibleKeys = dev.yingzhou.app.convenience.SectionEditStore(context)
         .read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_BLOCKS)
         .visibleKeys(dev.yingzhou.app.convenience.SectionCatalogs.BLOCKS)
+        .filter { it != "danmaku" }
         .filter { it != "music" || musicVisible }
     // 手风琴：同一时刻只展开一个区块，默认展开第一个可见区块。
     var expandedKey by remember { mutableStateOf(visibleKeys.firstOrNull()) }
 
     Scaffold(containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.appearance.ZoneSubHeader(
-            title = "更多区块", subtitle = "音乐音源 · 弹幕聚合", eyebrow = "设置", onBack = onBack)
+            title = "更多区块", subtitle = "音乐音源", eyebrow = "设置", onBack = onBack)
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -70,7 +71,6 @@ fun BlocksHubScreen(onBack: () -> Unit) {
                     val onToggle = { expandedKey = if (expanded) null else key }
                     when (key) {
                         "music" -> MusicSection(expanded, onToggle) { message = it }
-                        "danmaku" -> DanmakuSection(expanded, onToggle) { message = it }
                     }
                 }
             }
@@ -262,7 +262,7 @@ private fun MusicSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (St
 }
 
 @Composable
-private fun DanmakuSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
+internal fun DanmakuSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val store = remember { dev.yingzhou.app.player.DanmakuPrefsStore(context) }
     var prefs by remember { mutableStateOf(store.read()) }
@@ -344,7 +344,7 @@ private fun DanmakuSliderRow(
  * 弹幕预置选择器：公共实例点选启用（先探活更稳）。
  * 公共实例来自上游 danmu_api 默认兜底与 ForwardWidgets 公开列表，随时可能失效。
  * includeTutorial=false 时只出预置列表（更多区块已把教程拆到独立页签）；
- * 便捷中心等旧入口保持预置+教程同屏。
+ * 工具与插件页保持预置+教程同屏。
  */
 @Composable
 internal fun DanmakuPresetPicker(
@@ -437,7 +437,7 @@ internal fun DanmakuPresetPicker(
     }
 }
 
-/** 弹幕教程与自部署入口（更多区块「教程」页签与便捷中心共用）。 */
+/** 弹幕教程与自部署入口（工具与插件弹幕区共用）。 */
 @Composable
 internal fun DanmakuTutorial(onMessage: (String) -> Unit) {
     val context = LocalContext.current

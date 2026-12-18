@@ -20,11 +20,13 @@ plugins {
 // *.png.b64 等非法资源文件名。旧修法挂 merge*Resources 的 doFirst，
 // 但 library 的 parse/compile*LibraryResources 会更早直读 res/ 报错，
 // 故改在根脚本配置期（任何任务执行前）统一删 app/archive/modules
-// res 下已解码的 .b64。仅 CI 且解码产物存在时删，本地不动 .b64，
+// res/assets 下已解码的 .b64（assets 此前漏清：demo.mp4/阅读背景图/
+// 主题包的 .b64 副本与解码产物双份进包，0.16.23 实测多占约 1.7MB）。
+// 仅 CI 且解码产物存在时删，本地不动 .b64，
 // 解码漏项时保留 .b64 让构建以缺资源形式暴露而非毁掉唯一副本。
 if (System.getenv("CI") != null) {
     listOf("app", "archive", "modules/book", "modules/rhino").forEach { module ->
-        fileTree("$module/src") { include("**/res/**/*.b64") }.forEach { b64 ->
+        fileTree("$module/src") { include("**/res/**/*.b64", "**/assets/**/*.b64") }.forEach { b64 ->
             val decoded = File(b64.path.removeSuffix(".b64"))
             if (decoded.isFile) b64.delete()
         }

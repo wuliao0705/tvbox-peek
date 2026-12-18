@@ -50,7 +50,7 @@ enum class CloudPanProvider(
         "百度网盘",
         listOf("pan.baidu.com", "yun.baidu.com"),
         listOf("baidu_cookie"),
-        "百度分享直链受官方限速与登录限制，建议转存到自己账号后用 AList 挂载播放。",
+        "在百度网盘网页版登录后复制 Cookie 填入；已登录时分享会转存到自己网盘「映舟转存」后取直链播放。",
     ),
     UC(
         "UC 网盘",
@@ -181,4 +181,14 @@ enum class CloudPanDiagnosis(val title: String, val advice: String) {
     NETWORK("网络连接失败", "请检查网络与服务地址是否可达（AList/WebDAV 需与手机同网或有公网地址）。"),
     NO_MEDIA("分享中没有可播放媒体", "该分享/目录下未找到视频或音频文件，请确认链接指向影视文件。"),
     UNSUPPORTED_DIRECT("该网盘暂不支持直连解析", "请先转存到自己账号，再用 AList 挂载后粘贴文件路径播放。"),
+    STORAGE_FULL("网盘空间不足", "转存目标网盘容量不够：清理该网盘里旧的转存文件（映舟转存都在「映舟转存」文件夹）或扩容后再播。"),
 }
+
+/**
+ * 分享隔离键：文件列表/选文件回传只认同一分享（供应商+分享ID+提取码指纹），
+ * 禁止把上一个分享的文件列表复用到当前分享（真机串台：选文件弹窗显示
+ * 无关影片文件）。提取码只进指纹不进明文键。
+ */
+fun CloudPanShare.cacheKey(): String =
+    provider.name + ":" + shareId.ifBlank { url } + ":" +
+        extractCode.hashCode().toString(16)

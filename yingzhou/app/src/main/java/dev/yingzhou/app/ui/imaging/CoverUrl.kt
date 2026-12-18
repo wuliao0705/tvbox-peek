@@ -148,6 +148,10 @@ internal object CoverUrl {
      */
     fun request(context: Context, raw: String, headersJson: String = "", attempt: Int = 0,
         originalSize: Boolean = false,
+        // 模糊氛围底专用：只解码小图（160px 足够，放大+blur 后与全尺寸
+        // 无可见差别），省解码/内存/GC；同时关 crossfade，模糊层逐帧
+        // 动画是滑动掉帧大头。0 = 按布局尺寸（原行为）。
+        targetPx: Int = 0,
         onError: (() -> Unit)? = null, onSuccess: (() -> Unit)? = null): ImageRequest {
         // 查看器要原图：直接预升最大档；普通请求留给拦截器按布局尺寸选档
         // （含 srcset 候选，构建时不提前选走最大图）。
@@ -155,9 +159,10 @@ internal object CoverUrl {
             else parse(raw, headersJson, upgrade = false, resolveSrcset = false)
         val builder = ImageRequest.Builder(context)
             .data(parsed.url)
-            .crossfade(true)
+            .crossfade(targetPx <= 0)
         // 查看器缩放要原图：不按布局尺寸降采样，避免放大后糊。
         if (originalSize) builder.size(coil.size.Size.ORIGINAL)
+        if (targetPx > 0) builder.size(targetPx, targetPx)
         for ((name, value) in parsed.headers) {
             if (attempt > 0 && name.equals("Referer", true)) continue
             builder.setHeader(name, value)

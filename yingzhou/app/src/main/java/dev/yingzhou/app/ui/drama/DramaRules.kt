@@ -9,12 +9,12 @@ import java.security.MessageDigest
 /** Recognition is independent of a renamed file, site alias, or current homepage. */
 internal object DramaRules {
     const val RED = "hongguo"
-    const val BUILTIN = "builtin"
     const val YELLOW = "huangguo"
     /** 通用 py 短剧源：无标记，凭 homeContent + (detailContent|playerContent) 准入。 */
     const val GENERIC = "generic"
     private const val redHash = "a8189a261b40c429043162650119b133e4f6b3128a869d742f001a27c0f764a2"
-    private val adapters = listOf(BUILTIN to Regex("映舟内置短剧"), RED to Regex("短剧·正经·红果短剧"), YELLOW to Regex("黄果短剧"))
+    // 无内置短剧源：标记只认用户一键导入的自备 py（红果/黄果），其余走通用准入。
+    private val adapters = listOf(RED to Regex("短剧·正经·红果短剧"), YELLOW to Regex("黄果短剧"))
     fun adapter(header: String, digest: String): String? = if (digest == redHash) RED
         else adapters.firstOrNull { it.second.containsMatchIn(header.take(65536)) }?.first
     private val homeDef = Regex("""(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+homeContent[ \t]*\(""")
@@ -41,18 +41,19 @@ internal object DramaRules {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         // D-S14：解密/破解特征脚本不准入，短剧只合法公开源。
         if (DramaDetailRules.isDecryptScript(text.take(65536))) return null
-        // 标记源优先：先认内置/红果/黄果标记，认不出再走通用准入。
+        // 标记源优先：先认红果/黄果标记，认不出再走通用准入。
         val kind = adapter(text, digest) ?: if (isGenericScript(text)) GENERIC else return null
         kind to digest
     }.getOrNull()
-    /** 排序/自动选择优先级：内置精选 > 标记源 > 通用源。 */
+    /** 排序/自动选择优先级：标记源 > 通用源。 */
     fun priority(adapter: String): Int = when (adapter) {
-        BUILTIN -> 0; RED, YELLOW -> 1; GENERIC -> 2; else -> 3
+        RED, YELLOW -> 0; GENERIC -> 1; else -> 2
     }
     fun isMarked(adapter: String) = adapter != GENERIC
     fun isBundledRevision(hash: String) = hash == redHash
-    fun isBuiltin(adapter: String) = adapter == BUILTIN
-    fun isBundled(adapter: String) = adapter == BUILTIN || adapter == YELLOW || adapter == RED
+    /** 旧版内置落盘记录的 sourceKey，升级后清除、不再复活。 */
+    fun isLegacyBundledKey(sourceKey: String) =
+        sourceKey.startsWith("builtin_") || sourceKey.startsWith("huangguo_")
     /** Ranking categories keep source order; the badge is only a presentation of that order. */
     fun isRankingClass(name: String): Boolean =
         listOf("榜", "排行", "热播", "热门", "热搜", "必看", "收藏榜", "预约榜").any { name.contains(it) }
@@ -66,6 +67,13 @@ internal object DramaRules {
         }
         return null
     }
+    /** 路线（vod_play_from 多组，如自动优选/高清1080/省流480）尝试顺序：选中路线优先，其余按源顺序兜底。 */
+    fun routeOrder(groups: List<PlayGroup>, preferred: Int): List<Int> =
+        groups.indices.filter { groups[it].episodes.any { ep -> ep.url.isNotBlank() } }
+            .sortedBy { if (it == preferred) 0 else 1 }
+    /** 按路线名找回上次选择（组序变化也不串），找不到返回 -1。 */
+    fun routeIndexByName(groups: List<PlayGroup>, name: String): Int =
+        if (name.isBlank()) -1 else groups.indexOfFirst { it.name == name }
     fun position(exact: Boolean, position: Long, duration: Long) =
         if (exact && position > 0L && (duration <= 0L || position < duration - 1500L)) position else 0L
     private val seasonPattern = Regex("""第\s*([0-9]+|[一二三四五六七八九十]+)\s*[季部]""")

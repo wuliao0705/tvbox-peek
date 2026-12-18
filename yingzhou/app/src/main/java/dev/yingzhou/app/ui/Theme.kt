@@ -155,6 +155,42 @@ internal fun yingzhouColorScheme(palette: String, dark: Boolean): androidx.compo
     )
 }
 
+/**
+ * 强调色全局令牌：用户选定后覆盖主色系，主题其余配色保留。
+ * 根主题与首页/外观页的 HomePresentation 共用同一函数——此前后者
+ * 重算配色时漏掉强调色，导致设置页变色、外观个性化页与首页不变。
+ */
+internal fun applyAccentColorScheme(
+    base: androidx.compose.material3.ColorScheme, accent: String, dark: Boolean,
+): androidx.compose.material3.ColorScheme {
+    if (accent.isBlank()) return base
+    val p = dev.yingzhou.app.ui.appearance.appearancePalette(accent, dark)
+    // 强调色覆盖后重新校验对比度（浅色琥珀+白字约4.24:1 不达标）。
+    val accentPrimary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+        p.primary, base.surface.toArgb().toLong(), 4.6).toInt())
+    val accentOnPrimary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+        p.onPrimary, accentPrimary.toArgb().toLong(), 4.6).toInt())
+    val accentOnContainer = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+        p.onPrimaryContainer, p.primaryContainer, if (dark) 5.4 else 5.0).toInt())
+    return base.copy(primary = accentPrimary, onPrimary = accentOnPrimary,
+        primaryContainer = Color(p.primaryContainer),
+        onPrimaryContainer = accentOnContainer,
+        secondary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
+            dev.yingzhou.app.ui.appearance.blendInk(accentPrimary.toArgb().toLong(),
+                base.onSurfaceVariant.toArgb().toLong(), .38f),
+            base.surface.toArgb().toLong(), 4.6).toInt()),
+        secondaryContainer = Color(dev.yingzhou.app.ui.appearance.blendInk(
+            base.surfaceVariant.toArgb().toLong(), accentPrimary.toArgb().toLong(),
+            if (dark) .18f else .14f).toInt()),
+        tertiary = accentPrimary, onTertiary = accentOnPrimary,
+        tertiaryContainer = Color(p.primaryContainer),
+        onTertiaryContainer = accentOnContainer,
+        // 开关/选中态/底栏高亮等 M3 组件还读 surfaceTint 与 inversePrimary。
+        surfaceTint = accentPrimary,
+        inversePrimary = Color(
+            dev.yingzhou.app.ui.appearance.appearancePalette(accent, !dark).primary))
+}
+
 @Composable
 fun YingzhouTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -192,30 +228,7 @@ fun YingzhouTheme(
             fallbackPalette = appearance.palette,
             customColors = ThemeColors.decode(
                 if (surfaceDark) appearance.customDark else appearance.customLight))
-        // 强调色：用户选定后覆盖主色系，主题其余配色保留。
-        if (appearance.accent.isBlank()) base else {
-            val p = dev.yingzhou.app.ui.appearance.appearancePalette(appearance.accent, surfaceDark)
-            // 强调色覆盖后重新校验对比度（浅色琥珀+白字约4.24:1 不达标）。
-            val accentPrimary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
-                p.primary, base.surface.toArgb().toLong(), 4.6).toInt())
-            val accentOnPrimary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
-                p.onPrimary, accentPrimary.toArgb().toLong(), 4.6).toInt())
-            val accentOnContainer = Color(dev.yingzhou.app.ui.appearance.legibleInk(
-                p.onPrimaryContainer, p.primaryContainer, if (surfaceDark) 5.4 else 5.0).toInt())
-            base.copy(primary = accentPrimary, onPrimary = accentOnPrimary,
-                primaryContainer = Color(p.primaryContainer),
-                onPrimaryContainer = accentOnContainer,
-                secondary = Color(dev.yingzhou.app.ui.appearance.legibleInk(
-                    dev.yingzhou.app.ui.appearance.blendInk(accentPrimary.toArgb().toLong(),
-                        base.onSurfaceVariant.toArgb().toLong(), .38f),
-                    base.surface.toArgb().toLong(), 4.6).toInt()),
-                secondaryContainer = Color(dev.yingzhou.app.ui.appearance.blendInk(
-                    base.surfaceVariant.toArgb().toLong(), accentPrimary.toArgb().toLong(),
-                    if (surfaceDark) .18f else .14f).toInt()),
-                tertiary = accentPrimary, onTertiary = accentOnPrimary,
-                tertiaryContainer = Color(p.primaryContainer),
-                onTertiaryContainer = accentOnContainer)
-        }
+        applyAccentColorScheme(base, appearance.accent, surfaceDark)
     }
     val view = LocalView.current
     if (!view.isInEditMode) {

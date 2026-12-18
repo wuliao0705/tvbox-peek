@@ -318,12 +318,10 @@ class ReadingShelfStore internal constructor(
         if (books.any { it.key == book.key }) books.map { if (it.key == book.key) book else it } else books + book
 
     private fun displaySource(requested: String, origin: RecommendationSnapshot, previous: String = ""): String =
-        requested.trim().ifBlank { previous }.ifBlank { origin.site?.name.orEmpty().trim() }
-            .ifBlank {
-                // Source IDs may contain authenticated URLs; never use them as display names.
-                origin.pythonPath.substringAfterLast('/').substringBefore('?').substringBefore('#')
-                    .takeIf { it.isNotBlank() && !it.contains("://") }.orEmpty()
-            }.ifBlank { origin.kind.ifBlank { "书源" } }
+        dev.yingzhou.app.data.FriendlySourceName.of(
+            requested.trim().ifBlank { previous }.ifBlank { origin.site?.name.orEmpty().trim() }
+                .ifBlank { origin.pythonPath.takeIf { !it.contains("://") }.orEmpty() },
+            origin.kind.ifBlank { "书源" })
 
     private fun merge(old: Vod, fresh: Vod): Vod = fresh.copy(
         author = fresh.author.ifBlank { old.author }, latest = fresh.latest.ifBlank { old.latest },

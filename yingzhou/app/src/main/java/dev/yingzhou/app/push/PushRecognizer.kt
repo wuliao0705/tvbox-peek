@@ -51,8 +51,16 @@ object PushRecognizer {
                 PushPayloadCodec.isMedia(firstUrl) ->
                     Result(PushMode.DIRECT, "识别为媒体直链", firstUrl)
                 firstUrl.contains("?play=") ||
-                    firstUrl.substringBefore('?').endsWith(".json", true) ->
+                    firstUrl.substringBefore('?').lowercase().let { p ->
+                        p.endsWith(".json") || p.endsWith(".py") ||
+                            p.endsWith("index.js.md5") || p.endsWith("/index.js") ||
+                            "drpy" in p
+                    } ->
                     Result(PushMode.INTERFACE, "识别为接口地址", firstUrl)
+                firstUrl.substringBefore('?').lowercase().let { p ->
+                    p.endsWith(".m3u") || p.endsWith(".txt")
+                } ->
+                    Result(PushMode.INTERFACE, "识别为直播源地址", firstUrl)
                 else -> Result(PushMode.PARSE, "识别为网页链接，将解析播放地址", firstUrl)
             }
         }

@@ -19,6 +19,12 @@ object PlaybackErrorText {
         httpCode in 500..599 -> "源站服务器错误（HTTP $httpCode）：源站自己的问题，换线路或稍后再试"
         httpCode > 0 -> "源站返回 HTTP $httpCode：换一条线路试试"
         "TIMEOUT" in errorCodeName -> "连接源站超时：网络慢或源站挂了。已自动重试，仍不行换线路"
+        // B站/油管 HTML 专区实测：分片走本机网关时上游断流/网关排队超时，
+        // Exo 报的就是 IO_UNSPECIFIED（不是 HTTP 状态错）。说清链路与下一步，
+        // 别只甩一个错误码让用户猜。
+        "IO_UNSPECIFIED" in errorCodeName ->
+            "媒体分片传输中断（源站或本机网关连接被关/超时，常见于签名过期或 CDN 断流）：" +
+                "已自动重试，仍失败会自动换备用线路；都没有就回 HTML 专区重新打开该视频再播"
         "NETWORK" in errorCodeName || "CONNECTION" in errorCodeName ->
             "连不上源站：检查网络，或源站已失效，换一条线路"
         "PARSING" in errorCodeName || "CONTAINER" in errorCodeName ->
@@ -30,11 +36,23 @@ object PlaybackErrorText {
         else -> "播放失败：可重试重新取址，或换一条线路"
     }
 
+    /** 根因摘要：只留异常类型与脱敏消息（去 URL/token），供诊断不泄地址。 */
+    internal fun sanitizeCause(text: String): String =
+        text.replace(Regex("https?://\\S+"), "<url>")
+            .replace(Regex("(?i)(token|sign|key)=[^&\\s]+"), "$1=<redacted>")
+            .take(90).trim()
+
     fun describe(error: PlaybackException): String {
         val http = generateSequence<Throwable>(error) { it.cause }
             .take(12).filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-        if (http == null) return humanReason(error.errorCodeName) +
-            "\n（${error.errorCodeName}）"
+        if (http == null) {
+            val root = generateSequence<Throwable>(error) { it.cause }.take(12).last()
+            val cause = sanitizeCause(
+                root.javaClass.simpleName +
+                    (root.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""))
+            return humanReason(error.errorCodeName) +
+                "\n（${error.errorCodeName} · $cause）"
+        }
         val code = header(http.headerFields, "X-HG-Error-Code")
         val stage = header(http.headerFields, "X-HG-Stage")
         val route = try {

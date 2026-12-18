@@ -69,13 +69,25 @@ class AppearanceStore private constructor(context: Context) {
         }
         return palette
     }
+    // 日夜模式：默认跟随系统。旧版隐式默认 light 已被整套保存落盘，
+    // 无标记的存量 light 一次性迁到 system 并打标记；之后手动选择
+    // （含再选浅色）带标记持久化，重启不回浅色。见 migratedThemeMode。
+    private fun readThemeMode(): String {
+        val versioned = prefs.getString("theme_schema", null) == "system_default_v2"
+        val mode = migratedThemeMode(versioned, prefs.getString("theme", null))
+        if (!versioned) runCatching {
+            prefs.edit().putString("theme", mode)
+                .putString("theme_schema", "system_default_v2").apply()
+        }
+        return mode
+    }
     // 逐字段独立读取：单个字段类型损坏只回退该字段，不整套外观回默认。
     private fun <T> field(default: T, read: () -> T): T = runCatching(read).getOrDefault(default)
     private fun read(): AppearanceState {
         val wallpaperFile = field<File?>(null) {
             owned(prefs.getString("wallpaper", null))?.takeIf { it.isFile } }
         return AppearanceState(
-            themeMode = field("light") { prefs.getString("theme", "light").orEmpty() },
+            themeMode = field("system") { readThemeMode() },
             palette = field("ocean") { readPalette() },
             fontScale = field(.95f) { prefs.getFloat("font", .95f) },
             bottomBarStyle = field("liquid") { prefs.getString("bar", "liquid").orEmpty() },
@@ -133,7 +145,8 @@ class AppearanceStore private constructor(context: Context) {
         // A failed durable write rolls the theme and the controls back together.
         current.value = next
         val saved = runCatching {
-            prefs.edit().putString("theme", next.themeMode).putString("palette", next.palette)
+            prefs.edit().putString("theme", next.themeMode)
+                .putString("theme_schema", "system_default_v2").putString("palette", next.palette)
                 .putString("palette_schema", "blue_white_v2")
                 .putFloat("font", next.fontScale).putString("bar", next.bottomBarStyle)
                 .putString("wallpaper", next.wallpaperPath).putBoolean("wallpaper_enabled", next.wallpaperEnabled && next.wallpaperPath != null)

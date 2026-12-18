@@ -18,6 +18,35 @@ class PlaybackDiskCacheTest {
     }
 
     @Test
+    fun loopbackGatewaySegmentsBypassCache() {
+        // B站/油管 DASH 分片走本机网关 /webResource 子区间 Range：
+        // 绕磁盘缓存直连，避免 CacheDataSource span 层拖死双轨分片。
+        assertTrue(PlaybackDiskCache.shouldBypassCache(
+            "http://127.0.0.1:9978/webResource/abc123/media"))
+        assertTrue(PlaybackDiskCache.shouldBypassCache(
+            "http://localhost:9978/relay/abc123/media"))
+        assertTrue(PlaybackDiskCache.isLoopbackGatewayUrl(
+            "http://127.0.0.1:9978/webResource?url=https%3A%2F%2Fcdn.example.com%2Fa.mp4"))
+        // query 里带 127.0.0.1 的远程地址不是本机网关，不绕缓存。
+        assertFalse(PlaybackDiskCache.isLoopbackGatewayUrl(
+            "https://cdn.example.com/a.mp4?from=127.0.0.1"))
+        assertFalse(PlaybackDiskCache.shouldBypassCache(
+            "https://cdn.example.com/a/seg001.ts"))
+    }
+
+    @Test
+    fun ioUnspecifiedGetsHumanDiagnosis() {
+        val text = PlaybackErrorText.humanReason("ERROR_CODE_IO_UNSPECIFIED")
+        assertTrue(text.contains("分片"))
+        assertTrue(text.contains("备用线路"))
+        // 根因摘要脱敏：URL/token 不进诊断文案。
+        val cause = PlaybackErrorText.sanitizeCause(
+            "SocketTimeoutException: https://cdn.example.com/a.mp4?token=secret123 timeout")
+        assertFalse(cause.contains("secret123"))
+        assertFalse(cause.contains("cdn.example.com"))
+    }
+
+    @Test
     fun segmentUrlsUseCache() {
         assertFalse(PlaybackDiskCache.isManifestUrl("https://cdn.example.com/a/seg001.ts"))
         assertFalse(PlaybackDiskCache.isManifestUrl("https://cdn.example.com/a/movie.mp4"))

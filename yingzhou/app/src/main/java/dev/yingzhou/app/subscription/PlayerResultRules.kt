@@ -45,12 +45,16 @@ object PlayerResultRules {
                     if (text.isNotEmpty() && text != "null") return text
                 }
                 is Number -> return v.toString()
+                // url 是对象形态 {"url":{"url":".."}} / {"url":{"src":".."}}
+                is JSONObject -> firstString(v, "url", "src", "href", "playUrl")
+                    .takeIf { it.isNotEmpty() }?.let { return it }
             }
         }
         return ""
     }
 
-    fun playUrl(obj: JSONObject): String = firstString(obj, "url", "playUrl", "play_url", "src")
+    fun playUrl(obj: JSONObject): String =
+        firstString(obj, "url", "playUrl", "play_url", "src", "urls", "videoUrl", "video_url", "m3u8", "link")
 
     /** header 与 headers 双写合并（后者优先），对象或 JSON 字符串都认；空值保留
      * （显式空 Referer 是抑制信号，normalizeHeaders 据此不兜底）。 */

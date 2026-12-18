@@ -2,7 +2,8 @@ package dev.yingzhou.app.ui.appearance
 
 /** The wallpaper file remains durable independently of whether it is currently shown. */
 data class AppearanceState(
-    val themeMode: String = "light",
+    // 默认跟随系统，不再默认浅色。
+    val themeMode: String = "system",
     val palette: String = "ocean",
     val fontScale: Float = .95f,
     val bottomBarStyle: String = "liquid",
@@ -49,6 +50,19 @@ data class AppearanceState(
 }
 
 internal fun wallpaperEffectivePath(path: String?, enabled: Boolean): String? = path?.takeIf { enabled }
+
+/**
+ * 日夜模式迁移：旧版默认值写死 "light"，且任何外观保存（底栏/玻璃等）
+ * 都会把这个隐式 light 一并落盘，用户从未选过也变成"已选浅色"，每次
+ * 打开都是浅色。无版本标记时存量 "light" 视为旧隐式默认，一次性转
+ * "system"；带标记后（新版保存过）手动选的 light/dark/system/schedule
+ * 一律原样保留，不再回浅色。无效/缺失值回跟随系统。
+ */
+internal fun migratedThemeMode(versioned: Boolean, saved: String?): String = when {
+    saved !in setOf("system", "light", "dark", "schedule") -> "system"
+    !versioned && saved == "light" -> "system"
+    else -> saved!!
+}
 
 /** Absent switch key means legacy behavior; a present key always wins. */
 internal fun migratedWallpaperEnabled(hasPreference: Boolean, savedValue: Boolean,

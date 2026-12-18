@@ -34,7 +34,16 @@ object PlayUrlParser {
                     // 裸地址里可能含 $（签名参数），整段是链接时不当集名分隔符。
                     val bareLink = listOf("http://", "https://", "//", "magnet:", "thunder://",
                         "ed2k://", "ftp://", "rtsp://", "rtmp://").any { raw.startsWith(it, true) }
-                    val cut = if (bareLink) -1 else raw.indexOf(NAME_SEP)
+                    // 集名本身含 $（第1集$上$url）：切在地址 scheme 前的最后一个 $，
+                    // 此前切首个 $ 把「上$url」当地址。
+                    val schemeAt = Regex("(?i)(?:https?|magnet|thunder|ed2k|ftp|rtsp|rtmp)://|//")
+                        .find(raw)?.range?.first ?: -1
+                    val cut = when {
+                        bareLink -> -1
+                        schemeAt > 0 -> raw.lastIndexOf(NAME_SEP, schemeAt - 1)
+                            .takeIf { it >= 0 } ?: raw.indexOf(NAME_SEP)
+                        else -> raw.indexOf(NAME_SEP)
+                    }
                     // 地址常带引号/&amp; 转义，不清洗 Exo 请求的就不是原地址。
                     fun clean(link: String): String {
                         var v = link.trim().trim('"', '\'', '`')

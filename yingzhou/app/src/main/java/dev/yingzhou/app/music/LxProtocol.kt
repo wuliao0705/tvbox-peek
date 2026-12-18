@@ -40,19 +40,22 @@ object LxProtocol {
             val o = sources.optJSONObject(key) ?: return@forEach
             out[key.lowercase()] = LxSourceCapability(
                 source = key.lowercase(),
-                actions = o.optJSONArray("actions").toStrings(),
-                qualitys = (o.optJSONArray("qualitys")
-                    ?: o.optJSONArray("qualities")).toStrings(),
+                actions = o.opt("actions").toStrings(),
+                qualitys = (o.opt("qualitys") ?: o.opt("qualities")).toStrings(),
             )
         }
         return out
     }
 
-    private fun JSONArray?.toStrings(): List<String> =
-        if (this == null) emptyList()
-        else (0 until length()).mapNotNull {
+    /** actions/qualitys 数组形或对象形（{"128k":{},"320k":{}} 取键名）都认。 */
+    private fun Any?.toStrings(): List<String> = when (this) {
+        is JSONArray -> (0 until length()).mapNotNull {
             optString(it).takeIf { s -> s.isNotBlank() }
         }
+        is JSONObject -> keys().asSequence().filter { it.isNotBlank() }.toList()
+        is String -> listOf(this).filter { it.isNotBlank() }
+        else -> emptyList()
+    }
 
     /**
      * 按能力给洛雪插件排序：声明支持该平台+动作的在前，能力未知的其次，
@@ -148,12 +151,15 @@ object MusicImportCheck {
     /** 去 BOM、去 Markdown 代码块围栏（粘贴分享帖里的脚本常见）。 */
     fun normalize(script: String): String {
         var text = script.removePrefix("\uFEFF").trim()
-        if (text.startsWith("```")) {
-            text = text.removePrefix("```")
-                .substringAfter('\n', "")
-                .trimEnd()
-                .removeSuffix("```")
-                .trim()
+        for (fence in listOf("```", "~~~")) {
+            if (text.startsWith(fence)) {
+                text = text.removePrefix(fence)
+                    .substringAfter('\n', "")
+                    .trimEnd()
+                    .removeSuffix(fence)
+                    .trim()
+                break
+            }
         }
         return text
     }

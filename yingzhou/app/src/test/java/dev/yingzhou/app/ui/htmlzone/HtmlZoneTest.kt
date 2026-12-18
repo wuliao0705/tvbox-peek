@@ -51,14 +51,44 @@ class HtmlZoneTest {
     }
 
     @Test fun builtinPagesCoverUserZip() {
+        // 内置 assets 四页
         assertEquals(
-            listOf("哔哩哔哩", "YouTube", "盘链", "Pomo", "ARCHIVE // 998"),
-            HtmlPages.builtin.map { it.title },
+            listOf("哔哩哔哩", "YouTube", "盘链", "Pomo"),
+            HtmlPages.assetPages.map { it.title },
         )
-        assertTrue(HtmlPages.builtin.dropLast(1).all { it.asset.startsWith("htmlzone/") })
-        val tmd = HtmlPages.builtin.last()
+        assertTrue(HtmlPages.assetPages.all { it.asset.startsWith("htmlzone/") })
+        // ARCHIVE 998 的 17 个入口逐个直达（发布页只留来源，用户实测发布页打不开）
+        assertEquals(17, HtmlPages.archivePages.size)
+        assertEquals(
+            listOf(
+                "https://vvee.ccwu.cc/",
+                "https://nostr.aws.dpdns.org/",
+                "https://nostrtv.aws.dpdns.org/",
+                "https://noir-cmp.pages.dev/",
+                "https://live-a3r.pages.dev/",
+                "https://wo.vivas.cc.cd",
+                "https://pomo.920410.xyz/",
+                "https://cyber.920410.xyz/",
+                "https://pl-d8z.pages.dev/",
+                "https://q-16a.pages.dev/",
+                "https://am-4u2.pages.dev/",
+                "https://ts-agk.pages.dev/",
+                "https://hk-bbo.pages.dev/",
+                "https://av-9du.pages.dev/",
+                "https://bili-1k4.pages.dev/",
+                "https://yt-cas.pages.dev/",
+                "https://wook.eu.cc/",
+            ),
+            HtmlPages.archivePages.map { it.url },
+        )
+        assertTrue(HtmlPages.archivePages.all { it.builtin && it.asset.isBlank() })
+        val tmd = HtmlPages.archiveSource
         assertTrue(tmd.builtin)
         assertEquals("https://tmd.920410.xyz/", tmd.url)
+        // 全部预置 = 内置 4 + 直达 17 + 来源 1，id 不重复（列表 key 靠它）
+        assertEquals(22, HtmlPages.builtin.size)
+        assertEquals(22, HtmlPages.builtin.map { it.id }.distinct().size)
+        assertEquals(tmd, HtmlPages.builtin.last())
     }
 
     @Test fun episodeTokenV2KeepsResolveMetaAndHeaders() {
@@ -113,6 +143,60 @@ class HtmlZoneTest {
             HtmlRestoreRules.kindOf("meep://0"),
         )
         assertEquals(HtmlRestoreRules.Kind.EMPTY, HtmlRestoreRules.kindOf("  "))
+        // 油管单流 googlevideo 无扩展名直链：声明 video/mp4 按直链，
+        // 不声明仍按网页（送嗅探），声明不能把网盘分享页洗成直链。
+        assertEquals(
+            HtmlRestoreRules.Kind.DIRECT,
+            HtmlRestoreRules.kindOf(
+                "https://rr1---sn.example.googlevideo.com/videoplayback?id=x", "video/mp4"),
+        )
+        assertEquals(
+            HtmlRestoreRules.Kind.PAGE,
+            HtmlRestoreRules.kindOf(
+                "https://rr1---sn.example.googlevideo.com/videoplayback?id=x"),
+        )
+        assertEquals(
+            HtmlRestoreRules.Kind.PAN_SHARE,
+            HtmlRestoreRules.kindOf("https://pan.quark.cn/s/abc123", "video/mp4"),
+        )
+    }
+
+    @Test fun vodGroupsKeepPrimaryAndAlternateLines() {
+        // B站主线 DASH + 备用线 durl：两组同集下标，自动换线按同下标切。
+        val parsed = HtmlVodParser.parse(org.json.JSONObject("""
+            {"vod_name":"t","vod_play_from":"最高画质","mark":"480P",
+             "episodes":[{"name":"480P","url":"data:application/dash+xml;base64,PD94=","resolve":true}],
+             "groups":[
+               {"name":"最高画质","episodes":[{"name":"480P","url":"data:application/dash+xml;base64,PD94=",
+                 "resolve":true,"ext":{"bili":{"bvid":"BV1","kind":"dash"}}}]},
+               {"name":"整合流备用","episodes":[{"name":"480P","url":"http://127.0.0.1:9978/webResource/k/media",
+                 "resolve":true,"format":"video/mp4","headers":{"Referer":"https://www.bilibili.com/"},
+                 "ext":{"bili":{"bvid":"BV1","kind":"durl"}}}]}
+             ]}
+        """.trimIndent()))
+        assertEquals(2, parsed.groups.size)
+        assertEquals("最高画质", parsed.groups[0].first)
+        assertEquals("整合流备用", parsed.groups[1].first)
+        assertEquals(1, parsed.groups[0].second.size)
+        assertEquals(1, parsed.groups[1].second.size)
+        assertEquals("video/mp4", parsed.groups[1].second[0].format)
+        assertEquals("https://www.bilibili.com/", parsed.groups[1].second[0].headers["Referer"])
+        assertTrue(parsed.groups[1].second[0].extJson.contains("durl"))
+        assertEquals("480P", parsed.mark)
+    }
+
+    @Test fun vodWithoutGroupsFallsBackToSingleGroup() {
+        val parsed = HtmlVodParser.parse(org.json.JSONObject(
+            """{"vod_name":"t","vod_play_from":"HTML","episodes":[{"name":"1","url":"https://cdn.example.com/a.m3u8"}]}"""))
+        assertEquals(1, parsed.groups.size)
+        assertEquals("HTML", parsed.groups[0].first)
+        assertEquals(1, parsed.episodes.size)
+        // 空组/空集被剔除，不把无地址线路推给播放器自动换线。
+        val empty = HtmlVodParser.parse(org.json.JSONObject(
+            """{"vod_name":"t","groups":[{"name":"空线","episodes":[]},
+              {"name":"主线","episodes":[{"name":"1","url":"https://cdn.example.com/a.mp4"}]}]}"""))
+        assertEquals(1, empty.groups.size)
+        assertEquals("主线", empty.groups[0].first)
     }
 
     @Test fun dataManifestFormatFromMime() {

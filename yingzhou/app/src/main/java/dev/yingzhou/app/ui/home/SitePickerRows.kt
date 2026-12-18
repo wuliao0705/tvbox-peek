@@ -29,7 +29,7 @@ internal fun SitePickerSite.siteLabel():SiteLabel {
     val tech = when(type) { "PYTHON", "REMOTE_PYTHON" -> "PY"; "CMS_JSON" -> "CMS"; "CATVOD" -> "JAR"; else -> type }
     val note = if (badge.isNotBlank()) "$tech · $badge" else tech
     return if (parts.size == 3 && parts.all { it.isNotBlank() } && parts[1] in listOf("正经", "涩涩"))
-        SiteLabel(parts[2], parts[0], "${parts[0]} · ${parts[1]}  /  $note") else SiteLabel(name,tech,note)
+        SiteLabel(dev.yingzhou.app.data.FriendlySourceName.of(parts[2]), parts[0], "${parts[0]} · ${parts[1]}  /  $note") else SiteLabel(dev.yingzhou.app.data.FriendlySourceName.of(name),tech,note)
 }
 
 @Composable

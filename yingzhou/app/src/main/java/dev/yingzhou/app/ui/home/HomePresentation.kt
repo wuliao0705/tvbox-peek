@@ -7,6 +7,7 @@ import dev.yingzhou.app.themes.LibraryTheme
 import dev.yingzhou.app.ui.appearance.*
 import dev.yingzhou.app.ui.LocalThemeDark
 import dev.yingzhou.app.ui.LocalThemeNavigation
+import dev.yingzhou.app.ui.applyAccentColorScheme
 import dev.yingzhou.app.ui.yingzhouThemeColorScheme
 import dev.yingzhou.app.ui.yingzhouTypography
 import dev.yingzhou.app.themes.ThemeLibrary
@@ -28,8 +29,16 @@ internal fun HomePresentation(entry: LibraryTheme?, previewDark: Boolean? = null
     val active = library.themes.firstOrNull { it.key == library.active }?.manifest
     val dark = previewDark ?: if (allowPersonal) LocalThemeDark.current else
         appearanceIsDark(appearance.themeMode, androidx.compose.foundation.isSystemInDarkTheme())
-    val palette = remember(theme, active, dark) {
-        yingzhouThemeColorScheme(theme ?: active, dark, wallpaperRequested = false)
+    // 强调色是全局令牌：首页与外观个性化页重算配色时必须同样覆盖，
+    // 否则选了紫罗兰设置页变紫、这两页仍是主题蓝（真机反馈）。
+    val palette = remember(theme, active, dark, appearance.accent,
+        appearance.palette, appearance.customLight, appearance.customDark) {
+        applyAccentColorScheme(
+            yingzhouThemeColorScheme(theme ?: active, dark, wallpaperRequested = false,
+                fallbackPalette = appearance.palette,
+                customColors = dev.yingzhou.app.themes.ThemeColors.decode(
+                    if (dark) appearance.customDark else appearance.customLight)),
+            appearance.accent, dark)
     }
     val type = remember(dark) { yingzhouTypography(wallpaperRequested = false, dark) }
     CompositionLocalProvider(LocalWallpaperActive provides false, LocalPanelAlpha provides 1f,

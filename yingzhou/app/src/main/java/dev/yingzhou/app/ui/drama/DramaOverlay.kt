@@ -137,6 +137,29 @@ internal fun BoxScope.DramaOverlay(
                             }
                         }
                     }
+                    // 多路线（如红果自动优选/高清1080/省流480）直接露在舞台上切换，不藏进选集面板。
+                    val routes = session.series?.groups.orEmpty()
+                    if (routes.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.padding(bottom = 7.dp)) {
+                        item { Text("路线", color = Pearl, style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(top = 9.dp)) }
+                        items(routes.size) { idx ->
+                            val selectedRoute = idx == session.line
+                            Surface(onClick = {
+                                if (!selectedRoute) session.choose(service, idx,
+                                    session.episode.coerceIn(0, (routes[idx].episodes.size - 1).coerceAtLeast(0)))
+                            }, color = if (selectedRoute) Spark.copy(alpha = .30f) else Color.White.copy(.14f),
+                                contentColor = Color.White, shape = dramaBowChip,
+                                border = androidx.compose.foundation.BorderStroke(1.dp,
+                                    if (selectedRoute) Spark.copy(alpha = .70f) else Color.White.copy(alpha = .18f))) {
+                                Text(routes[idx].name,
+                                    Modifier.heightIn(min = 38.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selectedRoute) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1)
+                            }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         // 选集是信息层最高频键：左下宽舱、高 54，拇指横扫即达。
                         if (line != null) Surface(onClick = picker, color = Color.White.copy(.16f),

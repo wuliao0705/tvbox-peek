@@ -18,8 +18,10 @@ class SettingsCatalogTest {
 
     @Test
     fun `搜索跨分类命中且多词全中`() {
-        assertEquals(listOf("blocks", "convenience"),
+        assertEquals(listOf("danmaku", "quickimport"),
             SettingsCatalog.search("弹幕").map { it.key })
+        assertTrue(SettingsCatalog.entriesIn("tools").map { it.key }
+            .containsAll(listOf("tmdb", "danmaku")))
         assertEquals(listOf("cloudpan", "html"),
             SettingsCatalog.search("网盘").map { it.key })
         assertEquals(listOf("backup"), SettingsCatalog.search("数据 备份").map { it.key })

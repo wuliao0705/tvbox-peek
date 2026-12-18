@@ -283,7 +283,7 @@ fun DetailScreen(
                         contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                     ) {
                         item(key = "header", contentType = "detail-header") {
-                            TitleDetailHeader(vod, detail) {
+                            TitleDetailHeader(vod, detail, dev.yingzhou.app.AppGraph.content.describeActive()) {
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .statusBarsPadding()
@@ -521,52 +521,8 @@ fun DetailScreen(
                                     )
                                 }
 
-                                // 补齐中诚实占位：资料区稍后原地补齐，不误报未匹配。
-                                if (enriching) {
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .padding(top = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        androidx.compose.material3.CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                        Text(
-                                            "正在补齐豆瓣 / TMDB 资料…",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant,
-                                        )
-                                    }
-                                }
-
-                                if (entryState ==
-                                    TitleDetailRules.TmdbEntryState.NOT_MATCHED &&
-                                    !enriching
-                                ) {
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            "暂未匹配到 TMDB 资料",
-                                            Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant,
-                                        )
-                                        TextButton(
-                                            onClick = vm::refreshEnriched,
-                                            modifier = Modifier.heightIn(
-                                                min = 48.dp,
-                                            ),
-                                        ) {
-                                            Text("重新匹配")
-                                        }
-                                    }
-                                }
+                                // TMDB 匹配失败/超时静默：不弹窗、不占位、不挡播放；
+                                // 手动匹配入口在上方 TMDB 详情内。
                             }
                         }
 
@@ -729,7 +685,7 @@ private fun DetailLoadingSkeleton() {
             Box(Modifier.fillMaxWidth()) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .height(248.dp)
+                        .height(176.dp)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
@@ -747,7 +703,7 @@ private fun DetailLoadingSkeleton() {
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
-                            top = 120.dp,
+                            top = 64.dp,
                         ),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.Bottom,

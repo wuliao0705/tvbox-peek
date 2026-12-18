@@ -4358,7 +4358,7 @@ function playRecent(h) {
   state.pendingPlayWatch = { ts: Date.now(), kind: "recent", item: h };
   if (window.fm && fm.pan && fm.pan.play) {
     toast("正在打开播放器…");
-    fm.pan.play(h.payload).then(function () {}, function () { toast("播放失败，链接可能已失效"); });
+    fm.pan.play(h.payload).then(function () {}, function (e) { toast(e && e.message ? e.message : "播放失败，链接可能已失效"); });
   } else {
     toast("已解析：" + h.payload.url);
   }
@@ -6256,7 +6256,7 @@ function doPlay(item, url) {
     ts: Date.now(), kind: "resource", item: item,
     recordInfo: d.id ? { id: d.id, title: payload.title, pic: pic, payload: payload, note: note } : null
   };
-  if (window.fm && fm.pan && fm.pan.play) { toast("正在打开播放器…"); fm.pan.play(payload).then(function () {}, function () { toast("播放失败，试试下一个链接"); }); }
+  if (window.fm && fm.pan && fm.pan.play) { toast("正在打开播放器…"); fm.pan.play(payload).then(function () {}, function (e) { toast(e && e.message ? e.message : "播放失败，试试下一个链接"); }); }
   else toast("已解析：" + url);
 }
 /* 枫叶（在线点播）：按开发文档用 fm.vodInline 推送——

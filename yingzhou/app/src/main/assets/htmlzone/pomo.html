@@ -879,6 +879,10 @@ var MOVIE_TO_TV_GENRE = {
 function demoFor(cat) {
   var base = DEMO.slice();
   if (cat !== "new") base = base.filter(function (m) { return (m.cats || []).indexOf(cat) !== -1; });
+  /* DEMO 的 cats 是旧分类名（jiating/blu/huayu…），与现 CATS 多数对不上：
+     TMDB 拉不到时战争/西部/音乐/纪录等分类会筛成空列表，看起来像坏了。
+     筛空就回退全量演示片，至少能点进详情搜资源。 */
+  if (!base.length) base = DEMO.slice();
   if (cat === "top250") base = base.slice().sort(function (a, b) { return num(b.imdb) - num(a.imdb); });
   return base;
 }
@@ -1377,14 +1381,14 @@ function parsePansou(data, kw) {
 function pansouSearch(kw) {
   var apiBase = CONFIG.pansou.apiBase;
   function viaPost() {
+    /* PanSou 聚合检索本身慢（2026-12-18 实测 POST 6–13 秒），超时给 40 秒；
+       原 25 秒在手机慢网下容易误杀，之后回退 GET 又是 403（nginx 实测），
+       等于必死。失败改重试 POST 一次，不再走 GET。 */
     return request(apiBase + "/api/search", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kw: kw, res: "merge", src: "all", cloud_types: CONFIG.pansou.diskTypes }), timeout: 25 });
-  }
-  function viaGet() {
-    return request(apiBase + "/api/search?kw=" + encodeURIComponent(kw) + "&res=merge&src=all", { method: "GET", timeout: 25 });
+      body: JSON.stringify({ kw: kw, res: "merge", src: "all", cloud_types: CONFIG.pansou.diskTypes }), timeout: 40 });
   }
   return viaPost().then(function (d) { return parsePansou(d, kw); }, function () {
-    return viaGet().then(function (d) { return parsePansou(d, kw); });   /* POST 400/失败时回退 GET */
+    return viaPost().then(function (d) { return parsePansou(d, kw); });
   });
 }
 function normType(type, url) {

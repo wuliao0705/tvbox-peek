@@ -46,15 +46,9 @@ internal fun PlaybackLoadingOverlay(
         elapsed = 0L
         while (isActive && problem == null) { delay(1_000); elapsed++ }
     }
-    BoxWithConstraints(modifier.background(Color.Black)
+    // 内嵌进度：不再全屏海报转圈，只在视频区内半透明压暗 + 紧凑进度。
+    BoxWithConstraints(modifier.background(Color.Black.copy(alpha = .62f))
         .semantics { contentDescription = problem ?: stageOverride ?: stage?.label ?: "正在加载" }) {
-        if (posterUrl.isNotBlank()) AsyncImage(posterUrl, contentDescription = null,
-            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = .55f),
-            .45f to Color.Black.copy(alpha = .78f),
-            1f to Color.Black.copy(alpha = .92f),
-        )))
         // 竖屏 16:9 视频区高度小：紧凑排版防按钮被裁出画面。
         val compact = maxHeight < 340.dp
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -77,8 +71,10 @@ internal fun PlaybackLoadingOverlay(
                     maxLines = if (compact) 3 else 6, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.dp).widthIn(max = 560.dp))
             } else {
-                CircularProgressIndicator(Modifier.size(if (compact) 24.dp else 34.dp),
+                CircularProgressIndicator(Modifier.size(if (compact) 22.dp else 30.dp),
                     color = Color.White, strokeWidth = 3.dp)
+                LinearProgressIndicator(Modifier.padding(top = 12.dp).widthIn(max = 280.dp).fillMaxWidth(.7f),
+                    color = Color.White, trackColor = Color.White.copy(alpha = .25f))
                 Text(stageOverride ?: stage?.label ?: "正在加载…", color = Color.White,
                     style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 14.dp))

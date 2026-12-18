@@ -154,7 +154,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         while (true) { kotlinx.coroutines.delay(30_000); nowMillis = System.currentTimeMillis() }
     }
     val library = AppGraph.library
-    // 区块编辑模式：直播分组顺序/隐藏来自便捷中心。
+    // 直播分组顺序/隐藏（编辑入口已删，默认布局）。
     val groupStore = remember(liveContext) {
         dev.yingzhou.app.convenience.SectionEditStore(liveContext) }
     LaunchedEffect(groups) {

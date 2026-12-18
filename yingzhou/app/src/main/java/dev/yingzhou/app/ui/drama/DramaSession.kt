@@ -23,6 +23,11 @@ internal class DramaSession(val site: DramaSite, private val scope: CoroutineSco
     private val library get() = AppGraph.library
     private var accepted: String? = null
     private var bound: PlaybackService? = null
+    var lastStartupMs by mutableLongStateOf(0L); private set
+    companion object {
+        // 每源记住上次路线名，换剧/重进仍走用户选的路线。
+        private val preferredRoute = mutableMapOf<String, String>()
+    }
     private var foreground = true
     private var closed = false
 
@@ -62,6 +67,7 @@ internal class DramaSession(val site: DramaSite, private val scope: CoroutineSco
     fun choose(player: PlaybackService, group: Int, index: Int) {
         val vod = card ?: return
         if (series?.groups?.getOrNull(group)?.episodes?.getOrNull(index) == null) return
+        preferredRoute[site.key] = series!!.groups[group].name
         show(player, vod, group to index)
     }
     fun show(player: PlaybackService, vod: Vod, target: Pair<Int, Int>? = null, force: Boolean = false) {
@@ -85,14 +91,20 @@ internal class DramaSession(val site: DramaSite, private val scope: CoroutineSco
         favorite = library.isFavorite(source, vod.vodId)
         job = scope.launch {
             var lease = ""
+            val startedAt = System.currentTimeMillis()
             try {
                 val detail = directory.fetch(vod.vodId)
                 ensureActive(); if (ticket != version) return@launch
                 series = detail
                 val history = library.findHistory(source, vod.vodId)
-                val (group, index) = aim ?: DramaRules.initial(detail.groups, history?.groupIndex ?: -1,
-                    history?.episodeIndex ?: -1, history?.episodeUrl.orEmpty()) ?: error("empty directory")
-                val track = detail.groups[group]; val entry = track.episodes[index]
+                val preferred = DramaRules.routeIndexByName(detail.groups, preferredRoute[site.key].orEmpty())
+                val (group, index) = aim ?: run {
+                    val base = DramaRules.initial(detail.groups, history?.groupIndex ?: -1,
+                        history?.episodeIndex ?: -1, history?.episodeUrl.orEmpty()) ?: error("empty directory")
+                    if (preferred >= 0) preferred to base.second.coerceIn(detail.groups[preferred].episodes.indices)
+                    else base
+                }
+                var track = detail.groups[group]; var entry = track.episodes[index]
                 require(entry.url.isNotBlank())
                 line = group; episode = index; requested = group to index
                 val old = player.activeItem()
@@ -104,18 +116,39 @@ internal class DramaSession(val site: DramaSite, private val scope: CoroutineSco
                     else -> DramaRules.position(history?.episodeUrl == entry.url && history.groupIndex == group && history.episodeIndex == index,
                         history?.positionMs ?: 0, history?.durationMs ?: 0)
                 }
-                lease = PlaybackSource.newKey()
                 val origin = site.origin
-                val data = withTimeout(45000L) {
-                    PlaybackSource.resolve(source, origin.extend, track.name, entry.url, lease, origin.pythonPath,
-                        origin.site, origin.kind, vod.vodId)
+                // 选中路线取链失败自动换其他路线同集，不让用户手动试。
+                var data: PlayerData? = null
+                var lastError: Exception? = null
+                var usedGroup = group
+                for (candidate in DramaRules.routeOrder(detail.groups, group)) {
+                    val candTrack = detail.groups[candidate]
+                    val candEntry = candTrack.episodes.getOrNull(index) ?: continue
+                    if (candEntry.url.isBlank()) continue
+                    lease = PlaybackSource.newKey()
+                    try {
+                        val resolved = withTimeout(45000L) {
+                            PlaybackSource.resolve(source, origin.extend, candTrack.name, candEntry.url, lease,
+                                origin.pythonPath, origin.site, origin.kind, vod.vodId)
+                        }
+                        require(resolved.url.startsWith("https://", true) || resolved.url.startsWith("http://", true))
+                        data = resolved; usedGroup = candidate; track = candTrack; entry = candEntry
+                        break
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        lastError = e
+                        if (lease.isNotBlank()) { PlaybackSource.release(lease); lease = "" }
+                    }
+                    ensureActive(); if (version != ticket || player.isStopped) return@launch
                 }
+                val resolvedData = data ?: throw (lastError ?: IllegalStateException("no route"))
                 ensureActive(); if (version != ticket || player.isStopped) return@launch
-                require(data.url.startsWith("https://", true) || data.url.startsWith("http://", true))
-                val item = PlaybackItem(detail.vod.vodName, entry.name, data, source, vod.vodId, group, index,
+                line = usedGroup; requested = usedGroup to index
+                val item = PlaybackItem(detail.vod.vodName, entry.name, resolvedData, source, vod.vodId, usedGroup, index,
                     entry.url, position, detail.vod, detail.groups, origin.extend, lease, origin.pythonPath, origin.site, origin.kind)
                 player.accept(item, force = force)
                 accepted = lease; lease = ""
+                lastStartupMs = System.currentTimeMillis() - startedAt
             } catch (e: Exception) {
                 ensureActive()
                 if (version == ticket) error = when {

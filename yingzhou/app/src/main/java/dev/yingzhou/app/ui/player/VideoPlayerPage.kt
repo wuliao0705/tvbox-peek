@@ -28,6 +28,8 @@ import dev.yingzhou.app.player.*
 import dev.yingzhou.app.player.advanced.*
 import dev.yingzhou.app.player.kernel.KernelVideoSurface
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** The single visible video page. Advanced controls live in the function panel, not duplicate rows. */
@@ -158,7 +160,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         failure = null; player.setPlaybackSpeed(speed)
         comments = emptyList()
         danmakuStatus = "弹幕加载中…"
-        // 先用来源自带弹幕；没有/为空/失败时，用便捷功能里配置的弹幕 API 按片名+集名自动匹配。
+        // 先用来源自带弹幕；没有/为空/失败时，用「工具与插件」里配置的弹幕 API 按片名+集名自动匹配。
         var loaded = emptyList<DanmakuComment>()
         var origin = ""
         if (item.data.danmaku.isNotBlank()) try {
@@ -166,7 +168,9 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             if (loaded.isNotEmpty()) origin = "来源弹幕"
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = e.javaClass.simpleName) }
-        if (loaded.isEmpty()) {
+        // 弹幕静默口径：未匹配/未配置/失败只写功能面板状态，
+        // 永不弹窗、不进反馈条、不挡播放（DanmakuStabilityRules）。
+        val statusText = if (loaded.isEmpty()) {
             // 「更多区块·弹幕聚合」开关真生效：关时不做服务匹配，来源弹幕不受影响。
             val aggregate = DanmakuPrefsStore(context).read()
             val base = if (aggregate.enabled) DanmakuConfigStore(context).activeBase() else ""
@@ -175,13 +179,17 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 if (loaded.isNotEmpty()) origin = "弹幕服务匹配"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { AppLog.record("弹幕", "弹幕服务匹配失败", "ERROR", detail = e.javaClass.simpleName) }
-            danmakuStatus = when {
+            when {
                 loaded.isNotEmpty() -> "$origin · ${loaded.size} 条"
                 !aggregate.enabled -> "暂无弹幕 · 弹幕聚合已关闭，可在「更多区块」开启"
-                base.isBlank() -> "暂无弹幕 · 可在「便捷功能」配置弹幕 API 自动匹配"
+                base.isBlank() -> "暂无弹幕 · 可在「工具与插件」配置弹幕 API 自动匹配"
                 else -> "弹幕服务未匹配到本集弹幕"
             }
-        } else danmakuStatus = "$origin · ${loaded.size} 条"
+        } else "$origin · ${loaded.size} 条"
+        // 防串台：解析是 CPU 段无挂起点，切集取消可能发生在解析期间；
+        // 发布前验活，迟到的上一集弹幕/状态不许盖到新一集。
+        currentCoroutineContext().ensureActive()
+        danmakuStatus = statusText
         // 聚合偏好的密度抽稀/关键词过滤/时间偏移对服务匹配结果生效。
         comments = if (origin == "弹幕服务匹配") DanmakuPrefsStore(context).read().apply(loaded)
             else loaded
@@ -284,35 +292,54 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     }
     val exoProblem = (failure ?: session.error)?.takeUnless {
         it.startsWith("画中画") || it.startsWith("设置应用失败") }
-    LaunchedEffect(exoProblem, item.identity) {
-        if (exoProblem == null || resolving) return@LaunchedEffect
+    // resolving 必须进 effect 键：取址重试失败后错误文本/集身份都不变，
+    // 只靠这两键 effect 不重跑，提示会永久卡在「正在自动重试…」并压住
+    // 诊断遮罩（无限重试假象）。resolving 翻转即重跑有界决策
+    // （PlaybackRecoveryRules：同线重试 1 次 + 自动换线最多 3 条，必终止）。
+    LaunchedEffect(exoProblem, item.identity, resolving) {
         val attempt = recoveryAttempts[recoveryKey] ?: 0
-        when {
-            attempt == 0 -> {
-                recoveryAttempts[recoveryKey] = 1
+        val autoSwitch = dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource
+        val alt = if (attempt in 1..PlaybackRecoveryRules.MAX_LINE_SWITCHES && autoSwitch) {
+            // Exo 失败自动换线：直链优先、已试坏线不重复试。
+            dev.yingzhou.app.player.LineFailureDiagnosis.autoSwitchOrder(
+                item.groups.map { it.name to it.episodes.map { ep -> ep.url } },
+                item.groupIndex, item.episodeIndex,
+                recoveryTriedLines[recoveryKey].orEmpty(), maxAlternatives = 1
+            ).firstOrNull()
+        } else null
+        val action = PlaybackRecoveryRules.decide(
+            attempt = attempt, resolving = resolving,
+            hasProblem = exoProblem != null,
+            autoSwitchSource = autoSwitch, hasAlternativeLine = alt != null)
+        when (action) {
+            PlaybackRecoveryRules.Action.NO_ACTION,
+            PlaybackRecoveryRules.Action.GIVE_UP ->
+                // 清提示让诊断遮罩（重试/一键换线）浮出，不再假装还在重试。
+                if (PlaybackRecoveryRules.shouldClearNotice(action)) recoveryNotice = ""
+            PlaybackRecoveryRules.Action.WAIT -> Unit
+            PlaybackRecoveryRules.Action.RETRY_SAME_LINE -> {
+                recoveryAttempts[recoveryKey] = attempt + 1
+                PlaybackRecoveryRules.trimEldest(recoveryAttempts)
+                PlaybackRecoveryRules.trimEldest(recoveryTriedLines)
                 recoveryNotice = "播放失败，正在自动重试重新取址…"
-                kotlinx.coroutines.delay(1_200)
+                kotlinx.coroutines.delay(PlaybackRecoveryRules.delayMs(action))
+                currentCoroutineContext().ensureActive()
                 failure = null
                 playback.saveProgress(); playback.beginManualSelection(); manual = true
                 vm.retryEpisode(item.groupIndex, item.episodeIndex)
             }
-            attempt in 1..3 && dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource -> {
-                // Exo 失败自动换线：直链优先、最多换 3 条、已试坏线不重复试
-                // （旧逻辑只换 1 条就放弃，且可能换回刚失败的线）。
-                val tried = recoveryTriedLines.getOrPut(recoveryKey) { mutableSetOf() }
-                tried += item.groupIndex
-                val alt = dev.yingzhou.app.player.LineFailureDiagnosis.autoSwitchOrder(
-                    item.groups.map { it.name to it.episodes.map { ep -> ep.url } },
-                    item.groupIndex, item.episodeIndex, tried, maxAlternatives = 1
-                ).firstOrNull()
-                if (alt == null) { recoveryNotice = ""; return@LaunchedEffect }
+            PlaybackRecoveryRules.Action.SWITCH_LINE -> {
+                val target = alt ?: run { recoveryNotice = ""; return@LaunchedEffect }
+                recoveryTriedLines.getOrPut(recoveryKey) { mutableSetOf() } += item.groupIndex
                 recoveryAttempts[recoveryKey] = attempt + 1
-                recoveryNotice = "重试仍失败，正在自动换到「${item.groups[alt].name}」线路…"
-                kotlinx.coroutines.delay(800)
+                PlaybackRecoveryRules.trimEldest(recoveryAttempts)
+                PlaybackRecoveryRules.trimEldest(recoveryTriedLines)
+                recoveryNotice = "重试仍失败，正在自动换到「${item.groups[target].name}」线路…"
+                kotlinx.coroutines.delay(PlaybackRecoveryRules.delayMs(action))
+                currentCoroutineContext().ensureActive()
                 failure = null
-                select(alt, item.episodeIndex)
+                select(target, item.episodeIndex)
             }
-            else -> recoveryNotice = ""
         }
     }
     val feedback = when {
@@ -356,7 +383,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         .then(if (fullscreen) Modifier else Modifier.navigationBarsPadding())) {
         Box(Modifier.fillMaxWidth().then(if (fullscreen) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f)).background(Color.Black)) {
             KernelVideoSurface(playback.kernel, Modifier.fillMaxSize(), resize, advanced)
-            if (!renderedFrame || audioOnly || advanced.audioMode) PlayerMediaPlaceholder(item.vod,
+            if ((!renderedFrame || audioOnly || advanced.audioMode) && !showOverlay) PlayerMediaPlaceholder(item.vod,
                 dimmed = controlsVisible, modifier = Modifier.fillMaxSize())
             AndroidView(factory = { ctx -> DanmakuView(ctx).apply { bind(player) } },
                 update = { it.bind(player); it.submit(comments)
@@ -426,11 +453,17 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             if (problem != null && overlayProblem == null) Surface(color = MaterialTheme.colorScheme.errorContainer) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), verticalAlignment = Alignment.CenterVertically) {
                     Text(problem, Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
-                    TextButton(onClick = {
-                        failure = null; recoveryAttempts.remove(recoveryKey); recoveryNotice = "" 
-                        playback.saveProgress(); playback.beginManualSelection(); manual = true
-                        vm.retryEpisode(item.groupIndex, item.episodeIndex)
-                    }) { Text("重试") }
+                    // 画中画/设置类提示与取址无关：给「关闭」而不是误导的「重试本集」，
+                    // 底部条不许无出口地常驻挡信息区。
+                    if (problem.startsWith("画中画") || problem.startsWith("设置应用失败")) {
+                        TextButton(onClick = { failure = null }) { Text("关闭") }
+                    } else {
+                        TextButton(onClick = {
+                            failure = null; recoveryAttempts.remove(recoveryKey); recoveryNotice = ""
+                            playback.saveProgress(); playback.beginManualSelection(); manual = true
+                            vm.retryEpisode(item.groupIndex, item.episodeIndex)
+                        }) { Text("重试") }
+                    }
                 }
             }
             PlayerInfoPane(item, item.groupIndex, item.episodeIndex, select, openRecommendation,

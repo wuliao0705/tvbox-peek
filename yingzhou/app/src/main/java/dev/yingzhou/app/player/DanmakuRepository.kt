@@ -22,7 +22,11 @@ object DanmakuRepository {
     private val client = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     private const val LIMIT = 4 * 1024 * 1024
     suspend fun load(url: String, headers: Map<String, String>): List<DanmakuComment> =
-        parse(fetchText(url, headers))
+        // 整链预算：慢源弹幕超时即放弃（返回空），绝不拖住/挡住播放。
+        // 父协程取消仍抛 CancellationException，不会被超时吞掉。
+        withTimeoutOrNull(DanmakuStabilityRules.SOURCE_BUDGET_MS) {
+            parse(fetchText(url, headers))
+        } ?: emptyList()
 
     /**
      * 弹幕 API 自动匹配：按片名+集名向用户配置的 danmu_api 服务要候选，
@@ -31,20 +35,36 @@ object DanmakuRepository {
     suspend fun loadFromService(base: String, title: String, episode: String): List<DanmakuComment> {
         val query = DanmuApi.fongmiUrl(base, DanmakuMatcher.cleanTitle(title).ifBlank { title }, episode)
         if (query.isBlank()) return emptyList()
-        val candidates = DanmuApi.parseCandidates(fetchText(query, emptyMap()), title, episode)
-        for (candidate in candidates.take(3)) {
-            val url = PlaybackChainRules.resolveCandidateUrl(base, candidate.url)
-            if (url.isBlank()) continue
-            val comments = runCatching { load(url, emptyMap()) }.getOrDefault(emptyList())
-            if (comments.isNotEmpty()) return comments
-        }
-        return emptyList()
+        // 候选查询 + 最多 3 条候选拉取共享一个总预算：旧逻辑每条各自
+        // connect10s+read15s 串行，最坏 ~100 秒状态卡在「加载中」。
+        // 未匹配到/超时一律返回空表静默，状态只进功能面板，不弹窗挡播放。
+        return withTimeoutOrNull(DanmakuStabilityRules.SERVICE_BUDGET_MS) {
+            val candidates = DanmuApi.parseCandidates(fetchText(query, emptyMap()), title, episode)
+            for (candidate in candidates.take(3)) {
+                ensureActive()
+                val url = PlaybackChainRules.resolveCandidateUrl(base, candidate.url)
+                if (url.isBlank()) continue
+                val comments = try {
+                    load(url, emptyMap())
+                } catch (e: CancellationException) {
+                    // 旧 runCatching 会吞取消：切集/超时后仍继续试下一条候选，
+                    // 迟到结果可能串到新一集。取消必须原样上抛。
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
+                if (comments.isNotEmpty()) return@withTimeoutOrNull comments
+            }
+            emptyList()
+        } ?: emptyList()
     }
 
     private suspend fun fetchText(url: String, headers: Map<String, String>): String = withContext(Dispatchers.IO) {
         require(url.startsWith("http://") || url.startsWith("https://")) { "弹幕地址应为 HTTP(S)" }
         val request = Request.Builder().url(url)
-        headers.forEach { (name, value) -> if ('\r' !in value && '\n' !in value) request.header(name, value) }
+        headers.forEach { (name, value) ->
+            if (DanmakuStabilityRules.headerAllowed(name, value)) request.header(name, value)
+        }
         val call = client.newCall(request.build())
         // Cancellation can occur after headers while the old source is still sending a body.
         // A child waiting for cancellation closes this exact call, not a later episode's call.
@@ -90,23 +110,31 @@ object DanmakuRepository {
         val raw = text.trim().removePrefix("\uFEFF")
         val comments = ArrayList<DanmakuComment>()
         fun add(ms: Long, content: String, color: Int, mode: Int) {
-            if (ms >= 0 && content.isNotBlank() && comments.size < 20_000)
-                comments.add(DanmakuComment(ms, content.take(300), color or 0xff000000.toInt(), mode))
+            // 脏时间（NaN 转出的 0、负数、天文数字）丢弃，不污染时间线。
+            val validMs = DanmakuStabilityRules.validTimeMsValue(ms) ?: return
+            if (content.isNotBlank() && comments.size < 20_000)
+                comments.add(DanmakuComment(validMs, content.take(300), color or 0xff000000.toInt(), mode))
         }
         if (raw.startsWith("<")) {
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             parser.setInput(StringReader(raw))
-            while (parser.eventType != XmlPullParser.END_DOCUMENT && comments.size < 20_000) {
-                if (parser.eventType == XmlPullParser.START_TAG && parser.name == "d") {
-                    val p = parser.getAttributeValue(null, "p").orEmpty().split(',')
-                    val ms = ((p.getOrNull(0)?.toDoubleOrNull() ?: -1.0) * 1000).toLong()
-                    val mode = p.getOrNull(1)?.toIntOrNull() ?: 1
-                    val color = p.getOrNull(3)?.toIntOrNull() ?: 0xffffff
-                    val value = parser.nextText()
-                    add(ms, value, color, mode)
+            // 尾部损坏只丢尾部：已解析的弹幕保留，不整表失败。
+            try {
+                while (parser.eventType != XmlPullParser.END_DOCUMENT && comments.size < 20_000) {
+                    if (parser.eventType == XmlPullParser.START_TAG && parser.name == "d") {
+                        val p = parser.getAttributeValue(null, "p").orEmpty().split(',')
+                        val ms = DanmakuStabilityRules.validTimeMs(
+                            p.getOrNull(0)?.toDoubleOrNull() ?: -1.0) ?: -1L
+                        val mode = p.getOrNull(1)?.toIntOrNull() ?: 1
+                        val color = p.getOrNull(3)?.toIntOrNull() ?: 0xffffff
+                        val value = parser.nextText()
+                        add(ms, value, color, mode)
+                    }
+                    parser.next()
                 }
-                parser.next()
+            } catch (e: Exception) {
+                // 保留已解析部分（见上）。
             }
         } else {
             val arr = if (raw.startsWith("[")) JSONArray(raw) else {
@@ -119,15 +147,18 @@ object DanmakuRepository {
                 val value = arr.opt(i)
                 when (value) {
                     is JSONArray -> {
-                        val seconds = value.optDouble(0, -1.0)
-                        add((seconds * 1000).toLong(), value.optString(4), value.optInt(2, 0xffffff), value.optInt(1, 1))
+                        val ms = DanmakuStabilityRules.validTimeMs(value.optDouble(0, -1.0)) ?: -1L
+                        add(ms, value.optString(4), value.optInt(2, 0xffffff), value.optInt(1, 1))
                     }
                     is JSONObject -> {
                         val content = value.optString("content", value.optString("text", value.optString("m")))
                         val progress = if (value.has("progress")) value.optLong("progress", -1)
-                            else ((value.optDouble("time", value.optDouble("t", -1.0))) * 1000).toLong()
+                            else DanmakuStabilityRules.validTimeMs(
+                                value.optDouble("time", value.optDouble("t", -1.0))) ?: -1L
                         val p = value.optString("p").split(',')
-                        val time = if (progress >= 0) progress else ((p.firstOrNull()?.toDoubleOrNull() ?: -1.0) * 1000).toLong()
+                        val time = if (progress >= 0) progress
+                            else DanmakuStabilityRules.validTimeMs(
+                                p.firstOrNull()?.toDoubleOrNull() ?: -1.0) ?: -1L
                         val colorRaw = value.optString("color", "16777215")
                         val color = if (colorRaw.startsWith("#")) colorRaw.removePrefix("#").toLongOrNull(16)?.toInt() ?: 0xffffff
                             else colorRaw.toIntOrNull() ?: 0xffffff

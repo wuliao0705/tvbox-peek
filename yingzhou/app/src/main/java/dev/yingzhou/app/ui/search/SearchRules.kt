@@ -37,8 +37,9 @@ internal fun searchMetaLine(vod: Vod): String = listOf(
 
 /** 卡片来源标注：接口名 · 站源名，同名去重；全空返回空串由 UI 隐藏。 */
 internal fun searchSourceLabel(source: SearchSource): String =
-    listOf(source.groupName.trim(), source.name.trim())
-        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    listOf(source.groupName, source.name)
+        .filter { it.isNotBlank() }.map { dev.yingzhou.app.data.FriendlySourceName.of(it) }
+        .distinct().joinToString(" · ")
 
 /**
  * 输入建议只来自本机搜索历史（真实数据）：包含匹配、排除与当前输入完全相同的词。

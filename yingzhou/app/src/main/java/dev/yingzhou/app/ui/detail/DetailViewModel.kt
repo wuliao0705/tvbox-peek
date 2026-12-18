@@ -320,6 +320,10 @@ class DetailViewModel : ViewModel() {
 
                 recordHistory(vod, sourceId)
                 startEnrichment(vod, gen)
+                if (searchTarget == null) prefetchSelectedEpisode(vod)
+                // 全局预载层：详情页空闲时预热历史/收藏（内部节流+WiFi 门控）。
+                dev.yingzhou.app.player.PreloadCoordinator.warmGlobal(
+                    AppGraph.settings.applicationContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: YingzhouException) {
@@ -346,7 +350,7 @@ class DetailViewModel : ViewModel() {
      * 首次补齐和手动刷新共用一个任务。
      * 设置保存可能发生在首次补齐尚未结束时，单独校验补齐代际。
      */
-    private fun startEnrichment(vod: Vod, detailGeneration: Int) {
+    private fun startEnrichment(vod: Vod, detailGeneration: Int, forceTmdb: Boolean = false) {
         enrichGeneration++
         val requestGeneration = enrichGeneration
 
@@ -357,7 +361,7 @@ class DetailViewModel : ViewModel() {
             try {
                 val enriched = TitleDetailRepository(
                     AppGraph.settings.applicationContext,
-                ).enrich(vod)
+                ).enrich(vod, forceTmdb)
 
                 if (detailGeneration == generation &&
                     requestGeneration == enrichGeneration
@@ -378,9 +382,10 @@ class DetailViewModel : ViewModel() {
         }
     }
 
+    /** 手动匹配（详情 ⓘ 内发起）：绕过类目跳过，失败仍静默。 */
     fun refreshEnriched() {
         val vod = (_state.value as? LoadState.Success<Vod>)?.data ?: return
-        startEnrichment(vod, generation)
+        startEnrichment(vod, generation, forceTmdb = true)
     }
 
     fun selectGroup(index: Int) {
@@ -393,6 +398,31 @@ class DetailViewModel : ViewModel() {
         if (hasPlayableEpisode(group)) {
             AppGraph.settings.lastPlayLine = group.name
         }
+        // 换线后预载目标跟着换：新线路选中集取链+头部后台先备好。
+        (_state.value as? LoadState.Success<Vod>)?.data?.let { prefetchSelectedEpisode(it) }
+    }
+
+    /**
+     * 详情页预载层：详情打开（或换线）后，后台预取当前选中集的
+     * 取链与媒体头部，点播放直接起播。只无状态站源（CMS/T4/LIVE），
+     * py/jar 绑播放槽位不碰；开关/网络/流量策略在协调器内门控。
+     */
+    private fun prefetchSelectedEpisode(vod: Vod) {
+        val group = _groups.value.getOrNull(_selectedGroup.value) ?: return
+        val episode = group.episodes.getOrNull(_selectedEpisode.value)
+            ?.takeIf { it.url.isNotBlank() }
+            ?: group.episodes.firstOrNull { it.url.isNotBlank() } ?: return
+        val kind = repo.activeKind?.name ?: return
+        dev.yingzhou.app.player.PreloadCoordinator.prefetchDetailEpisode(
+            context = AppGraph.settings.applicationContext,
+            sourceId = loadedSourceId.ifBlank { library.currentSourceId() },
+            extend = AppGraph.settings.sourceExtend,
+            flag = group.name,
+            token = episode.url,
+            site = repo.selectedSite(),
+            kind = kind,
+            vodId = vod.vodId,
+        )
     }
 
     fun toggleFavorite() {

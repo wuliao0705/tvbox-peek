@@ -15,9 +15,12 @@ import javax.xml.parsers.DocumentBuilderFactory
  */
 object CmsXml {
     fun looksLikeXml(bytes: ByteArray): Boolean {
-        val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8)
+        val head = String(bytes, 0, minOf(bytes.size, 2048), Charsets.UTF_8)
             .trimStart().removePrefix("\uFEFF").trimStart()
-        return head.startsWith("<?xml") || head.startsWith("<rss", true)
+        // 注释/DOCTYPE 在 rss 根之前时也认（此前误走 JSON 解析整站失败）。
+        return head.startsWith("<?xml") || head.startsWith("<rss", true) ||
+            ((head.startsWith("<!--") || head.startsWith("<!DOCTYPE", true)) &&
+                head.contains("<rss", true))
     }
 
     fun toJson(bytes: ByteArray): JSONObject {
@@ -35,14 +38,17 @@ object CmsXml {
         val document = builder.parse(ByteArrayInputStream(bytes))
         val root = document.documentElement ?: throw IllegalArgumentException("XML 没有根节点")
 
+        // 根下多一层包裹（rss>data>list 等）时按标签名找首个 class/list。
+        fun find(name: String): Element? = root.child(name)
+            ?: (root.getElementsByTagName(name).item(0) as? Element)
         val classes = JSONArray()
-        root.child("class")?.children("ty")?.forEach { ty ->
+        find("class")?.children("ty")?.forEach { ty ->
             classes.put(JSONObject()
                 .put("type_id", ty.getAttribute("id").orEmpty())
                 .put("type_name", ty.textContent.orEmpty().trim()))
         }
 
-        val listNode = root.child("list")
+        val listNode = find("list")
         val videos = JSONArray()
         listNode?.children("video")?.take(2000)?.forEach { video ->
             val flags = mutableListOf<String>()

@@ -60,7 +60,6 @@ private sealed interface UiRoute {
     data object Telegram : UiRoute
     data object Plugins : UiRoute
     data object Blocks : UiRoute
-    data object Convenience : UiRoute
     data class Library(val tab: LibraryTab) : UiRoute
 }
 
@@ -223,7 +222,7 @@ fun RefinedNavHost() {
                         onCloudPan = { push(UiRoute.CloudPan) },
                         onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
                         onBlocks = { push(UiRoute.Blocks) },
-                        onConvenience = { push(UiRoute.Convenience) },
+                        onQuickImportInterfaces = { url -> push(UiRoute.Interfaces(url)) },
                         onMusic = { openZone(RootTab.MUSIC) },
                         onHtml = { openZone(RootTab.HTML) })
                 }
@@ -289,10 +288,6 @@ fun RefinedNavHost() {
                                 UiRoute.Telegram -> TelegramScreen(pop)
                                 UiRoute.Plugins -> PluginManagerScreen(pop)
                                 UiRoute.Blocks -> BlocksHubScreen(pop)
-                                UiRoute.Convenience -> ConvenienceScreen(pop,
-                                    onInterfaces = { url -> push(UiRoute.Interfaces(url)) },
-                                    onBlocks = { push(UiRoute.Blocks) },
-                                    onLive = { push(UiRoute.Live) })
                                 is UiRoute.Library -> LibraryScreen(current.tab,
                                     { source, id -> openRecorded(source, id, false) },
                                     { source, id -> openRecorded(source, id, true) }, { push(UiRoute.Interfaces()) })

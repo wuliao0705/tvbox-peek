@@ -139,8 +139,8 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
     val liveVisible = dev.yingzhou.app.convenience.ZoneVisibilityStore(
         androidx.compose.ui.platform.LocalContext.current)
         .visible(dev.yingzhou.app.convenience.Zones.LIVE)
-    val sourceName = source.trim().ifBlank { "未命名站源" }
-    val groupName = group.trim().ifBlank { "当前接口" }
+    val sourceName = dev.yingzhou.app.data.FriendlySourceName.label(source, "未命名站源")
+    val groupName = dev.yingzhou.app.data.FriendlySourceName.label(group, "当前接口")
     val displayCount = count.coerceAtLeast(0)
     val c = MaterialTheme.colorScheme
     val toolbarFill = c.surfaceVariant.copy(alpha = .38f)

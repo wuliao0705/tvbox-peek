@@ -2173,7 +2173,7 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
       if (f.mimeType && f.mimeType.indexOf('video') !== 0) continue;
       h = heightOf(f);
       if (!h) continue;
-      out.push({ height: h, url: f.url });
+      out.push({ height: h, url: f.url, mime: mimeOf(f.mimeType || '') });
     }
     out.sort(function (a, b) { return b.height - a.height; });
     return out;
@@ -2204,25 +2204,38 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     };
   }
 
+  /* 取流：主线按旧优先级（VR 分离流 > HLS > 分离流 > 单流），
+     同时收集备用线（HLS/单流/分离流里没被选作主线的）挂在 primary.alternates。
+     旧逻辑拿到主线立刻 return、其余全丢：主线分片链路一挂只能同址重试后放弃。
+     现在主线+任一备用线齐了就停；只有主线时最多再多试 2 个客户端找备用线，
+     不无限往下打 player 接口（限流）。 */
   async function resolve(videoId) {
     lastWhy = [];
     var i, json, sd, status, master, levels, c;
-    var adaptive = null, muxed = null;
+    var primary = null, primaryAt = -1, muxed = null;
+    var alternates = [];
+
+    function addAlt(x) {
+      if (!x || x === primary) return;
+      for (var k = 0; k < alternates.length; k++) if (alternates[k].kind === x.kind) return;
+      alternates.push(x);
+    }
+    function finish() {
+      var out = primary || muxed;
+      if (!out) return null;
+      out.alternates = alternates.filter(function (x) { return x !== out; });
+      return out;
+    }
 
     var list = PLAYER_CLIENTS;
     if (prefs.client && prefs.client !== 'auto') {
       var only = PLAYER_CLIENTS.filter(function (x) { return x.name === prefs.client; });
-      // 锁定的客户端排前面，但后面仍跟上其余客户端兜底 ——
-      // 否则锁定的那个一 ERROR 就直接退 NewPipe，白白丢掉能用的 ANDROID_VR
       if (only.length) {
         var rest = PLAYER_CLIENTS.filter(function (x) { return x.name !== prefs.client; });
         list = only.concat(rest);
       }
     }
 
-    // visitorData 是拿到分离流的前提，裸打（不带 visitor）几乎必然 LOGIN_REQUIRED。
-    // 所以直接等 ytcfg，别浪费那次注定失败的裸打往返。
-    // ytcfg 缓存 30 分钟：只有冷启动第一次要等 watch 页，之后命中缓存、瞬间返回。
     var cfg = await ytcfg(videoId);
     var refreshed = false;
 
@@ -2234,9 +2247,6 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
 
       status = get(json, 'playabilityStatus.status');
 
-      // LOGIN_REQUIRED / 空响应 = visitorData 多半过期了。
-      // 强制重抓一次 visitorData 再打（不是裸打——裸打必然 LOGIN_REQUIRED，白费）。
-      // 只刷一次，刷完这一轮所有客户端都用新的。
       if ((!json || !json.streamingData || status === 'LOGIN_REQUIRED') && !refreshed) {
         refreshed = true;
         try {
@@ -2249,42 +2259,48 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
       sd = json ? json.streamingData : null;
       if (!sd) {
         lastWhy.push(c.name + '：' + (status || '被拒'));
+        if (primary && i - primaryAt >= 2) break;
         continue;
       }
 
-      if (c.name === 'ANDROID_VR') {
-        var vr = pickAdaptive(sd, json);
-        if (vr) { vr.ua = c.ua; vr.client = c.name; return vr; }
-        lastWhy.push('ANDROID_VR：没有可用分离流');
-      }
+      var ad = pickAdaptive(sd, json);
+      if (ad) { ad.ua = c.ua; ad.client = c.name; }
 
-      if (sd.hlsManifestUrl) {
+      var mxLevels = parseMuxed(sd);
+      var mx = mxLevels.length ? { kind: 'muxed', levels: mxLevels, ua: c.ua, client: c.name } : null;
+      if (mx && !muxed) muxed = mx;
+
+      var hls = null;
+      if (sd.hlsManifestUrl && (!primary || !alternates.length)) {
         try {
           master = await req(sd.hlsManifestUrl, {
             headers: { 'User-Agent': c.ua, Referer: YT + '/' }, timeout: 20
           });
           levels = parseHls(master);
           if (levels.length) {
-            return { kind: 'hls', levels: levels, ua: c.ua, client: c.name, master: String(master), masterUrl: sd.hlsManifestUrl };
+            hls = { kind: 'hls', levels: levels, ua: c.ua, client: c.name, master: String(master), masterUrl: sd.hlsManifestUrl };
           }
         } catch (e3) { lastWhy.push(c.name + '：主清单拉不动'); }
       }
+      if (!sd.hlsManifestUrl && !ad) lastWhy.push(c.name + '：没有 HLS');
 
-      if (!adaptive) {
-        adaptive = pickAdaptive(sd, json);
-        if (adaptive) { adaptive.ua = c.ua; adaptive.client = c.name; }
+      if (!primary) {
+        // 主线优先级与旧逻辑一致：VR 分离流最先，其次 HLS，再分离流；
+        // 单流只作备用/垫底，不抢主线（后面客户端可能给更高画质）。
+        if (c.name === 'ANDROID_VR' && ad) primary = ad;
+        else if (hls) primary = hls;
+        else if (ad) primary = ad;
+        if (primary) primaryAt = i;
+        if (!ad && c.name === 'ANDROID_VR') lastWhy.push('ANDROID_VR：没有可用分离流');
       }
-      if (!muxed) {
-        levels = parseMuxed(sd);
-        if (levels.length) muxed = { kind: 'muxed', levels: levels, ua: c.ua, client: c.name };
-      }
-      if (!sd.hlsManifestUrl) lastWhy.push(c.name + '：没有 HLS');
+      // 备用线收集顺序：HLS（画质高）> 单流（链路短）> 分离流
+      addAlt(hls); addAlt(mx); addAlt(ad);
 
-      // 已经拿到分离流(能拼高画质)就别再往下试了，直接用
-      if (adaptive) return adaptive;
+      if (primary && alternates.length) break;
+      if (primary && i - primaryAt >= 2) break;
     }
 
-    return adaptive || muxed;
+    return finish();
   }
 
   /* ---------- 自己拼 MPD ----------
@@ -2389,6 +2405,8 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     var a2 = auds[0];
 
     var dur = r.duration || 0;
+    // 时长为 0 的静态 MPD 时间线必挂：抛错让调用方退备用线，不推坏清单。
+    if (dur <= 0) throw new Error('分离流时长无效');
     gatewayNote = '';
     var vUrl = streamUrl(v.f.url, r.ua);
     var aUrl = streamUrl(a2.f.url, r.ua);
@@ -2396,6 +2414,7 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     function rep(x, base, extra) {
       var f2 = x.f;
       return '<Representation id="' + f2.itag + '" bandwidth="' + (f2.bitrate || 500000) + '"' +
+        ' mimeType="' + xmlEsc(x.mime) + '"' +
         ' codecs="' + xmlEsc(codecsOf(f2.mimeType)) + '"' + extra + '>' +
         '<BaseURL>' + xmlEsc(base) + '</BaseURL>' +
         '<SegmentBase indexRange="' + f2.indexRange.start + '-' + f2.indexRange.end + '">' +
@@ -2407,12 +2426,13 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
       '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static"' +
       ' mediaPresentationDuration="PT' + dur + 'S" minBufferTime="PT1.5S"' +
       ' profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">' +
-      '<Period id="1" start="PT0S">' +
-      '<AdaptationSet mimeType="' + v.mime + '" startWithSAP="1" segmentAlignment="true">' +
-      rep(v, vUrl, ' width="' + v.f.width + '" height="' + v.f.height + '"') +
+      '<Period id="1" start="PT0S" duration="PT' + dur + 'S">' +
+      '<AdaptationSet contentType="video" mimeType="' + v.mime + '" startWithSAP="1" segmentAlignment="true">' +
+      rep(v, vUrl, ' width="' + v.f.width + '" height="' + v.f.height + '"' +
+        (v.f.fps ? ' frameRate="' + v.f.fps + '"' : '')) +
       '</AdaptationSet>' +
-      '<AdaptationSet mimeType="' + a2.mime + '" startWithSAP="1" segmentAlignment="true" lang="und">' +
-      rep(a2, aUrl, ' audioSamplingRate="44100"') +
+      '<AdaptationSet contentType="audio" mimeType="' + a2.mime + '" startWithSAP="1" segmentAlignment="true" lang="und">' +
+      rep(a2, aUrl, ' audioSamplingRate="' + (a2.f.audioSampleRate || 44100) + '"') +
       '</AdaptationSet>' +
       '</Period></MPD>';
 
@@ -2556,26 +2576,90 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     return 'data:application/dash+xml;base64,' + b64;
   }
 
-  /* vodInline 的逐集解析回调：只有这里能告诉播放器 format */
   var inlineMap = {};
   var lazyEps = {};   // 集名 → videoId
 
-  /* resolver 必须同步返回。之前返回 Promise（异步现场解析），
-     App 拿到个 Promise 不知道怎么处理，就一直挂着 —— 表现就是"推送中"不动。
-     现在：命中缓存就给高画质直链，没命中就把 watch 链接交回去让 App 内置解析兜底，
-     同时后台悄悄把后面几集预解析好，切过去时就已经是高画质了。 */
-  window.__fmWebHomeInlineResolver = function (ep) {
-    var name = (ep && ep.name) || '';
+  /* 一条取流结果 -> 一集（主线/备用线共用）。ext.yt 带 videoId+kind+时间戳，
+     resolver 重试/换线时据此现场重取，不再同址重试。 */
+  function epFor(r, item, name, isPrimary) {
+    var url, fmt, headers, height = 0;
+    if (r.kind === 'adaptive') {
+      var built = buildMpd(r, prefs.quality);
+      url = mpdDataUri(built.xml);
+      fmt = 'application/dash+xml';
+      headers = built.proxied ? {} : { 'User-Agent': r.ua, Referer: YT + '/' };
+      height = built.height;
+    } else if (r.kind === 'muxed') {
+      var lv = pickLevel(r.levels, prefs.quality);
+      url = lv.url;
+      fmt = lv.mime || 'video/mp4';
+      headers = { 'User-Agent': r.ua, Referer: YT + '/' };
+      height = lv.height;
+    } else { // hls
+      var mode = isPrimary ? prefs.hlsmode : 'variant';
+      var splitAudio = r.master && r.master.indexOf('#EXT-X-MEDIA:TYPE=AUDIO') !== -1;
+      if (mode === 'variant' && splitAudio) mode = 'pin';
+      if (!r.master) mode = 'master';
+      if (mode === 'master') {
+        url = r.masterUrl || r.levels[0].url;
+        height = r.levels[0].height;
+      } else if (mode === 'variant') {
+        var lv2 = pickLevel(r.levels, prefs.quality);
+        url = lv2.url;
+        height = lv2.height;
+      } else {
+        var pinned = pinMaster(r.master, prefs.quality);
+        url = m3u8DataUri(pinned.text);
+        height = pinned.height;
+      }
+      fmt = 'application/x-mpegURL';
+      headers = { 'User-Agent': r.ua, Referer: YT + '/' };
+    }
+    return {
+      height: height,
+      ready: { url: url, format: fmt, headers: headers, kind: r.kind },
+      ep: {
+        name: name, url: url, resolve: true, pageUrl: item.url,
+        format: fmt, headers: headers,
+        ext: { yt: { id: item.id, kind: r.kind, ts: Date.now() } }
+      }
+    };
+  }
 
+  /* vodInline 的逐集解析回调。
+     带 ext.yt 的集（单视频主线/备用线）：推送后 15 秒内命中 inlineMap 直接给
+     （起播不重复打 player 接口）；超过则现场重取——自动重试/换线拿到的是
+     新签名地址，旧逻辑同址重试必再挂。桥支持 Promise resolver（35 秒超时）。
+     无 ext 的集（推送列表）：命中预热缓存给高画质，没命中给 watch 链接
+     让 App 内置解析兜底并后台预热。 */
+  window.__fmWebHomeInlineResolver = async function (ep) {
+    var name = (ep && ep.name) || '';
+    var yx = ep && ep.ext && ep.ext.yt;
     var hit = inlineMap[name];
+
+    if (yx && yx.id) {
+      if (hit && hit.kind === yx.kind && (Date.now() - (yx.ts || 0)) < 15000) {
+        return { url: hit.url, format: hit.format, headers: hit.headers || {} };
+      }
+      try {
+        var fresh = await resolve(yx.id);
+        if (fresh) {
+          var cands = [fresh].concat(fresh.alternates || []);
+          var pick = null, i;
+          for (i = 0; i < cands.length; i++) if (cands[i].kind === yx.kind) { pick = cands[i]; break; }
+          var built = epFor(pick || fresh, { id: yx.id, url: YT + '/watch?v=' + yx.id }, name, false);
+          return { url: built.ep.url, format: built.ep.format, headers: built.ep.headers || {} };
+        }
+      } catch (e) { /* 现场重取失败退旧址/watch，不直接判死 */ }
+      if (hit && hit.kind === yx.kind) return { url: hit.url, format: hit.format, headers: hit.headers || {} };
+      return { url: YT + '/watch?v=' + yx.id };
+    }
+
     if (hit) return { url: hit.url, format: hit.format, headers: hit.headers || {} };
 
     var vid = lazyEps[name] || (ep && ep.pageUrl ? vidOf(ep.pageUrl) : '');
     if (!vid) return null;
 
-    // 缓存没命中：立刻插队解析这一集，并把它排到预热队列最前面。
-    // 这里只能同步返回，所以先把 watch 链接交回去让 App 内置解析顶上，
-    // 不至于播不了 —— 但正常情况下预热已经跑在前面，走不到这一步。
     warmup(vid, name);
     return { url: YT + '/watch?v=' + vid };
   };
@@ -2609,6 +2693,11 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
           format: 'application/dash+xml',
           headers: built.proxied ? {} : { 'User-Agent': r.ua, Referer: YT + '/' }
         };
+        delete lowQ[epName];
+        level = 2;
+      } else if (r && r.kind === 'hls') {
+        // HLS 主线也缓存（旧逻辑只认分离流/单流，HLS 集预热完仍掉 watch 兜底）
+        inlineMap[epName] = epFor(r, { id: vid, url: YT + '/watch?v=' + vid }, epName, true).ready;
         delete lowQ[epName];
         level = 2;
       } else if (r && r.kind === 'muxed') {
@@ -2871,116 +2960,72 @@ html.no-css-functions .wrap{ padding-bottom:48px; }
     var r = await resolve(item.id);
     if (!r) throw new Error(lastWhy.length ? lastWhy.join('；') : '拿不到可播流');
 
-    var inSub = subStack.length > 0;   // 在频道/播放列表里 → 整个列表一起推
+    // 主线 + 备用线（HLS/单流/分离流）同集下标多组推送：
+    // 主线分片链路挂掉播放器自动换备用线，不再同址重试后放弃。
+    // 主线建集失败（如 MPD 时长无效）时顺位升备用线为主线。
+    var cands = [r].concat(r.alternates || []);
+    var primary = null, primaryBuilt = null, altBuilt = [], i;
+    for (i = 0; i < cands.length; i++) {
+      try {
+        var probeName = 'probe';
+        var b = epFor(cands[i], item, probeName, !primary);
+        if (!primary) { primary = cands[i]; primaryBuilt = b; }
+        else altBuilt.push({ r: cands[i], built: b });
+      } catch (e) {
+        lastWhy.push(cands[i].kind + ' 建集失败：' + e.message);
+      }
+    }
+    if (!primary) throw new Error(lastWhy.join('；') || '拿不到可播流');
 
-    var name, url, fmt, mode = prefs.hlsmode;
-
-    // ---- 分离流：自己拼 MPD，data URI 交付 ----
-    if (r.kind === 'adaptive') {
-      if (!fm.vodInline) throw new Error('App 不支持 vodInline，交付不了自拼清单');
-      var built = buildMpd(r, prefs.quality);
-      name = built.height + 'P';
-      url = mpdDataUri(built.xml);
-
-      inlineMap = {};
-      // BaseURL 走网关时，UA 由网关按 URL 绑定下发，拖动的每次 Range 请求都带得上。
-      // 万一退回了直链，就还是把 UA 塞进 resolver headers，起码起播能过。
-      inlineMap[name] = built.proxied
-        ? { url: url, format: 'application/dash+xml' }
-        : { url: url, format: 'application/dash+xml', headers: { 'User-Agent': r.ua, Referer: YT + '/' } };
-
-      lastPlay = {
-        engine: 'dash(自拼)', mode: '-', client: r.client,
-        want: prefs.quality, got: name,
-        scheme: 'data URI（' + Math.round(url.length / 1024) + 'KB）· 分片走 ' + (built.proxied ? '/webResource 网关' : 'googlevideo 直链'),
-        head: 'MPD: ' + built.size + ' + 音轨' + (built.note ? ' · ' + built.note : ''),
-        via: 'fm.vodInline + resolver', why: lastWhy.join('；'),
-        time: new Date().toLocaleTimeString()
-      };
-
-      await fm.vodInline({
-        vod_id: 'yt_' + item.id,
-        vod_name: item.title || 'YouTube',
-        vod_pic: item.pic,
-        wallPic: wallOf(item),
-        vod_play_from: '最高画质',
-        mark: name,
-        episodes: [{ name: name, url: url, resolve: true, pageUrl: item.url }]
-      });
-      toast(r.client + ' · ' + name);
-      if (fm.ext && fm.ext.log) fm.ext.log('yt dash', lastPlay)['catch'](function () {});
-      return;
+    var name = primaryBuilt.height ? (primaryBuilt.height + 'P') : '自动';
+    if (primary.kind === 'muxed') name += '（单流）';
+    // 集名定下来后重建各集（ext 时间戳以推送时刻为准）
+    primaryBuilt = epFor(primary, item, name, true);
+    var altLabels = { hls: 'HLS备用', muxed: '单流备用', adaptive: 'DASH备用' };
+    var groups = [{
+      name: primary.kind === 'adaptive' ? '最高画质' : (primary.kind === 'hls' ? 'YouTube HLS' : '单流'),
+      episodes: [primaryBuilt.ep]
+    }];
+    for (i = 0; i < altBuilt.length; i++) {
+      try {
+        groups.push({
+          name: altLabels[altBuilt[i].r.kind] || '备用线路',
+          episodes: [epFor(altBuilt[i].r, item, name, false).ep]
+        });
+      } catch (e2) { /* 备用线建集失败就少一条，不挡主线 */ }
     }
 
-    // ---- 单流兜底：mp4 直链，必须带 UA，否则 403 ----
-    if (r.kind === 'muxed') {
-      var lv = pickLevel(r.levels, prefs.quality);
-      name = levelName(lv) + '（单流）';
-      lastPlay = {
-        engine: 'muxed', mode: '-', client: r.client,
-        want: prefs.quality, got: name,
-        scheme: 'mp4 直链 → /webResource',
-        head: lv.url.slice(0, 90),
-        via: 'fm.play + headers', why: lastWhy.join('；'),
-        time: new Date().toLocaleTimeString()
-      };
-      await fm.play(lv.url, item.title || 'YouTube', {
-        pic: item.pic, wallPic: wallOf(item),
-        headers: { 'User-Agent': r.ua, Referer: YT + '/' }
-      });
-      toast(r.client + ' · ' + name + '（只剩单流）');
-      return;
-    }
-
-    // ---- HLS ----
-    var splitAudio = r.master && r.master.indexOf('#EXT-X-MEDIA:TYPE=AUDIO') !== -1;
-    if (mode === 'variant' && splitAudio && fm.vodInline) mode = 'pin';
-    if (!r.master) mode = 'master';
-
-    if (mode === 'master') {
-      name = '自适应';
-      url = r.masterUrl || r.levels[0].url;
-    } else if (mode === 'variant') {
-      var lv2 = pickLevel(r.levels, prefs.quality);
-      name = levelName(lv2);
-      url = lv2.url;
-    } else {
-      var pinned = pinMaster(r.master, prefs.quality);
-      name = pinned.height + 'P';
-      url = m3u8DataUri(pinned.text);
-    }
-    fmt = 'application/x-mpegURL';
+    inlineMap = {};
+    inlineMap[name] = primaryBuilt.ready;
 
     lastPlay = {
-      engine: 'hls', mode: mode + (mode !== prefs.hlsmode ? '（自动切）' : ''), client: r.client,
+      engine: primary.kind, mode: '-', client: primary.client,
       want: prefs.quality, got: name,
-      scheme: url.indexOf('data:') === 0 ? 'data URI' : 'https 直链',
-      head: url.slice(0, 90),
-      via: '', why: lastWhy.join('；'),
+      scheme: primaryBuilt.ep.url.indexOf('data:') === 0 ? 'data URI' : 'https 直链',
+      head: '备用线 ' + (groups.length - 1) + ' 条' +
+        (groups.length > 1 ? '（' + groups.slice(1).map(function (g) { return g.name; }).join('/') + '）' : ''),
+      via: 'fm.vodInline + resolver', why: lastWhy.join('；'),
       time: new Date().toLocaleTimeString()
     };
 
-    if (mode === 'pin' && fm.vodInline) {
-      inlineMap = {};
-      inlineMap[name] = { url: url, format: fmt, headers: { 'User-Agent': r.ua } };
-      lastPlay.via = 'fm.vodInline + resolver';
+    if (fm.vodInline) {
       await fm.vodInline({
         vod_id: 'yt_' + item.id,
         vod_name: item.title || 'YouTube',
         vod_pic: item.pic,
         wallPic: wallOf(item),
-        vod_play_from: 'YouTube HLS',
+        vod_play_from: groups[0].name,
         mark: name,
-        episodes: [{ name: name, url: url, resolve: true, pageUrl: item.url }]
+        episodes: groups[0].episodes,
+        groups: groups
       });
     } else {
-      // m3u8 原地址：不能带 headers，一带就被改写成 /webResource，扩展名没了
-      lastPlay.via = 'fm.play';
-      await fm.play(url, item.title || 'YouTube', { pic: item.pic, wallPic: wallOf(item) });
+      await fm.play(primaryBuilt.ep.url, item.title || 'YouTube', {
+        pic: item.pic, wallPic: wallOf(item), headers: primaryBuilt.ep.headers
+      });
     }
-
-    toast(r.client + ' · ' + name + ' · ' + lastPlay.via);
-    if (fm.ext && fm.ext.log) fm.ext.log('yt hls', lastPlay)['catch'](function () {});
+    toast(primary.client + ' · ' + name + (groups.length > 1 ? ' · 备用线' + (groups.length - 1) + '条' : ''));
+    if (fm.ext && fm.ext.log) fm.ext.log('yt play', lastPlay)['catch'](function () {});
   }
 
   async function play(item) {

@@ -315,13 +315,13 @@ internal fun SourceRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    name + if (active) " · 使用中" else "",
+                    dev.yingzhou.app.data.FriendlySourceName.of(name) + if (active) " · 使用中" else "",
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${size / 1024} KB · ${path.substringAfterLast('/')}",
+                    "${size / 1024} KB",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

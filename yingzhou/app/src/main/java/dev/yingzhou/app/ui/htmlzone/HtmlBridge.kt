@@ -12,6 +12,8 @@ import dev.yingzhou.app.cloudpan.CloudPanLoginMetaStore
 import dev.yingzhou.app.cloudpan.CloudPanProvider
 import dev.yingzhou.app.cloudpan.CloudPanResolver
 import dev.yingzhou.app.cloudpan.CloudPanStore
+import dev.yingzhou.app.cloudpan.cacheKey
+import dev.yingzhou.app.push.MagnetLink
 import dev.yingzhou.app.data.Episode
 import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.data.PlayerData
@@ -82,7 +84,13 @@ data class HtmlEpisode(
 object HtmlRestoreRules {
     enum class Kind { DATA_MEDIA, DIRECT, PAGE, PAN_SHARE, MAGNET, UNKNOWN_SCHEME, EMPTY }
 
-    fun kindOf(url: String): Kind {
+    /**
+     * @param declaredFormat 页面/resolver 声明的容器格式：油管单流是
+     * googlevideo /videoplayback 无扩展名直链，只看 URL 会被判 PAGE
+     * 送去网页嗅探必挂；声明了 video/* / dash / mpegurl 就按直链走。
+     * 网盘分享链优先于声明格式（分享页声明什么都不能直播）。
+     */
+    fun kindOf(url: String, declaredFormat: String = ""): Kind {
         val raw = url.trim().substringBefore('|')
         if (raw.isBlank()) return Kind.EMPTY
         val lower = raw.lowercase()
@@ -97,6 +105,10 @@ object HtmlRestoreRules {
         }
         if (CloudPanLinkParser.parse(raw) != null) return Kind.PAN_SHARE
         if (PlaybackChainRules.isDirectMediaUrl(raw)) return Kind.DIRECT
+        val fmt = declaredFormat.trim().lowercase()
+        if (fmt.startsWith("video/") || fmt.startsWith("audio/") ||
+            "dash+xml" in fmt || "mpegurl" in fmt ||
+            fmt in setOf("mp4", "m3u8", "mpd", "hls", "dash")) return Kind.DIRECT
         return Kind.PAGE
     }
 
@@ -360,31 +372,130 @@ object HtmlResolverRegistry {
     }
 }
 
+/**
+ * fm.vodInline / fm.playVod 载荷解析（纯规则，可单测）。
+ * 旧口径：{vod_name, vod_play_from, mark, episodes:[{name,url,resolve,pageUrl,format,headers,ext}]}
+ * 新口径加 groups:[{name, episodes:[...]}] 多线路：第一条主线、其余备用线
+ * （B站 DASH 主线 + durl 整合流备用、油管 adaptive 主线 + HLS/单流备用），
+ * 备用线与主线同集下标对齐，播放失败自动换线按同下标切过去。
+ * groups 与 episodes 同时给时以 groups 为准；只给 episodes 时合成单组。
+ */
+object HtmlVodParser {
+    data class Parsed(
+        val title: String,
+        val pic: String,
+        val groupName: String,
+        val mark: String,
+        val groups: List<Pair<String, List<HtmlEpisode>>>,
+    ) {
+        val episodes: List<HtmlEpisode> get() = groups.firstOrNull()?.second.orEmpty()
+    }
+
+    fun headersOf(opt: JSONObject?): Map<String, String> {
+        val out = linkedMapOf<String, String>()
+        listOf("headers", "header").forEach { key ->
+            opt?.optJSONObject(key)?.let { h -> h.keys().forEach { out[it] = h.optString(it) } }
+        }
+        opt?.optString("referer")?.takeIf { it.isNotBlank() }?.let { out["Referer"] = it }
+        return out
+    }
+
+    private fun episodesOf(arr: org.json.JSONArray?, baseHeaders: Map<String, String>): List<HtmlEpisode> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<HtmlEpisode>()
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val url = e.optString("url")
+            if (url.isBlank()) continue
+            out += HtmlEpisode(
+                name = e.optString("name", "第${i + 1}集"),
+                url = url,
+                pageUrl = e.optString("pageUrl"),
+                resolve = e.optBoolean("resolve"),
+                format = e.optString("format"),
+                headers = baseHeaders + headersOf(e),
+                extJson = e.optJSONObject("ext")?.toString().orEmpty(),
+            )
+        }
+        return out
+    }
+
+    fun parse(v: JSONObject): Parsed {
+        val title = v.optString("vod_name").ifBlank { v.optString("title", "HTML 播放") }
+        val pic = v.optString("vod_pic").ifBlank { v.optString("pic") }
+        val group = v.optString("vod_play_from").ifBlank { "HTML" }
+        val baseHeaders = headersOf(v)
+        val groups = mutableListOf<Pair<String, List<HtmlEpisode>>>()
+        v.optJSONArray("groups")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val g = arr.optJSONObject(i) ?: continue
+                val eps = episodesOf(g.optJSONArray("episodes"), baseHeaders + headersOf(g))
+                if (eps.isEmpty()) continue
+                val name = g.optString("name")
+                    .ifBlank { g.optString("vod_play_from") }
+                    .ifBlank { if (i == 0) group else "备用线路${i}" }
+                groups += name to eps
+            }
+        }
+        if (groups.isEmpty()) {
+            var episodes = episodesOf(v.optJSONArray("episodes"), baseHeaders)
+            if (episodes.isEmpty()) {
+                val url = v.optString("url").ifBlank { v.optString("playUrl") }
+                if (url.isNotBlank()) {
+                    episodes = listOf(HtmlEpisode(
+                        title, url, pageUrl = v.optString("pageUrl"),
+                        resolve = v.optBoolean("resolve"),
+                        format = v.optString("format"), headers = baseHeaders,
+                        extJson = v.optJSONObject("ext")?.toString().orEmpty(),
+                    ))
+                }
+            }
+            if (episodes.isNotEmpty()) groups += group to episodes
+        }
+        return Parsed(title, pic, groups.firstOrNull()?.first ?: group, v.optString("mark"), groups)
+    }
+}
+
 /** HTML 起播与切集还原：所有地址先还原成可播媒体再交给播放器。 */
 object HtmlPlayback {
 
+    /**
+     * @param groups 多线路（线路名 to 该线集数）：第一条是主线，mark 在主线内选集；
+     * 其余是备用线路（如 B站整合流/油管单流），与主线同集下标对齐，
+     * 播放失败时自动换线逻辑按同 episodeIndex 切过去。为空时退回单组旧口径。
+     * 此前单组单集无备用线路：主线一挂只能同址重试后放弃。
+     */
     suspend fun play(
         context: Context, title: String, pic: String, groupName: String,
         episodes: List<HtmlEpisode>, mark: String = "", session: String = "",
+        groups: List<Pair<String, List<HtmlEpisode>>> = emptyList(),
     ) {
-        require(episodes.isNotEmpty()) { "没有可播放的集数" }
-        val index = episodes.indexOfFirst { it.name == mark }
-            .takeIf { it >= 0 } ?: episodes.indexOfFirst { it.url.isNotBlank() }.coerceAtLeast(0)
+        val allGroups = groups.filter { it.second.isNotEmpty() }
+            .ifEmpty { listOf(groupName to episodes) }
+        val primary = allGroups[0].second
+        require(primary.isNotEmpty()) { "没有可播放的集数" }
+        val index = primary.indexOfFirst { it.name == mark }
+            .takeIf { it >= 0 } ?: primary.indexOfFirst { it.url.isNotBlank() }.coerceAtLeast(0)
         // 首集先还原（resolver/嗅探/格式/请求头），失败直接把原因抛回页面，
         // 不再把解析页地址塞进播放器等 Exo 报「不是可播媒体」。
-        val data = restore(context, episodes[index], session)
+        val data = restore(context, primary[index], session)
         val id = "html-" + UUID.randomUUID()
-        val eps = episodes.map { ep ->
+        fun encode(eps: List<HtmlEpisode>) = eps.map { ep ->
             Episode(ep.name.ifBlank { title }, HtmlTokenCodec.encode(ep, session))
         }
+        val playGroups = allGroups.map { (name, eps) ->
+            PlayGroup(name.ifBlank { "HTML" }, encode(eps))
+        }
+        val eps = playGroups[0].episodes
         val vod = Vod(
             vodId = id, vodName = title.ifBlank { "HTML 播放" }, vodPic = pic,
-            vodRemarks = "HTML 专区", typeName = "HTML", vodPlayFrom = groupName,
+            vodRemarks = "HTML 专区", typeName = "HTML",
+            vodPlayFrom = allGroups[0].first.ifBlank { groupName },
         )
         val item = PlaybackItem(
             vod.vodName, eps[index].name, data, "html:$id", id, 0, index,
             eps[index].url, 0, vod,
-            listOf(PlayGroup(groupName.ifBlank { "HTML" }, eps)), "",
+            playGroups, "",
             sourceKind = "HTML",
         )
         withContext(Dispatchers.Main.immediate) {
@@ -449,7 +560,7 @@ object HtmlPlayback {
         }
         val (cleanUrl, pipeHeaders) = PlaybackChainRules.splitPipeHeaders(ep.url)
         val headers = pipeHeaders + ep.headers
-        return when (HtmlRestoreRules.kindOf(cleanUrl)) {
+        return when (HtmlRestoreRules.kindOf(cleanUrl, ep.format)) {
             HtmlRestoreRules.Kind.DATA_MEDIA -> PlayerData(
                 url = cleanUrl, header = PlaybackChainRules.normalizeHeaders(cleanUrl, headers),
                 format = HtmlRestoreRules.dataFormat(cleanUrl, ep.format),
@@ -481,12 +592,14 @@ object HtmlPlayback {
                 )
             }
             HtmlRestoreRules.Kind.PAN_SHARE -> {
-                // 夸克已登录时直连转存取链（与 fm.pan.play 同路），
+                // 夸克/百度已登录时直连转存取链（与 fm.pan.play 同路），
                 // 不再登录了还报不能播；多文件需选集时引导走网盘播放选文件。
                 val store = CloudPanStore(context)
                 val share = CloudPanLinkParser.parse(cleanUrl)
-                if (share?.provider == CloudPanProvider.QUARK &&
-                    store.isConfigured(CloudPanProvider.QUARK)) {
+                if (share != null &&
+                    (share.provider == CloudPanProvider.QUARK ||
+                        share.provider == CloudPanProvider.BAIDU) &&
+                    store.isConfigured(share.provider)) {
                     when (val result = CloudPanResolver.resolve(cleanUrl, store)) {
                         is CloudPanResolver.Result.Playable -> PlayerData(
                             url = result.payload.url,
@@ -497,20 +610,20 @@ object HtmlPlayback {
                             subtitle = result.payload.subtitle,
                         )
                         is CloudPanResolver.Result.FileList -> throw YingzhouException(
-                            "夸克分享里有 ${result.files.size} 个文件，需先选文件",
+                            "分享里有 ${result.files.size} 个文件，需先选文件",
                             "在 HTML 页点该资源的「播放」走网盘选文件，或只分享单个视频文件。",
                         )
                     }
                 } else {
                     throw YingzhouException(
                         "这是网盘分享链接，不能直接播放",
-                        "先在 HTML 专区点「网盘登录」登录对应网盘，或配置 AList 后走网盘播放。",
+                        "先在 HTML 专区点「网盘登录」登录对应网盘（夸克/百度登录后自动转存播放），或配置 AList 后走网盘播放。",
                     )
                 }
             }
             HtmlRestoreRules.Kind.MAGNET -> throw YingzhouException(
-                "这是磁力链接，HTML 播放不直接起播",
-                "请到推送播放里用磁力模式选文件播放。",
+                "这是磁力链接，需先选文件",
+                "回 HTML 页点该资源播放，会直接打开磁力选文件（与推送播放同一磁力引擎）。",
             )
             HtmlRestoreRules.Kind.EMPTY -> throw YingzhouException("播放地址为空")
             HtmlRestoreRules.Kind.UNKNOWN_SCHEME -> {
@@ -534,7 +647,32 @@ data class PanFileRequest(
     val title: String,
     val files: List<dev.yingzhou.app.cloudpan.CloudPanFile>,
     val parentPath: String,
+    /** 分享隔离键：迟到结果与当前请求不一致时丢弃，防文件列表串台。 */
+    val shareKey: String = "",
+    /** 单调递增请求号：新点播/取消后旧异步结果一律作废。 */
+    val requestId: Long = 0,
 )
+
+/** fm.pan.play type=magnet / fm.play 磁力时交专区原生磁力选文件。 */
+data class MagnetRequest(
+    val magnet: String,
+    val title: String,
+    val requestId: Long = 0,
+)
+
+/** 磁力入口归一（纯规则，可单测）：magnet 直达、thunder 解内层、其余 null。 */
+object HtmlMagnetRules {
+    fun normalize(url: String, declaredType: String = ""): String? {
+        val raw = url.trim()
+        val candidate = when {
+            raw.startsWith("magnet:", true) -> raw
+            raw.startsWith("thunder://", true) -> MagnetLink.decodeThunder(raw) ?: return null
+            declaredType.equals("magnet", true) -> MagnetLink.extract(raw) ?: return null
+            else -> return null
+        }
+        return candidate.takeIf { MagnetLink.isValid(it) }
+    }
+}
 
 /**
  * 链接型 HTML 页首屏桥注入：先用 OkHttp 预取 HTML、注入 fm 桥再
@@ -561,10 +699,13 @@ object HtmlLinkLoader {
                     .header("User-Agent", HtmlReqPolicy.DEFAULT_UA)
                     .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
                 if (!cookie.isNullOrBlank()) builder.header("Cookie", cookie)
+                // 预取封顶 20 秒：再慢就回退 loadUrl 渐进渲染（桥靠
+                // onPageStarted/onPageFinished 补注入），不让用户白等半分钟
+                // 以为打不开。ARCHIVE 17 子站 2026-12-18 实测单页 18–838KB。
                 val client = SharedHttp.builder()
-                    .connectTimeout(15, TimeUnit.SECONDS)
-                    .readTimeout(20, TimeUnit.SECONDS)
-                    .callTimeout(30, TimeUnit.SECONDS)
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(15, TimeUnit.SECONDS)
+                    .callTimeout(20, TimeUnit.SECONDS)
                     .build()
                 client.newCall(builder.build()).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
@@ -671,8 +812,10 @@ internal class HtmlBridge(
     private val onPanLogin: (String) -> Unit,
     private val onPanFiles: (PanFileRequest) -> Unit = {},
     private val onChrome: (String) -> Unit = {},
+    private val onMagnet: (MagnetRequest) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val requestSeq = java.util.concurrent.atomic.AtomicLong(0)
 
     private fun reply(id: String, ok: Boolean, payload: String) {
         webView()?.post {
@@ -770,7 +913,9 @@ internal class HtmlBridge(
                     "config" -> JSONObject()
                         .put("driveCheck", true).put("app", "yingzhou")
                         .put("panLogin", true).put("panFileSelect", true)
+                        .put("magnetFileSelect", true)
                         .put("res", "webResource").put("webDavBrowse", true)
+                        .put("vodGroups", true)
                         .put("linkBridge", "prefetch")
                         .put("pan", panStatusJson()).toString()
                     "search" -> {
@@ -950,20 +1095,20 @@ internal class HtmlBridge(
 
     // ---------- fm.play / fm.playVod ----------
 
-    private fun headersOf(opt: JSONObject?): Map<String, String> {
-        val out = linkedMapOf<String, String>()
-        listOf("headers", "header").forEach { key ->
-            opt?.optJSONObject(key)?.let { h -> h.keys().forEach { out[it] = h.optString(it) } }
-        }
-        opt?.optString("referer")?.takeIf { it.isNotBlank() }?.let { out["Referer"] = it }
-        return out
-    }
+    private fun headersOf(opt: JSONObject?): Map<String, String> = HtmlVodParser.headersOf(opt)
 
     private suspend fun play(args: JSONObject) {
         val url = args.optString("url")
         require(url.isNotBlank()) { "播放地址为空" }
         val opt = args.optJSONObject("opt")
         val title = args.optString("title").ifBlank { "HTML 播放" }
+        // fm.play 磁力直达原生磁力选文件（与推送播放同一引擎），不再报错赶人。
+        HtmlMagnetRules.normalize(url, opt?.optString("type").orEmpty())?.let { magnet ->
+            withContext(Dispatchers.Main) {
+                onMagnet(MagnetRequest(magnet, title, requestSeq.incrementAndGet()))
+            }
+            return
+        }
         val episode = HtmlEpisode(
             name = title, url = url,
             pageUrl = opt?.optString("pageUrl").orEmpty(),
@@ -978,39 +1123,23 @@ internal class HtmlBridge(
     }
 
     private suspend fun vod(v: JSONObject) {
-        val title = v.optString("vod_name").ifBlank { v.optString("title", "HTML 播放") }
-        val pic = v.optString("vod_pic").ifBlank { v.optString("pic") }
-        val group = v.optString("vod_play_from").ifBlank { "HTML" }
-        val baseHeaders = headersOf(v)
-        val episodes = mutableListOf<HtmlEpisode>()
-        v.optJSONArray("episodes")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val e = arr.optJSONObject(i) ?: continue
-                val url = e.optString("url")
-                if (url.isBlank()) continue
-                episodes += HtmlEpisode(
-                    name = e.optString("name", "第${i + 1}集"),
-                    url = url,
-                    pageUrl = e.optString("pageUrl"),
-                    resolve = e.optBoolean("resolve"),
-                    format = e.optString("format"),
-                    headers = baseHeaders + headersOf(e),
-                    extJson = e.optJSONObject("ext")?.toString().orEmpty(),
-                )
-            }
-        }
-        if (episodes.isEmpty()) {
-            val url = v.optString("url").ifBlank { v.optString("playUrl") }
-            if (url.isNotBlank()) {
-                episodes += HtmlEpisode(
-                    title, url, pageUrl = v.optString("pageUrl"),
-                    resolve = v.optBoolean("resolve"),
-                    format = v.optString("format"), headers = baseHeaders,
-                )
-            }
-        }
+        val parsed = HtmlVodParser.parse(v)
+        val episodes = parsed.episodes
         require(episodes.isNotEmpty()) { "页面没有给出可播放地址" }
-        HtmlPlayback.play(context, title, pic, group, episodes, v.optString("mark"), session())
+        if (episodes.size == 1 && parsed.groups.size == 1) {
+            HtmlMagnetRules.normalize(episodes.first().url)?.let { magnet ->
+                withContext(Dispatchers.Main) {
+                    onMagnet(MagnetRequest(
+                        magnet, episodes.first().name.ifBlank { parsed.title },
+                        requestSeq.incrementAndGet()))
+                }
+                return
+            }
+        }
+        HtmlPlayback.play(
+            context, parsed.title, parsed.pic, parsed.groupName, episodes,
+            parsed.mark, session(), groups = parsed.groups,
+        )
     }
 
     // ---------- fm.pan.*：登录状态/检测/播放 ----------
@@ -1125,6 +1254,17 @@ internal class HtmlBridge(
             p.optString("selectedPath").isNotBlank()) { "网盘链接为空" }
         val title = p.optString("title").ifBlank { "网盘播放" }
         val password = p.optString("password")
+        // 磁力一键直达原生磁力选文件（fm.pan.play type=magnet 或磁力地址），
+        // 走与推送播放相同的 TorrentLease 引擎，不再只提示去推送播放。
+        HtmlMagnetRules.normalize(url.ifBlank { p.optString("path") }, declaredType)?.let { magnet ->
+            withContext(Dispatchers.Main) {
+                onMagnet(MagnetRequest(magnet, title, requestSeq.incrementAndGet()))
+            }
+            return JSONObject().put("ok", true).put("needSelect", true)
+                .put("kind", "magnet").toString()
+        }
+        if (declaredType.equals("magnet", true)) throw YingzhouException(
+            "磁力链接无效：没有可识别的 info-hash，请换一条磁力链接")
         when (HtmlRestoreRules.kindOf(url)) {
             HtmlRestoreRules.Kind.DIRECT, HtmlRestoreRules.Kind.DATA_MEDIA -> {
                 HtmlPlayback.play(
@@ -1134,9 +1274,6 @@ internal class HtmlBridge(
                 )
                 return JSONObject().put("ok", true).put("playing", true).toString()
             }
-            HtmlRestoreRules.Kind.MAGNET -> throw YingzhouException(
-                "这是磁力链接，请到推送播放里用磁力模式选文件播放",
-            )
             else -> Unit
         }
         val input = if (password.isNotBlank() && "pwd=" !in url && "提取码" !in url) {
@@ -1160,8 +1297,15 @@ internal class HtmlBridge(
                     return JSONObject().put("ok", true).put("playing", true).toString()
                 }
                 is CloudPanResolver.Result.FileList -> {
+                    val requestId = requestSeq.incrementAndGet()
                     withContext(Dispatchers.Main) {
-                        onPanFiles(PanFileRequest(input, title, result.files, result.parentPath))
+                        onPanFiles(PanFileRequest(
+                            input, title, result.files, result.parentPath,
+                            shareKey = result.shareKey.ifBlank {
+                                CloudPanLinkParser.parse(input)?.cacheKey().orEmpty()
+                            },
+                            requestId = requestId,
+                        ))
                     }
                     return JSONObject().put("ok", true).put("needSelect", true)
                         .put("count", result.files.size)

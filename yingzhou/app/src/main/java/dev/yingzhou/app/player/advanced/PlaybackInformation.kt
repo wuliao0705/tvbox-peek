@@ -43,8 +43,7 @@ object PlaybackInformation {
         }.getOrNull()
         val source = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
             ?: localName?.takeIf { it.isNotBlank() }
-            ?: item.pythonPath.substringAfterLast('/').removeSuffix(".py").takeIf { it.isNotBlank() }
-            ?: item.sourceKind.ifBlank { "未知来源" }
+            ?: dev.yingzhou.app.data.FriendlySourceName.of(item.pythonPath, item.sourceKind.ifBlank { "未知来源" })
         val container = listOfNotNull(video?.containerMimeType, audio?.containerMimeType,
             item.data.format.takeIf { it.isNotBlank() }).distinct().joinToString(" · ").ifBlank { "尚未识别" }
         val line = item.groups.getOrNull(item.groupIndex)?.name?.ifBlank { "未命名线路" } ?: "未知线路"

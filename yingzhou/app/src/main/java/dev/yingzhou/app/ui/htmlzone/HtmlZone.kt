@@ -95,16 +95,68 @@ data class HtmlPage(
 }
 
 object HtmlPages {
-    val builtin = listOf(
+    /** 打包进 App 的内置页（assets/htmlzone/*.html）。 */
+    val assetPages = listOf(
         HtmlPage("builtin:bilibili", "哔哩哔哩", "内置 HTML · 番剧/直播/视频", asset = "htmlzone/bilibili.html"),
         HtmlPage("builtin:youtube", "YouTube", "内置 HTML · 视频/列表", asset = "htmlzone/youtube.html"),
         HtmlPage("builtin:panlian", "盘链", "内置 HTML · 网盘资源聚合", asset = "htmlzone/panlian.html"),
         HtmlPage("builtin:pomo", "Pomo", "内置 HTML · 4K 原盘资源", asset = "htmlzone/pomo.html"),
-        // 个人发布页：17 个 HTML 入口（影视/直播/音乐/听书/漫画/网盘等）一页直达，
-        // 点卡片在 WebView 内跳转，返回键回发布页；内容由站点实时更新不打包进 App。
-        HtmlPage("builtin:tmd998", "ARCHIVE // 998", "个人发布页 · 全部 HTML 入口",
-            url = "https://tmd.920410.xyz/"),
     )
+
+    /**
+     * ARCHIVE // 998 发布页（tmd.920410.xyz）里的 17 个 HTML 入口，逐个直达。
+     * 用户实测发布页本身打不开：它一打开就在 DOMContentLoaded 建 17 个
+     * iframe 预览同时加载全部子站，WebView 极重（渲染进程易被杀/长时间白屏）。
+     * 故专区直接列这 17 个条目点开即用（链接型页预取注入 fm 桥），
+     * 发布页只保留为来源条目（见 archiveSource）。清单以 2026-12-18
+     * 发布页 data-url 卡片实测为准，17 个当时均 HTTP 200。
+     */
+    val archivePages = listOf(
+        HtmlPage("builtin:archive:eclipse", "Eclipse · 影视库",
+            "ARCHIVE 直达 · 主入口 TV/移动端 · vvee.ccwu.cc", url = "https://vvee.ccwu.cc/"),
+        HtmlPage("builtin:archive:nostr", "Nostr（筛选）",
+            "ARCHIVE 直达 · 移动端筛选版 · nostr.aws.dpdns.org", url = "https://nostr.aws.dpdns.org/"),
+        HtmlPage("builtin:archive:nostrtv", "Nostr TV",
+            "ARCHIVE 直达 · TV 大屏版 · nostrtv.aws.dpdns.org", url = "https://nostrtv.aws.dpdns.org/"),
+        HtmlPage("builtin:archive:noir", "Nostr 新线路",
+            "ARCHIVE 直达 · 移动端新线路 · noir-cmp.pages.dev", url = "https://noir-cmp.pages.dev/"),
+        HtmlPage("builtin:archive:live", "直播聚合",
+            "ARCHIVE 直达 · 虎牙/斗鱼/抖音/B站/快手 · live-a3r.pages.dev", url = "https://live-a3r.pages.dev/"),
+        HtmlPage("builtin:archive:wo", "玩偶聚合",
+            "ARCHIVE 直达 · 玩偶系资源 · wo.vivas.cc.cd", url = "https://wo.vivas.cc.cd"),
+        HtmlPage("builtin:archive:pomo", "Pomo（在线）",
+            "ARCHIVE 直达 · 4K 原盘 · pomo.920410.xyz", url = "https://pomo.920410.xyz/"),
+        HtmlPage("builtin:archive:cyber", "赛博",
+            "ARCHIVE 直达 · 赛博风格资源站 · cyber.920410.xyz", url = "https://cyber.920410.xyz/"),
+        HtmlPage("builtin:archive:lumora", "LUMORA · 盘链",
+            "ARCHIVE 直达 · 网盘直链聚合 · pl-d8z.pages.dev", url = "https://pl-d8z.pages.dev/"),
+        HtmlPage("builtin:archive:qqmusic", "QQ 音乐",
+            "ARCHIVE 直达 · q-16a.pages.dev", url = "https://q-16a.pages.dev/"),
+        HtmlPage("builtin:archive:applemusic", "Apple Music",
+            "ARCHIVE 直达 · 多音源音乐聚合 · am-4u2.pages.dev", url = "https://am-4u2.pages.dev/"),
+        HtmlPage("builtin:archive:tingshu", "听书",
+            "ARCHIVE 直达 · 喜马/懒人/酷我/网易 · ts-agk.pages.dev", url = "https://ts-agk.pages.dev/"),
+        HtmlPage("builtin:archive:comic", "漫画",
+            "ARCHIVE 直达 · 港漫/日漫/美漫 · hk-bbo.pages.dev", url = "https://hk-bbo.pages.dev/"),
+        HtmlPage("builtin:archive:av", "AV",
+            "ARCHIVE 直达 · 资源聚合 · av-9du.pages.dev", url = "https://av-9du.pages.dev/"),
+        HtmlPage("builtin:archive:bili", "B 站",
+            "ARCHIVE 直达 · 哔哩哔哩 · bili-1k4.pages.dev", url = "https://bili-1k4.pages.dev/"),
+        HtmlPage("builtin:archive:yt", "油管",
+            "ARCHIVE 直达 · YouTube 镜像 · yt-cas.pages.dev", url = "https://yt-cas.pages.dev/"),
+        HtmlPage("builtin:archive:emby", "Emby 媒体库",
+            "ARCHIVE 直达 · Emby 前端入口 · wook.eu.cc", url = "https://wook.eu.cc/"),
+    )
+
+    /** 发布页本体：只留来源（入口已逐个直达，不必再经它跳转）。 */
+    val archiveSource = HtmlPage(
+        "builtin:tmd998", "ARCHIVE // 998（来源发布页）",
+        "来源 · tmd.920410.xyz · 上面 17 个入口出自此页",
+        url = "https://tmd.920410.xyz/",
+    )
+
+    /** 全部预置条目（内置 4 + ARCHIVE 直达 17 + 来源 1）。 */
+    val builtin = assetPages + archivePages + archiveSource
 
     private fun dir(context: Context) = File(context.filesDir, "htmlzone").apply { mkdirs() }
 
@@ -313,6 +365,7 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
     fun requestPanLogin(type: String) { panLoginType = type; panLoginRequestId += 1L }
     var panFiles by remember { mutableStateOf<PanFileRequest?>(null) }
     var panBusy by remember { mutableStateOf(false) }
+    var magnetRequest by remember { mutableStateOf<MagnetRequest?>(null) }
     var panParents by remember { mutableStateOf<List<PanFileRequest>>(emptyList()) }
     var panError by remember { mutableStateOf("") }
     val zoneScope = rememberCoroutineScope()
@@ -364,8 +417,15 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
             HtmlViewer(
                 page, onBack = { open = null; refreshPanSummary() }, onSearch = onSearch,
                 onPanLogin = { type -> requestPanLogin(type) },
-                backEnabled = panLoginType == null && panFiles == null,
-                onPanFiles = { panParents = emptyList(); panError = ""; panFiles = it },
+                backEnabled = panLoginType == null && panFiles == null &&
+                    magnetRequest == null,
+                onPanFiles = {
+                    // 新点播作废旧选文件：旧异步结果靠 requestId 不匹配被丢弃，
+                    // 文件列表不再串台到当前分享。
+                    panParents = emptyList(); panError = ""; panBusy = false
+                    panFiles = it
+                },
+                onMagnet = { magnetRequest = it },
             )
         } else {
             if (showUrl) {
@@ -481,13 +541,29 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                         }
                     }
                     item(key = "builtin-head") {
-                        HtmlSectionHead("内置页面 · ${HtmlPages.builtin.size}", index = "01")
+                        HtmlSectionHead("内置页面 · ${HtmlPages.assetPages.size}", index = "01")
                     }
-                    itemsIndexed(HtmlPages.builtin, key = { _, it -> it.id }) { index, item ->
+                    itemsIndexed(HtmlPages.assetPages, key = { _, it -> it.id }) { index, item ->
                         HtmlEntryCard(item, index, onOpen = { open = item })
                     }
+                    // ARCHIVE 998 的 17 个入口逐个直达，不再经发布页跳转
+                    //（发布页 17 个 iframe 预览同开，实测打不开/极重）。
+                    item(key = "archive-head") {
+                        HtmlSectionHead(
+                            "ARCHIVE 998 直达 · ${HtmlPages.archivePages.size}", index = "02")
+                    }
+                    itemsIndexed(HtmlPages.archivePages, key = { _, it -> it.id }) { index, item ->
+                        HtmlEntryCard(item, HtmlPages.assetPages.size + index,
+                            onOpen = { open = item })
+                    }
+                    item(key = "archive-source") {
+                        HtmlEntryCard(
+                            HtmlPages.archiveSource,
+                            HtmlPages.assetPages.size + HtmlPages.archivePages.size,
+                            onOpen = { open = HtmlPages.archiveSource })
+                    }
                     item(key = "imported-head") {
-                        HtmlSectionHead("我的导入 · ${imported.size}", index = "02")
+                        HtmlSectionHead("我的导入 · ${imported.size}", index = "03")
                     }
                     if (imported.isEmpty()) {
                         item(key = "imported-empty") {
@@ -629,39 +705,57 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                                             if (panBusy) return@clickable
                                             panBusy = true
                                             panError = ""
+                                            val requestId = request.requestId
+                                            val shareKey = request.shareKey
+                                            fun stillCurrent(): Boolean =
+                                                panFiles?.requestId == requestId &&
+                                                    panFiles?.shareKey == shareKey &&
+                                                    panFiles?.input == request.input
                                             zoneScope.launch {
                                                 runCatching {
                                                     val store = CloudPanStore(context)
                                                     when (val result = withContext(Dispatchers.IO) {
-                                                        kotlinx.coroutines.withTimeout(30_000) {
+                                                        kotlinx.coroutines.withTimeout(120_000) {
                                                             dev.yingzhou.app.cloudpan.CloudPanResolver
                                                                 .resolve(request.input, store, file.path)
                                                         }
                                                     }) {
                                                         is dev.yingzhou.app.cloudpan.CloudPanResolver.Result.FileList -> {
-                                                            panParents = panParents + request
-                                                            panFiles = PanFileRequest(
-                                                                request.input, request.title,
-                                                                result.files, result.parentPath,
-                                                            )
+                                                            // 迟到结果（已取消/已换分享）直接丢弃，
+                                                            // 不把上个分享的文件列表盖到当前弹窗。
+                                                            if (stillCurrent()) {
+                                                                panParents = panParents + request
+                                                                panFiles = PanFileRequest(
+                                                                    request.input, request.title,
+                                                                    result.files, result.parentPath,
+                                                                    shareKey = result.shareKey
+                                                                        .ifBlank { shareKey },
+                                                                    requestId = requestId,
+                                                                )
+                                                            }
                                                         }
                                                         is dev.yingzhou.app.cloudpan.CloudPanResolver.Result.Playable -> {
-                                                            dev.yingzhou.app.push.PushPlayback.play(
-                                                                context, result.payload,
-                                                                request.input,
-                                                                dev.yingzhou.app.push.PushMode.CLOUD,
-                                                            )
-                                                            panFiles = null
-                                                            panParents = emptyList()
+                                                            if (stillCurrent()) {
+                                                                dev.yingzhou.app.push.PushPlayback.play(
+                                                                    context, result.payload,
+                                                                    request.input,
+                                                                    dev.yingzhou.app.push.PushMode.CLOUD,
+                                                                )
+                                                                panBusy = false
+                                                                panFiles = null
+                                                                panParents = emptyList()
+                                                            }
                                                         }
                                                     }
                                                 }.onFailure {
-                                                    panError = if (it is kotlinx.coroutines.TimeoutCancellationException)
-                                                        "网盘响应超时（30 秒），检查网络后重试"
-                                                    else it.message?.takeIf { m -> m.isNotBlank() }
-                                                        ?: "网盘文件打开失败"
+                                                    // 旧分享的错误（如容量不足）不得显示到新分享弹窗。
+                                                    if (stillCurrent()) panError =
+                                                        if (it is kotlinx.coroutines.TimeoutCancellationException)
+                                                            "网盘响应超时（120 秒），转存可能仍在进行，稍后重新点播可复用已转存文件"
+                                                        else it.message?.takeIf { m -> m.isNotBlank() }
+                                                            ?: "网盘文件打开失败"
                                                 }
-                                                panBusy = false
+                                                if (stillCurrent()) panBusy = false
                                             }
                                         }
                                         .padding(vertical = 10.dp),
@@ -709,7 +803,168 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                 },
             )
         }
+        magnetRequest?.let { request ->
+            MagnetFileDialog(
+                request = request,
+                onDismiss = { magnetRequest = null },
+            )
+        }
     }
+}
+
+/**
+ * 磁力选文件弹窗：与推送播放同一 TorrentLease 引擎（边下边播、字幕匹配、
+ * PushPlayback MAGNET 模式交接），HTML 页点磁力一键直达，不再赶去推送播放。
+ * 单文件自动起播；多文件点选起播；取消/换新磁力时旧租约关闭、迟到结果丢弃。
+ */
+@Composable
+private fun MagnetFileDialog(request: MagnetRequest, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var lease by remember(request.requestId) {
+        mutableStateOf<dev.yingzhou.app.push.TorrentLease?>(null)
+    }
+    var files by remember(request.requestId) {
+        mutableStateOf<List<dev.yingzhou.app.push.TorrentMedia>>(emptyList())
+    }
+    var progress by remember(request.requestId) { mutableStateOf("正在连接磁力网络获取文件列表…") }
+    var error by remember(request.requestId) { mutableStateOf("") }
+    var busy by remember(request.requestId) { mutableStateOf(true) }
+    var handedOff by remember(request.requestId) { mutableStateOf(false) }
+
+    fun playFile(file: dev.yingzhou.app.push.TorrentMedia) {
+        val active = lease ?: return
+        if (busy && files.isNotEmpty()) return
+        busy = true
+        error = ""
+        progress = "正在缓冲首个片段（最多 18 秒）…"
+        scope.launch {
+            runCatching {
+                val url = withContext(Dispatchers.IO) { active.select(file) }
+                withContext(Dispatchers.IO) {
+                    active.awaitReady(file.offset) { text -> progress = text }
+                }
+                val subtitle = withContext(Dispatchers.IO) {
+                    active.subtitleUrl(file)
+                }.orEmpty()
+                val payload = dev.yingzhou.app.push.PushPayload(
+                    url, file.name.substringAfterLast('/'),
+                    file.name.substringAfterLast('.', ""), subtitle = subtitle)
+                // 交接后租约归 PushPlayback 管，弹窗关闭不得再关它。
+                handedOff = true
+                dev.yingzhou.app.push.PushPlayback.play(
+                    context, payload, request.magnet,
+                    dev.yingzhou.app.push.PushMode.MAGNET, active, file)
+            }.onSuccess {
+                onDismiss()
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                busy = false
+                progress = ""
+                if (handedOff) {
+                    // 交接失败时 PushPlayback 已释放租约，不能拿死租约重试。
+                    handedOff = false
+                    lease = null
+                    files = emptyList()
+                    error = (it.message?.takeIf { m -> m.isNotBlank() }
+                        ?: "磁力播放失败") + "，请关闭后重新点播"
+                } else {
+                    error = it.message?.takeIf { m -> m.isNotBlank() }
+                        ?: "磁力播放失败，请重试"
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(request.requestId) {
+        runCatching {
+            val opened = dev.yingzhou.app.push.TorrentLease.open(
+                request.magnet, File(context.cacheDir, "push-torrent"),
+            ) { text -> progress = text }
+            lease = opened
+            files = opened.files
+            busy = false
+            progress = if (opened.files.size == 1) "只有一个媒体文件，正在起播…"
+                else "请选择要播放的媒体文件"
+            if (opened.files.size == 1) playFile(opened.files.first())
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) {
+                // 弹窗已关：刚打开的租约无人持有，必须关掉不漏会话。
+                lease?.let { old ->
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        runCatching { old.close() }
+                    }
+                }
+                throw it
+            }
+            busy = false
+            error = it.message?.takeIf { m -> m.isNotBlank() }
+                ?: "磁力文件列表获取失败，可能没有做种者"
+            progress = ""
+        }
+    }
+    DisposableEffect(request.requestId) {
+        onDispose {
+            if (!handedOff) lease?.let { old ->
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { old.close() }
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy || files.isNotEmpty()) onDismiss() },
+        title = { Text("选择磁力文件") },
+        text = {
+            Column {
+                Text(
+                    request.title.ifBlank { "磁力资源" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (progress.isNotBlank()) Text(
+                    progress, style = MaterialTheme.typography.bodySmall)
+                if (error.isNotBlank()) Text(
+                    error, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(files.size, key = { i -> files[i].index.toString() }) { i ->
+                        val file = files[i]
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled = !busy) { playFile(file) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SvgIcon("globe", null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    file.name.substringAfterLast('/'),
+                                    style = MaterialTheme.typography.bodyMedium)
+                                if (file.size > 0) Text(
+                                    when {
+                                        file.size >= 1_073_741_824L ->
+                                            "%.2f GB".format(file.size / 1073741824.0)
+                                        file.size >= 1_048_576L ->
+                                            "%.1f MB".format(file.size / 1048576.0)
+                                        else -> "%.0f KB".format(file.size / 1024.0)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -719,6 +974,7 @@ private fun HtmlViewer(
     onPanLogin: (String) -> Unit,
     onPanFiles: (PanFileRequest) -> Unit,
     backEnabled: Boolean = true,
+    onMagnet: (MagnetRequest) -> Unit = {},
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -731,6 +987,9 @@ private fun HtmlViewer(
     var userClosed by remember { mutableStateOf(false) }
     var slimChrome by remember { mutableStateOf(false) }
     var rendererEpoch by remember { mutableStateOf(0) }
+    // 渲染进程连续被杀计数：重页面（如发布页 17 个 iframe 预览同开）会反复
+    // 崩-重建-再崩，看起来就是「打不开」；封顶后明说原因，不无限循环。
+    var rendererCrashes by remember { mutableStateOf(0) }
     var reloadEpoch by remember { mutableStateOf(0) }
     var loadedKey by remember { mutableStateOf("") }
     fun close() {
@@ -742,7 +1001,13 @@ private fun HtmlViewer(
     fun refresh() {
         failed = ""
         loading = true
-        if (page.url.isNotBlank() && HtmlPages.html(context, page) == null) {
+        rendererCrashes = 0
+        if (webView == null) {
+            // 渲染进程封顶后 WebView 已销毁：重建一个再走正常加载链。
+            loadedKey = ""
+            rendererEpoch++
+            reloadEpoch++
+        } else if (page.url.isNotBlank() && HtmlPages.html(context, page) == null) {
             // 链接页是预取注入的 data 内容，reload 只会重放旧 HTML，必须重新预取。
             loadedKey = ""
             reloadEpoch++
@@ -788,6 +1053,14 @@ private fun HtmlViewer(
             if (loadProgress in 1..99) LinearProgressIndicator(
                 progress = { loadProgress / 100f }, Modifier.fillMaxWidth())
             else LinearProgressIndicator(Modifier.fillMaxWidth())
+            // 链接页先预取整页再注入桥，慢站要十几秒：明说在打开哪一页，
+            // 不让用户对着白屏以为打不开（进度条本身不带文字）。
+            if (page.url.isNotBlank()) Text(
+                "正在打开「${page.title}」…首次打开需下载页面，慢站可能要十几秒",
+                Modifier.padding(horizontal = YzSpace.page, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (failed.isNotBlank()) Row(
             Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp),
@@ -831,6 +1104,7 @@ private fun HtmlViewer(
                         onPanLogin = { type -> onPanLogin(type) },
                         onPanFiles = onPanFiles,
                         onChrome = { mode -> slimChrome = mode == "edge" || mode == "immersive" },
+                        onMagnet = onMagnet,
                     ),
                     "YingzhouHtml",
                 )
@@ -879,6 +1153,7 @@ private fun HtmlViewer(
 
                     override fun onPageFinished(view: WebView, url: String?) {
                         loading = false
+                        rendererCrashes = 0
                         view.evaluateJavascript(HtmlBridgeScript.JS, null)
                         runCatching { CookieManager.getInstance().flush() }
                     }
@@ -888,12 +1163,21 @@ private fun HtmlViewer(
                         detail: android.webkit.RenderProcessGoneDetail,
                     ): Boolean {
                         // 不处理系统会杀整个进程；释放保活并重建 WebView 重新加载。
-                        failed = "页面渲染进程已退出，正在重新打开…"
+                        // 连续崩 2 次封顶：再重建只会崩-重建循环（发布页类重页面），
+                        // 明说原因并停在重试入口，refresh() 会重建 WebView。
+                        rendererCrashes++
                         HtmlResolverRegistry.release(view)
                         if (webView == view) webView = null
                         loadedKey = ""
                         runCatching { view.destroy() }
-                        rendererEpoch++
+                        if (rendererCrashes >= 2) {
+                            loading = false
+                            failed = "这个页面太重，渲染进程连续退出，已停止自动重开。" +
+                                "点重试再试一次，或回专区改开里面的直达条目。"
+                        } else {
+                            failed = "页面渲染进程已退出，正在重新打开…"
+                            rendererEpoch++
+                        }
                         return true
                     }
 
@@ -940,13 +1224,19 @@ private fun HtmlViewer(
                         ) {
                             return false
                         }
+                        // 磁力/迅雷链接直达原生磁力选文件，不再只提示去推送播放。
+                        HtmlMagnetRules.normalize(url)?.let { magnet ->
+                            onMagnet(MagnetRequest(
+                                magnet, "磁力资源", System.nanoTime()))
+                            return true
+                        }
                         val hint = when {
                             url.startsWith("magnet:", true) ->
-                                "这是磁力链接，请复制后到「推送播放」里粘贴播放，页面内不能直接播"
+                                "磁力链接无效：没有可识别的 info-hash，请换一条"
                             url.startsWith("ed2k://", true) ->
                                 "电驴（ed2k）链接暂不支持，请换磁力链接"
                             url.startsWith("thunder://", true) ->
-                                "这是迅雷链接，请复制后到「推送播放」里粘贴，映舟会解出内层地址"
+                                "迅雷链接内层不是磁力链接，无法播放"
                             url.startsWith("intent:", true) ||
                                 url.startsWith("market:", true) ->
                                 "已拦截跳转外部 App，留在映舟内观看"

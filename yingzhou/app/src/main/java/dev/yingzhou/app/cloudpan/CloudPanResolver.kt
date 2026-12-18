@@ -9,15 +9,37 @@ import dev.yingzhou.app.push.PushPayload
  * 1. AList/OpenList：粘贴挂载文件路径或 AList 链接 -> 列目录选文件 -> 直链+请求头播放，
  *    同目录字幕自动匹配。AList 里挂的阿里/夸克/115/天翼/百度/UC/123 全部由此统一观看。
  * 2. WebDAV：粘贴目录路径列文件选播，文件路径带鉴权头直链播放，同目录字幕自动匹配。
- * 3. 各家分享链接：自动识别网盘/提取码/标题；已一键配置凭据时给出转存引导，
- *    未配置时明确提示先配置。直连分享解析（转存->取链）为分期工程，
- *    见交付报告，不假装支持、不接破解限速/共享账号类服务。
+ * 3. 各家分享链接：夸克/百度已登录时直连（列文件->转存「映舟转存」->取链），
+ *    未登录明确引导登录（NEED_CONFIG，调用方打开登录界面），不假装能播；
+ *    其余网盘识别 + 转存引导。不接破解限速/共享账号类服务。
  */
 object CloudPanResolver {
 
     sealed interface Result {
         data class Playable(val payload: PushPayload) : Result
-        data class FileList(val files: List<CloudPanFile>, val parentPath: String) : Result
+
+        /**
+         * 文件列表带 shareKey（分享隔离键）：UI 只认与当前请求同一
+         * shareKey 的列表，旧分享的迟到结果不得串台覆盖新分享。
+         */
+        data class FileList(
+            val files: List<CloudPanFile>,
+            val parentPath: String,
+            val shareKey: String = "",
+        ) : Result
+    }
+
+    /** 分享链接路由（纯判定，可单测）：直连/引导登录/转存引导三选一。 */
+    enum class ShareRoute { QUARK_DIRECT, BAIDU_DIRECT, NEED_LOGIN, GUIDE }
+
+    fun shareRoute(
+        share: CloudPanShare, quarkConfigured: Boolean, baiduConfigured: Boolean,
+    ): ShareRoute = when (share.provider) {
+        CloudPanProvider.QUARK ->
+            if (quarkConfigured) ShareRoute.QUARK_DIRECT else ShareRoute.NEED_LOGIN
+        CloudPanProvider.BAIDU ->
+            if (baiduConfigured) ShareRoute.BAIDU_DIRECT else ShareRoute.NEED_LOGIN
+        else -> ShareRoute.GUIDE
     }
 
     suspend fun resolve(
@@ -32,15 +54,35 @@ object CloudPanResolver {
         val text = input.trim()
         require(text.isNotEmpty()) { "请粘贴网盘分享链接，或 AList/WebDAV 文件路径" }
 
-        // 1) 各家分享链接：夸克已登录时直连（列文件->转存->取链），
-        // 其余识别 + 诊断引导。此前夸克登录了也一律抛转存引导，
-        // HTML 页选夸克资源点播放永远播不了。
+        // 1) 各家分享链接：夸克/百度已登录时直连（列文件->转存->取链），
+        // 未登录引导登录（此前百度已登录也一律「暂不支持直连需转存」，
+        // 夸克未登录则被 AList 配置掩盖成转存引导，用户无从下手）。
         CloudPanLinkParser.parse(text)?.let { share ->
-            if (share.provider == CloudPanProvider.QUARK &&
-                store.isConfigured(CloudPanProvider.QUARK)) {
-                return resolveQuarkShare(share, store, selectedPath, progress)
+            when (shareRoute(
+                share,
+                store.isConfigured(CloudPanProvider.QUARK),
+                store.isConfigured(CloudPanProvider.BAIDU),
+            )) {
+                ShareRoute.QUARK_DIRECT ->
+                    return resolveQuarkShare(share, store, selectedPath, progress)
+                ShareRoute.BAIDU_DIRECT ->
+                    return resolveBaiduShare(share, store, selectedPath, progress)
+                ShareRoute.NEED_LOGIN -> throw CloudPanException(
+                    CloudPanDiagnosis.NEED_CONFIG,
+                    "未登录${share.provider.label}：先登录${share.provider.label}" +
+                        "，分享会自动转存到自己网盘「映舟转存」后播放",
+                )
+                ShareRoute.GUIDE -> if (selectedPath.isBlank() ||
+                    selectedPath.startsWith("quark:") || selectedPath.startsWith("baidu:"))
+                    throw shareDiagnosis(share, store)
             }
-            if (selectedPath.isBlank()) throw shareDiagnosis(share, store)
+        }
+        // 选文件回传的 opaque 路径没有对应分享链接（列表已过期/串台）：
+        // 绝不拿去喂 AList/WebDAV 猜路径。
+        if (selectedPath.startsWith("quark:") || selectedPath.startsWith("baidu:")) {
+            throw CloudPanException(
+                CloudPanDiagnosis.SHARE_EXPIRED,
+                "文件列表已过期，请重新打开分享再选文件")
         }
 
         // 2) 明示 WebDAV 且已配置：优先 WebDAV（双配置路由，Chatflows 审计 F01/F02）。
@@ -84,6 +126,9 @@ object CloudPanResolver {
         progress("正在读取夸克分享…")
         val stoken = client.stoken(share)
         val picked = QuarkShareClient.decodePath(selectedPath)
+        if (picked != null && picked.shareId != share.shareId) throw CloudPanException(
+            CloudPanDiagnosis.SHARE_EXPIRED,
+            "所选文件属于另一个分享，文件列表已过期，请重新打开当前分享选文件")
         if (picked != null && !picked.isDir) {
             // 选文件回传只带 fid/token，文件名从父目录列表补回。
             val siblings = client.list(share, stoken, picked.pdirFid)
@@ -112,6 +157,57 @@ object CloudPanResolver {
         return Result.FileList(
             media.map { it.toCloudPanFile() },
             if (pdir == "0") share.titleHint.ifBlank { "夸克分享" } else "夸克分享",
+            share.cacheKey(),
+        )
+    }
+
+    /**
+     * 百度分享直连：与夸克同构——根目录单媒体直接转存播；多文件/目录
+     * 交原生选文件，选中目录下钻、选中媒体转存取 dlink。
+     * selectedPath 为 BaiduShareClient.encodePath 的 opaque 路径，
+     * 且必须绑定当前分享，旧分享列表不得串台复用。
+     */
+    private suspend fun resolveBaiduShare(
+        share: CloudPanShare,
+        store: CloudPanStore,
+        selectedPath: String,
+        progress: (String) -> Unit,
+    ): Result {
+        val client = BaiduShareClient(store.get("baidu_cookie"))
+        progress("正在读取百度分享…")
+        val session = client.openSession(share)
+        val picked = BaiduShareClient.decodePath(selectedPath)
+        if (picked != null && picked.shareId != share.shareId) throw CloudPanException(
+            CloudPanDiagnosis.SHARE_EXPIRED,
+            "所选文件属于另一个分享，文件列表已过期，请重新打开当前分享选文件")
+        if (picked != null && !picked.isDir) {
+            // 回传只带 fsId/路径，文件名与大小从父目录列表补回并核对仍在分享中。
+            val siblings = client.list(session, picked.parentDir)
+            val file = siblings.firstOrNull { it.fsId == picked.fsId }
+                ?: throw CloudPanException(
+                    CloudPanDiagnosis.SHARE_EXPIRED, "所选文件已不在分享中，请重新打开分享")
+            progress("正在转存并取播放直链…")
+            return Result.Playable(client.playFile(session, file))
+        }
+        val dir = picked?.path ?: "/"
+        val files = client.list(session, dir)
+        val media = files.filter {
+            it.isDir || CloudPanFile(it.name, it.fsId).isMedia
+        }
+        if (media.isEmpty()) throw CloudPanException(
+            CloudPanDiagnosis.NO_MEDIA, "百度分享里没有可播放的视频/音频")
+        if (media.size == 1 && !media.first().isDir) {
+            progress("正在转存并取播放直链…")
+            return Result.Playable(client.playFile(session, media.first()))
+        }
+        if (picked == null && media.size == 1 && media.first().isDir) {
+            return resolveBaiduShare(
+                share, store, media.first().toCloudPanFile().path, progress)
+        }
+        return Result.FileList(
+            media.map { it.toCloudPanFile() },
+            if (dir == "/") share.titleHint.ifBlank { "百度分享" } else "百度分享",
+            share.cacheKey(),
         )
     }
 
