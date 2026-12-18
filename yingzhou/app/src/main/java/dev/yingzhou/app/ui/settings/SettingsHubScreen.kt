@@ -361,7 +361,7 @@ private fun CategoryTile(category: SettingsCategory, index: Int, mirror: Boolean
         .background(Brush.linearGradient(listOf(
             c.primaryContainer.copy(alpha = .42f),
             c.surfaceContainerLow.copy(alpha = .94f))))
-        .border(1.dp, c.outlineVariant.copy(alpha = .45f), shape)
+        .border(1.dp, c.outlineVariant.copy(alpha = 0f), shape)
         .clickable(onClick = onClick)
         .heightIn(min = 168.dp)) {
         NightWaterLines(Modifier.fillMaxWidth().height(72.dp)

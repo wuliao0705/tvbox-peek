@@ -158,7 +158,7 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
                 Text(preview, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
             if (!images) Box(Modifier.padding(horizontal = 10.dp)) { ReaderFontSlider(fontSize, onFontSize) }
-            HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = colors.outline.copy(alpha = .14f))
+            Spacer(Modifier.height(2.dp))
             if (!images) {
                 // Direction switch lives here, not buried in the typesetting panel:
                 // 上下滚动 (vertical scroll) <-> 左右翻页 (horizontal paged).

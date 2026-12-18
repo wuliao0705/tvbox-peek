@@ -138,7 +138,7 @@ fun SelectionPanel(
                     keyboard.clearFocus(); browseGroup = it; query = ""; page = 0; anchor = SelectionAddress(it, 0)
                 }, modifier = Modifier.weight(1f), unit = displayUnit, heading = "线路 / 卷册")
             }
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .45f))
+            Spacer(Modifier.height(2.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 SelectionIcon(if (reversed) dev.yingzhou.app.ui.appGlyph("down") else dev.yingzhou.app.ui.appGlyph("up"),
@@ -197,7 +197,7 @@ fun SelectionPanel(
                     anchor = SelectionAddress(selectedGroup, selectedEpisode); locate++
                 }, enabled = groups.getOrNull(selectedGroup)?.episodes?.getOrNull(selectedEpisode) != null)
             }
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .35f))
+            Spacer(Modifier.height(2.dp))
             if (directory.size == 0) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(when { searching && hits == null -> "正在查找…"; searching -> "没有匹配项，试试名称或原始序号"; else -> "当前线路或卷册暂无目录" },
                     Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)

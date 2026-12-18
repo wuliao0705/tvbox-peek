@@ -164,8 +164,8 @@ internal fun RecommendScreen(
             containerColor = Color.Transparent,
             topBar = {
                 dev.yingzhou.app.ui.YzPageHeader(
-                    "推荐",
-                    "豆瓣 / TMDB 榜单与资料",
+                    "发现 · 榜单墙",
+                    "豆瓣 / TMDB 榜单与资料 · 搜索页也可进入",
                     Modifier.statusBarsPadding(),
                 ) {
                     dev.yingzhou.app.ui.YzIconButton(
@@ -326,7 +326,7 @@ internal fun RecommendScreen(
                         presentShelves.none { it.items.isNotEmpty() }
                     ) {
                         InlineEmptyState(
-                            "推荐加载失败",
+                            "榜单加载失败",
                             state.error,
                             icon = dev.yingzhou.app.ui.appGlyph("alert"),
                             modifier = Modifier.padding(top = 12.dp),
@@ -362,10 +362,10 @@ internal fun RecommendScreen(
                 ) {
                     item(key = "recommend-empty") {
                         InlineEmptyState(
-                            "暂无推荐内容",
-                            "可以先刷新推荐，或在影视资料设置中检查 TMDB 配置。",
+                            "暂无榜单内容",
+                            "可以先刷新榜单，或在影视资料设置中检查 TMDB 配置。",
                             icon = dev.yingzhou.app.ui.appGlyph("info"),
-                            actionLabel = "刷新推荐",
+                            actionLabel = "刷新榜单",
                             onAction = { vm.load(true) },
                         )
                     }
@@ -486,7 +486,7 @@ internal fun RecommendScreen(
                     item(key = "refresh-recommend") {
                         // 刷新落页尾整宽大键（拇指区），与「加载更多」同形。
                         dev.yingzhou.app.ui.YzTonalButton(
-                            label = if (state.refreshing) "正在更新…" else "刷新推荐",
+                            label = if (state.refreshing) "正在更新…" else "刷新榜单",
                             onClick = { vm.load(true) },
                             enabled = !state.refreshing,
                             modifier = Modifier.fillMaxWidth(),
@@ -1450,7 +1450,7 @@ private fun RecommendDetailScreen(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(
                                 .5.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f),
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
                             ),
                         ) {
                             Row(

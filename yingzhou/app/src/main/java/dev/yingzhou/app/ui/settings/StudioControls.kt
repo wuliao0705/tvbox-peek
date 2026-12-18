@@ -55,7 +55,7 @@ internal fun StudioGroup(
             Column(Modifier.fillMaxWidth().padding(start = 36.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .35f))
+        Spacer(Modifier.height(2.dp))
     }
 }
 

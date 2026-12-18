@@ -72,9 +72,25 @@ internal fun QuickImportSection(
             }
             SmartKind.INTERFACE, SmartKind.LIVE_SOURCE -> onInterfaces(hit.payload)
             SmartKind.BOOK_SOURCE -> {
-                clipboard.setText(AnnotatedString(hit.payload))
-                onMessage("已复制，去「更多区块/阅读书源」粘贴导入")
-                onBlocks()
+                // 直达 Archive 书源库，不再复制剪贴板绕旧阅读页；
+                // 已有源仅导入版更新才覆盖，用户开关/排序保留。
+                busy = true
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            dev.yingzhou.app.reader.ArchiveDefaultSources
+                                .importJson(hit.payload, allowUpdate = true)
+                        }
+                    }
+                    result.onSuccess { r ->
+                        onMessage(when {
+                            r.total == 0 -> "书源 JSON 解析失败，未导入"
+                            r.added + r.updated == 0 -> "书源已存在且不比本地新，跳过 ${r.skipped} 个"
+                            else -> "书源已导入阅读：新增 ${r.added} · 更新 ${r.updated} · 跳过 ${r.skipped}"
+                        })
+                    }.onFailure { onMessage("书源导入失败：${it.message ?: it.javaClass.simpleName}") }
+                    busy = false
+                }
             }
             SmartKind.MAGNET, SmartKind.VIDEO_LINK, SmartKind.CLOUD_SHARE, SmartKind.TG_CHANNEL -> {
                 clipboard.setText(AnnotatedString(hit.payload))

@@ -79,7 +79,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                 }
                 TextButton({ resetting = true }, enabled = edit != HomeLayoutSpec()) { Text("恢复默认") }
             }
-            HorizontalDivider(color = c.outlineVariant.copy(.6f))
+            Spacer(Modifier.height(2.dp))
             ScrollableTabRow(selectedTabIndex = section.ordinal, edgePadding = 0.dp,
                 containerColor = Color.Transparent, contentColor = c.primary) {
                 LayoutSection.entries.forEach { group ->
@@ -114,7 +114,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
             if (maxWidth >= 590.dp && (maxWidth > maxHeight || maxWidth >= 700.dp)) {
                 Row(Modifier.fillMaxSize()) {
                     previewPane(Modifier.weight(if (zoom) 1.24f else 1f).fillMaxHeight())
-                    VerticalDivider(color = c.outlineVariant)
+                    Spacer(Modifier.width(2.dp))
                     controls(Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
@@ -122,7 +122,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     (maxHeight - 216.dp).coerceAtLeast(maxHeight * .23f))
                 Column(Modifier.fillMaxSize()) {
                     previewPane(Modifier.fillMaxWidth().height(height))
-                    HorizontalDivider(color = c.outlineVariant)
+                    Spacer(Modifier.height(2.dp))
                     controls(Modifier.fillMaxWidth().weight(1f))
                 }
             }

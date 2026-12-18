@@ -483,7 +483,7 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
-                HorizontalDivider()
+                Spacer(Modifier.height(2.dp))
                 Text("② 自备机器人转发（推荐）", fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleSmall)
                 Text("在 Telegram 找 @BotFather 发 /newbot 建机器人（免 api_id）→ " +
@@ -554,7 +554,7 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                     message = "已清除机器人 token"
                 }) { Text("清除机器人 token") }
 
-                HorizontalDivider()
+                Spacer(Modifier.height(2.dp))
                 TextButton(onClick = { showApi = !showApi }) {
                     Text(if (showApi) "③ api_id 账号授权（可选兜底）▲"
                         else "③ api_id 账号授权（可选兜底）▼")

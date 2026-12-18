@@ -294,7 +294,7 @@ private fun ExistingThemeRow(item: LibraryTheme, active: Boolean, busy: Boolean,
         Column(Modifier.weight(1f)) {
             Text(manifest.name + if (active) "（当前）" else "",
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text("${manifest.author} · ${manifest.id}", style = MaterialTheme.typography.bodySmall,
+            Text(manifest.author, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         TextButton(onClick = onApply, enabled = !busy && !active) { Text("套用") }
@@ -483,7 +483,7 @@ private fun ThemePreview(draft: ThemeDraft, dark: Boolean) {
             .then(if (draft.navigation == "minimal")
                 Modifier.border(1.dp, variant, navShape) else Modifier)
             .padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            listOf("首页", "推荐", "短剧", "阅读", "设置").forEachIndexed { index, label ->
+            listOf("首页", "发现", "导入源", "阅读", "设置").forEachIndexed { index, label ->
                 Text(label, color = if (index == 0) primary else onBg.copy(alpha = .6f),
                     fontSize = (12 * scale).sp,
                     fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal)

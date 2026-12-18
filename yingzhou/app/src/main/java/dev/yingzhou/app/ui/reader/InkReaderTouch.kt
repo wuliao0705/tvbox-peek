@@ -53,7 +53,7 @@ internal fun InkTouchSettings(zones: List<InkAction>, speed: Int, update: (List<
                 }
             }
         }
-        HorizontalDivider()
+        Spacer(Modifier.height(2.dp))
         Text("自动滚屏速度   $speed dp/秒", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.labelLarge)
         Slider(speed.toFloat(), { setSpeed(it.roundToInt()) }, valueRange = 12f..72f, steps = 14)
         Text("自动滚屏会切到上下滚动；轻点或返回即停，章末自动停止。", style = MaterialTheme.typography.bodySmall)

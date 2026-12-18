@@ -72,8 +72,7 @@ internal fun SettingsSection(
 @Composable
 internal fun SettingsDivider() {
     // Inset to the text column (18 page + 36 icon chip + 12 gap), not the card edge.
-    HorizontalDivider(Modifier.padding(start = 72.dp, end = YzSpace.page),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .30f))
+    Spacer(Modifier.height(2.dp))
 }
 
 @Composable
@@ -153,7 +152,7 @@ internal fun SettingsRowIcon(icon: String?) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
             MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .60f),
         )))
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
             NightBowSmall),
         contentAlignment = Alignment.Center) {
         if (icon != null) SvgIcon(icon, null, Modifier.size(21.dp),

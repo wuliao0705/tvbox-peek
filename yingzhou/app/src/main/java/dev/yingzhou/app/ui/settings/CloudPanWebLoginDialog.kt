@@ -96,7 +96,7 @@ fun CloudPanWebLoginDialog(
                     TextButton(onClick = { webView?.reload() }) { Text("刷新") }
                     Button(onClick = { tryCapture(auto = false) }) { Text("完成登录") }
                 }
-                HorizontalDivider()
+                Spacer(Modifier.height(2.dp))
                 androidx.compose.runtime.key(rendererEpoch) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),

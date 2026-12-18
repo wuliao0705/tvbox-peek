@@ -114,7 +114,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .25f))
+                        Spacer(Modifier.height(2.dp))
                     }
                 }
             }
@@ -358,8 +358,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             PushSection("选择播放文件 · ${state.files.size} 项") {
                     Column(Modifier.selectableGroup()) {
                         state.files.forEachIndexed { index, file ->
-                            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant)
+                            if (index > 0) Spacer(Modifier.height(2.dp))
                             Row(Modifier.fillMaxWidth().selectable(selected = file.index == state.selected,
                                 enabled = !state.busy, role = Role.RadioButton, onClick = { vm.select(file.index) })
                                 .heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -436,7 +435,7 @@ private fun PushSection(title: String, content: @Composable ColumnScope.() -> Un
     Column(Modifier.fillMaxWidth().background(pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
             RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
         .padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .28f))
+        Spacer(Modifier.height(2.dp))
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         content()
     }

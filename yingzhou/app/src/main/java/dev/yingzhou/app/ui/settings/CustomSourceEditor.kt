@@ -58,7 +58,7 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
                     OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
                         Text(if (record != null) "选择替换脚本（可选）" else "选择手机 py/js 文件")
                     }
-                    Text(fileName.ifBlank { record?.path ?: "未选择文件" }, style = MaterialTheme.typography.bodySmall)
+                    Text(if (fileName.isBlank() && record == null) "未选择文件" else "已选择脚本文件", style = MaterialTheme.typography.bodySmall)
                     if (kind == LocalSourceKind.JS) Text("仅保存脚本与元信息，当前未启用 JS runtime。", color = MaterialTheme.colorScheme.error)
                 }
                 OutlinedTextField(name, { name = it }, label = { Text("源名") }, singleLine = true, enabled = !busy)

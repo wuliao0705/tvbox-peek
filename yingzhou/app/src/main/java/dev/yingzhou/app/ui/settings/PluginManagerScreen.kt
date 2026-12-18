@@ -125,7 +125,7 @@ private fun PluginRow(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("${m.name} ${m.version}", style = MaterialTheme.typography.titleMedium)
-            Text("${typeLabel(m.type?.name)} · 作者 ${m.author} · ${m.id}",
+            Text("${typeLabel(m.type?.name)} · 作者 ${m.author}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("能力：${m.capabilities.sorted().joinToString("、")}" +

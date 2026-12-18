@@ -338,7 +338,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                             Icon(dev.yingzhou.app.ui.appGlyph("more"), "${book.vod.vodName}书籍操作")
                         }
                     }
-                    HorizontalDivider(Modifier.padding(start = 76.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                    Spacer(Modifier.height(2.dp))
                 }
             }
         }

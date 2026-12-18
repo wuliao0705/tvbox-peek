@@ -121,7 +121,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
             state = listState, contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    MediaQuery(query, { query = it }, "搜索名称、标识或文件名")
+                    MediaQuery(query, { query = it }, "搜索站源名称")
                     MediaTabs(listOf("全部", "本地脚本", "HTTP 站源"), filter) { filter = it }
                     MediaDivider()
                 }
@@ -294,9 +294,9 @@ private class CustomSourceDragState {
 }
 
 internal fun customKindLabel(source: LocalSource): String = when (source.kind) {
-    LocalSourceKind.PYTHON -> "Python"
-    LocalSourceKind.JS -> "JavaScript"
-    LocalSourceKind.HTTP -> if (source.httpKind == dev.yingzhou.app.subscription.AdapterKind.T4) "HTTP T4" else "HTTP JSON CMS"
+    LocalSourceKind.PYTHON -> "Python · 本地脚本"
+    LocalSourceKind.JS -> "JavaScript · 本地脚本"
+    LocalSourceKind.HTTP -> if (source.httpKind == dev.yingzhou.app.subscription.AdapterKind.T4) "HTTP 接口" else "HTTP 接口"
 }
 
 @Composable

@@ -111,8 +111,7 @@ private fun StudioHub(nav: StudioNav) {
             StudioPanel {
                 Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)) {
                     NavTabs.HIDEABLE.forEachIndexed { index, key ->
-                        if (index > 0) HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+                        if (index > 0) Spacer(Modifier.height(2.dp))
                         BlockSwitchRow(
                             icon = dev.yingzhou.app.ui.appGlyph(NavTabs.ICONS[key] ?: "grid"),
                             title = NavTabs.LABELS[key] ?: key,
@@ -121,13 +120,13 @@ private fun StudioHub(nav: StudioNav) {
                             checked = key !in state.hiddenNav,
                         ) { shown -> toggleBlock(key, shown) }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+                    Spacer(Modifier.height(2.dp))
                     BlockSwitchRow(dev.yingzhou.app.ui.appGlyph("send"), "TG 频道",
                         if (zoneVisible(Zones.TELEGRAM)) "入口显示中" else "入口已隐藏",
                         zoneVisible(Zones.TELEGRAM)) { shown ->
                         zoneStore.setVisible(Zones.TELEGRAM, shown); zoneTick++
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+                    Spacer(Modifier.height(2.dp))
                     BlockSwitchRow(dev.yingzhou.app.ui.appGlyph("cloud-sync"), "网盘一键登录",
                         if (zoneVisible(Zones.CLOUD_PAN)) "入口显示中" else "入口已隐藏",
                         zoneVisible(Zones.CLOUD_PAN)) { shown ->

@@ -116,7 +116,7 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
                 OutlinedButton(onClick = { action { progressLabel = "验证 WebDAV 目录…"; val missing = ReadingWebDav(config()).verify(); if (missing) "连接成功；备份目录尚未创建，上传时会创建指定目录" else "连接成功，备份目录可读取；写入权限将在上传时验证" } },
                     enabled = !busy, modifier = Modifier.weight(1f)) { Text("验证连接") }
             }
-            HorizontalDivider()
+            Spacer(Modifier.height(2.dp))
             Text("实际备份范围", style = MaterialTheme.typography.titleSmall)
             Text("书架基础信息、分组和置顶、目录章节位置，以及阅读排版、点击分区、纯文本/富文本阅读偏移。不会上传书源脚本、原始章节令牌、Cookie、请求头或账号。", style = MaterialTheme.typography.bodySmall)
             Text("恢复需要本机已有对应书源；缺失书源及含认证信息的书籍地址会跳过。恢复后重新载入本机目录，不包含正文和封面缓存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -149,14 +149,14 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
                 }
             }
             preview?.let { p ->
-                HorizontalDivider()
+                Spacer(Modifier.height(2.dp))
                 Text("恢复预览", style = MaterialTheme.typography.titleSmall)
                 Text("备份时间：${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.createdAt))}", style = MaterialTheme.typography.bodySmall)
                 Text("${p.books} 本书 · ${p.groups} 个分组 · ${p.positions} 项阅读偏移 · ${p.preferences} 项阅读偏好", style = MaterialTheme.typography.bodyMedium)
                 Text("合并恢复：保留较新的本地章节和偏移；相同时间优先本地。没有时间记录的既有偏好仅补缺，不覆盖。不会移除本地书籍。", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { confirmRestore = true }, enabled = !busy && selected != null && downloaded != null, modifier = Modifier.fillMaxWidth()) { Text("确认合并恢复") }
             }
-            HorizontalDivider()
+            Spacer(Modifier.height(2.dp))
             Text("完整备份（本地文件）", style = MaterialTheme.typography.titleSmall)
             Text("含书源 JSON、书签、替换规则、本地书清单与上述书架进度；永不含 Cookie、密码、登录信息和本地书文件本体。只导出到你选的文件，不上传。恢复前自动留一份恢复前快照。",
                 style = MaterialTheme.typography.bodySmall)

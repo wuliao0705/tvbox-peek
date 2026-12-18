@@ -105,7 +105,7 @@ internal fun ReaderBookmarkPanel(
                         Icon(dev.yingzhou.app.ui.appGlyph("delete"), "删除书签", Modifier.size(20.dp))
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                Spacer(Modifier.height(2.dp))
             }
         }
     }
@@ -166,7 +166,7 @@ internal fun ReaderReplacePanel(
                     Icon(dev.yingzhou.app.ui.appGlyph("delete"), "删除规则", Modifier.size(20.dp))
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+            Spacer(Modifier.height(2.dp))
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -296,7 +296,7 @@ internal fun ReaderTextSearchPanel(
                             Text(hit.snippet, style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                        Spacer(Modifier.height(2.dp))
                     }
                 }
             }
@@ -316,7 +316,7 @@ internal fun ReaderTextSearchPanel(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                    Spacer(Modifier.height(2.dp))
                 }
             }
             else -> LazyColumn(Modifier.weight(1f)) {
@@ -329,7 +329,7 @@ internal fun ReaderTextSearchPanel(
                         Text("第 ${hit.episodeIndex + 1} 章", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                    Spacer(Modifier.height(2.dp))
                 }
             }
         }
@@ -363,8 +363,7 @@ internal fun ReaderComfortPanel(
             Text("${(brightness * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
         }
-        HorizontalDivider(Modifier.padding(vertical = 10.dp),
-            color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+        Spacer(Modifier.height(2.dp))
         SwitchRow("自动翻页", "左右翻页模式下按间隔自动下一页，末页进下一章；上下滚动请用自动滚屏",
             comfort.autoFlipEnabled) { onComfort(comfort.copy(autoFlipEnabled = it)) }
         var seconds by remember(comfort.autoFlipSeconds) { mutableFloatStateOf(comfort.autoFlipSeconds.toFloat()) }
@@ -376,8 +375,7 @@ internal fun ReaderComfortPanel(
             Text("${seconds.roundToInt()} 秒", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
         }
-        HorizontalDivider(Modifier.padding(vertical = 10.dp),
-            color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+        Spacer(Modifier.height(2.dp))
         Text("点击区域", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
         Text("当前：${ReaderComfortRules.presetOf(zones)?.label ?: "自定义"}。" +

@@ -2,7 +2,11 @@ package dev.yingzhou.app.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -84,6 +88,30 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
         description = "影视资料、榜单与详情补齐。公开榜单无需密钥，TMDB 可选；" +
             "配置 Read Access Token 后显示演员、导演、剧情与季集资料。",
     ) {
+        // 状态舱：一眼看清集成/令牌/代理/样式，不用逐项翻。
+        Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp)
+            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
+            .background(Color(0xFF01B4E4).copy(alpha = .14f)).padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(
+                "集成" to if (config.tmdbEnabled) "已开启" else "已关闭",
+                "令牌" to if (hasSavedToken) "已保存" else "未填写",
+                "代理" to when (config.proxy) {
+                    TmdbProxy.OFFICIAL -> "官方"; TmdbProxy.PROXY1 -> "Proxy 1"
+                    TmdbProxy.PROXY2 -> "Proxy 2"; TmdbProxy.CUSTOM -> "自定义" },
+                "样式" to if (config.style == TmdbStyle.STYLE1) "海报卡" else "横版大图",
+            ).forEach { (k, v) ->
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                    Text(v, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text(k, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Text("01 · 集成开关", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         SettingsSwitchRow(
             "TMDB 集成",
             if (config.tmdbEnabled) "已开启 · 榜单/搜索/详情补齐会调用 TMDB"
@@ -112,13 +140,13 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("样式", style = MaterialTheme.typography.titleSmall)
+            Text("02 · 详情样式", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 dev.yingzhou.app.ui.YzChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { config = config.copy(style = TmdbStyle.STYLE1) })
                 dev.yingzhou.app.ui.YzChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { config = config.copy(style = TmdbStyle.STYLE2) })
             }
 
-            Text("Access Token", style = MaterialTheme.typography.titleSmall)
+            Text("03 · Access Token", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             OutlinedTextField(
                 value = tokenInput,
                 onValueChange = { tokenInput = it.take(600) },
@@ -167,7 +195,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                 }
             }
 
-            Text("代理", style = MaterialTheme.typography.titleSmall)
+            Text("04 · 代理与地区", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 dev.yingzhou.app.ui.YzChip("官方", selected = config.proxy == TmdbProxy.OFFICIAL, onClick = { config = config.copy(proxy = TmdbProxy.OFFICIAL) })

@@ -439,7 +439,7 @@ internal fun ChangeSourceSheet(
                             else Icon(dev.yingzhou.app.ui.appGlyph("switch"), "换到此源",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .14f))
+                        Spacer(Modifier.height(2.dp))
                     }
                 }
             }

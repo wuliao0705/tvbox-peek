@@ -161,7 +161,7 @@ private fun MusicSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (St
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(plugin.meta.name.ifBlank { plugin.fileName },
+                        Text(plugin.meta.name.ifBlank { "未命名插件" },
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -207,8 +207,7 @@ private fun MusicSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (St
                         Text("删除") }
                 }
             }
-            if (index < plugins.lastIndex) HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+            if (index < plugins.lastIndex) Spacer(Modifier.height(2.dp))
         }
         BlockSegmented(listOf("预置音源", "粘贴脚本", "文件 · 链接"), importTab) { importTab = it }
         when (importTab) {

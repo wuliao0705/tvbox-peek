@@ -282,7 +282,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                                     leadingIcon = { SourceImportIcon(kind) },
                                     onClick = { more = false; importer(kind) })
                             }
-                            HorizontalDivider(color = colors.outlineVariant.copy(.45f))
+                            Spacer(Modifier.height(2.dp))
                             DropdownMenuItem(text = { Text("批量管理") },
                                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
                                 onClick = { more = false; selecting = true; sorting = false })
@@ -440,7 +440,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
             }
         }
         if (selecting) Surface(color = colors.surface.copy(.95f),
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(.6f)),
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0f)),
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
             Column {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -795,7 +795,7 @@ private fun EmptyReadingSources(select: (ReadingImportKind) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.sheet), color = colors.surface.copy(.72f),
         contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(.85f))) {
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0f))) {
         Column(Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("还没有书源", style = MaterialTheme.typography.titleMedium)

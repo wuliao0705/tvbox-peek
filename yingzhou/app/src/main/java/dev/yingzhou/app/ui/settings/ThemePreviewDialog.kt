@@ -82,7 +82,7 @@ internal fun ThemePreviewDialog(
                         }
                     }
                 }
-                HorizontalDivider(color = colors.outlineVariant)
+                Spacer(Modifier.height(2.dp))
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     holder.SaveableStateProvider(if (source) "source" else "live") {
                         if (source && theme != null) ThemeSource(theme.original)
