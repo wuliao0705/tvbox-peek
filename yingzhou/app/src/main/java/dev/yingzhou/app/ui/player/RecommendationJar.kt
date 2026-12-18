@@ -57,10 +57,13 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
         }
         // Also reaches the inner spider Guard jars delegate to; must precede init().
         SpiderBridge.bindHost(instance, site.key, api)
-        val extend = if (site.ext is String && (site.extend.startsWith("./") || site.extend.startsWith("../") || site.extend.startsWith("/")))
+        val rawExtend = if (site.ext is String && (site.extend.startsWith("./") || site.extend.startsWith("../") || site.extend.startsWith("/")))
             SubscriptionParser.resolve(parent.url, site.extend) else site.extend
         val initializer = klass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java, String::class.java)) }
-        if (initializer != null) initializer.invoke(instance, context, extend)
+        val extend = dev.yingzhou.app.cloudpan.CloudPanCredentialDistributor.distributeForSite(
+                site.name, site.api, rawExtend,
+                dev.yingzhou.app.cloudpan.CloudPanStore(context))
+            if (initializer != null) initializer.invoke(instance, context, extend)
         else klass.getMethod("init", Context::class.java).invoke(instance, context)
         // Guard 内层也可能在 init() 里才创建：init 后再绑一次（幂等）。
         SpiderBridge.bindHost(instance, site.key, api)

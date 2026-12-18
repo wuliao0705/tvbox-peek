@@ -432,7 +432,12 @@ class PlayerViewModel : ViewModel() {
                 repo.awaitReady()
                 site = repo.selectedSite()
                 sourceKind = repo.activeKind?.name.orEmpty()
-                sourceExtend = site?.extend ?: AppGraph.settings.sourceExtend
+                // 播放快照同样分发网盘登录态（此前只浏览线分发，播放绕过）。
+                sourceExtend = dev.yingzhou.app.cloudpan.CloudPanCredentialDistributor
+                    .distributeForSite(site?.name.orEmpty(), site?.api.orEmpty(),
+                        site?.extend ?: AppGraph.settings.sourceExtend,
+                        dev.yingzhou.app.cloudpan.CloudPanStore(
+                            AppGraph.settings.applicationContext))
                 pythonPath = if (sourceKind == "PYTHON") site?.let { repo.subscriptions.pythonPath(it) }
                     ?: AppGraph.settings.activeSourcePath else ""
                 val vod = repo.detail(vodId) ?: throw YingzhouException("找不到该条目")
