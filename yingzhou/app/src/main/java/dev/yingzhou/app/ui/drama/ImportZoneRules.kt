@@ -38,7 +38,7 @@ internal object ImportZoneRules {
             ?: if (adapter == DramaRules.RED || adapter == DramaRules.YELLOW) "短剧" else "影视"
         val name = cleanName(sourceName)
         val title = when {
-            name.isBlank() -> if (kind == "影视") ZONE_LABEL else "$kind源"
+            name.isBlank() -> if (kind == "影视") ZONE_LABEL else "${kind}源"
             name.contains(kind) -> name
             kind == "影视" -> name
             else -> "$kind · $name"

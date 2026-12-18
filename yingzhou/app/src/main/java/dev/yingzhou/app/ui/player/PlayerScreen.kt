@@ -141,7 +141,7 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
             episodeIndex = loadEpisode,
             vodOverview = loadVod?.vodContent.orEmpty(),
             vodDuration = loadVod?.vodDuration.orEmpty(),
-            stillFallback = loadVod?.vodBackdrop?.ifBlank { loadVod.vodPic }.orEmpty()),
+            stillFallback = loadVod?.let { it.vodBackdrop.ifBlank { it.vodPic } }.orEmpty()),
         stage = if (problem != null) null else loadStage ?: PlaybackLoadStage.DETAIL,
         problem = problem?.let { if (failure?.detail.isNullOrBlank()) it else "$it\n${failure!!.detail}" },
         alternativeLineName = altLine?.let { loadGroups[it].name },
