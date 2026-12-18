@@ -58,7 +58,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
     Row(
         modifier.heightIn(min = 48.dp).clip(shape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .74f))
-            .border(1.dp, c.outlineVariant.copy(alpha = .45f), shape)
+            .border(1.dp, c.outlineVariant.copy(alpha = 0f), shape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "当前站源：$displaySite，点击切换站源" }
             .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
@@ -76,7 +76,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
             color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 150.dp))
         if (meta.isNotBlank()) {
-            Box(Modifier.width(1.dp).height(18.dp).background(c.outlineVariant.copy(alpha = .7f)))
+            Box(Modifier.width(1.dp).height(18.dp).background(c.outlineVariant.copy(alpha = 0f)))
             Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 84.dp))
         }

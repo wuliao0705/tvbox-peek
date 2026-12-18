@@ -1060,8 +1060,8 @@ private fun ChannelRowItem(
                 .background(if (hasNow)
                     dev.yingzhou.app.ui.yzAccentBrush(c.primary, c.tertiary)
                     else Brush.verticalGradient(listOf(
-                        c.outlineVariant.copy(alpha = .35f),
-                        c.outlineVariant.copy(alpha = .15f)))))
+                        c.outlineVariant.copy(alpha = 0f),
+                        c.outlineVariant.copy(alpha = 0f)))))
             Text(String.format(java.util.Locale.ROOT, "%02d", index + 1),
                 fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,

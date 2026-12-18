@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -191,7 +190,7 @@ fun PlayerEpisodePanel(
             }
         }
         EpisodeSegmentRow(episodes.size, segment) { segment = it }
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .35f))
+        Spacer(Modifier.height(2.dp))
         if (episodes.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(

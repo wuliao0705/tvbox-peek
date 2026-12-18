@@ -33,11 +33,11 @@ internal fun PlayerSettingsDialog(
                     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                         CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.titleMedium) { title() }
                     }
-                    HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(Modifier.height(2.dp))
                     Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp, vertical = 6.dp)) {
                         CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium) { text() }
                     }
-                    HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(Modifier.height(2.dp))
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                         dismissButton()

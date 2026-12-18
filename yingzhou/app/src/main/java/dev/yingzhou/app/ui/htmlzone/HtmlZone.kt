@@ -291,7 +291,7 @@ private fun HtmlEntryCard(
         .background(Brush.linearGradient(listOf(
             c.primaryContainer.copy(alpha = .38f),
             c.surfaceContainerLow.copy(alpha = .94f))))
-        .border(1.dp, c.outlineVariant.copy(alpha = .42f), shape)
+        .border(1.dp, c.outlineVariant.copy(alpha = 0f), shape)
         .clickable(onClick = onOpen)
         .heightIn(min = 104.dp)) {
         HtmlWaterLines(Modifier.fillMaxWidth().height(56.dp)
@@ -495,7 +495,7 @@ fun HtmlZoneScreen(onSearch: (String) -> Unit) {
                                 MaterialTheme.colorScheme.surfaceContainerLow
                                     .copy(alpha = .94f))))
                             .border(1.dp, MaterialTheme.colorScheme
-                                .outlineVariant.copy(alpha = .42f), HtmlBow)
+                                .outlineVariant.copy(alpha = 0f), HtmlBow)
                             .clickable { requestPanLogin("") }
                             .heightIn(min = 96.dp)) {
                             HtmlWaterLines(Modifier.fillMaxWidth().height(52.dp)

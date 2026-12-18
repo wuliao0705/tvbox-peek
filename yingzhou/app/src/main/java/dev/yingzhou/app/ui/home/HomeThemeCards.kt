@@ -39,14 +39,14 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
     // 夜航船头形海报：主题半径派生对角。
     val shape = nightSailShape(spec.radiusDp.dp)
     val colors = MaterialTheme.colorScheme
-    val outline = if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .34f), shape) else Modifier
+    val outline = if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = 0f), shape) else Modifier
     val title = MaterialTheme.typography.bodySmall.let { it.copy(fontSize = it.fontSize * spec.fontScale, lineHeight = it.lineHeight * spec.fontScale, fontWeight = FontWeight.Medium) }
     val displayName = vod.vodName.trim().ifBlank { "未知片名" }
     val remark = vod.vodRemarks.trim().ifBlank { vod.subtitle.trim() }
     if (spec.cardStyle == "list") {
         val listShape = NightSailCardShape
         val listOutline = if (spec.borderWidthDp > 0f) {
-            Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = .34f), listShape)
+            Modifier.border(spec.borderWidthDp.dp, colors.outlineVariant.copy(alpha = 0f), listShape)
         } else {
             Modifier
         }

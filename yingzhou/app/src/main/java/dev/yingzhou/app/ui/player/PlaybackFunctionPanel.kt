@@ -64,7 +64,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             }
                         }
                     }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .5f))
+                    Spacer(Modifier.height(2.dp))
                     key(tab) {
                         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -161,7 +161,7 @@ private fun FunctionGroup(title: String, content: @Composable ColumnScope.() -> 
             style = MaterialTheme.typography.labelLarge,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             color = c.onSurfaceVariant)
-        HorizontalDivider(thickness = .5.dp, color = c.outlineVariant)
+        Spacer(Modifier.height(2.dp))
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), content = content)
     }
 }

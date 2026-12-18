@@ -136,6 +136,12 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
         episodeName = loadGroups.getOrNull(loadGroup)?.episodes?.getOrNull(loadEpisode)?.name.orEmpty(),
         lineName = loadGroups.getOrNull(loadGroup)?.name.orEmpty(),
         posterUrl = loadVod?.vodPic.orEmpty(),
+        episodeInfo = EpisodeInfoRules.card(
+            episodeName = loadGroups.getOrNull(loadGroup)?.episodes?.getOrNull(loadEpisode)?.name.orEmpty(),
+            episodeIndex = loadEpisode,
+            vodOverview = loadVod?.vodContent.orEmpty(),
+            vodDuration = loadVod?.vodDuration.orEmpty(),
+            stillFallback = loadVod?.vodBackdrop?.ifBlank { loadVod.vodPic }.orEmpty()),
         stage = if (problem != null) null else loadStage ?: PlaybackLoadStage.DETAIL,
         problem = problem?.let { if (failure?.detail.isNullOrBlank()) it else "$it\n${failure!!.detail}" },
         alternativeLineName = altLine?.let { loadGroups[it].name },

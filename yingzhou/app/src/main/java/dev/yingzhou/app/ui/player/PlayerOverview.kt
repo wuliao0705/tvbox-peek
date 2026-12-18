@@ -59,6 +59,38 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                     ?.let { onSelect(target, it) }
             })
         }
+        item(key = "episode-card") {
+            // 本集卡：剧照 + E编号/集名/介绍/时长，资料缺失逐层兜底收起。
+            val info = EpisodeInfoRules.card(
+                episodeName = episodes.getOrNull(episode)?.name.orEmpty(),
+                episodeIndex = episode,
+                vodOverview = detail.overview.ifBlank { item.vod.vodContent },
+                vodDuration = detail.duration.ifBlank { item.vod.vodDuration },
+                stillFallback = detail.stills.firstOrNull()?.thumb.orEmpty()
+                    .ifBlank { detail.backdrop.ifBlank { item.vod.vodBackdrop } })
+            Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
+                .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (info.stillUrl.isNotBlank()) AsyncImage(info.stillUrl, "本集剧照",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(width = 112.dp, height = 64.dp)
+                        .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 5.dp, bottomEnd = 14.dp, bottomStart = 5.dp)))
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text(listOf(info.label, info.title).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val meta = listOf(info.runtimeLabel, info.airDateLabel).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
+                    if (info.overview.isNotBlank()) Text(descriptionText(info.overview),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+                }
+            }
+        }
         item(key = "episodes") {
             // 选集新布局：分段横滑（每段 30 集）+ 本段紧凑 chip 横滑，
             // 单集也只是小 chip，不再是大按钮（用户反馈旧版没变样）。
@@ -153,7 +185,7 @@ internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: (
             Text("详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
             IconButton(onClick = onClose) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭详情") }
         }
-        HorizontalDivider(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+        Spacer(Modifier.height(2.dp))
         LazyColumn(Modifier.weight(1f)) {
             item(key = "header") { TitleDetailHeader(vod, detail) }
             item(key = "sections") { TitleDetailSections(detail, onPerson = onPerson) }

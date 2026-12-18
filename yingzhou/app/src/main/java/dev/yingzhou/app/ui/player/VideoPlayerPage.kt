@@ -413,14 +413,22 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                         ?.getOrNull(overlayEpisode)?.name ?: item.episodeName,
                     lineName = item.groups.getOrNull(overlayGroup)?.name.orEmpty(),
                     posterUrl = item.vod.vodPic,
+                    episodeInfo = EpisodeInfoRules.card(
+                        episodeName = item.groups.getOrNull(overlayGroup)?.episodes
+                            ?.getOrNull(overlayEpisode)?.name ?: item.episodeName,
+                        episodeIndex = overlayEpisode,
+                        vodOverview = item.vod.vodContent,
+                        vodDuration = item.vod.vodDuration,
+                        stillFallback = item.vod.vodBackdrop.ifBlank { item.vod.vodPic }),
                     stage = overlayStage,
                     stageOverride = (recoveryNotice.ifBlank { torrentStatus.orEmpty() }).takeIf { it.isNotBlank() && overlayProblem == null },
                     problem = overlayProblem,
                     alternativeLineName = altLine?.let { item.groups[it].name },
-                    onCancel = if (resolving) ({
-                        vm.cancelResolve(); playback.endManualSelection(); manual = false
-                        recoveryNotice = ""
-                    }) else null,
+                    // 失败态也必须有返回出口（resolving=false 时旧版返回键不可达）
+                    onCancel = {
+                        if (resolving) { vm.cancelResolve(); playback.endManualSelection(); manual = false; recoveryNotice = "" }
+                        else onBack()
+                    },
                     onSwitchLine = altLine?.let { alt -> {
                         failure = null; recoveryAttempts.remove(recoveryKey); recoveryNotice = ""
                         select(alt, overlayEpisode)

@@ -55,7 +55,7 @@ private fun Modifier.libBowCard(mirror: Boolean = false): Modifier {
         .background(Brush.linearGradient(listOf(
             c.primaryContainer.copy(alpha = .30f),
             c.surfaceContainerLow.copy(alpha = .94f))))
-        .border(1.dp, c.outlineVariant.copy(alpha = .42f), shape)
+        .border(1.dp, c.outlineVariant.copy(alpha = 0f), shape)
 }
 
 /** 水痕斜线沉卡底右下。 */

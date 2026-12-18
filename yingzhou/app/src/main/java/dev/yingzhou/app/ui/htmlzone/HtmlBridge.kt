@@ -692,6 +692,19 @@ object HtmlLinkLoader {
         return mime.isEmpty() || mime == "text/html"
     }
 
+    private fun readLimited(input: java.io.InputStream, limit: Int): ByteArray? =
+        input.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                if (out.size() > limit) return null
+            }
+            out.toByteArray()
+        }
+
     suspend fun fetch(url: String, cookie: String?): Loaded? =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             runCatching {
@@ -707,28 +720,15 @@ object HtmlLinkLoader {
                     .readTimeout(15, TimeUnit.SECONDS)
                     .callTimeout(20, TimeUnit.SECONDS)
                     .build()
-                client.newCall(builder.build()).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    if (!isHtmlContentType(resp.header("Content-Type"))) return@use null
-                    // CSP 等响应头语义 loadData 无法重放：回退原生 loadUrl，不假装等价。
-                    if (resp.header("Content-Security-Policy") != null) return@use null
-                    val body = resp.body ?: return@use null
-                    if (body.contentLength() > 8L * 1024 * 1024) return@use null
+                client.newCall(builder.build()).execute().use respUse@{ resp ->
+                    if (!resp.isSuccessful) return@respUse null
+                    if (!isHtmlContentType(resp.header("Content-Type"))) return@respUse null
+                    if (resp.header("Content-Security-Policy") != null) return@respUse null
+                    val body = resp.body ?: return@respUse null
+                    if (body.contentLength() > 8L * 1024 * 1024) return@respUse null
                     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                    // 内层 use 超限回 null（bytes 为 ByteArray?），须在此判空回退外层，
-                    // 否则 String(bytes, charset) 类型不匹配（ByteArray? vs ByteArray）。
-                    val bytes: ByteArray? = body.byteStream().use { input ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            if (out.size() > 8 * 1024 * 1024) return@use null
-                        }
-                        out.toByteArray()
-                    }
-                    if (bytes == null) return@use null
+                    val bytes: ByteArray = readLimited(body.byteStream(), 8 * 1024 * 1024)
+                        ?: return@respUse null
                     val html = String(bytes, charset)
                     Loaded(resp.request.url.toString(), html, resp.headers("Set-Cookie"))
                 }

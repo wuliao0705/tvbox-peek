@@ -56,7 +56,7 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         // 标记源优先排前；自动选择也先标记源、后通用源。
         sites = next.sortedBy { DramaRules.priority(it.adapter) }; scanning = false
         val saved = prefs.getString("source", "")
-        // 一键导入后即短剧源：导入的源直接选中并落盘，覆盖升级不丢。
+        // 一键导入后即专区源：导入的源直接选中并落盘，覆盖升级不丢。
         val imported = sites.firstOrNull { it.record.id == importedId }
         val match = imported
             ?: sites.firstOrNull { it.key == saved }
@@ -65,7 +65,7 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
             ?: sites.firstOrNull()
         if (match != site) select(match)
         if (importedId.isNotBlank()) {
-            if (imported == null) note = "文件已保存到自定义源；短剧专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
+            if (imported == null) note = "文件已保存到自定义源；导入源专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
             importedId = ""
         }
     }
@@ -75,12 +75,12 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         scope.launch {
             try {
                 val name = withContext(Dispatchers.IO) { local.displayName(uri).removeSuffix(".py").take(120) }
-                val record = local.importFromUri(uri, LocalSourceDraft(name.ifBlank { "短剧" }, LocalSourceKind.PYTHON))
+                val record = local.importFromUri(uri, LocalSourceDraft(name.ifBlank { "导入源" }, LocalSourceKind.PYTHON))
                 importedId = record.id
                 val recognized = withContext(Dispatchers.IO) { DramaRules.inspect(File(record.path)) != null }
-                note = if (recognized) "已导入并设为短剧源，覆盖升级不丢" else "已保存到自定义源；专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
+                note = if (recognized) "已导入并设为专区源，覆盖升级不丢" else "已保存到自定义源；专区需要含 homeContent 与 detailContent/playerContent 的 py 源。"
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { note = "导入失败，请选择完整的短剧 .py 文件。" }
+            catch (_: Exception) { note = "导入失败，请选择完整的 .py 文件。" }
             finally { importing = false }
         }
     }
@@ -200,7 +200,7 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
                 ensureActive(); if (generation != token) return@launch
                 // A failed page must not advance the cursor or consume the retry button.
                 if (result.list.isEmpty() && result.diagnostic.isNotBlank()) {
-                    list = effective.copy(busy = false, error = "短剧源暂时无法返回内容")
+                    list = effective.copy(busy = false, error = "导入源暂时无法返回内容")
                     return@launch
                 }
                 val (cards, more) = DramaRules.page(initial, result.list, result.hasNext(), result.page, page)
@@ -210,9 +210,9 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
             } catch (e: Exception) {
                 ensureActive(); if (generation != token) return@launch
                 list = effective.copy(busy = false, error = when {
-                    e is TimeoutCancellationException -> "短剧源响应超时，点此重试"
+                    e is TimeoutCancellationException -> "导入源响应超时，点此重试"
                     append -> "后续剧目加载失败，点此重试"
-                    else -> "短剧列表加载失败，请重试或更换来源"
+                    else -> "列表加载失败，请重试或更换来源"
                 })
             }
         }

@@ -42,6 +42,7 @@ fun SearchScreen(
     vm: SearchViewModel = viewModel(),
     onOpenSourceResult: ((SourceSearchResult) -> Unit)? = null,
     onStartResults: (() -> Unit)? = null,
+    onOpenDiscover: (() -> Unit)? = null,
 ) {
     val showResults by vm.showResults.collectAsState()
 
@@ -124,7 +125,7 @@ fun SearchScreen(
                 Column(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape)
                     .clip(NightSailPanelShape)
                     .background(searchPanelColor(wallpaperThrough = true))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), NightSailPanelShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f), NightSailPanelShape)
                     .padding(vertical = 8.dp)) {
                     // 夜航大字页眉：kicker + 大标题 + 水痕，搜索框在其下放大。
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
@@ -193,6 +194,30 @@ fun SearchScreen(
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) { Text("重试") }
                     }
+                }
+            }
+
+            // C+D：发现榜单墙并入搜索发现区（底栏不占格，榜单墙本体保留）。
+            if (onOpenDiscover != null) item(key = "search-discover", contentType = "search-discover-panel") {
+                Row(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape).clip(NightSailPanelShape)
+                    .background(searchPanelColor(wallpaperThrough = true))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.border), NightSailPanelShape)
+                    .clickable(role = Role.Button, onClickLabel = "打开发现榜单墙") { dismissInput(); onOpenDiscover() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("library"), null,
+                        Modifier.size(dev.yingzhou.app.ui.YzIcon.inline),
+                        tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("发现 · 榜单墙", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("豆瓣 / TMDB 热门、高分与趋势，不搜也能逛",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("›", style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

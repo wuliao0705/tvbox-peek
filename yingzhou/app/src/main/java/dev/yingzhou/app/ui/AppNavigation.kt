@@ -95,7 +95,8 @@ fun RefinedNavHost() {
     val hiddenNav = appearance.hiddenNav
     // 正在看的根页被隐藏时回到首页，避免无入口的孤岛页面。
     LaunchedEffect(hiddenNav) {
-        if (route == null && tab.key !in NavTabs.visible(hiddenNav)) tab = RootTab.HOME
+        // 发现榜单墙可从搜索进入（C+D），底栏隐藏时也不弹回首页。
+        if (route == null && tab != RootTab.RECOMMEND && tab.key !in NavTabs.visible(hiddenNav)) tab = RootTab.HOME
     }
     val push: (UiRoute) -> Unit = { next ->
         if (next == UiRoute.Search && route != UiRoute.Search && route != UiRoute.SearchResults) searchVm.beginSession()
@@ -116,9 +117,30 @@ fun RefinedNavHost() {
     // Archive 自己的 MainActivity（书架/发现/订阅/我的全套原页面，singleTask），
     // 返回键退出回映舟；旧映舟阅读页代码暂保留不删，但不再从底栏/专区入口进入。
     val openArchiveReading: () -> Unit = {
-        context.startActivity(
-            android.content.Intent(context, io.legado.app.ui.main.MainActivity::class.java)
-        )
+        // 日夜单源：进阅读前把映舟日夜投影到 Archive prefs，避免两套模式脱节
+        runCatching {
+            val mode = AppearanceStore.get(context).state.value.themeMode
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val archiveMode = when (mode) {
+                "light" -> "1"; "dark" -> "2"
+                "schedule" -> if (hour >= 19 || hour < 7) "2" else "1"
+                else -> "0"
+            }
+            context.getSharedPreferences(context.packageName + "_preferences", android.content.Context.MODE_PRIVATE)
+                .edit().putString("themeMode", archiveMode).apply()
+        }
+        // 首启空源兜底：进阅读前确保默认书源已导入 Archive（已导入时仅读标记，
+        // 立即返回；未导入在 IO 线程导入完再打开，避免发现页空源）。
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    dev.yingzhou.app.reader.ArchiveDefaultSources.ensureImported(context)
+                }
+            }
+            context.startActivity(
+                android.content.Intent(context, io.legado.app.ui.main.MainActivity::class.java)
+            )
+        }
     }
     val openZone: (RootTab) -> Unit = { zone ->
         AppearanceStore.get(context).update { it.copy(hiddenNav = it.hiddenNav - zone.key) }
@@ -259,7 +281,7 @@ fun RefinedNavHost() {
                                             if (sourceBeforeManage != "py:${selected.path}") runCatching { restoreBrowsingSource(sourceBeforeManage) }
                                                 .onFailure { error = "首页原站源已变更，稍后可重新选择；小说书库仍可打开。" }
                                             readingVm.refreshSources(preferredSourceId = "py:${selected.path}")
-                                            tab = RootTab.READING
+                                            openArchiveReading()
                                         } else {
                                             AppGraph.content.subscriptions.selectConfig("local")
                                             selected?.let { local.activate(it.id) }; reload++
@@ -277,7 +299,8 @@ fun RefinedNavHost() {
                                     })
                                 UiRoute.Search -> SearchScreen(onBack = pop, vm = searchVm,
                                     onOpenSourceResult = { result -> push(UiRoute.Detail(result.vod.vodId, result)) },
-                                    onStartResults = { push(UiRoute.SearchResults) })
+                                    onStartResults = { push(UiRoute.SearchResults) },
+                                    onOpenDiscover = { route = null; stack = emptyList(); tab = RootTab.RECOMMEND })
                                 UiRoute.SearchResults -> SearchResultsScreen(vm = searchVm, onBack = pop,
                                     onOpenSourceResult = { result -> push(UiRoute.Detail(result.vod.vodId, result)) })
                                 UiRoute.Logs -> LogScreen(pop)
@@ -382,7 +405,7 @@ fun RefinedNavHost() {
                 onReturnZone = {
                     val vodId = speech.vodId
                     if (vodId.isBlank()) {
-                        route = null; stack = emptyList(); tab = RootTab.READING
+                        route = null; stack = emptyList(); openArchiveReading()
                     } else scope.launch {
                         try {
                             restoreBrowsingSource(speech.sourceId); reload++

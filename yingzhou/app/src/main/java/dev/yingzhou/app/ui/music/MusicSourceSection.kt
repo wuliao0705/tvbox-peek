@@ -179,7 +179,7 @@ private fun MusicPluginRow(
         Column(Modifier.padding(YzSpace.page), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(plugin.meta.name.ifBlank { plugin.fileName },
+                    Text(plugin.meta.name.ifBlank { "未命名音源" },
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(

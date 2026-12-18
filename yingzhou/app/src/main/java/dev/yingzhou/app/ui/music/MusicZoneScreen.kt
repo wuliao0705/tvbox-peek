@@ -598,10 +598,7 @@ private fun DiscoverTab(
                                 player.playQueue(chartSongs, index); onOpenSong()
                             }
                             if (index < minOf(4, chartSongs.size - 1)) {
-                                HorizontalDivider(
-                                    Modifier.padding(start = 92.dp),
-                                    color = MaterialTheme.colorScheme
-                                        .outlineVariant.copy(alpha = 0.5f))
+                                Spacer(Modifier.height(2.dp))
                             }
                         }
                         if (chartSheet != null) {
@@ -1804,7 +1801,7 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
         .background(Brush.linearGradient(listOf(
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .95f))))
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
             MusicBow)
         .clickable { onOpen() }) {
         MusicWaterLines(Modifier.fillMaxWidth().height(44.dp)

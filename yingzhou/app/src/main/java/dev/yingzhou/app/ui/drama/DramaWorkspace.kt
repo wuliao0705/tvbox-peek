@@ -52,7 +52,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) catalog.import(uri)
     }
-    // 无内置短剧源：一键导入自备 py，一次导入常驻（私有目录+元数据，覆盖升级不丢）。
+    // 无内置源：一键导入自备 py（内容不限短剧，专区按导入内容自适应命名），一次导入常驻（私有目录+元数据，覆盖升级不丢）。
     LaunchedEffect(local.loaded, local.entries) { if (local.loaded) catalog.scan(local.entries) }
     DisposableEffect(catalog) { onDispose { catalog.close() } }
     val entry = detail
@@ -95,9 +95,9 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                     Box(Modifier.fillMaxSize().padding(bottom = contentInset)) {
                         when {
                             site == null -> DramaBlank(catalog.scanning,
-                                if (catalog.scanning) "正在准备短剧" else "还没有短剧源",
-                                local.error.ifBlank { "短剧不内置源。一键导入你的短剧 .py 文件，导入一次常驻，覆盖升级不丢；路线选择与起播优化照常。" },
-                                if (catalog.importing) "导入中…" else "一键导入短剧 PY",
+                                if (catalog.scanning) "正在准备导入源" else "还没有导入源",
+                                local.error.ifBlank { "专区不内置源。一键导入你的 .py 文件（短剧/影视/动漫等都行），导入一次常驻，覆盖升级不丢；专区按内容自适应命名，路线选择与起播优化照常。" },
+                                if (catalog.importing) "导入中…" else "一键导入 PY",
                                 { if (!catalog.importing) picker.launch(arrayOf("*/*")) },
                                 secondary = { sources = true })
                             playing -> key(site.key) { DramaStage(catalog, site, entry, clean,
@@ -119,8 +119,8 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding(),
                     contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, bottom = 24.dp)) {
                     item {
-                        Text("短剧来源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("短剧不内置源，一键导入自备 py 一次常驻、覆盖升级不丢，只导入你信任的脚本。专区使用独立来源，首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
+                        Text("导入源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("专区不内置源，一键导入自备 py 一次常驻、覆盖升级不丢，只导入你信任的脚本。导入内容不限短剧，专区按源名与分类自适应命名；首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
                             color = Pearl, style = MaterialTheme.typography.bodyMedium)
                     }
                     items(catalog.sites, key = { it.key }) { candidate ->
@@ -148,7 +148,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 Text(candidate.record.name, style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = if (candidate == site) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(when (candidate.adapter) { DramaRules.YELLOW -> "自备源 · 黄果"; DramaRules.RED -> "自备源 · 红果"; else -> "自备源 · 通用兼容" },
+                                Text(ImportZoneRules.sourceSubtitle(candidate.record.name, candidate.adapter),
                                     style = MaterialTheme.typography.bodySmall, color = Pearl)
                             }
                             if (candidate == site) Icon(dev.yingzhou.app.ui.appGlyph("check"), "使用中",
@@ -161,7 +161,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                             enabled = !catalog.importing, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp)) {
                             Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (catalog.importing) "导入中…" else "一键导入短剧 PY")
+                            Text(if (catalog.importing) "导入中…" else "一键导入 PY")
                         }
                     }
                 }
@@ -180,7 +180,7 @@ internal fun DramaBlank(busy: Boolean, title: String, note: String, label: Strin
             title = title, hint = if (busy) "" else note,
             icon = dev.yingzhou.app.ui.appGlyph("film"),
             busy = busy, actionLabel = label, onAction = action,
-            secondaryLabel = if (secondary != null) "切换短剧源" else "",
+            secondaryLabel = if (secondary != null) "切换导入源" else "",
             onSecondary = secondary)
     }
 }
@@ -193,10 +193,10 @@ private fun DramaRecommendationEmpty(catalog: DramaCatalog, site: DramaSite, cle
         val list = catalog.feed
         Box(Modifier.align(Alignment.Center)) {
             dev.yingzhou.app.ui.appearance.ZoneEmptyState(
-                title = if (list.busy) "正在挑选短剧"
+                title = if (list.busy) "正在挑选内容"
                     else if (list.error.isNotBlank()) "推荐加载失败" else "暂时没有推荐",
                 hint = if (list.busy) ""
-                    else list.error.ifBlank { "可以切换短剧源，或前往剧场挑选分类。" },
+                    else list.error.ifBlank { "可以切换导入源，或前往浏览挑选分类。" },
                 icon = dev.yingzhou.app.ui.appGlyph("film"),
                 busy = list.busy,
                 error = !list.busy && list.error.isNotBlank(),

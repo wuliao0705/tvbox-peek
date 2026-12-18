@@ -104,7 +104,7 @@ internal fun SitePickerSortRow(site: SitePickerSite, chosen: Boolean, index: Int
                         DropdownMenuItem(text={Text(label)}, enabled=canSort && delta != 0 && index+delta in 0 until count,
                             onClick={more=false;onMove(delta)})
                     }
-                    HorizontalDivider()
+                    Spacer(Modifier.height(2.dp))
                     DropdownMenuItem(text={Text("移除站源",color=MaterialTheme.colorScheme.error)},onClick={ more=false; onDelete() })
                 }
             }

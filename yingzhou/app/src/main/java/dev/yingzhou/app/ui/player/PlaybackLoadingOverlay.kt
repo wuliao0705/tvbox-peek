@@ -1,12 +1,16 @@
 package dev.yingzhou.app.ui.player
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -39,6 +43,7 @@ internal fun PlaybackLoadingOverlay(
     onSwitchLine: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
     onEpisodes: (() -> Unit)? = null,
+    episodeInfo: EpisodeCardInfo? = null,
     modifier: Modifier = Modifier,
 ) {
     var elapsed by remember(title, episodeName, lineName, problem == null) { mutableLongStateOf(0L) }
@@ -47,7 +52,7 @@ internal fun PlaybackLoadingOverlay(
         while (isActive && problem == null) { delay(1_000); elapsed++ }
     }
     // 内嵌进度：不再全屏海报转圈，只在视频区内半透明压暗 + 紧凑进度。
-    BoxWithConstraints(modifier.background(Color.Black.copy(alpha = .62f))
+    BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(Color(0xFF10151D), Color(0xFF0B0F16))))
         .semantics { contentDescription = problem ?: stageOverride ?: stage?.label ?: "正在加载" }) {
         // 竖屏 16:9 视频区高度小：紧凑排版防按钮被裁出画面。
         val compact = maxHeight < 340.dp
@@ -63,6 +68,37 @@ internal fun PlaybackLoadingOverlay(
             if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = .78f),
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            // 每集信息：剧照小图 + E编号/集名/介绍/时长（缺失自动收起，不空白）
+            episodeInfo?.let { info ->
+                Row(Modifier.padding(top = if (compact) 6.dp else 14.dp).widthIn(max = 560.dp)
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
+                    .background(Color.White.copy(alpha = .07f))
+                    .border(1.dp, Color.White.copy(alpha = .14f),
+                        RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
+                    .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (info.stillUrl.isNotBlank()) AsyncImage(info.stillUrl, "本集剧照",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(width = if (compact) 72.dp else 104.dp, height = if (compact) 42.dp else 60.dp)
+                            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 5.dp, bottomEnd = 14.dp, bottomStart = 5.dp)))
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text(listOf(info.label, info.title).filter { it.isNotBlank() }.joinToString(" · "),
+                            color = Color.White, style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val meta = listOf(info.runtimeLabel, info.airDateLabel).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (meta.isNotBlank()) Text(meta, color = Color(0xFFA9C7FF),
+                            style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
+                        if (!compact && info.overview.isNotBlank()) Text(info.overview,
+                            color = Color.White.copy(alpha = .72f), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+                    }
+                    if (lineName.isNotBlank()) Surface(shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFFA9C7FF).copy(alpha = .16f)) {
+                        Text(lineName, color = Color(0xFFA9C7FF), style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                    }
+                }
+            }
             Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
             if (problem != null) {
                 Text("播放失败", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -71,10 +107,25 @@ internal fun PlaybackLoadingOverlay(
                     maxLines = if (compact) 3 else 6, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.dp).widthIn(max = 560.dp))
             } else {
-                CircularProgressIndicator(Modifier.size(if (compact) 22.dp else 30.dp),
-                    color = Color.White, strokeWidth = 3.dp)
-                LinearProgressIndicator(Modifier.padding(top = 12.dp).widthIn(max = 280.dp).fillMaxWidth(.7f),
-                    color = Color.White, trackColor = Color.White.copy(alpha = .25f))
+                val (step, fraction) = EpisodeInfoRules.stageStep(stage)
+                val animated by animateFloatAsState(fraction, tween(600), label = "loadProgress")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    EpisodeInfoRules.stageLabels.forEachIndexed { i, label ->
+                        Surface(shape = RoundedCornerShape(999.dp),
+                            color = if (i <= step) Color(0xFFA9C7FF) else Color.White.copy(alpha = .14f)) {
+                            Text(label, color = if (i <= step) Color(0xFF10151D) else Color.White.copy(alpha = .6f),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
+                        if (i < EpisodeInfoRules.stageLabels.lastIndex)
+                            Box(Modifier.size(width = 14.dp, height = 2.dp)
+                                .background(if (i < step) Color(0xFFA9C7FF) else Color.White.copy(alpha = .2f)))
+                    }
+                }
+                LinearProgressIndicator(progress = { animated },
+                    modifier = Modifier.padding(top = 14.dp).widthIn(max = 320.dp).fillMaxWidth(.75f),
+                    color = Color(0xFFA9C7FF), trackColor = Color.White.copy(alpha = .18f))
                 Text(stageOverride ?: stage?.label ?: "正在加载…", color = Color.White,
                     style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 14.dp))

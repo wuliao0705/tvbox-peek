@@ -30,7 +30,7 @@ import dev.yingzhou.app.ui.appearance.bottomBarSpec
 
 /**
  * 按键频率权重（夜航拇指热区）：高频入口格宽放大、低频收窄靠边。
- * 首页/短剧/阅读是主界面最高频，加宽到 1.14–1.22 倍；HTML/设置低频
+ * 首页/导入源/阅读是主界面最高频，加宽到 1.14–1.22 倍；HTML/设置低频
  * 收窄到 .94 倍（常规屏仍 ≥48 触摸宽）；专区内同理（书架/剧场最宽）。
  * 「返回主页」标签四字需宽且是退出逃生口，贴右缘（右拇指落点）不收窄。
  * 逻辑顺序与索引不变（肌肉记忆 + 调用方 index 映射），只重排格宽与落位。
@@ -47,7 +47,7 @@ private val NAV_FREQUENCY_WEIGHT = mapOf(
 
 /**
  * Shared navigation for all workspaces. System inset is supplied once by the owning screen.
- * 居中紧凑 dock（用户定：底部导航栏居中，主页/阅读/短剧/音乐共用同一组件）：
+ * 居中紧凑 dock（用户定：底部导航栏居中，主页/阅读/导入源/音乐共用同一组件）：
  * 船头形 dock + 频率加权格宽 + 选中航迹线，高频键更宽更好落、低频键收窄靠边，
  * 两侧留白透出内容；项数越少 dock 越窄、仍居中。与页头编号同源
  * （首页 01…设置 08，见 SectionChrome），底栏位置与页头编号一眼对位。
@@ -58,22 +58,22 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     music: Boolean = false, rootFive: Boolean = false,
     hiddenRoot: Set<String> = emptySet()) {
     val rootItems = listOf(
-        "home" to ("首页" to "home"), "recommend" to ("推荐" to "library"),
-        "drama" to ("短剧" to "film"), "live" to ("直播" to "live"),
+        "home" to ("首页" to "home"), "recommend" to ("发现" to "library"),
+        "drama" to ("导入源" to "film"), "live" to ("直播" to "live"),
         "reading" to ("阅读" to "book"),
         "music" to ("音乐" to "headphones"), "html" to ("HTML" to "globe"),
         "settings" to ("设置" to "settings"))
     // 三元组：频率权重 key / 标签 / 图标。专区项以标签为 key 查权重。
     val items: List<Triple<String, String, String>> = when {
         drama -> listOf(
-            Triple("推荐", "推荐", "compass"), Triple("剧场", "剧场", "film"),
-            Triple("追剧", "追剧", "bookmark"), Triple("返回", "返回主页", "arrow"))
+            Triple("推荐", "精选", "compass"), Triple("剧场", "浏览", "film"),
+            Triple("追剧", "收藏", "bookmark"), Triple("返回", "返回主页", "arrow"))
         // 阅读搜索不在底栏：点搜索进独立搜索界面（无底栏），底栏只留书架/发现/书源/返回主页。
         reading -> listOf(
             Triple("书架", "书架", "bookmark"), Triple("发现", "发现", "compass"),
             Triple("书源", "书源", "source"), Triple("返回主页", "返回主页", "arrow"))
         // 音乐与主页同 dock：四页签取 MusicZoneTab 的标签/图标（顺序即 ordinal），
-        // 末位「返回主页」与阅读/短剧同口径（分隔线 + 箭头，退出动作不是页签）。
+        // 末位「返回主页」与阅读/导入源同口径（分隔线 + 箭头，退出动作不是页签）。
         music -> dev.yingzhou.app.music.MusicZoneTab.entries.map {
             Triple(it.label, it.label, it.icon)
         } + Triple("返回主页", "返回主页", "arrow")
@@ -82,7 +82,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
             Triple(key, label, icon)
         }
         else -> listOf(
-            Triple("home", "首页", "home"), Triple("drama", "短剧", "film"),
+            Triple("home", "首页", "home"), Triple("drama", "导入源", "film"),
             Triple("reading", "阅读", "book"), Triple("settings", "设置", "settings"))
     }
     val c = MaterialTheme.colorScheme
@@ -134,7 +134,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 ambientColor = c.primary.copy(alpha = if (dark) .45f else .30f),
                 spotColor = c.primary.copy(alpha = if (dark) .40f else .26f))
             .clip(shape).background(glass)
-            .border(1.dp, if (dark) Color.White.copy(alpha = .20f) else c.outlineVariant.copy(alpha = .55f), shape)
+            .border(1.dp, if (dark) Color.White.copy(alpha = .20f) else c.outlineVariant.copy(alpha = 0f), shape)
             .padding(horizontal = 4.dp, vertical = spec.insetDp.dp)) {
             if (style == "minimal") Box(Modifier.align(Alignment.BottomStart)
                 .offset(x + (selWidth - 22.dp) / 2)

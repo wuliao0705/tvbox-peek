@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -208,9 +209,9 @@ object YzAlpha {
     val frostedLight = .86f
     val frostedDark = .88f
     /** 玻璃卡/chip 描边。 */
-    val border = .45f
+    val border = 0f
     /** 分隔发丝线。 */
-    val hairline = .35f
+    val hairline = 0f
     /** 禁用态文字/图标。 */
     val disabled = .38f
     /** 海报上叠字/角标的压暗底。 */
@@ -280,7 +281,7 @@ fun YzSectionHeader(
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            colors.primary.copy(alpha = .38f),
+                            colors.primary.copy(alpha = 0f),
                             colors.outlineVariant.copy(alpha = YzAlpha.hairline),
                             Color.Transparent,
                         ),
@@ -789,19 +790,7 @@ fun YzThumbActionBar(
  */
 @Composable
 fun YzHairline(modifier: Modifier = Modifier) {
-    val c = MaterialTheme.colorScheme
-    Box(
-        modifier.fillMaxWidth().height(1.dp)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        c.primary.copy(alpha = .42f),
-                        c.outlineVariant.copy(alpha = YzAlpha.hairline + .15f),
-                        Color.Transparent,
-                    ),
-                ),
-            ),
-    )
+    Spacer(modifier.fillMaxWidth().height(2.dp))
 }
 
 /** 图标钮 ImageVector 版：与 glyph 版同船头玻璃座，供已持有 ImageVector 的调用方。 */

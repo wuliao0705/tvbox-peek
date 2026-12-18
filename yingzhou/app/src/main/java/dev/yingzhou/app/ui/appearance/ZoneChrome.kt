@@ -103,7 +103,7 @@ fun ZoneHeaderPill(label: String, icon: String, onClick: () -> Unit) {
         color = colors.surfaceContainerHigh.copy(alpha = .55f),
         contentColor = colors.onSurface,
         modifier = Modifier.heightIn(min = 48.dp)
-            .border(1.dp, colors.outlineVariant.copy(alpha = .40f), shape),
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0f), shape),
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -176,7 +176,7 @@ fun ZoneEmptyState(
                     accent.copy(alpha = .20f),
                     colors.surfaceContainerHigh.copy(alpha = .35f),
                 )))
-                .border(1.dp, colors.outlineVariant.copy(alpha = .35f), CircleShape),
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (busy) CircularProgressIndicator(

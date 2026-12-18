@@ -38,7 +38,7 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val plain = d.tint("tagFill",c.surfaceVariant.copy(alpha = .55f))
     val accent = d.tint("activeFill", c.onSurface)
     val fill = if(selected && style=="fill") accent else plain
-    val stroke = d.tint("tagStroke", c.outlineVariant.copy(.55f))
+    val stroke = d.tint("tagStroke", c.outlineVariant.copy(alpha = 0f))
     val configuredWidth = d.n("tagBorderDp").dp
     val width = if (selected && style == "outline") {
         maxOf(1.dp, configuredWidth)

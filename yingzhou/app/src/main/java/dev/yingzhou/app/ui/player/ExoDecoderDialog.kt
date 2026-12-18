@@ -26,7 +26,7 @@ fun ExoDecoderDialog(onApply: () -> Unit, onDismiss: () -> Unit) {
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Spacer(Modifier.height(2.dp))
             Text("缓冲预设", style = MaterialTheme.typography.titleSmall)
             BufferPreset.entries.forEach { preset -> Row {
                 RadioButton(options.buffer == preset, { options = options.copy(buffer = preset) })

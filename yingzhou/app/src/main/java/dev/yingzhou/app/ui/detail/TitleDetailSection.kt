@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -682,7 +681,7 @@ internal fun DetailCastSection(
                 Box(
                     Modifier.size(width = 68.dp, height = 78.dp).clip(detailBowPoster)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f),
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
                             detailBowPoster),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1043,18 +1042,48 @@ internal fun DetailCommentsSection(
         val totalLabel = if (detail.commentTotal > comments.size)
             "短评 · 共 ${formatCount(detail.commentTotal)} 条" else "短评 · ${comments.size} 条"
         DetailSectionTitle(totalLabel, "danmaku")
+        // 星级分布（由已抓短评真实星级统计，不编造）+ 热门/最新/高赞排序
+        var sortMode by androidx.compose.runtime.saveable.rememberSaveable(detail.doubanId) {
+            mutableIntStateOf(0) }
+        val sortedComments = remember(comments, sortMode) { when (sortMode) {
+            1 -> comments.sortedByDescending { it.time }
+            2 -> comments.sortedByDescending { it.votes }
+            else -> comments } }
+        val starCounts = remember(comments) {
+            (5 downTo 1).map { star -> star to comments.count { it.stars == star } } }
+        val starTotal = starCounts.sumOf { it.second }.coerceAtLeast(1)
+        Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            starCounts.forEach { (star, count) ->
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$star 星", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LinearProgressIndicator(progress = { count.toFloat() / starTotal },
+                        modifier = Modifier.weight(1f).height(6.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = Color(0xFF00B51D),
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                    Text("$count", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("热门", "最新", "高赞").forEachIndexed { i, label ->
+                    FilterChip(selected = sortMode == i, onClick = { sortMode = i },
+                        label = { Text(label) })
+                }
+            }
+        }
         // 分段展开：先 8 条，每次 +10，避免 40 条一次铺满详情页。
         // 按条目 id 记展开量：补齐刷新换了 list 实例不重置，换片不串台。
         var shown by androidx.compose.runtime.saveable.rememberSaveable(detail.doubanId) {
             mutableIntStateOf(8)
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
-            comments.take(shown).forEachIndexed { index, comment ->
+            sortedComments.take(shown).forEachIndexed { index, comment ->
                 CommentRow(comment)
-                if (index < minOf(shown, comments.size) - 1) HorizontalDivider(
-                    Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
-                )
+                if (index < minOf(shown, comments.size) - 1) Spacer(Modifier.height(2.dp))
             }
             Row(
                 Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -1086,7 +1115,7 @@ internal fun DetailCommentsSection(
             detail.reviews.take(shownReviews).forEach { review ->
                 var expanded by remember(review.title, review.author) { mutableStateOf(false) }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
                     modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
                 ) {

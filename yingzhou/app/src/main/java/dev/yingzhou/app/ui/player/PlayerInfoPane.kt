@@ -92,7 +92,7 @@ fun PlayerInfoPane(
                             tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                Spacer(Modifier.height(2.dp))
                 if (tab == 0) PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
                     onAllEpisodes = { pane = "episodes" },
                     onSearchTitle = searchTitle, onPerson = openPerson,

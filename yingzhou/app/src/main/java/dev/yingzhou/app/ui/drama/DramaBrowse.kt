@@ -104,10 +104,10 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                     Box(Modifier.width(20.dp).height(4.dp)
                         .clip(dramaBrowseChip)
                         .background(dev.yingzhou.app.ui.yzAccentBrush(Spark, Color(0xffff6b8a))))
-                    Text("短剧专区", style = MaterialTheme.typography.labelMedium,
+                    Text(ImportZoneRules.classify(site.record.name, site.adapter, catalog.classes.map { it.typeName }).title + "专区", style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold, color = Spark, maxLines = 1)
                 }
-                Text(if (shelf) "追剧" else "剧场",
+                Text(if (shelf) "收藏" else "浏览",
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold, maxLines = 1,
                     modifier = Modifier.padding(top = 4.dp))
@@ -120,11 +120,11 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                 .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(site.record.name.substringAfterLast('·').ifBlank { "短剧源" },
+                Text(site.record.name.substringAfterLast('·').ifBlank { "导入源" },
                     Modifier.weight(1f, false), color = Pearl,
                     style = MaterialTheme.typography.labelLarge, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
-                Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择短剧源", Modifier.size(16.dp), tint = Pearl)
+                Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择导入源", Modifier.size(16.dp), tint = Pearl)
             }
             Spacer(Modifier.weight(1f))
             if (!shelf) {
@@ -133,7 +133,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                         .background(Color.White.copy(alpha = .07f))
                         .border(1.dp, Color.White.copy(alpha = .10f),
                             dramaBrowseChip)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新剧场") }
+                    Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新浏览") }
                 IconButton({ onSearch(!search) },
                     modifier = Modifier.clip(dramaBrowseChip)
                         .background(Color.White.copy(alpha = .07f))
@@ -144,7 +144,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             }
         }
         if (!shelf && search) {
-            MediaQuery(browsing.query, { browsing.query = it.take(80) }, "搜索短剧", onSubmit = {
+            MediaQuery(browsing.query, { browsing.query = it.take(80) }, ImportZoneRules.classify(site.record.name, site.adapter, catalog.classes.map { it.typeName }).searchHint, onSubmit = {
                 focus.clearFocus(); browsing.filters = false
                 catalog.search(browsing.query)
             })
@@ -214,15 +214,15 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                         if (cards.isEmpty()) "正在加载剧目…" else "正在加载更多…")
                     shelf && saved?.isFailure == true -> DramaNotice("读取追剧记录失败", "请稍后再试。", "重新读取", { attempt++ })
                     shelf && cards.isEmpty() -> DramaNotice(if (favorites) "还没有收藏" else "还没有观看记录",
-                        if (favorites) "播放时点「追剧」，就能在这里找到它。" else "看过的短剧会按最近观看时间排列。", "去剧场", explore)
+                        if (favorites) "播放时点「收藏」，就能在这里找到它。" else "看过的内容会按最近观看时间排列。", "去浏览", explore)
                     !shelf && data.error.isNotBlank() && cards.isNotEmpty() ->
                         TextButton(catalog::retry, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("加载更多失败，点此重试") }
                     !shelf && data.error.isNotBlank() -> DramaNotice("剧目加载失败", data.error, "重新加载", catalog::retry, onSites)
-                    !shelf && data.more -> TextButton(catalog::more, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("更多短剧") }
+                    !shelf && data.more -> TextButton(catalog::more, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("更多内容") }
                     cards.isEmpty() && data.keyword.isNotEmpty() -> DramaNotice("没找到这部剧", "换个关键词，或只输入剧名的一部分。", "修改关键词", { onSearch(true) })
                     cards.isEmpty() && data.picks.isNotEmpty() -> DramaNotice("没有符合条件的剧目", "试试减少筛选条件。", "重置筛选", { category(data.category) })
-                    cards.isEmpty() && data.category.isNotEmpty() -> DramaNotice("这个分类暂无剧目", "换个分类，或看看精选短剧。", "返回精选", { category("") })
-                    cards.isEmpty() -> DramaNotice("暂无精选短剧", "试试其他来源，或稍后重新加载。", "重新加载", catalog::refresh, onSites)
+                    cards.isEmpty() && data.category.isNotEmpty() -> DramaNotice("这个分类暂无内容", "换个分类，或看看精选。", "返回精选", { category("") })
+                    cards.isEmpty() -> DramaNotice("暂无精选内容", "试试其他来源，或稍后重新加载。", "重新加载", catalog::refresh, onSites)
                 }
             }
         }
@@ -237,7 +237,7 @@ private fun DramaNotice(title: String, note: String, label: String, action: () -
         title = title, hint = note,
         icon = dev.yingzhou.app.ui.appGlyph("film"),
         actionLabel = label, onAction = action,
-        secondaryLabel = if (sites != null) "切换短剧源" else "",
+        secondaryLabel = if (sites != null) "切换导入源" else "",
         onSecondary = sites)
 }
 

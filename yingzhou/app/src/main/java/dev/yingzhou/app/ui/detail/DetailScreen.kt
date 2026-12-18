@@ -31,7 +31,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -419,15 +418,7 @@ fun DetailScreen(
                                 key = "episodes",
                                 contentType = "episode-selector",
                             ) {
-                                HorizontalDivider(
-                                    Modifier.padding(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        top = 6.dp,
-                                    ),
-                                    color = MaterialTheme.colorScheme
-                                        .outlineVariant.copy(alpha = .35f),
-                                )
+                                Spacer(Modifier.height(2.dp))
 
                                 DetailEpisodeSection(
                                     groups = groups,
