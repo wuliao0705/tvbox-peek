@@ -122,10 +122,15 @@ object PreloadPlanner {
  */
 object StartupTimer {
 
+    /**
+     * budgetMs 为自起点累计截止线（非单阶段增量）：取详情 1.5s 内、
+     * 取链 3s 内、prepare 在取链截止后 0.5s 内即 3.5s 内、首帧 5s 内。
+     * 若按增量判，取链累计超线时 prepare 增量再小也会被误标。
+     */
     enum class Stage(val label: String, val budgetMs: Long) {
         DETAIL("取详情", 1_500),
         RESOLVE("取链解析", 3_000),
-        PREPARE("内核 prepare", 500),
+        PREPARE("内核 prepare", 3_500),
         FIRST_FRAME("首帧", 5_000),
     }
 

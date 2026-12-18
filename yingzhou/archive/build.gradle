@@ -47,8 +47,8 @@ android {
         // library 的 BuildConfig 不再生成 VERSION_CODE/VERSION_NAME，
         // Archive 代码有引用（Epub 快照指纹/AI MCP 版本上报），在此注入
         // 映舟当前版本；映舟升版本号时须同步改这两行（与 app/build.gradle.kts 一致）。
-        buildConfigField "int", "VERSION_CODE", "65"
-        buildConfigField "String", "VERSION_NAME", "\"0.16.31\""
+        buildConfigField "int", "VERSION_CODE", "66"
+        buildConfigField "String", "VERSION_NAME", "\"0.16.32\""
 
         ksp {
             arg("room.incremental", "true")

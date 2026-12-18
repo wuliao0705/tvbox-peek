@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "configVersion": 42,
-  "issuedAt": 1797585819,
-  "expiresAt": 1805361819,
+  "configVersion": 43,
+  "issuedAt": 1797589559,
+  "expiresAt": 1805365559,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 0,
   "latest": {
-    "versionCode": 65,
-    "versionName": "0.16.31",
+    "versionCode": 66,
+    "versionName": "0.16.32",
     "apkUrl": "https://github.com/wuliao0705/tvbox-peek/releases/latest/download/yingzhou.apk",
     "sha256": "",
-    "notes": "修复起播计时预算判定",
+    "notes": "修复起播计时 prepare 累计预算误标",
     "force": false
   },
-  "checksum": "8348c6780ee53509a989bda4b59750f263fa0a5987f8b03a37cd8f606cb2c35c"
+  "checksum": "ce58c09dd5c7d9e22cbe862e439c335cc527f8850c96af65b4ea7fac2b4483f5"
 }
