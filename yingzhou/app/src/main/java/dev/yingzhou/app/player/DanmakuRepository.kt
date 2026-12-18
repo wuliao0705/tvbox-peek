@@ -32,6 +32,32 @@ object DanmakuRepository {
      * 弹幕 API 自动匹配：按片名+集名向用户配置的 danmu_api 服务要候选，
      * 取匹配分最高的一条拉弹幕。无服务/无候选/拉取为空都返回空表，不抛错挡播放。
      */
+    data class ProbeResult(val ok: Boolean, val message: String, val latencyMs: Long = 0)
+
+    /** 直连探活（不走插件沙箱的拒内网通道，本机 127.0.0.1 必须能探）。 */
+    suspend fun probe(base: String): ProbeResult {
+        val url = DanmuApi.searchAnimeUrl(base, "test")
+        if (url.isBlank()) return ProbeResult(false, "地址不合法")
+        val start = System.currentTimeMillis()
+        return try {
+            val body = withTimeoutOrNull(8_000) { fetchText(url, emptyMap()) }
+                ?: return ProbeResult(false, "连接超时：服务没启动或端口不对（本机默认 9321）")
+            val count = DanmuApi.parseSearchAnime(body).size
+            val looksJson = body.trimStart().startsWith("{")
+            if (looksJson) ProbeResult(true, "连接成功 · ${System.currentTimeMillis()-start}ms · 搜索接口正常", System.currentTimeMillis()-start)
+            else ProbeResult(false, "连上了但返回不是弹幕接口数据，检查地址/TOKEN")
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty()
+            ProbeResult(false, when {
+                "HTTP 401" in msg || "HTTP 403" in msg -> "服务拒绝（${msg.substringAfter("HTTP ")}）：TOKEN 不对，地址后加 /你的TOKEN"
+                "HTTP 404" in msg -> "接口不存在（404）：地址多了或少了 TOKEN 路径"
+                e is java.net.ConnectException -> "连接被拒绝：danmu-api-android 服务没启动，先打开它点启动"
+                e is java.net.UnknownHostException -> "域名解析失败：公共实例可能已失效，换一条或用本机服务"
+                else -> "连接失败：${msg.ifBlank { e.javaClass.simpleName }}"
+            })
+        }
+    }
+
     suspend fun loadFromService(base: String, title: String, episode: String): List<DanmakuComment> {
         val query = DanmuApi.fongmiUrl(base, DanmakuMatcher.cleanTitle(title).ifBlank { title }, episode)
         if (query.isBlank()) return emptyList()
@@ -54,6 +80,24 @@ object DanmakuRepository {
                     emptyList()
                 }
                 if (comments.isNotEmpty()) return@withTimeoutOrNull comments
+            }
+            // fongmi 无候选时走 dandan 链兜底：search -> bangumi -> comment。
+            runCatching {
+                val clean = DanmakuMatcher.cleanTitle(title).ifBlank { title }
+                val animes = DanmuApi.parseSearchAnime(
+                    fetchText(DanmuApi.searchAnimeUrl(base, clean), emptyMap()))
+                val epNo = Regex("""(\d+)""").find(episode)?.groupValues?.get(1)?.toIntOrNull()
+                for ((animeId, _) in animes.take(3)) {
+                    val eps = DanmuApi.parseBangumiEpisodes(
+                        fetchText(DanmuApi.bangumiUrl(base, animeId), emptyMap()))
+                    val ep = eps.firstOrNull { epNo != null &&
+                        Regex("""(\d+)""").find(it.second)?.groupValues?.get(1)?.toIntOrNull() == epNo }
+                        ?: eps.getOrNull((epNo ?: 1) - 1) ?: eps.firstOrNull()
+                    if (ep != null) {
+                        val comments = load(DanmuApi.commentUrl(base, ep.first), emptyMap())
+                        if (comments.isNotEmpty()) return@withTimeoutOrNull comments
+                    }
+                }
             }
             emptyList()
         } ?: emptyList()

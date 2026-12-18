@@ -9,9 +9,24 @@ import org.json.JSONObject
 
 /** T4 and JSON CMS use TVBox wire JSON; type=0 CMS uses MacCMS XML (CmsXml).
  * Either kind tolerates the other wire format when a server answers differently. */
-class HttpSourceRepository(private val subscriptions: SubscriptionRepository) {
-    private suspend fun request(site: SubscriptionSite, params: Map<String, String>,
-        xmlParams: Map<String, String> = params): JSONObject = withContext(Dispatchers.IO) {
+class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
+    private val context: android.content.Context? = null) {
+    /** 猫源：动作前确保 Node 运行时并对齐本机地址；未展开的占位站先展开取首站。 */
+    private suspend fun align(site: SubscriptionSite): SubscriptionSite {
+        if (site.kind != AdapterKind.CAT_NODE || context == null) return site
+        val aligned = dev.yingzhou.app.catnode.CatNodeRuntime.alignSite(context, site)
+        if (aligned.api.contains("/spider/")) return aligned
+        val jsUrl = CatNodeSource.jsUrlOf(site.api)
+        val (base, catalog) = dev.yingzhou.app.catnode.CatNodeRuntime.catalog(
+            context, jsUrl, site.raw.optString("yzCatMd5"))
+        val first = catalog.firstOrNull() ?: throw dev.yingzhou.app.data.YingzhouException("猫源目录为空")
+        val path = first.optString("api").ifBlank { "/spider/" + first.optString("key") + "/3" }
+        return site.copy(api = base + path)
+    }
+    private suspend fun request(rawSite: SubscriptionSite, params: Map<String, String>,
+        xmlParams: Map<String, String> = params): JSONObject {
+        val site = align(rawSite)
+        return withContext(Dispatchers.IO) {
         val builder = site.api.toHttpUrl().newBuilder()
         (if (site.kind == AdapterKind.CMS_XML) xmlParams else params)
             .forEach { (key, value) -> builder.setQueryParameter(key, value) }
@@ -24,15 +39,16 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository) {
             }
             else -> JSONObject(SubscriptionCodec.decode(bytes))
         }
+        }
     }
     suspend fun home(site: SubscriptionSite): HomeData = TvBoxJson.home(request(site,
-        if (site.kind == AdapterKind.T4) mapOf("filter" to "true") else emptyMap(), emptyMap()))
+        if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) mapOf("filter" to "true") else emptyMap(), emptyMap()))
     suspend fun category(site: SubscriptionSite, tid: String, page: Int, filters: Map<String, String>): PageData {
         val pg = page.coerceAtLeast(1)
         val cleanFilters = filters.filterValues { it.isNotBlank() }
-        val p = mutableMapOf("ac" to (if (site.kind == AdapterKind.T4) "detail" else "videolist"),
+        val p = mutableMapOf("ac" to (if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) "detail" else "videolist"),
             "t" to tid, "pg" to pg.toString())
-        if (site.kind == AdapterKind.T4) {
+        if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) {
             p["ext"] = android.util.Base64.encodeToString(
                 JSONObject(cleanFilters).toString().toByteArray(), android.util.Base64.NO_WRAP)
             p["filter"] = "true"
@@ -51,7 +67,7 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository) {
             mapOf("ac" to "videolist", "wd" to key, "pg" to pg.toString())), pg)
     }
     suspend fun player(site: SubscriptionSite, flag: String, id: String): PlayerData =
-        if (site.kind == AdapterKind.T4)
+        if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE)
             TvBoxJson.player(request(site, mapOf("play" to id, "flag" to flag)))
         else PlayerData(url = id, header = site.headers)
 }

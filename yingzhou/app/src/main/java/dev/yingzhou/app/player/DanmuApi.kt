@@ -24,7 +24,14 @@ object DanmuApi {
     fun normalizeBase(raw: String): String {
         var s = raw.trim().trimEnd('/')
         if (s.isBlank()) return ""
-        if (!s.startsWith("http://") && !s.startsWith("https://")) s = "https://$s"
+        if (!s.startsWith("http://") && !s.startsWith("https://")) {
+            // 本机/局域网 danmu-api-android 是明文 HTTP（默认 9321），裸地址补 https 必连不上。
+            val bareHost = s.substringBefore('/').substringBefore(':').lowercase()
+            val local = bareHost == "localhost" || bareHost.startsWith("127.") ||
+                bareHost.startsWith("192.168.") || bareHost.startsWith("10.") ||
+                Regex("""172\.(1[6-9]|2\d|3[01])\..*""").matches(bareHost)
+            s = (if (local) "http://" else "https://") + s
+        }
         val authority = s.substringAfter("://").substringBefore('/')
         // 带端口的 localhost/局域网地址是自部署常态（localhost:9321），
         // 判主机时先剥端口，否则 localhost:9321 会被误判非法。

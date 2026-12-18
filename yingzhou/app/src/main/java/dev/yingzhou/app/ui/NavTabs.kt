@@ -39,6 +39,16 @@ object NavTabs {
     fun encodeHidden(hidden: Collection<String>): String =
         HIDEABLE.filter { it in normalizeHidden(hidden) }.joinToString(",")
 
+    /**
+     * 推荐页默认隐藏迁移：用户判定推荐页没必要（与首页货架重复）。
+     * 无标记的存量一次性把 recommend 加入隐藏；带标记后手动启用/隐藏都尊重。
+     * 货架内容并入首页，推荐页本体保留，可在设置「区块显示」重新启用。
+     */
+    fun migratedHidden(versioned: Boolean, raw: String?): Set<String> {
+        val hidden = parseHidden(raw.orEmpty())
+        return if (versioned) hidden else hidden + "recommend"
+    }
+
     /** 当前可见的根导航 key 列表（保序）。 */
     fun visible(hidden: Collection<String>): List<String> {
         val gone = normalizeHidden(hidden)

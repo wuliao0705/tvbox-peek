@@ -12,7 +12,7 @@ enum class AdapterKind(val supportNote: String) {
     CMS_XML("CMS XML（type=0）接口，可直接使用"),
     REMOTE_PYTHON("Python 源，可直接使用"),
     CATVOD("安卓 JAR 源（csp_），可直接使用"),
-    CAT_NODE("猫源（CatVod Node.js）：已识别并可导入，运行需内嵌 Node 运行时"),
+    CAT_NODE("猫源（CatVod Node.js）：内嵌 Node 运行时，首次使用下载运行时后展开站点"),
     T4("T4 接口，可直接使用"),
     JAVASCRIPT("drpy/JS 源暂不支持：本机没有 JS 源运行器，请换用同一接口的安卓（JAR/Python/CMS）版本"),
     LIVE_M3U("直播 M3U，可直接使用"),
@@ -41,7 +41,7 @@ data class SubscriptionSite(
             SubscriptionParser.resolve(resourceBaseUrl, value) else value
     }
     val extend: String get() = when (val value = ext) { null -> ""; is String -> value; else -> value.toString() }
-    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN, AdapterKind.CAT_NODE)
+    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN)
     /** 配置/网盘 Guard 类站：没配网盘登录基本用不了，默认选站与排序靠后并标注。 */
     val needsPanConfig: Boolean get() = kind == AdapterKind.CATVOD &&
         Regex("Guard|Config|MyDrive|PanConfig|Market|Local$", RegexOption.IGNORE_CASE).containsMatchIn(api.removePrefix("csp_"))
@@ -129,7 +129,7 @@ object SubscriptionParser {
     fun digest(bytes: ByteArray, algorithm: String = "SHA-256"): String =
         MessageDigest.getInstance(algorithm).digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
     const val CAT_SOURCE_MESSAGE =
-        "这是猫源（CatVod Node.js）接口，已导入保存；运行需内嵌 Node 运行时（libnode），当前包尚未内置，暂不能打开站点"
+        "这是猫源（CatVod Node.js）接口，首次打开会下载 Node 运行时并展开站点"
 
     /** 猫源 nodejs 的 spider/接口地址以 index.js.md5（或 index.js）结尾。 */
     fun isCatSourceUrl(url: String): Boolean {
@@ -264,6 +264,7 @@ object SubscriptionParser {
                 // 否则无后缀 py 源会被 type=3+http 误判 JS。
                 if (site.optString("yzKind") == "python") kind = AdapterKind.REMOTE_PYTHON
                 if (site.optString("yzKind") == "js") kind = AdapterKind.JAVASCRIPT
+                if (site.optString("yzCatBundle").isNotBlank()) kind = AdapterKind.CAT_NODE
                 val jar = site.optString("jar").ifBlank { site.optString("spider").ifBlank { spider } }
                 if (jar.isNotBlank()) ResourceSpec.parse(url, jar)
                 val key = site.optString("key").ifBlank { "site-$index" }

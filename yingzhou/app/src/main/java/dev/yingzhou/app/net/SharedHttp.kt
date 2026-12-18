@@ -39,6 +39,8 @@ object SharedHttp {
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            // 网盘登录态桥接：已登录网盘 Cookie 按官方域名注入，接口网盘线免重复登录。
+            .addInterceptor(dev.yingzhou.app.cloudpan.CloudPanCookieBridge)
             .build()
     }
 }

@@ -175,14 +175,44 @@ class SubscriptionRepository(private val context: Context, private val settings:
                         }
                     }
                 }
+                // 猫源导入即展开：下载 Node 运行时（首次）+ bundle，/config 站点
+                // 展开为可运行站；失败保留占位站，打开时再重试展开，不挡导入。
+                var effective = parsed
+                val catPlaceholders = parsed.sites.filter {
+                    it.kind == AdapterKind.CAT_NODE && it.raw.optString("yzCatBundle").isBlank() }
+                if (catPlaceholders.isNotEmpty()) {
+                    runCatching {
+                        val expandedSites = org.json.JSONArray()
+                        parsed.sites.filter { it.kind != AdapterKind.CAT_NODE }
+                            .forEach { expandedSites.put(it.raw) }
+                        for (placeholder in catPlaceholders) {
+                            val jsUrl = CatNodeSource.jsUrlOf(placeholder.api)
+                            val md5 = placeholder.raw.optString("yzCatMd5")
+                                .ifBlank { parsed.raw.optString("yzCatNodeMd5") }
+                            val (base, catalog) = dev.yingzhou.app.catnode.CatNodeRuntime
+                                .catalog(context, jsUrl, md5)
+                            val doc = CatNodeSource.expandedDocument(base, jsUrl, md5, catalog)
+                            val arr = doc.getJSONArray("sites")
+                            for (i in 0 until arr.length()) expandedSites.put(arr.getJSONObject(i))
+                        }
+                        if (expandedSites.length() > 0) {
+                            val root = JSONObject(parsed.raw.toString()).put("sites", expandedSites)
+                            effective = SubscriptionParser.parse(target, root.toString(), name)
+                                .copy(id = parsed.id, url = target, importedFromFile = document != null)
+                        }
+                    }
+                }
                 val stable = id.ifBlank { parsed.id }
-                val next = parsed.copy(id = stable, sites = parsed.sites.map { child ->
+                val next = effective.copy(id = stable, sites = effective.sites.map { child ->
                     child.copy(id = "sub:$stable:${SubscriptionParser.hash(child.key).take(20)}", groupId = stable)
                 })
                 // Content-addressed payload is staged before the single index commit; old bytes stay intact.
                 stage = "保存"
-                val payload = "${SubscriptionParser.digest(bytes)}.payload"
-                if (!File(dir, payload).exists()) atomic(File(dir, payload), bytes)
+                // 猫源展开后的目录须落盘，否则重启又变回占位站没数据。
+                val effectiveBytes = if (effective !== parsed)
+                    effective.raw.toString().toByteArray() else bytes
+                val payload = "${SubscriptionParser.digest(effectiveBytes)}.payload"
+                if (!File(dir, payload).exists()) atomic(File(dir, payload), effectiveBytes)
                 synchronized(guard) {
                     val s = _state.value
                     require(id.isBlank() || s.configs.any { it.id == id })

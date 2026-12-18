@@ -81,6 +81,19 @@ class AppearanceStore private constructor(context: Context) {
         }
         return mode
     }
+    // 推荐页默认隐藏：无标记存量一次性隐藏 recommend 并打标记，
+    // 之后手动启用带标记持久化，不再被迁回去。见 NavTabs.migratedHidden。
+    private fun readHiddenNav(): Set<String> {
+        val versioned = prefs.getString("hidden_nav_schema", null) == "recommend_hidden_v1"
+        val hidden = dev.yingzhou.app.ui.NavTabs.migratedHidden(
+            versioned, prefs.getString("hidden_nav", ""))
+        if (!versioned) runCatching {
+            prefs.edit()
+                .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(hidden))
+                .putString("hidden_nav_schema", "recommend_hidden_v1").apply()
+        }
+        return hidden
+    }
     // 逐字段独立读取：单个字段类型损坏只回退该字段，不整套外观回默认。
     private fun <T> field(default: T, read: () -> T): T = runCatching(read).getOrDefault(default)
     private fun read(): AppearanceState {
@@ -103,8 +116,7 @@ class AppearanceStore private constructor(context: Context) {
             customDark = field("") { prefs.getString("theme_dark", "").orEmpty() },
             accent = field("") { prefs.getString("accent", "").orEmpty() },
             glassEnabled = field(true) { prefs.getBoolean("glass", true) },
-            hiddenNav = field(emptySet()) { dev.yingzhou.app.ui.NavTabs.parseHidden(
-                prefs.getString("hidden_nav", "").orEmpty()) }).normalized()
+            hiddenNav = field(setOf("recommend")) { readHiddenNav() }).normalized()
     }
     private val current = MutableStateFlow(read())
     val state: StateFlow<AppearanceState> = current.asStateFlow()
@@ -154,7 +166,8 @@ class AppearanceStore private constructor(context: Context) {
                 .putFloat("blur", next.wallpaperBlur).putFloat("scrim", next.wallpaperScrim)
                 .putString("theme_light", next.customLight).putString("theme_dark", next.customDark)
                 .putString("accent", next.accent).putBoolean("glass", next.glassEnabled)
-                .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(next.hiddenNav)).commit()
+                .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(next.hiddenNav))
+                .putString("hidden_nav_schema", "recommend_hidden_v1").commit()
         }.getOrDefault(false)
         if (saved) persisted = next else current.value = persisted
         return saved

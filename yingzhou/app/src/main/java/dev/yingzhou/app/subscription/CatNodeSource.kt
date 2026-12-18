@@ -88,12 +88,40 @@ object CatNodeSource {
         return body
     }
 
-    /** /config 目录解析：兼容 {sites:[...]} 与 {data:{sites:[...]}}。 */
+    /** /config 目录解析：兼容 {sites} / {data:{sites}} / {video:{sites},read:{sites}} 等多形态。 */
     fun catalogSites(config: JSONObject): List<JSONObject> {
-        val root = config.optJSONObject("data") ?: config
-        val sites = root.optJSONArray("sites") ?: return emptyList()
-        return (0 until sites.length()).mapNotNull { sites.optJSONObject(it) }
-            .filter { it.optString("api").startsWith("/spider/") || it.optString("key").isNotBlank() }
+        val out = mutableListOf<JSONObject>()
+        fun collect(node: JSONObject?) {
+            if (node == null) return
+            node.optJSONArray("sites")?.let { sites ->
+                for (i in 0 until sites.length()) sites.optJSONObject(i)?.let { out += it }
+            }
+            for (key in listOf("data", "video", "read", "cartoon", "comic", "music", "live"))
+                collect(node.optJSONObject(key))
+        }
+        collect(config)
+        return out.filter { it.optString("api").startsWith("/spider/") || it.optString("key").isNotBlank() }
+            .distinctBy { it.optString("api") + "|" + it.optString("key") }
+    }
+
+    /** /config 展开为可运行站点：api 对齐本机 Node 服务，bundle 信息存 raw 供重启对齐。 */
+    fun expandedDocument(base: String, jsUrl: String, expectedMd5: String,
+                         catalog: List<JSONObject>): JSONObject {
+        val sites = org.json.JSONArray()
+        catalog.forEach { entry ->
+            val apiPath = entry.optString("api").ifBlank {
+                "/spider/" + entry.optString("key") + "/" + entry.optInt("type", 3)
+            }
+            val site = JSONObject(entry.toString())
+            site.put("type", 4)
+            site.put("api", base.trimEnd('/') + if (apiPath.startsWith("/")) apiPath else "/$apiPath")
+            site.put("yzCatBundle", jsUrl)
+            site.put("yzCatMd5", expectedMd5)
+            site.put("yzCatApi", apiPath)
+            if (site.optString("name").isBlank()) site.put("name", entry.optString("key", "猫源站点"))
+            sites.put(site)
+        }
+        return JSONObject().put("spider", jsUrl).put("yzCatNodeMd5", expectedMd5).put("sites", sites)
     }
 
     fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")

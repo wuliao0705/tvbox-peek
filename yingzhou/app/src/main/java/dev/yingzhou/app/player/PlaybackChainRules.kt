@@ -342,7 +342,10 @@ object PlaybackChainRules {
                 val schemeEnd = normalizedBase.indexOf("://")
                 val hostEnd = if (schemeEnd >= 0) normalizedBase.indexOf('/', schemeEnd + 3) else -1
                 val host = if (hostEnd >= 0) normalizedBase.substring(0, hostEnd) else normalizedBase
-                host + raw
+                val prefix = if (hostEnd >= 0) normalizedBase.substring(hostEnd) else ""
+                // 候选只给 /api/v2/... 时补回 TOKEN 前缀，否则本机服务 401 无弹幕。
+                if (prefix.isNotBlank() && raw.startsWith("/api/") && !raw.startsWith("$prefix/"))
+                    host + prefix + raw else host + raw
             }
             else -> "$normalizedBase/$raw"
         }

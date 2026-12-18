@@ -57,6 +57,7 @@ object DanmakuPresets {
         Preset("公共实例 · hls.one", "https://dmku.hls.one", "公开列表，先探活"),
         Preset("公共实例 · 678.ooo", "https://se.678.ooo", "公开列表，先探活"),
         Preset("公共实例 · lxlad", "https://dm.lxlad.com", "公开列表，先探活"),
+        Preset("本机 danmu-api-android", "http://127.0.0.1:9321", "手机本机 App 服务，默认端口 9321；设了 TOKEN 在地址后加 /TOKEN"),
         Preset("本机自部署", "http://127.0.0.1:9321/87654321", "Docker/Node 本地跑 danmu_api"),
     )
 
