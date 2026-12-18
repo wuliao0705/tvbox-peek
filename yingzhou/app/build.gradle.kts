@@ -28,8 +28,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 63
-        versionName = "0.16.29"
+        versionCode = 64
+        versionName = "0.16.30"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         androidResources {
