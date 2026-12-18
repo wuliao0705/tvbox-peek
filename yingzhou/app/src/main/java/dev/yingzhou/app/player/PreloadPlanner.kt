@@ -165,11 +165,8 @@ object StartupTimer {
         fun report(nowMs: Long = clockMs()): Report {
             val total = marks[Stage.FIRST_FRAME]
                 ?: if (startedAt >= 0) nowMs - startedAt else 0L
-            var prevMs = 0L
-            val over = marks.entries.filter { (stage, ms) ->
-                val incremental = ms - prevMs; prevMs = ms
-                incremental > stage.budgetMs
-            }.map { it.key }
+            // 预算是自起点累计截止线（取链 3s 内完成），按累计耗时判超预算。
+            val over = marks.entries.filter { (stage, ms) -> ms > stage.budgetMs }.map { it.key }
             return Report(total, LinkedHashMap(marks), over)
         }
 
