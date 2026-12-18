@@ -45,7 +45,7 @@ object KuwoSearch {
                 // 不能当封面（真机搜索列表一片占位图根因）。封面走
                 // LX kw pic 同款 rid_pic 接口由仓储层批量补齐。
                 cover = "",
-                durationSec = o.optString("DURATION").toIntOrNull() ?: 0,
+                durationSec = saneDuration(o.optString("DURATION").toIntOrNull() ?: 0),
                 source = "kw",
                 qualities = qualities,
                 pluginId = PLUGIN_ID,
@@ -62,7 +62,14 @@ object KuwoSearch {
         "16" to "酷我热歌榜",
         "17" to "酷我新歌榜",
         "145" to "酷我畅销榜",
+        "153" to "酷我网红新歌榜",
+        "104" to "酷我先锋榜",
+        "105" to "酷我电音榜",
+        "106" to "酷我真声音榜",
     )
+
+    /** 时长合理性：<30秒或>1小时视为无效返回0（UI不显示，不许假0:01）。 */
+    fun saneDuration(sec: Int): Int = if (sec in 30..3600) sec else 0
 
     /** 发现页榜单分组（无封面，UI 用渐变占位卡）。 */
     fun builtinTopGroups(): List<MusicTopGroup> = listOf(
@@ -118,8 +125,12 @@ object KuwoSearch {
                 artist = o.optString("artist").ifBlank { o.optString("ARTIST") }.trim(),
                 album = o.optString("album").ifBlank { o.optString("ALBUM") }.trim(),
                 cover = cover,
-                durationSec = o.optInt("duration", 0).takeIf { it > 0 }
-                    ?: o.optString("DURATION").toIntOrNull() ?: 0,
+                // kbangserver 的 duration 字段实测恒为 "1"（非时长），
+                // 真时长在 song_duration（秒）；旧解析误用 duration 导致 0:01。
+                durationSec = saneDuration(
+                    o.optString("song_duration").toIntOrNull()
+                        ?: o.optInt("song_duration", 0).takeIf { it > 0 }
+                        ?: o.optString("DURATION").toIntOrNull() ?: 0),
                 source = "kw",
                 qualities = if (lossless) listOf("128k", "320k", "flac")
                     else listOf("128k", "320k"),

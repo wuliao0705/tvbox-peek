@@ -51,7 +51,7 @@ import kotlin.math.sin
 // 歌曲详情（全屏新界面，酷我/酷狗式播放页）：点任意歌曲进来。
 // 封面页=唱片式圆形封面（播放时转动、唱针随播放落下，候选链真显示：
 // 自带/raw picUrl -> 洛雪 pic -> 酷我 -> 占位）+ 歌名歌手 + 当前/下一
-// 歌词行 + 功能行（收藏/歌词/队列/音质只读显示/歌词设置，只接真功能）；
+// 歌词行 + 功能行（收藏/歌词/队列/音质切换/歌词设置，只接真功能）；
 // 歌词页（同步滚动、点行跳转、字号/行距/滚动/翻译设置持久化）/ 播放控制。
 // 播放状态一律看 player.state.wantPlay（意图），取链/缓冲期也能暂停。
 // 2026-12-17 层级重做：歌名歌手上置唱片上方、歌词预览收进胶囊面、
@@ -73,6 +73,7 @@ fun MusicSongDetailScreen(
     var showLyrics by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showLyricSettings by remember { mutableStateOf(false) }
+    var showQuality by remember { mutableStateOf(false) }
     var lyricSettings by remember {
         mutableStateOf(repository.library.lyricSettings)
     }
@@ -106,6 +107,48 @@ fun MusicSongDetailScreen(
             showLyrics -> showLyrics = false
             else -> onClose()
         }
+    }
+    if (showQuality) {
+        val options = (song?.qualities.orEmpty()
+            .map { dev.yingzhou.app.music.MusicQuality.normalize(it) }
+            .filter { dev.yingzhou.app.music.MusicQuality.rank(it) > 0 }
+            .distinct()
+            .ifEmpty { listOf("128k", "320k", "flac") })
+            .sortedBy { dev.yingzhou.app.music.MusicQuality.rank(it) }
+        AlertDialog(
+            onDismissRequest = { showQuality = false },
+            title = { Text("切换音质") },
+            text = {
+                Column {
+                    Text("当前 ${qualityLabel(state.quality)}，切换后续播不跳歌",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    options.forEach { q ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable {
+                                    showQuality = false
+                                    player.switchQuality(q)
+                                    onMessage("已切换到 ${qualityLabel(q)}")
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = dev.yingzhou.app.music
+                                    .MusicQuality.normalize(state.quality) == q,
+                                onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(qualityLabel(q),
+                                style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuality = false }) { Text("取消") }
+            },
+        )
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -375,12 +418,7 @@ fun MusicSongDetailScreen(
                     label = qualityLabel(state.quality),
                     active = state.quality.isNotBlank(),
                     modifier = Modifier.weight(1f),
-                ) {
-                    onMessage(
-                        if (state.quality.isBlank()) "取链后显示当前音质"
-                        else "当前音质 ${qualityLabel(state.quality)}" +
-                            "，优先音质在音乐专区设置")
-                }
+                ) { showQuality = true }
                 PlayerFunction(
                     icon = "list",
                     label = "队列 ${state.queue.size}",

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#A9C7FF</color>
+    <color name="primaryDark">#183F80</color>
+    <color name="accent">#A9C7FF</color>
+    <color name="background">#10151D</color>
+    <color name="background_card">#1A222E</color>
+    <color name="background_menu">#283443</color>
+    <color name="dialog_surface">#1A222E</color>
+    <color name="primaryText">#F0F3F8</color>
+    <color name="secondaryText">#B8C4D4</color>
+    <color name="divider">#593B4A5C</color>
+    <color name="error">#FFB4A8</color>
+    <color name="glass_bar">#CC1A222E</color>
+    <color name="glass_button">#E61A222E</color>
+    <color name="glass_stroke">#735E6F84</color>
+    <color name="md_blue_grey_600">#A9C7FF</color>
+    <color name="md_deep_orange_800">#A9C7FF</color>
+    <color name="md_grey_900">#10151D</color>
+    <color name="md_grey_850">#1A222E</color>
+</resources>

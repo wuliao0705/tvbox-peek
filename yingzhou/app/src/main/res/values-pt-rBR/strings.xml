@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 映舟嵌入：覆盖 Archive 各语言 app_name，桌面只显示映舟 -->
+    <string name="app_name">映舟</string>
+    <string name="app_launcher_name">映舟</string>
+    <string name="receiving_shared_label">映舟·搜索</string>
+</resources>

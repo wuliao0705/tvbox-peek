@@ -1,4 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 映舟夜航化：覆盖 Archive 颜色为映舟 ocean 默认令牌（app 资源优先于 library） -->
     <color name="ic_launcher_background">#01265D</color>
+    <color name="primary">#2563EB</color>
+    <color name="primaryDark">#12377F</color>
+    <color name="accent">#2563EB</color>
+    <color name="background">#EDF1F6</color>
+    <color name="background_card">#FCFDFE</color>
+    <color name="background_menu">#DFE7F0</color>
+    <color name="dialog_surface">#FCFDFE</color>
+    <color name="primaryText">#1B2634</color>
+    <color name="secondaryText">#46586C</color>
+    <color name="divider">#59C6D3E0</color>
+    <color name="error">#B3261E</color>
+    <color name="glass_bar">#C7FCFDFE</color>
+    <color name="glass_button">#E6FCFDFE</color>
+    <color name="glass_stroke">#7394A7BC</color>
+    <!-- ThemeConfig 运行时默认色（棕/红/灰）映射到夜航，避免 XML 覆盖被运行时默认值盖掉 -->
+    <color name="md_brown_500">#2563EB</color>
+    <color name="md_red_600">#2563EB</color>
+    <color name="md_grey_100">#EDF1F6</color>
+    <color name="md_grey_200">#DFE7F0</color>
 </resources>

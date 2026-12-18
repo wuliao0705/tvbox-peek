@@ -158,14 +158,23 @@ class MusicPlayer(
         playAtInternal(index)
     }
 
-    private fun playAtInternal(index: Int) {
+    /** 切换音质：设为优先音质并重取当前歌直链，续播原进度不跳歌。 */
+    fun switchQuality(quality: String) {
+        val state = _state.value
+        if (state.current == null || quality.isBlank()) return
+        repository.library.preferredQuality = quality
+        failedUrls.clear()
+        playAtInternal(state.index, resumePositionMs = state.positionMs)
+    }
+
+    private fun playAtInternal(index: Int, resumePositionMs: Long = 0L) {
         val song = _state.value.queue.getOrNull(index) ?: return
         val generation = ++playGeneration
         resolveJob?.cancel()
         ticker?.cancel() // 新歌取链期旧 ticker 不再写旧进度/时长
         player.stop()
         _state.value = _state.value.copy(
-            index = index, isLoading = true, isPlaying = false, positionMs = 0L,
+            index = index, isLoading = true, isPlaying = false, positionMs = resumePositionMs,
             durationMs = song.durationSec * 1000L, lyricLines = emptyList(),
             lyricIndex = -1, coverUrl = MusicCover.normalize(song.cover),
             coverCandidates = MusicCover.candidates(
@@ -200,6 +209,7 @@ class MusicPlayer(
                 player.setMediaSource(
                     DefaultMediaSourceFactory(factory).createMediaSource(item))
                 player.prepare()
+                if (resumePositionMs > 0) player.seekTo(resumePositionMs)
                 // 取链期间用户按了暂停（wantPlay=false）：备好但不自动播，
                 // 这是「悬浮球暂停无效」的真因之一。
                 player.playWhenReady = _state.value.wantPlay

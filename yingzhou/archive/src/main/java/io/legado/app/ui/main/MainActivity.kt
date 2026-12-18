@@ -286,6 +286,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
+        setupYingzhouEmbeddedShell()
         setupMainBackgroundLayer()
         upBottomMenu()
         initView()
@@ -304,16 +305,50 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                     return@addCallback
                 }
             }
-            if (System.currentTimeMillis() - exitTime > EXIT_INTERVAL) {
-                toastOnUi(R.string.double_click_exit)
-                exitTime = System.currentTimeMillis()
-            } else {
-                if (BaseReadAloudService.pause) {
-                    finish()
-                } else {
-                    moveTaskToBack(true)
-                }
+            // 映舟内嵌：返回键直接回映舟壳，不双击退出、不退到后台像另一个 App
+            finish()
+        }
+    }
+
+    /** 映舟内嵌壳：左上角夜航胶囊「‹ 映舟 · 阅读」，点按回映舟主页，
+     *  让阅读呈现为映舟区块内嵌页而非跳到另一个 App。Archive 内部导航全保留。 */
+    private fun setupYingzhouEmbeddedShell() {
+        val root = binding.root as? ViewGroup ?: return
+        if (root.findViewWithTag<View>("yingzhou_embedded_shell") != null) return
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val pill = TextView(this).apply {
+            tag = "yingzhou_embedded_shell"
+            text = "‹ 映舟 · 阅读"
+            textSize = 13f
+            setTextColor(Color.parseColor("#F2E9D8"))
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#CC0B1220"))
+                setStroke(dp(1), Color.parseColor("#66D9A441"))
             }
+            elevation = dp(6).toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "返回映舟主页"
+            setOnClickListener { finish() }
+        }
+        val params = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            leftMargin = dp(12)
+            topMargin = dp(44)
+        }
+        // root 可能是 ConstraintLayout：用 FrameLayout 包裹参数不适用时退化为通用 MarginLayoutParams
+        runCatching { root.addView(pill, params) }.onFailure {
+            val lp = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(12); topMargin = dp(44) }
+            root.addView(pill, lp)
         }
     }
 
@@ -2157,76 +2192,22 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     /**
      * 版本更新日志
      */
-    private suspend fun upVersion() = suspendCancellableCoroutine sc@{ block ->
-        if (LocalConfig.versionCode == appInfo.versionCode) {
-            if (AppConfig.autoUpdateVariant) {
-                if (LocalConfig.lastCheckUpdate + 24.hours.inWholeMilliseconds < System.currentTimeMillis()) {
-                    AppUpdate.preferredUpdate.check(lifecycleScope)
-                        .onSuccess {
-                            showDialogFragment(
-                                UpdateDialog(it)
-                            )
-                        }.onError {
-                            if (!AppUpdate.isLatestVersionError(it)) {
-                                showDialogFragment(
-                                    TextDialog(
-                                        getString(R.string.check_update),
-                                        it.localizedMessage ?: getString(R.string.check_update),
-                                        TextDialog.Mode.TEXT
-                                    )
-                                )
-                            }
-                        }
-                    LocalConfig.lastCheckUpdate = System.currentTimeMillis()
-                }
-            }
-            block.resume(null)
-            return@sc
-        }
-        LocalConfig.versionCode = appInfo.versionCode
-        if (LocalConfig.isFirstOpenApp) {
-            val help = String(assets.open("web/help/md/appHelp.md").readBytes())
-            val dialog = TextDialog(getString(R.string.help), help, TextDialog.Mode.MD)
-            dialog.setOnDismissListener {
-                block.resume(null)
-            }
-            showDialogFragment(dialog)
-        } else if (!BuildConfig.DEBUG) {
-            val log = String(assets.open("updateLog.md").readBytes())
-            val dialog = TextDialog(getString(R.string.update_log), log, TextDialog.Mode.MD)
-            dialog.setOnDismissListener {
-                block.resume(null)
-            }
-            showDialogFragment(dialog)
-        } else {
-            block.resume(null)
+    private suspend fun upVersion() {
+        // 映舟内嵌：不弹 Archive 更新日志/检查更新弹窗（更新由映舟统一管理），
+        // 仅静默记录版本，避免首进阅读被弹窗挡路。
+        if (LocalConfig.versionCode != appInfo.versionCode) {
+            LocalConfig.versionCode = appInfo.versionCode
         }
     }
 
     /**
      * 设置本地密码
      */
-    private suspend fun setLocalPassword() = suspendCancellableCoroutine sc@{ block ->
-        if (LocalConfig.password != null) {
-            block.resume(null)
-            return@sc
-        }
-        alert(R.string.set_local_password, R.string.set_local_password_summary) {
-            val editTextBinding = DialogEditTextBinding.inflate(layoutInflater).apply {
-                editView.hint = "password"
-            }
-            customView {
-                editTextBinding.root
-            }
-            onDismiss {
-                block.resume(null)
-            }
-            okButton {
-                LocalConfig.password = editTextBinding.editView.text.toString()
-            }
-            cancelButton {
-                LocalConfig.password = ""
-            }
+    private suspend fun setLocalPassword() {
+        // 映舟内嵌：首进阅读不强制弹设置本地密码；默认无密码，
+        // 需要时用户仍可在阅读设置里自行设置，功能不丢。
+        if (LocalConfig.password == null) {
+            LocalConfig.password = ""
         }
     }
 

@@ -305,7 +305,7 @@ class MusicRepository(context: Context) {
             runCatching {
                 val json = call(plugin, "getTopLists", JSONArray())
                 val groups = MusicJsonParser.topGroups(json, plugin.id, plugin.meta.name)
-                if (groups.isNotEmpty()) return groups to ""
+                if (groups.isNotEmpty()) return (groups + KuwoSearch.builtinTopGroups() + MultiPlatformCharts.groups()) to ""
                 lastError = "${plugin.meta.name} 榜单为空"
             }.onFailure { lastError = "${plugin.meta.name}：${it.message ?: "榜单失败"}" }
         }
@@ -317,14 +317,16 @@ class MusicRepository(context: Context) {
             lastError.isNotBlank() -> "榜单音源不可用，已切内置酷我榜单"
             else -> "榜单走内置酷我，取链走已导入音源"
         }
-        return KuwoSearch.builtinTopGroups() to note
+        return (KuwoSearch.builtinTopGroups() + MultiPlatformCharts.groups()) to note
     }
 
     /** 推荐歌单：getRecommendSheetsByTag(tag,page)，tag 空为全部。 */
     suspend fun recommendSheets(page: Int = 1): Pair<List<MusicPlaylist>, String> {
         val sources = musicFreePlugins()
             .filter { "getRecommendSheetsByTag" in it.meta.capabilities }
-        if (sources.isEmpty()) return emptyList<MusicPlaylist>() to ""
+        if (sources.isEmpty()) return (KuwoSearch.builtinTopGroups() +
+            MultiPlatformCharts.groups()).flatMap { it.items } to
+            "推荐走内置多平台榜单"
         var lastError = ""
         for (plugin in sources) {
             runCatching {
@@ -340,6 +342,17 @@ class MusicRepository(context: Context) {
 
     /** 歌单/榜单详情歌曲。内置酷我榜单直接走 kbangserver 公开接口。 */
     suspend fun sheetSongs(sheet: MusicPlaylist, page: Int = 1): List<MusicSong> {
+        if (MultiPlatformCharts.isMultiSheet(sheet)) {
+            val json = kotlinx.coroutines.withContext(
+                kotlinx.coroutines.Dispatchers.IO) {
+                dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                    MultiPlatformCharts.urlFor(sheet.id))
+            }
+            val songs = MultiPlatformCharts.parse(sheet.id, json)
+            if (songs.isEmpty()) throw IllegalStateException(
+                "该平台榜单暂时没拿到歌曲，稍后重试")
+            return songs
+        }
         if (KuwoSearch.isBuiltinSheet(sheet)) {
             val json = kotlinx.coroutines.withContext(
                 kotlinx.coroutines.Dispatchers.IO) {
@@ -516,20 +529,65 @@ class MusicRepository(context: Context) {
                     if (full.hasTimedLines) return full
                 }
             }
-            // 内置酷我歌词：只导入洛雪（无 lyric 动作）时也能同步歌词。
-            if (lxSource == "kw") {
-                runCatching {
-                    val json = kotlinx.coroutines.withContext(
-                        kotlinx.coroutines.Dispatchers.IO) {
-                        dev.yingzhou.app.plugin.PluginRuntime.httpGet(
-                            KuwoSearch.lyricUrl(song.id))
-                    }
-                    val text = KuwoSearch.parseLyric(json)
-                    if (text.isNotBlank()) return MusicLyric(raw = text)
+        }
+        // 跨平台歌词兜底：音源没给歌词时，按平台直查 + 酷我同名匹配。
+        lyricCache[song.key]?.let { return it }
+        val fallback = runCatching { crossPlatformLyric(song) }
+            .getOrDefault(MusicLyric())
+        if (!fallback.isBlank) {
+            synchronized(lyricCache) {
+                lyricCache[song.key] = fallback
+                while (lyricCache.size > 100) {
+                    lyricCache.remove(lyricCache.keys.first())
                 }
             }
         }
-        return MusicLyric()
+        return fallback
+    }
+
+    private val lyricCache = LinkedHashMap<String, MusicLyric>()
+
+    /** 跨平台歌词：wy/tx 按 id 直查公开歌词接口；其余按歌名+歌手
+     *  在酷我搜同名歌（标题歌手双匹配才认，不贴错歌词）取歌词。 */
+    private suspend fun crossPlatformLyric(song: MusicSong): MusicLyric {
+        val httpGet: suspend (String) -> String = { url ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                dev.yingzhou.app.plugin.PluginRuntime.httpGet(url)
+            }
+        }
+        val lxSource = MusicJsonParser.lxSourceFor(song.source)
+        if (lxSource == "wy" && song.id.all { it.isDigit() }) {
+            val lyric = runCatching {
+                MultiPlatformCharts.parseWyLyric(
+                    httpGet(MultiPlatformCharts.wyLyricUrl(song.id)))
+            }.getOrDefault(MusicLyric())
+            if (lyric.hasTimedLines) return lyric
+        }
+        if (lxSource == "tx" && song.id.isNotBlank()) {
+            val lyric = runCatching {
+                MultiPlatformCharts.parseQqLyric(
+                    httpGet(MultiPlatformCharts.qqLyricUrl(song.id)))
+            }.getOrDefault(MusicLyric())
+            if (lyric.hasTimedLines) return lyric
+        }
+        if (lxSource == "kw" && song.id.isNotBlank()) {
+            val text = runCatching {
+                KuwoSearch.parseLyric(httpGet(KuwoSearch.lyricUrl(song.id)))
+            }.getOrDefault("")
+            if (text.isNotBlank()) return MusicLyric(raw = text)
+        }
+        if (song.title.isBlank()) return MusicLyric()
+        val query = listOf(song.title, song.artist)
+            .filter { it.isNotBlank() }.joinToString(" ")
+        val candidates = runCatching {
+            KuwoSearch.parse(httpGet(KuwoSearch.searchUrl(query, 1, 10)))
+        }.getOrDefault(emptyList())
+        val matched = MusicCover.matchKuwoSong(candidates, song.title, song.artist)
+            ?: return MusicLyric()
+        val text = runCatching {
+            KuwoSearch.parseLyric(httpGet(KuwoSearch.lyricUrl(matched.id)))
+        }.getOrDefault("")
+        return if (text.isNotBlank()) MusicLyric(raw = text) else MusicLyric()
     }
 
     // 封面候选缓存（进程内）：切回听过的歌不再重复问洛雪/酷我。

@@ -36,7 +36,7 @@
         <!-- 主入口 -->
         <activity
             android:name=".ui.welcome.WelcomeActivity"
-            android:exported="true"
+            android:exported="false"
             android:theme="@style/AppTheme.Welcome">
             <!-- 映舟嵌入：已摘除启动器入口，阅读入口由映舟底栏启动 MainActivity -->
         </activity>
@@ -45,7 +45,7 @@
             android:name=".ui.main.MainActivity"
             android:alwaysRetainTaskState="true"
             android:configChanges="locale|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:theme="@style/AppTheme.Light" />
         <!-- 阅读界面 -->

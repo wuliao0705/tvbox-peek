@@ -141,7 +141,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             // 搜索（最高频）宽胶囊落右下、贴近主视觉的拇指热区。
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NightMasthead(kicker = "YINGZHOU · 夜航", title = "今夜看什么", titleSize = 30)
+                    NightMasthead(kicker = rememberTimeKicker(), title = rememberTimeGreeting(), titleSize = 30)
                     HomeSiteCapsule(source, group, onClick = { showSites = true })
                 }
                 Spacer(Modifier.width(10.dp))
@@ -266,4 +266,62 @@ internal fun previewItemIndex(target: String, hasHero: Boolean, hasFilters: Bool
         "source" -> source
         else -> 0
     }
+}
+
+/** 首页大字按本地时间动态问候，跨时段每分钟自动刷新，各主题一致。 */
+internal fun timeGreeting(hour: Int): String = when (hour) {
+    in 0..4 -> "深夜看什么"
+    in 5..7 -> "清晨看什么"
+    in 8..10 -> "早上看什么"
+    11 -> "上午看什么"
+    in 12..13 -> "中午看什么"
+    in 14..16 -> "下午看什么"
+    in 17..18 -> "傍晚看什么"
+    in 19..22 -> "今夜看什么"
+    else -> "夜里看什么"
+}
+
+@Composable
+internal fun rememberTimeGreeting(): String {
+    var hour by remember {
+        mutableIntStateOf(java.util.Calendar.getInstance()
+            .get(java.util.Calendar.HOUR_OF_DAY))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            hour = java.util.Calendar.getInstance()
+                .get(java.util.Calendar.HOUR_OF_DAY)
+        }
+    }
+    return timeGreeting(hour)
+}
+
+/** 顶部字样随时间成套变更（主题名保留夜航，显示字样动态）。 */
+internal fun timeKicker(hour: Int): String = "YINGZHOU · " + when (hour) {
+    in 0..4 -> "子夜航"
+    in 5..7 -> "晨航"
+    in 8..10 -> "早航"
+    11 -> "昼航"
+    in 12..13 -> "午航"
+    in 14..16 -> "昼航"
+    in 17..18 -> "暮航"
+    in 19..22 -> "夜航"
+    else -> "夜航"
+}
+
+@Composable
+internal fun rememberTimeKicker(): String {
+    var hour by remember {
+        mutableIntStateOf(java.util.Calendar.getInstance()
+            .get(java.util.Calendar.HOUR_OF_DAY))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            hour = java.util.Calendar.getInstance()
+                .get(java.util.Calendar.HOUR_OF_DAY)
+        }
+    }
+    return timeKicker(hour)
 }
