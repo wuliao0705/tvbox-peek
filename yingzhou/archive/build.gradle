@@ -47,8 +47,8 @@ android {
         // library 的 BuildConfig 不再生成 VERSION_CODE/VERSION_NAME，
         // Archive 代码有引用（Epub 快照指纹/AI MCP 版本上报），在此注入
         // 映舟当前版本；映舟升版本号时须同步改这两行（与 app/build.gradle.kts 一致）。
-        buildConfigField "int", "VERSION_CODE", "61"
-        buildConfigField "String", "VERSION_NAME", "\"0.16.27\""
+        buildConfigField "int", "VERSION_CODE", "62"
+        buildConfigField "String", "VERSION_NAME", "\"0.16.28\""
 
         ksp {
             arg("room.incremental", "true")
@@ -141,7 +141,7 @@ dependencies {
     //google
     implementation(libs.material)
     implementation(libs.flexbox)
-    implementation(libs.gson)
+    api(libs.gson)
     implementation(libs.lottie)
 
     //lifecycle
@@ -171,7 +171,7 @@ dependencies {
     implementation(libs.splitties.views)
 
     //room sql璇彞涓嶉珮浜В鍐虫柟娉昲ttps://issuetracker.google.com/issues/234612964#comment6
-    implementation(libs.room.runtime)
+    api(libs.room.runtime)
     implementation(libs.room.ktx)
     //kapt("androidx.room:room-compiler:$room_version")
     ksp(libs.room.compiler)
