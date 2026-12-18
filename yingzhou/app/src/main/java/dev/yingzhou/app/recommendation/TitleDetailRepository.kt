@@ -91,25 +91,34 @@ class TitleDetailRepository internal constructor(
         return coroutineScope {
             val detailJob = async { get(base, referer = "https://movie.douban.com/") }
             val castJob = async { safe { get("$base/celebrities", referer = "https://movie.douban.com/") } }
-            val photosJob = async { safe { get("$base/photos?start=0&count=12", referer = "https://movie.douban.com/") } }
-            // 短评做厚：热门两页共约 40 条（旧版只拉 10 条），去重后 UI 分段展开；
-            // 长评单独拉一页。任一失败只丢该页，不影响详情与播放。
+            val photosJob = async { safe { get("$base/photos?start=0&count=24", referer = "https://movie.douban.com/") } }
+            // 短评做厚：热门三页共约 60 条，长评两页约 20 篇，去重后 UI 分段展开；
+            // 任一页失败只丢该页，不影响详情与播放。
             val commentsJob = async {
                 safe { get("$base/interests?start=0&count=20&order_by=hot", referer = "https://movie.douban.com/") }
             }
             val comments2Job = async {
                 safe { get("$base/interests?start=20&count=20&order_by=hot", referer = "https://movie.douban.com/") }
             }
+            val comments3Job = async {
+                safe { get("$base/interests?start=40&count=20&order_by=hot", referer = "https://movie.douban.com/") }
+            }
             val reviewsJob = async {
                 safe { get("$base/reviews?start=0&count=10&order_by=hot", referer = "https://movie.douban.com/") }
+            }
+            val reviews2Job = async {
+                safe { get("$base/reviews?start=10&count=10&order_by=hot", referer = "https://movie.douban.com/") }
             }
             parseDoubanDetail(
                 detailJob.await(), castJob.await(), photosJob.await(), commentsJob.await(),
             ).let { parsed ->
-                val extra = parseDoubanComments(comments2Job.await())
+                val extra = parseDoubanComments(comments2Job.await()) +
+                    parseDoubanComments(comments3Job.await())
                 parsed.copy(
                     comments = (parsed.comments + extra).distinctBy { it.author + "|" + it.text },
-                    reviews = parseDoubanReviews(reviewsJob.await()),
+                    reviews = (parseDoubanReviews(reviewsJob.await()) +
+                        parseDoubanReviews(reviews2Job.await()))
+                        .distinctBy { it.author + "|" + it.title },
                     doubanId = match.id, doubanType = match.type,
                 )
             }

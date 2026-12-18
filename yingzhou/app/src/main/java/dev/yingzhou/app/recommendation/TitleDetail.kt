@@ -577,7 +577,7 @@ object TitleDetailRules {
      * 补齐封面与年份、取最高评分/热度；按热度→评分人数→年份→评分排序，
      * 封顶 [limit]（默认 60，横滑+网格够用且不拖慢页面）。
      */
-    fun normalizePersonWorks(works: List<PersonWork>, limit: Int = 60): List<PersonWork> {
+    fun normalizePersonWorks(works: List<PersonWork>, limit: Int = 120): List<PersonWork> {
         val merged = linkedMapOf<String, PersonWork>()
         for (work in works) {
             if (work.title.isBlank()) continue
