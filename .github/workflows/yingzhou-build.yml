@@ -3,6 +3,8 @@ on:
   push:
     branches: [yingzhou-build]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,3 +40,11 @@ jobs:
         with:
           name: yingzhou-0.13.0-debug
           path: yingzhou/app/build/outputs/apk/debug/*.apk
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK" "yingzhou-${VERSION}.apk"
+          gh release create "yingzhou-${VERSION}" "yingzhou-${VERSION}.apk" --title "yingzhou-${VERSION}" --notes "yingzhou ${VERSION} (${GITHUB_SHA})" --target "$GITHUB_SHA" || gh release upload "yingzhou-${VERSION}" "yingzhou-${VERSION}.apk" --clobber
