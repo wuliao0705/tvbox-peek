@@ -289,6 +289,33 @@ internal fun DanmakuSection(expanded: Boolean, onToggle: () -> Unit, onMessage: 
             Switch(checked = prefs.enabled,
                 onCheckedChange = { update(prefs.copy(enabled = it)) })
         }
+        var localBusy by remember { mutableStateOf(false) }
+        var localStatus by remember { mutableStateOf("") }
+        val localScope = rememberCoroutineScope()
+        Button(onClick = {
+            localBusy = true
+            localScope.launch {
+                val local = "http://127.0.0.1:9321"
+                val result = dev.yingzhou.app.player.DanmakuRepository.probe(local)
+                localStatus = result.message
+                if (result.ok) {
+                    dev.yingzhou.app.player.DanmakuConfigStore(context)
+                        .upsert("本机 danmu-api-android", local)
+                    update(prefs.copy(enabled = true))
+                    baseText = store.serviceBase; savedBase = store.serviceBase
+                    onMessage("已连接本机弹幕服务并启用")
+                } else onMessage("本机弹幕：${result.message}")
+                localBusy = false
+            }
+        }, enabled = !localBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (localBusy) "连接本机服务中…" else "一键连接本机 danmu-api-android（127.0.0.1:9321）")
+        }
+        if (localStatus.isNotBlank()) Text(localStatus,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("先打开 danmu-api-android 点启动服务；设了 TOKEN 时在下方地址后加 /TOKEN 再保存探活。公共实例连不上会显示具体原因。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(baseText, { baseText = it },
@@ -403,14 +430,8 @@ internal fun DanmakuPresetPicker(
                     TextButton(onClick = {
                         busyBase = preset.base
                         scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(
-                                        dev.yingzhou.app.player.DanmakuConfigs.probeUrl(preset.base))
-                                }.isSuccess
-                            }
-                            onMessage(if (ok) "探活通过：${preset.name}"
-                                else "探活失败：${preset.name}，换一条或自部署")
+                            val result = dev.yingzhou.app.player.DanmakuRepository.probe(preset.base)
+                            onMessage("${preset.name}：${result.message}")
                             busyBase = ""
                         }
                     }, enabled = busyBase.isBlank(), modifier = Modifier.heightIn(min = 36.dp),

@@ -101,7 +101,17 @@ fun CloudPanWebLoginDialog(
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
-                        WebView(context).apply {
+                        // WebView 提供者缺失/更新中时创建抛异常，未兜底即闪退；
+                        // 失败给可读提示并留空视图，用户可改粘贴凭据登录。
+                        val created = runCatching { WebView(context) }.getOrNull()
+                        if (created == null) {
+                            status = "本机 WebView 不可用，无法打开登录页；" +
+                                "请更新 Android System WebView，或改用粘贴凭据登录。"
+                            return@AndroidView android.widget.TextView(context).apply {
+                                text = status
+                            }
+                        }
+                        created.apply {
                             // 官方网页版登录须桌面 UA：移动 UA 下夸克/UC 会
                             // 跳移动入口页（h5.sm.cn/broccoli.uc.cn），登录
                             // Cookie 落不到规格域名、自动捕获判定失效。
@@ -161,8 +171,7 @@ fun CloudPanWebLoginDialog(
                     onRelease = { view ->
                         // 登录态持久化：离开登录页前落盘 Cookie，进程被杀也不丢。
                         runCatching { CookieManager.getInstance().flush() }
-                        view.stopLoading()
-                        view.destroy()
+                        (view as? WebView)?.let { it.stopLoading(); it.destroy() }
                         if (webView == view) webView = null
                     })
                 }
