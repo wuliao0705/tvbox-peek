@@ -12,8 +12,8 @@ class AdapterDiagnosticsTest {
             "https://example.com/cat/index.js.md5", "d41d8cd98f00b204e9800998ecf8427e")
         val site = config.sites.single()
         assertEquals(AdapterKind.CAT_NODE, site.kind)
-        assertTrue(site.unsupportedReason.contains("猫源"))
-        assertTrue(site.unsupportedReason.contains("Node"))
+        assertTrue(site.runtimeSupported)
+        assertEquals("", site.unsupportedReason)
     }
 
     @Test fun recognizeAndSupportNotes() {
@@ -38,7 +38,8 @@ class AdapterDiagnosticsTest {
         assertTrue(byKey.getValue("ok").runtimeSupported)
         assertTrue(byKey.getValue("xml").runtimeSupported)
         assertEquals("", byKey.getValue("xml").unsupportedReason)
-        assertTrue(byKey.getValue("cat").unsupportedReason.contains("猫源"))
+        assertTrue(byKey.getValue("cat").runtimeSupported)
+        assertEquals("", byKey.getValue("cat").unsupportedReason)
         assertTrue(byKey.getValue("drpy").unsupportedReason.contains("drpy"))
     }
 

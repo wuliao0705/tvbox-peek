@@ -237,8 +237,8 @@ class TmdbDetailRulesTest {
         assertEquals(listOf("热剧"),
             TitleDetailRules.worksForTab(works, 2).map { it.title })
         assertEquals(3, TitleDetailRules.worksForTab(works, 0).size)
-        val many = (1..80).map { PersonWork("片$it", "2020", popularity = it.toDouble(), id = it) }
-        assertEquals(60, TitleDetailRules.normalizePersonWorks(many).size)
+        val many = (1..130).map { PersonWork("片$it", "2020", popularity = it.toDouble(), id = it) }
+        assertEquals(120, TitleDetailRules.normalizePersonWorks(many).size)
     }
 
     @Test
