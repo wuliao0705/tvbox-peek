@@ -48,6 +48,12 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
         // 预热失败不能拖垮 Application：恢复页与主界面同进程，
         // 这里抛异常会让崩溃恢复页也打不开。失败由 ThemeStartupGate 兜底。
         runCatching { dev.yingzhou.app.themes.ThemeLibrary.get(this) }
+        // 阅读首启空源：默认书源（番茄等）后台自动导入 Archive 书源库，
+        // 幂等不覆盖老用户；失败留标记未落盘，下次启动重试。
+        Thread {
+            runCatching { dev.yingzhou.app.reader.ArchiveDefaultSources.ensureImported(this) }
+                .onFailure { android.util.Log.e("YingzhouApp", "默认书源导入失败", it) }
+        }.apply { isDaemon = true; name = "archive-default-sources" }.start()
     }
 
     override fun onTrimMemory(level: Int) {
