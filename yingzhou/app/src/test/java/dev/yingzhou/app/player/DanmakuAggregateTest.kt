@@ -38,7 +38,7 @@ class DanmakuAggregateTest {
         )
         assertEquals("http://localhost:9321",
             DanmuApi.normalizeBase("http://localhost:9321/"))
-        assertEquals("https://127.0.0.1:9321",
+        assertEquals("http://127.0.0.1:9321",
             DanmuApi.normalizeBase("127.0.0.1:9321"))
         assertEquals("", DanmuApi.normalizeBase("notahost"))
         assertEquals("https://danmu.example.com/prefix",

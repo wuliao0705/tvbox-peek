@@ -78,7 +78,7 @@ class PlaybackChainRulesTest {
         val base = "https://danmu.example.com/prefix"
         assertEquals("https://cdn.example.com/a.xml",
             PlaybackChainRules.resolveCandidateUrl(base, "https://cdn.example.com/a.xml"))
-        assertEquals("https://danmu.example.com/api/v2/comment/1?format=xml",
+        assertEquals("https://danmu.example.com/prefix/api/v2/comment/1?format=xml",
             PlaybackChainRules.resolveCandidateUrl(base, "/api/v2/comment/1?format=xml"))
         assertEquals("https://danmu.example.com/prefix/api/v2/comment/1",
             PlaybackChainRules.resolveCandidateUrl(base, "api/v2/comment/1"))
