@@ -169,8 +169,7 @@ object PlaybackChainRules {
             url.isBlank() -> 90
             url.startsWith("magnet:", true) -> 70
             panLine.containsMatchIn(name) -> 60
-            isDirectMediaUrl(url) -> if (url.substringBefore('?').endsWith(".m3u8", true) ||
-                isPhpHlsEndpoint(url)) 0 else 5
+            isDirectMediaUrl(url) -> if (inferFormat(url) in setOf("m3u8", "mpd")) 0 else 5
             Regex("(?i)\\.(ts|m4s)(?:[?#]|$)").containsMatchIn(url) -> 55 // 单分片垫底
             parseLine.containsMatchIn(name) || looksLikeWebPage(url) -> 40
             url.startsWith("http://", true) || url.startsWith("https://", true) -> 20
