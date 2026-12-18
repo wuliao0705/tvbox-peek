@@ -95,7 +95,7 @@ data class HtmlPage(
 }
 
 object HtmlPages {
-    /** 打包进 App 的内置页（assets/htmlzone/*.html）。 */
+    /** 打包进 App 的内置页（assets/htmlzone 下的 html）。 */
     val assetPages = listOf(
         HtmlPage("builtin:bilibili", "哔哩哔哩", "内置 HTML · 番剧/直播/视频", asset = "htmlzone/bilibili.html"),
         HtmlPage("builtin:youtube", "YouTube", "内置 HTML · 视频/列表", asset = "htmlzone/youtube.html"),

@@ -87,7 +87,7 @@ object HtmlRestoreRules {
     /**
      * @param declaredFormat 页面/resolver 声明的容器格式：油管单流是
      * googlevideo /videoplayback 无扩展名直链，只看 URL 会被判 PAGE
-     * 送去网页嗅探必挂；声明了 video/* / dash / mpegurl 就按直链走。
+     * 送去网页嗅探必挂；声明了 video 星号 / dash / mpegurl 就按直链走。
      * 网盘分享链优先于声明格式（分享页声明什么都不能直播）。
      */
     fun kindOf(url: String, declaredFormat: String = ""): Kind {
