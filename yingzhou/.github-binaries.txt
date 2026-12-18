@@ -81,3 +81,5 @@ archive/src/test/resources/reader-assets/progressive.jpg
 archive/src/test/resources/reader-assets/restart.jpg
 signing/yingzhou-fixed.keystore
 signing/keystore.pass
+app/src/main/jniLibs/arm64-v8a/libyzcatnode.so
+app/src/main/jniLibs/arm64-v8a/libc++_shared.so
