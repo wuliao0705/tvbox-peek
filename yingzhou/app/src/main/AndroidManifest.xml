@@ -44,6 +44,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <service
+            android:name=".catnode.CatNodeService"
+            android:exported="false"
+            android:process=":catnode" />
+
+        <service
             android:name=".player.PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"

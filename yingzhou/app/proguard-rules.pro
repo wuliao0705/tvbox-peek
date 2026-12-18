@@ -61,3 +61,6 @@
 # 类被引用时字段不删（不混淆下名字本就保留，这里防收缩删字段）。
 -keepclassmembers class dev.yingzhou.app.data.** { <fields>; }
 -keepclassmembers class dev.yingzhou.app.themes.** { <fields>; }
+
+# 猫源 Node JNI 桥：native 方法名与类名必须原样保留。
+-keep class dev.yingzhou.app.catnode.** { *; }

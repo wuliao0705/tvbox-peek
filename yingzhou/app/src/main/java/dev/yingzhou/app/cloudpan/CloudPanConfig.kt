@@ -97,6 +97,17 @@ class CloudPanStore(context: Context) {
 
     @Synchronized
     private fun writeAll(values: Map<String, String>) {
+        // 写失败绝不闪退：密钥失效时删旧 alias 重建重试一次，仍失败静默
+        // （读路径本就兜底为空，表现为未登录而非崩溃死循环）。
+        runCatching { writeAllOnce(values) }.recoverCatching {
+            runCatching {
+                KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS)
+            }
+            writeAllOnce(values)
+        }
+    }
+
+    private fun writeAllOnce(values: Map<String, String>) {
         file.parentFile?.mkdirs()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())

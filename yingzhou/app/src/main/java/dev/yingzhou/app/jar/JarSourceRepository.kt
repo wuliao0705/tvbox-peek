@@ -17,8 +17,21 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 
-class JarSourceRepository(private val context: Context, private val subscriptions: SubscriptionRepository,
+class JarSourceRepository(rawContext: Context, private val subscriptions: SubscriptionRepository,
     private val bridge: PythonBridge) {
+    // Spider/Init 拿到的须是能 startActivity 的 Context：原 applicationContext
+    // 下配置中心点网盘登录拉起页面抛 AndroidRuntimeException 直接闪退。
+    // 包装层统一补 FLAG_NEW_TASK，spider 自行拉页不再崩进程。
+    private val context: Context = object : android.content.ContextWrapper(rawContext.applicationContext) {
+        override fun startActivity(intent: android.content.Intent) {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            super.startActivity(intent)
+        }
+        override fun startActivity(intent: android.content.Intent, options: android.os.Bundle?) {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            super.startActivity(intent, options)
+        }
+    }
     private data class Holder(val loader: DexClassLoader, val file: File)
     private data class Instance(val spider: Any, val holder: Holder, val sourceKey: String) {
         // 同一 spider 实例非线程安全（Guard 内层状态），内容调用串行；代理不走此锁。
@@ -79,8 +92,20 @@ class JarSourceRepository(private val context: Context, private val subscription
     }
     private fun resolvedExtend(site: SubscriptionSite): String {
         val value = site.ext
-        return if (value is String && (value.startsWith("./") || value.startsWith("../") || value.startsWith("/")))
+        val base = if (value is String && (value.startsWith("./") || value.startsWith("../") || value.startsWith("/")))
             SubscriptionParser.resolve(subscriptions.config(site).url,value) else site.extend
+        // 网盘登录态桥接：App 已登录的百度/夸克等凭据合并进 jar extend，
+        // 接口网盘线免在接口配置中心重复登录。源名/api/extend 命中网盘
+        // 关键词才分发对应家；extend 非 JSON 时 distributor 原样返回，
+        // 此时靠 SharedHttp 网盘域名 Cookie 注入兜底（见 CloudPanCookieBridge）。
+        return dev.yingzhou.app.cloudpan.CloudPanCredentialDistributor.distributeForSite(
+            site.name, site.api, base, dev.yingzhou.app.cloudpan.CloudPanStore(context))
+    }
+
+    /** 配置中心等 action 型集数：走 spider.action，异常 guarded 不闪退。 */
+    suspend fun action(site: SubscriptionSite, action: String): String {
+        val (data, _) = call(site, "action", action)
+        return data.toString()
     }
     private fun proxy(instance: Instance, params: Map<String,String>): Array<*>? {
         val s = instance.spider

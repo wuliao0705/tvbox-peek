@@ -203,6 +203,23 @@ object CloudPanCredentialDistributor {
     }
 
     /**
+     * jar/py 统一入口：按站名/api/extend 命中判定；extend 里已带网盘键名
+     * 或站名含配置中心/网盘字样时，按已登录供应商全量合并（Guard 一站
+     * 多网盘线，单站名判定覆盖不了）。
+     */
+    fun distributeForSite(siteName: String, api: String, extend: String,
+        store: CloudPanStore): String {
+        var needed = providersForSource("$siteName $api ${extend.take(500)}")
+        val panSite = listOf("配置中心", "网盘", "Guard", "PanConfig", "MyDrive")
+            .any { it in siteName || it in api } ||
+            CloudPanProvider.entries.any { p ->
+                p.credentialKeys.any { it in extend } }
+        if (needed.isEmpty() && panSite) needed = store.configuredProviders()
+        if (needed.isEmpty()) return extend
+        return distribute(extend, store, needed)
+    }
+
+    /**
      * 合并凭据到 extend。onlyProviders 为空 = 未授权，不分发任何凭据
      * （漏参绝不能把全部网盘令牌写进源 extend）；AList/WebDAV 是服务
      * 配置而非源凭据，永不分发。返回合并后的 extend 字符串。

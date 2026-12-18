@@ -42,6 +42,7 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
                 runCatching { dev.yingzhou.app.diagnostics.SessionDiagnostics.start(this, true) }
             }
         runCatching { dev.yingzhou.app.subscription.PlatformHttpTransport.initialize(this) }
+        runCatching { dev.yingzhou.app.cloudpan.CloudPanCookieBridge.init(this) }
         // 主题恢复（目录扫描+清单解析）在 IO 线程跑；提前到 Application 阶段
         // 启动，与 Activity 创建/首帧并行，ThemeStartupGate 等待时间随之缩短。
         // 预热失败不能拖垮 Application：恢复页与主界面同进程，

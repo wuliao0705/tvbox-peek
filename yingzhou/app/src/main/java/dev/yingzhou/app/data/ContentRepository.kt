@@ -14,7 +14,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     val subscriptions = SubscriptionRepository(settings.applicationContext, settings, python)
     val local: LocalSourceStore by lazy { LocalSourceStore.get(settings.applicationContext) }
     val jar = dev.yingzhou.app.jar.JarSourceRepository(settings.applicationContext, subscriptions, bridge)
-    private val http = HttpSourceRepository(subscriptions)
+    private val http = HttpSourceRepository(subscriptions, settings.applicationContext)
     private val live = LiveSourceRepository(subscriptions)
 
     suspend fun awaitReady() { subscriptions.awaitLoaded(); local.awaitLoaded() }
@@ -36,9 +36,9 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         AdapterKind.CATVOD -> SourceKind.JAR
         AdapterKind.REMOTE_PYTHON -> SourceKind.PYTHON
         AdapterKind.CMS_JSON, AdapterKind.CMS_XML -> SourceKind.CMS
-        AdapterKind.T4 -> SourceKind.T4
+        AdapterKind.T4, AdapterKind.CAT_NODE -> SourceKind.T4
         AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT -> SourceKind.LIVE
-        AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN, AdapterKind.CAT_NODE -> SourceKind.UNSUPPORTED
+        AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN -> SourceKind.UNSUPPORTED
         null -> null
     }
     val activeKind: SourceKind? get() = when {
