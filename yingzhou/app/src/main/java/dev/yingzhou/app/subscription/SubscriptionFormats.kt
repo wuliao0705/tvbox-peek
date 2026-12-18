@@ -9,7 +9,7 @@ import java.net.URI
 internal object SubscriptionFormats {
     fun normalize(origin: String, text: String): JSONObject {
         // 猫源 nodejs 地址直接导入：md5 正文生成单站配置，bundle 地址存 spider
-        if (SubscriptionParser.isCatSourceUrl(origin)) {
+        if (SubscriptionParser.isCatSourceUrl(origin) && !text.trimStart().startsWith("{")) {
             return CatNodeSource.importDocument(origin, text)
                 ?: throw SubscriptionFailure("格式", "CAT_NODEJS", "猫源 index.js.md5 正文不是32位MD5，请确认链接有效")
         }
@@ -32,7 +32,8 @@ internal object SubscriptionFormats {
             .matchEntire(trimmed)?.groupValues?.get(1) ?: trimmed
         val clean = if (unwrappedJson.startsWith("{") || unwrappedJson.startsWith("[") || unwrappedJson.startsWith("//") || unwrappedJson.startsWith("/*"))
             SubscriptionDocument.clean(unwrappedJson) else unwrappedJson
-        val value = if (clean.startsWith("{") || clean.startsWith("[")) JSONTokener(clean).nextValue() else null
+        val value = if (clean.startsWith("{") || clean.startsWith("["))
+            runCatching { JSONTokener(clean).nextValue() }.getOrNull() else null
         var invalid = 0
         val reasons = mutableListOf<String>()
         fun note(error: Exception) {
@@ -196,7 +197,7 @@ internal object SubscriptionFormats {
             val pyContent = "class Spider" in clean || "from base.spider" in head || "(Spider)" in head ||
                 Regex("(?m)^\\s*def\\s+(homeContent|categoryContent|detailContent|playerContent|searchContent)\\s*\\(")
                     .containsMatchIn(head)
-            val jsContent = "var rule" in head || "__jsEvalReturn" in head ||
+            val jsContent = "var rule" in head || "var rule" in trimmed.take(8192) || "__jsEvalReturn" in head ||
                 Regex("(?m)^\\s*rule\\s*=\\s*\\{").containsMatchIn(head)
             // 单直播对象 {"name":"..","url":"..m3u"}（无 sites/lives 包裹）。
             val singleLiveUrl = (root.opt("url") as? String)?.trim().orEmpty()

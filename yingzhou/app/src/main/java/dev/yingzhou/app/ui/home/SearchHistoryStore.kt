@@ -11,7 +11,8 @@ internal object SearchHistoryRules {
     const val MAX_ENTRIES = 30
 
     /** 与表单同一输入边界：截断不留孤立代理对，换行/制表归一为空格。 */
-    fun normalize(word: String): String = boundedSearchKeyword(word.trim()).trim()
+    fun normalize(word: String): String =
+        boundedSearchKeyword(word.trim()).replace(Regex("\\s+"), " ").trim()
 
     /** 读盘清洗：去空、大小写不敏感去重（保留先出现即较新的一条）、截断上限。 */
     fun sanitize(raw: List<String>): List<String> = raw
