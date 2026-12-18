@@ -321,12 +321,12 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             tag = "yingzhou_embedded_shell"
             text = "‹ 映舟 · 阅读"
             textSize = 13f
-            setTextColor(Color.parseColor("#F2E9D8"))
-            setPadding(dp(14), dp(7), dp(14), dp(7))
+            setTextColor(Color.parseColor("#F0F3F8"))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             background = GradientDrawable().apply {
                 cornerRadius = dp(999).toFloat()
-                setColor(Color.parseColor("#CC0B1220"))
-                setStroke(dp(1), Color.parseColor("#66D9A441"))
+                setColor(Color.parseColor("#CC10151D"))
+                setStroke(dp(1), Color.parseColor("#66A9C7FF"))
             }
             elevation = dp(6).toFloat()
             isClickable = true
@@ -338,16 +338,16 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
             leftMargin = dp(12)
-            topMargin = dp(44)
+            bottomMargin = dp(84)
         }
         // root 可能是 ConstraintLayout：用 FrameLayout 包裹参数不适用时退化为通用 MarginLayoutParams
         runCatching { root.addView(pill, params) }.onFailure {
             val lp = ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(12); topMargin = dp(44) }
+            ).apply { leftMargin = dp(12); bottomMargin = dp(84) }
             root.addView(pill, lp)
         }
     }
@@ -2172,6 +2172,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
      * 用户隐私与协议
      */
     private suspend fun privacyPolicy(): Boolean = suspendCancellableCoroutine sc@{ block ->
+        // 映舟内嵌：隐私协议并入映舟首启口径，首进阅读不弹窗挡路、不拒绝踢出
+        if (!LocalConfig.privacyPolicyOk) LocalConfig.privacyPolicyOk = true
         if (LocalConfig.privacyPolicyOk) {
             block.resume(true)
             return@sc

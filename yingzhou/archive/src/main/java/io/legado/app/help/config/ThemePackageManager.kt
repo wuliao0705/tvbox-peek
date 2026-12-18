@@ -419,8 +419,8 @@ object ThemePackageManager {
         val config = ThemeConfig.Config(
             themeName = name,
             isNightTheme = isNightTheme,
-            primaryColor = if (isNightTheme) "#455A64" else "#795548",
-            accentColor = if (isNightTheme) "#FF8A65" else "#E53935",
+            primaryColor = if (isNightTheme) "#A9C7FF" else "#2563EB",
+            accentColor = if (isNightTheme) "#A9C7FF" else "#2563EB",
             backgroundColor = if (isNightTheme) "#212121" else "#F5F5F5",
             bottomBackground = if (isNightTheme) "#303030" else "#EEEEEE",
             transparentNavBar = true,
@@ -1395,8 +1395,8 @@ object ThemePackageManager {
         val config = pkg.config ?: ThemeConfig.Config(
             themeName = pkg.name,
             isNightTheme = pkg.isNightTheme,
-            primaryColor = "#795548",
-            accentColor = "#E53935",
+            primaryColor = "#2563EB",
+            accentColor = "#2563EB",
             backgroundColor = if (pkg.isNightTheme) "#212121" else "#F5F5F5",
             bottomBackground = if (pkg.isNightTheme) "#303030" else "#EEEEEE",
             transparentNavBar = true,
