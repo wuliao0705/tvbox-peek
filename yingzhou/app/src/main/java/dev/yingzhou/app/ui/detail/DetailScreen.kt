@@ -538,10 +538,10 @@ fun DetailScreen(
                                 onPerson = { person = it },
                             )
                         }
-                        if (detail.crew.isNotEmpty()) {
+                        if (detail.tmdbCrew.isNotEmpty()) {
                             item(key = "crew", contentType = "crew") {
                                 DetailCastSection(
-                                    detail.crew,
+                                    detail.tmdbCrew,
                                     title = "主创团队",
                                     onPerson = { person = it },
                                 )

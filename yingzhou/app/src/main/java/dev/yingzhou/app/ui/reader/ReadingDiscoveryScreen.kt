@@ -790,7 +790,7 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit, onShe
     sourceCountLabel: String = "") {
     // 双列书卡（豆瓣式）：无卡面底色，封面+标题+作者+一行事实，靠留白分层。
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-        .androidx.compose.foundation.border(1.dp,
+        .border(1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
             RoundedCornerShape(14.dp))
         .clickable(onClick = open)

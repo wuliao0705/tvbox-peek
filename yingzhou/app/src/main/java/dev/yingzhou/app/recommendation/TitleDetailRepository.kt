@@ -8,6 +8,7 @@ import dev.yingzhou.app.data.Vod
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -279,7 +280,7 @@ class TitleDetailRepository internal constructor(
                         originalTitle = row.text("original_title").ifBlank { row.text("original_name") },
                         year = TitleDetailRules.yearOf(
                             row.text("release_date").ifBlank { row.text("first_air_date") })
-                            .takeIf { it > 0 }?.toString().orEmpty(),
+                            ?.takeIf { it > 0 }?.toString().orEmpty(),
                         poster = image(row.text("poster_path"), "w342"),
                         rating = row.text("vote_average").toDoubleOrNull()
                             ?.takeIf { it > 0 }?.let { String.format(java.util.Locale.ROOT, "%.1f", it) }

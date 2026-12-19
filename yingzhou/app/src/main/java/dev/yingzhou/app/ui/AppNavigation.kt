@@ -117,9 +117,10 @@ fun RefinedNavHost() {
         }
         // 文件夹路由按稳定身份去重：同一文件夹连点不重复压栈，
         // 不依赖整张 Vod/target 快照的 data class 相等性。
-        val sameFolder = route is UiRoute.Folder && next is UiRoute.Folder &&
-            route.vod.vodId == next.vod.vodId &&
-            route.target?.origin?.sourceId == next.target?.origin?.sourceId
+        val currentRoute = route
+        val sameFolder = currentRoute is UiRoute.Folder && next is UiRoute.Folder &&
+            currentRoute.vod.vodId == next.vod.vodId &&
+            currentRoute.target?.origin?.sourceId == next.target?.origin?.sourceId
         if (route != next && !sameFolder) { route?.let { stack = stack + it }; route = next }
     }
     val pop: () -> Unit = {

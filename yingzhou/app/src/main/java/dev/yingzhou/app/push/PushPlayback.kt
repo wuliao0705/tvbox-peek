@@ -86,7 +86,7 @@ object PushPlayback {
         var lease: TorrentLease? = null
         try {
             val file: TorrentMedia?
-            val payload: PushPayload
+            var payload: PushPayload
             if (mode == PushMode.MAGNET) {
                 // token 或为 magnet 链接，或为 torrent-file:<sha256>.torrent 标记
                 // （种子已复制到私有目录，恢复不依赖 SAF 授权）。
