@@ -2,15 +2,20 @@ package dev.yingzhou.app.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -18,9 +23,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.ui.LocalThemeDark
 import dev.yingzhou.app.ui.SvgIcon
-import dev.yingzhou.app.ui.YzRadius
+import dev.yingzhou.app.ui.YzAlpha
+import dev.yingzhou.app.ui.YzElevation
+import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzEdgeBrush
+import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.appearance.yzGlassCard
 
 /**
@@ -32,6 +44,8 @@ internal fun SettingsSection(
     title: String,
     modifier: Modifier = Modifier,
     description: String? = null,
+    // 分组尾随计数徽标（如条目数）：与标题同行右置，扫读先知规模。
+    trailing: String = "",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
@@ -43,24 +57,28 @@ internal fun SettingsSection(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (title.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // 夜航锚点：船头形小块替代竖条，标题升一档大字。
-                Spacer(Modifier.width(14.dp).height(22.dp)
-                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 3.dp,
-                        bottomEnd = 12.dp, bottomStart = 3.dp))
-                    .background(Brush.linearGradient(listOf(
-                        MaterialTheme.colorScheme.primary,
-                        androidx.compose.ui.graphics.lerp(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.tertiary, .65f)))))
+                // 夜航锚点：与全 App 区块标题同源水痕斜切，不再自绘船头小块。
+                YzWakeMark(height = 20.dp)
                 Text(title, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() })
+                    modifier = Modifier.weight(1f).semantics { heading() })
+                if (trailing.isNotBlank()) Box(
+                    Modifier.clip(YzShape.prowBadge)
+                        .background(MaterialTheme.colorScheme.primaryContainer
+                            .copy(alpha = .72f))
+                        .border(1.dp, yzSelectedEdgeBrush(
+                            MaterialTheme.colorScheme.primary), YzShape.prowBadge)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Text(trailing, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
             }
             description?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 24.dp))
+                    modifier = Modifier.padding(start = 15.dp))
             }
         }
         content()
@@ -73,11 +91,14 @@ internal fun SettingsSection(
 internal fun SettingsDivider() {
     // 12 条：真画发丝线（原为 2dp 空 Spacer，分组内行与行无界）。
     // 内缩对齐文字列（页边距+图标托+间距），不贴卡边。
-    HorizontalDivider(
-        modifier = Modifier.padding(start = YzSpace.page + 54.dp, end = YzSpace.page),
-        thickness = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant
-            .copy(alpha = dev.yingzhou.app.ui.YzAlpha.hairline),
+    val c = MaterialTheme.colorScheme
+    Box(
+        Modifier.padding(start = YzSpace.page + 54.dp, end = YzSpace.page)
+            .fillMaxWidth().height(1.dp)
+            .background(Brush.horizontalGradient(listOf(
+                c.primary.copy(alpha = .22f),
+                c.outlineVariant.copy(alpha = YzAlpha.hairline),
+                androidx.compose.ui.graphics.Color.Transparent))),
     )
 }
 
@@ -89,29 +110,48 @@ internal fun SettingsNavigationRow(
     enabled: Boolean = true,
     icon: String? = null,
 ) {
-    Surface(onClick = onClick, enabled = enabled, color = androidx.compose.ui.graphics.Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-            if (!enabled) stateDescription = "暂不可用"
-        }) {
-        Row(Modifier.heightIn(min = 70.dp).padding(start = YzSpace.page, end = 10.dp, top = 11.dp, bottom = 11.dp),
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val c = MaterialTheme.colorScheme
+    Surface(onClick = onClick, enabled = enabled,
+        interactionSource = source, shape = YzShape.prowControl,
+        color = if (pressed) c.primaryContainer.copy(alpha = .38f)
+            else androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = c.onSurface,
+        // 内缩 8dp 裁涟漪成船头形，文字列与分组标题左缘仍对齐（内边距补回）。
+        modifier = Modifier.fillMaxWidth().yzPressScale(source, .985f)
+            .padding(horizontal = 8.dp)
+            .alpha(if (enabled) 1f else .55f)
+            .semantics(mergeDescendants = true) {
+                if (!enabled) stateDescription = "暂不可用"
+            }) {
+        Row(Modifier.heightIn(min = 70.dp)
+            .padding(start = YzSpace.page - 8.dp, end = 2.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SettingsRowIcon(icon)
+            SettingsRowIcon(icon, active = pressed)
             SettingsRowText(title, subtitle, Modifier.weight(1f))
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f)),
+            // chevron 船头座：按压时座面转主色容器、箭头右移，指向感随手势走。
+            Box(Modifier.size(38.dp)
+                .padding(start = if (pressed) 3.dp else 0.dp)
+                .clip(YzShape.prowControl)
+                .background(if (pressed) c.primaryContainer.copy(alpha = .85f)
+                    else c.surfaceContainerHigh.copy(alpha = .55f))
+                .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary,
+                    c.outlineVariant), YzShape.prowControl),
                 contentAlignment = Alignment.Center) {
                 SvgIcon("chevron", null, Modifier.size(19.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    tint = if (pressed) c.primary else c.onSurfaceVariant)
             }
         }
     }
 }
 
 @Composable
-internal fun SettingsRowText(title: String, subtitle: String, modifier: Modifier = Modifier) {
+internal fun SettingsRowText(title: String, subtitle: String, modifier: Modifier = Modifier,
+    emphasized: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+        Text(title, style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface)
         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -126,42 +166,81 @@ internal fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     icon: String? = null,
 ) {
-    Row(Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch,
-        onValueChange = onCheckedChange)
+    val source = remember { MutableInteractionSource() }
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+        .clip(YzShape.prowControl)
+        .background(if (checked) c.primaryContainer.copy(alpha = .30f)
+            else androidx.compose.ui.graphics.Color.Transparent)
+        .toggleable(value = checked, interactionSource = source,
+            indication = ripple(), role = Role.Switch,
+            onValueChange = onCheckedChange)
         .semantics(mergeDescendants = true) { stateDescription = if (checked) "已开启" else "已关闭" }
-        .heightIn(min = 70.dp).padding(horizontal = YzSpace.page, vertical = 11.dp),
+        .heightIn(min = 70.dp)
+        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        SettingsRowIcon(icon)
-        SettingsRowText(title, subtitle, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
+        SettingsRowIcon(icon, active = checked)
+        SettingsRowText(title, subtitle, Modifier.weight(1f), emphasized = checked)
+        Switch(checked = checked, onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.onPrimary,
+                checkedTrackColor = c.primary,
+                checkedBorderColor = c.primary.copy(alpha = .55f),
+                uncheckedThumbColor = c.onSurfaceVariant,
+                uncheckedTrackColor = c.surfaceContainerHigh.copy(alpha = .70f),
+                uncheckedBorderColor = c.outlineVariant.copy(alpha = YzAlpha.border)))
     }
 }
 
 @Composable
 internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+    val source = remember { MutableInteractionSource() }
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+        .clip(YzShape.prowControl)
+        .background(if (selected) Brush.linearGradient(listOf(
+                c.primaryContainer.copy(alpha = .55f),
+                c.primaryContainer.copy(alpha = .28f)))
+            else Brush.linearGradient(listOf(
+                androidx.compose.ui.graphics.Color.Transparent,
+                androidx.compose.ui.graphics.Color.Transparent)))
+        .then(if (selected) Modifier.border(1.dp,
+            yzSelectedEdgeBrush(c.primary), YzShape.prowControl) else Modifier)
+        .selectable(selected = selected, interactionSource = source,
+            indication = ripple(), role = Role.RadioButton, onClick = onClick)
         .semantics(mergeDescendants = true) { stateDescription = if (selected) "已选中" else "未选中" }
-        .heightIn(min = 70.dp).padding(horizontal = YzSpace.page, vertical = 11.dp),
+        .heightIn(min = 70.dp)
+        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            RadioButton(selected = selected, onClick = null)
+            RadioButton(selected = selected, onClick = null,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = c.primary,
+                    unselectedColor = c.onSurfaceVariant.copy(alpha = .75f)))
         }
-        SettingsRowText(title, subtitle, Modifier.weight(1f))
+        SettingsRowText(title, subtitle, Modifier.weight(1f), emphasized = selected)
     }
 }
 
 /** 玻璃图标托：36dp 中性微渐变圆角块托住图标，所有行文字同一列对齐。 */
 @Composable
-internal fun SettingsRowIcon(icon: String?) {
-    Box(Modifier.size(42.dp).clip(NightBowSmall)
+internal fun SettingsRowIcon(icon: String?, active: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    Box(Modifier.size(42.dp)
+        .then(if (active) Modifier.shadow(YzElevation.selected, NightBowSmall,
+            clip = false, ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+            spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+        .clip(NightBowSmall)
         .background(Brush.linearGradient(listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
-            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .60f),
+            c.primaryContainer.copy(alpha = if (active) .95f else .55f),
+            c.surfaceContainer.copy(alpha = if (active) .75f else .60f),
         )))
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
+        .border(1.dp,
+            if (active) yzSelectedEdgeBrush(c.primary)
+            else yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant),
             NightBowSmall),
         contentAlignment = Alignment.Center) {
         if (icon != null) SvgIcon(icon, null, Modifier.size(21.dp),
-            tint = MaterialTheme.colorScheme.onSurface)
+            tint = if (active) c.primary else c.onSurface)
     }
 }

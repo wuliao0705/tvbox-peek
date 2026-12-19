@@ -22,12 +22,17 @@ class SettingsCatalogTest {
             SettingsCatalog.search("弹幕").map { it.key })
         assertTrue(SettingsCatalog.entriesIn("tools").map { it.key }
             .containsAll(listOf("tmdb", "danmaku")))
-        assertEquals(setOf("cloudpan", "appearance"),
-            SettingsCatalog.search("网盘").map { it.key }.toSet())
+        assertEquals(listOf("appearance"),
+            SettingsCatalog.search("网盘").map { it.key })
         assertEquals(listOf("backup"), SettingsCatalog.search("数据 备份").map { it.key })
-        assertEquals(setOf("blocks", "appearance"),
-            SettingsCatalog.search("区块").map { it.key }.toSet())
+        assertEquals(listOf("appearance"),
+            SettingsCatalog.search("区块").map { it.key })
+        // 壁纸显示全 App 已禁用、无设置入口，搜索不应命中外观页冒充有此功能。
+        assertTrue(SettingsCatalog.search("壁纸").isEmpty())
         assertTrue(SettingsCatalog.search("").isEmpty())
         assertTrue(SettingsCatalog.search("不存在的功能xyz").isEmpty())
+        assertEquals(11, SettingsCatalog.ENTRIES.size)
+        assertTrue(SettingsCatalog.ENTRIES.none {
+            it.key in setOf("live", "cloudpan", "telegram", "music", "blocks") })
     }
 }

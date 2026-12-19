@@ -65,6 +65,21 @@ class YzDesignTokensTest {
         assertTrue(yzShapeRadiiDp(8)[3] < yzShapeRadiiDp(14)[3])
     }
 
+    @Test fun motionDurationLadderIsOrdered() {
+        // 39 深研设计系统批：M3 时长阶梯单调，退场短于入场，按压不对称。
+        val ladder = listOf(
+            YzMotion.short1, YzMotion.short2, YzMotion.short3, YzMotion.short4,
+            YzMotion.medium1, YzMotion.medium2, YzMotion.medium3, YzMotion.medium4,
+            YzMotion.long1, YzMotion.long2, YzMotion.long3, YzMotion.long4,
+        )
+        assertEquals(ladder.sorted(), ladder)
+        assertEquals(ladder.toSet().size, ladder.size)
+        assertTrue(YzMotion.pressIn < YzMotion.pressOut)
+        assertTrue(YzMotion.isReducedMotion(0f))
+        assertFalse(YzMotion.isReducedMotion(1f))
+        assertFalse(YzMotion.isReducedMotion(0.5f))
+    }
+
     @Test fun iconTouchTargetNeverShrinks() {
         assertTrue(YzIcon.inline < YzIcon.standard)
         assertTrue(YzIcon.standard < YzIcon.header)

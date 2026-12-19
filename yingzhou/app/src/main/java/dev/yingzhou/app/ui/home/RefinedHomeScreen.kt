@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.home
 
 // 作者：无聊
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -117,10 +119,20 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     // 沉浸式氛围层：主题色从状态栏后方晕染到 Hero 区，向下溶入页面底色；
     // 只做背景不拦截触摸，胶囊行/Hero 排版与滚动逻辑不变。
     Box(Modifier.fillMaxSize()) {
-    Box(Modifier.fillMaxWidth().height(420.dp).background(Brush.verticalGradient(
-        0f to MaterialTheme.colorScheme.primary.copy(alpha = .20f),
+    Box(Modifier.fillMaxWidth().height(460.dp).background(Brush.verticalGradient(
+        0f to MaterialTheme.colorScheme.primary.copy(alpha = .22f),
         .45f to MaterialTheme.colorScheme.primary.copy(alpha = .08f),
         1f to Color.Transparent)))
+    // 左上径向光晕 + 右侧斜向航迹光带：主视觉区有光源方向，不再一层平渐变。
+    Box(Modifier.fillMaxWidth().height(380.dp).background(Brush.radialGradient(
+        listOf(MaterialTheme.colorScheme.tertiary.copy(alpha = .16f), Color.Transparent),
+        center = androidx.compose.ui.geometry.Offset(120f, 40f), radius = 620f)))
+    Box(Modifier.align(Alignment.TopEnd).padding(top = 120.dp)
+        .width(220.dp).height(90.dp)
+        .background(Brush.linearGradient(listOf(
+            Color.Transparent,
+            MaterialTheme.colorScheme.primary.copy(alpha = .07f),
+            Color.Transparent))))
     // 夜航水痕：右上三道斜线拖过氛围层，与货架头/主视觉编号同源。
     NightWake(
         Modifier.align(Alignment.TopEnd).padding(top = 54.dp, end = 10.dp).width(150.dp).height(34.dp),
@@ -139,18 +151,37 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         item(key = "site-capsule-row", span = { GridItemSpan(maxLineSpan) }) {
             // 夜航页眉：大字排版占左上，站源胶囊沉到标题下；
             // 搜索（最高频）宽胶囊落右下、贴近主视觉的拇指热区。
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp)
+                    .shadow(10.dp, NightSailPanelShape, clip = false,
+                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .20f),
+                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .16f))
+                    .clip(NightSailPanelShape)
+                    .background(Brush.linearGradient(listOf(
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .72f),
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .42f))))
+                    .border(1.dp, Brush.linearGradient(listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = .38f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = .18f),
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = .30f))), NightSailPanelShape)
+                    .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     NightMasthead(kicker = rememberTimeKicker(), title = rememberTimeGreeting(), titleSize = 30)
                     HomeSiteCapsule(source, group, onClick = { showSites = true })
                 }
                 Spacer(Modifier.width(10.dp))
+                // 主行动：搜索恒右下拇指区、渐变面，与次级站源胶囊拉开层级。
                 HomeSearchCircle(onClick = onOpenSearch)
             }
         }
         if (heroShown)
             item(key = "persistent-hero", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth()
+                    .shadow(14.dp, NightSailHeroShape, clip = false,
+                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .24f),
+                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .18f))) {
                     if (banners.isNotEmpty()) {
                         if (layout.heroStyle == "cinema") HomeCinemaHero(banners, layout, onOpenDetail)
                         else HomePosterCarousel(banners, onOpenDetail, layout)
@@ -205,7 +236,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 NightShelfHeader(
                     index = rails.size,
                     title = "为你精选",
-                    meta = "${content.size} 部 · 向下继续航行",
+                    meta = "向下继续航行",
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
@@ -222,7 +253,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     val magazineLead = layout.cardStyle == "magazine" && index % 6 == 0
                     val stagger = if (magazineLead || columns <= 1) 0.dp
                         else ((index % columns) * 9).dp
-                    Box(Modifier.padding(top = stagger)) {
+                    Box(Modifier.animateItem().padding(top = stagger)) {
                         if (d.active || layout.cardStyle in setOf("square", "overlay", "magazine")) {
                             StudioCard(vod, layout, magazineLead, Modifier) { onOpenDetail(vod) }
                         } else VodCard(vod, { onOpenDetail(vod) })
@@ -246,9 +277,16 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     }
                 }
                 if (mode == HomeViewModel.Mode.CATEGORY && !hasMore && content.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("已显示 ${content.size} 部", Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NightWake(Modifier.width(64.dp).height(9.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = .55f))
+                        Text("已显示 ${content.size} 部",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                 }
             }
         }

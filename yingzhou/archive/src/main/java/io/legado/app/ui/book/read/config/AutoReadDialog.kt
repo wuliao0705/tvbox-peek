@@ -53,7 +53,6 @@ import io.legado.app.ui.widget.compose.AppThemedStepperSlider
 import io.legado.app.ui.widget.compose.ComposeDialogFragment
 import io.legado.app.ui.widget.compose.LegadoMiuixCard
 import io.legado.app.ui.widget.compose.LegadoMiuixPalette
-import io.legado.app.ui.widget.compose.rememberAppDialogStyle
 
 class AutoReadDialog : ComposeDialogFragment() {
 
@@ -154,7 +153,8 @@ private fun AutoReadContent(
     onOpenSetting: () -> Unit,
     onSpeedCommitted: () -> Unit
 ) {
-    val dialogStyle = rememberAppDialogStyle()
+    // 自动翻页弹层与顶/底栏同口径（App 主题 surface/文字/accent）。
+    val dialogStyle = rememberReaderMenuDialogStyle()
     val sliderPalette = LegadoMiuixPalette(
         accent = dialogStyle.accent,
         surface = dialogStyle.surface,

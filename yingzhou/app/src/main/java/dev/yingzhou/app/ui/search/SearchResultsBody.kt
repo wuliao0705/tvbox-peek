@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.rememberYzReducedMotion
+import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.home.NightSailCardShape
 import dev.yingzhou.app.ui.home.NightSailPanelShape
 import dev.yingzhou.app.ui.medialist.*
@@ -91,6 +95,7 @@ internal fun SearchResultsBody(
     val selectedVisible = visibleGroups.firstOrNull { it.first.source.id == selectedId }?.second
         ?: emptyList()
     val showRail = state.groups.size > 1
+    val reducedMotion = rememberYzReducedMotion()
 
     Column(modifier.fillMaxWidth().background(page)) {
         Column(Modifier.fillMaxWidth().background(panel)
@@ -300,8 +305,16 @@ internal fun SearchResultsBody(
                     }
                     items(selectedVisible, key = { "${group.source.id}:${it.key}" },
                         contentType = { "search-result:${layout.preference}" }) { result ->
-                        SearchResultCard(result, group.source, layout, enabled = !state.opening,
-                            panelColor = panel, onClick = { onOpen(result) })
+                        // 入场只淡入、不做位移排版动画：结果流式到达时
+                        // 整表位移动画互相打架会抖；减少动效直接出现。
+                        Box(Modifier.animateItem(
+                            fadeInSpec = if (reducedMotion) null
+                                else YzMotion.enter(YzMotion.medium1),
+                            placementSpec = null, fadeOutSpec = null)) {
+                            SearchResultCard(result, group.source, layout,
+                                enabled = !state.opening,
+                                panelColor = panel, onClick = { onOpen(result) })
+                        }
                     }
                     if (!group.loading && group.error == null && selectedVisible.isEmpty() &&
                         state.error == null) item(key = "selected-empty:${group.source.id}",
@@ -467,8 +480,11 @@ private fun SearchResultCard(
     }
     val sourceLabel = remember(source.groupName, source.name) { searchSourceLabel(source) }
     // 沉浸式卡面：大圆角 + 轻阴影，海报与文字收进同一张卡。
-    Surface(onClick = onClick, enabled = enabled,
+    // 按压形变与涟漪同源驱动（YzPress 口径），落点被手指挡住也有反馈。
+    val pressSource = remember { MutableInteractionSource() }
+    Surface(onClick = onClick, enabled = enabled, interactionSource = pressSource,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .yzPressScale(pressSource, .97f)
             .alpha(if (enabled) 1f else 0.55f)
             .semantics {
                 contentDescription = listOf(vod.vodName, score ?: "", meta, sourceLabel)

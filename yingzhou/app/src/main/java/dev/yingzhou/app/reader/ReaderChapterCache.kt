@@ -100,7 +100,10 @@ class ReaderChapterCache(context: Context) {
         return removed
     }
 
-    private fun prune() { cleanup(MAX_FILES) }
+    // 字节上限与条数双控：单章上限 8MB 时只控 600 条理论可达 4.8GB，
+    // 且在 filesDir（系统不自动清）。256MB 与图片磁盘缓存同量级，
+    // cleanupPlan 保证最新一章不删，淘汰只影响离线重读需回源。
+    private fun prune() { cleanup(MAX_FILES, MAX_TOTAL_BYTES) }
 
     companion object {
         /** A cached document is usable only if it has visible text or pages. */
@@ -134,6 +137,7 @@ class ReaderChapterCache(context: Context) {
         private const val MAX_CHARS = 2_000_000
         private const val MAX_BYTES = 8_000_000L
         private const val MAX_FILES = 600
+        private const val MAX_TOTAL_BYTES = 256L * 1024 * 1024
         private val CACHE_NAME = Regex("[0-9a-f]{64}\\.txt")
     }
 }

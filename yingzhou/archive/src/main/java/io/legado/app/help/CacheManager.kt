@@ -13,9 +13,12 @@ import io.legado.app.utils.memorySize
 private val queryTTFMap = LruCache<String, QueryTTF>(4)
 
 /**
- * 最多只缓存50M的数据,防止OOM
+ * 最多只缓存50M的数据,防止OOM；小堆设备按堆的 1/8 收紧（下限16M），
+ * 避免固定50M在低内存机上占堆比例过高。淘汰只影响源变量/缓存回源。
  */
-private val memoryLruCache = object : LruCache<String, Any>(1024 * 1024 * 50) {
+private val memoryLruCache = object : LruCache<String, Any>(
+    minOf(1024 * 1024 * 50, maxOf(1024 * 1024 * 16, (Runtime.getRuntime().maxMemory() / 8).toInt()))
+) {
 
     override fun sizeOf(key: String, value: Any): Int {
         return value.estimatedMemorySize().coerceAtLeast(1)

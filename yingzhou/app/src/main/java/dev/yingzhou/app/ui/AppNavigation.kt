@@ -24,7 +24,6 @@ import dev.yingzhou.app.ui.library.*
 import dev.yingzhou.app.ui.settings.*
 import dev.yingzhou.app.ui.push.PushPlaySheet
 import dev.yingzhou.app.ui.appearance.*
-import dev.yingzhou.app.ui.reader.ReadingWorkspaceScreen
 import dev.yingzhou.app.ui.live.LiveScreen
 import dev.yingzhou.app.ui.telegram.TelegramScreen
 import dev.yingzhou.app.ui.player.RecommendationSnapshot
@@ -52,19 +51,16 @@ private sealed interface UiRoute {
     data class Player(val id: String, val group: Int = -1, val episode: Int = -1) : UiRoute
     data class Interfaces(val urlDraft: String? = null) : UiRoute
     data object Custom : UiRoute
-    data object Live : UiRoute
     data object Search : UiRoute
     data object SearchResults : UiRoute
     /** 榜单墙内页：发现区块已删，仅搜索页货架标题点开，返回回搜索页。 */
     data object Discover : UiRoute
     data object Logs : UiRoute
-    data object Appearance : UiRoute
     data object HomeTheme : UiRoute
     data object PlaybackSettings : UiRoute
     data object CloudPan : UiRoute
     data object Telegram : UiRoute
     data object Plugins : UiRoute
-    data object Blocks : UiRoute
     data class Library(val tab: LibraryTab) : UiRoute
 }
 
@@ -76,6 +72,10 @@ fun RefinedNavHost() {
     var tab by remember { mutableStateOf(RootTab.HOME) }
     var route by remember { mutableStateOf<UiRoute?>(null) }
     var stack by remember { mutableStateOf(emptyList<UiRoute>()) }
+    // 页面转场方向（YzPageTransition）：push/pop/切页签在动作发生时定方向，
+    // 新页挂载时按此入场；冷启动首屏未交互不播，启动感知优先。
+    var navMotion by remember { mutableStateOf(YzNavMotion.FADE_THROUGH) }
+    var navInteracted by remember { mutableStateOf(false) }
     var showPush by remember { mutableStateOf(false) }
     var showSites by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -100,7 +100,9 @@ fun RefinedNavHost() {
     val appearance by remember(context) { AppearanceStore.get(context) }.state.collectAsState()
     val hiddenNav = appearance.hiddenNav
     // 正在看的根页被隐藏时回到首页，避免无入口的孤岛页面。
-    LaunchedEffect(hiddenNav) {
+    // route 一并作 key：在子页里隐藏当前根页后返回，pop 回根页也要触发，
+    // 否则停在已隐藏页签上、底栏选中位与实际页面不一致。
+    LaunchedEffect(hiddenNav, route) {
         if (route == null && tab.key !in NavTabs.visible(hiddenNav)) tab = RootTab.HOME
     }
     // 15 打点：切底栏→新页首帧（组合完成近似）。保活评估：各根页
@@ -121,9 +123,13 @@ fun RefinedNavHost() {
         val sameFolder = currentRoute is UiRoute.Folder && next is UiRoute.Folder &&
             currentRoute.vod.vodId == next.vod.vodId &&
             currentRoute.target?.origin?.sourceId == next.target?.origin?.sourceId
-        if (route != next && !sameFolder) { route?.let { stack = stack + it }; route = next }
+        if (route != next && !sameFolder) {
+            navMotion = YzNavMotion.PUSH; navInteracted = true
+            route?.let { stack = stack + it }; route = next
+        }
     }
     val pop: () -> Unit = {
+        navMotion = YzNavMotion.POP; navInteracted = true
         if (route == UiRoute.SearchResults) searchVm.leaveResults()
         if (route == UiRoute.Search) searchVm.cancelSearch()
         if (AppGraph.settings.sourceFingerprint() != beforeManage && (route is UiRoute.Interfaces || route is UiRoute.Custom)) reload++
@@ -143,17 +149,10 @@ fun RefinedNavHost() {
     // Archive 自己的 MainActivity（书架/发现/订阅/我的全套原页面，singleTask），
     // 返回键退出回映舟；旧映舟阅读页代码暂保留不删，但不再从底栏/专区入口进入。
     val openArchiveReading: () -> Unit = {
-        // 日夜单源：进阅读前把映舟日夜投影到 Archive prefs，避免两套模式脱节
+        // 配色单源：进阅读前把映舟活动主题日/夜两套色整套投影到
+        // Archive prefs（只投 themeMode 会与旧主题色残留日夜混搭）。
         runCatching {
-            val mode = AppearanceStore.get(context).state.value.themeMode
-            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-            val archiveMode = when (mode) {
-                "light" -> "1"; "dark" -> "2"
-                "schedule" -> if (hour >= 19 || hour < 7) "2" else "1"
-                else -> "0"
-            }
-            context.getSharedPreferences(context.packageName + "_preferences", android.content.Context.MODE_PRIVATE)
-                .edit().putString("themeMode", archiveMode).apply()
+            dev.yingzhou.app.reader.ArchiveThemeProjection.apply(context)
         }
         // 首启空源兜底：进阅读前确保默认书源已导入 Archive（已导入时仅读标记，
         // 立即返回；未导入在 IO 线程导入完再打开，避免发现页空源）。
@@ -163,9 +162,12 @@ fun RefinedNavHost() {
                     dev.yingzhou.app.reader.ArchiveDefaultSources.ensureImported(context)
                 }
             }
-            context.startActivity(
-                android.content.Intent(context, io.legado.app.ui.main.MainActivity::class.java)
-            )
+            // 阅读本体启动失败要有反馈，不能在协程里静默崩掉/无反应。
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(context, io.legado.app.ui.main.MainActivity::class.java)
+                )
+            }.onFailure { error = "阅读专区打开失败，请重试；还不行可重启映舟后再进" }
         }
     }
     val openZone: (RootTab) -> Unit = { zone ->
@@ -174,6 +176,7 @@ fun RefinedNavHost() {
         if (zone == RootTab.READING) {
             openArchiveReading()
         } else {
+            navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
             route = null; stack = emptyList(); tab = zone
         }
     }
@@ -213,15 +216,16 @@ fun RefinedNavHost() {
                         push(if (resume) UiRoute.Player(vodId) else UiRoute.Detail(vodId))
                     }
                 }
-            } catch (e: Exception) { error = e.message ?: "记录恢复失败，请重新选择站源" }
+            } catch (e: Exception) { error = dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "记录恢复失败，请重新选择站源") }
         }
     }
     BackHandler(enabled = route != null || tab != RootTab.HOME || showPush || showSites) {
-        when { showPush -> showPush = false; showSites -> showSites = false; route != null -> pop(); else -> tab = RootTab.HOME }
+        when { showPush -> showPush = false; showSites -> showSites = false; route != null -> pop()
+            else -> { navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME } }
     }
     if (error.isNotBlank()) AlertDialog(onDismissRequest = { error = "" }, title = { Text("操作未完成") },
         text = { Text(error) }, confirmButton = { TextButton(onClick = { error = "" }) { Text("关闭") } })
-    if (showPush) PushPlaySheet(onDismiss = { showPush = false }, onOpenPlayer = {},
+    if (showPush) PushPlaySheet(onDismiss = { showPush = false },
         onImportInterface = { url -> showPush = false; push(UiRoute.Interfaces(url)) })
     if (showSites) SitePicker(onDismiss = { showSites = false }, onSelected = { showSites = false; reload++ },
         onManage = { showSites = false; push(UiRoute.Custom) }, onContentsChanged = { reload++ })
@@ -229,7 +233,7 @@ fun RefinedNavHost() {
     Box(Modifier.fillMaxSize()) {
         val library by remember(context) { dev.yingzhou.app.themes.ThemeLibrary.get(context) }.state.collectAsState()
         val activeTheme = if (route == null && tab == RootTab.HOME) library.themes.firstOrNull { it.key == library.active } else null
-        val allowPersonal = route != UiRoute.Appearance && route != UiRoute.HomeTheme
+        val allowPersonal = route != UiRoute.HomeTheme
         HomePresentation(activeTheme, allowPersonal = allowPersonal) {
         // Solid background on every page: wallpaper display is disabled.
         PageAppearanceSurface(Modifier.fillMaxSize()) {
@@ -237,15 +241,20 @@ fun RefinedNavHost() {
         CompositionLocalProvider(LocalBottomBarClearance provides clearance) {
         Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
             Box(Modifier.fillMaxSize()) {
-                if (route == null && tab == RootTab.HOME) holder.SaveableStateProvider("home") {
-                    HomeScreen(onOpenDetail = { openVod(it, null) }, onOpenSettings = { push(UiRoute.Interfaces()) },
-                        onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
-                        onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
-                        onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
-                        onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm)
+                // 转场只套非视频面：短剧/直播/音乐专区含视频与自有迷你条，
+                // 硬切保起播与黑闪安全（见 YzPageTransition 文件头）。
+                if (route == null && tab == RootTab.HOME) YzPageEnter(navMotion, navInteracted) {
+                    holder.SaveableStateProvider("home") {
+                        HomeScreen(onOpenDetail = { openVod(it, null) }, onOpenSettings = { push(UiRoute.Interfaces()) },
+                            onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
+                            onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
+                            onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
+                            onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm)
+                    }
                 }
                 if (route == null && tab == RootTab.DRAMA) holder.SaveableStateProvider("drama") {
-                    dev.yingzhou.app.ui.drama.DramaWorkspace(onExit = { tab = RootTab.HOME })
+                    dev.yingzhou.app.ui.drama.DramaWorkspace(onExit = {
+                        navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME })
                 }
                 if (route == null && tab == RootTab.LIVE) holder.SaveableStateProvider("live") {
                     LiveScreen(onBack = null,
@@ -256,28 +265,30 @@ fun RefinedNavHost() {
                             push(UiRoute.Player(vod.vodId))
                         })
                 }
-                if (route == null && tab == RootTab.READING) holder.SaveableStateProvider("reading") {
-                    ReadingWorkspaceScreen(readingVm, onExit = { tab = RootTab.HOME }, onOpen = { result, group, chapter ->
-                        SearchPlaybackTarget.offer(result); push(UiRoute.Player(result.vod.vodId, group, chapter))
-                    }, onInterfaces = { push(UiRoute.Interfaces()) }, revision = localState.entries)
-                }
+                // R7：旧阅读工作区（ReadingWorkspaceScreen）无入口——RootTab.READING
+                // 只作底栏 key，底栏点按与 openZone 都拦截走 Archive，tab 从不赋
+                // READING（零引用已核实），故此处不再挂载不可达分支。工作区及其
+                // 子页代码标注保留不删（登录宿主 ReadingActionHost 仍在 MainActivity
+                // 挂载、书源账号弹窗仍可达）；要恢复内嵌阅读时在此重新挂载并改
+                // 底栏拦截，不要靠死分支冒充已接入。
                 if (route == null && tab == RootTab.MUSIC) holder.SaveableStateProvider("music") {
                     dev.yingzhou.app.ui.music.MusicZoneScreen(musicRepository, musicPlayer,
-                        onExit = { tab = RootTab.HOME })
+                        onExit = { navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME })
                 }
-                if (route == null && tab == RootTab.SETTINGS) {
+                if (route == null && tab == RootTab.SETTINGS) YzPageEnter(navMotion, navInteracted) {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
                         onLogs = { push(UiRoute.Logs) },
-                        onHomeTheme = { push(UiRoute.HomeTheme) }, onLive = { openZone(RootTab.LIVE) },
-                        onCloudPan = { push(UiRoute.CloudPan) },
-                        onTelegram = { push(UiRoute.Telegram) }, onPlugins = { push(UiRoute.Plugins) },
-                        onBlocks = { push(UiRoute.Blocks) },
-                        onQuickImportInterfaces = { url -> push(UiRoute.Interfaces(url)) },
-                        onMusic = { openZone(RootTab.MUSIC) })
+                        onHomeTheme = { push(UiRoute.HomeTheme) },
+                        onPlugins = { push(UiRoute.Plugins) },
+                        onQuickImportInterfaces = { url -> push(UiRoute.Interfaces(url)) })
                 }
                 route?.let { current -> key(current) {
                     DestinationScope {
+                        // 播放页不套转场（视频面黑闪/起播优先），其余子页
+                        // 按 push/pop 方向 shared-axis 入场。
+                        YzPageEnter(navMotion,
+                            enabled = navInteracted && current !is UiRoute.Player) {
                         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
                             when (current) {
                                 is UiRoute.Detail -> DetailScreen(
@@ -325,16 +336,10 @@ fun RefinedNavHost() {
                                             selected?.let { local.activate(it.id) }; reload++
                                             tab = RootTab.HOME
                                         }
+                                        navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
                                         route = null; stack = emptyList()
                                     }
                                 })
-                                UiRoute.Live -> LiveScreen(onBack = pop,
-                                    onManageInterfaces = { push(UiRoute.Interfaces()) },
-                                    onPlay = { site, vod ->
-                                        SearchPlaybackTarget.offer(SourceSearchResult(vod,
-                                            RecommendationSnapshot(site.id, "", site.extend, "LIVE", site)))
-                                        push(UiRoute.Player(vod.vodId))
-                                    })
                                 UiRoute.Search -> SearchScreen(onBack = pop, vm = searchVm,
                                     onOpenSourceResult = { result -> openVod(result.vod, result) },
                                     onStartResults = { push(UiRoute.SearchResults) },
@@ -345,17 +350,16 @@ fun RefinedNavHost() {
                                     onPlay = { result -> openVod(result.vod, result) },
                                     onBack = pop)
                                 UiRoute.Logs -> LogScreen(pop)
-                                UiRoute.Appearance -> AppearanceCenter(pop, homeVm)
-                                UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm)
+                                UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm, onTelegram = { push(UiRoute.Telegram) }, onCloudPan = { push(UiRoute.CloudPan) })
                                 UiRoute.PlaybackSettings -> PlaybackPreferencesScreen(pop)
                                 UiRoute.CloudPan -> dev.yingzhou.app.ui.settings.CloudPanScreen(pop)
                                 UiRoute.Telegram -> TelegramScreen(pop)
                                 UiRoute.Plugins -> PluginManagerScreen(pop)
-                                UiRoute.Blocks -> BlocksHubScreen(pop)
                                 is UiRoute.Library -> LibraryScreen(current.tab,
                                     { source, id -> openRecorded(source, id, false) },
-                                    { source, id -> openRecorded(source, id, true) }, { push(UiRoute.Interfaces()) })
+                                    { source, id -> openRecorded(source, id, true) })
                             }
+                        }
                         }
                     }
                 } }
@@ -372,7 +376,10 @@ fun RefinedNavHost() {
                     openArchiveReading()
                 } else {
                     if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
-                    if (next != tab) perfTabToken = dev.yingzhou.app.diagnostics.PerfTrace.begin("tab-switch")
+                    if (next != tab) {
+                        perfTabToken = dev.yingzhou.app.diagnostics.PerfTrace.begin("tab-switch")
+                        navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
+                    }
                     tab = next
                 }
             }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),
@@ -455,7 +462,7 @@ fun RefinedNavHost() {
                             route = UiRoute.Player(vodId, speech.groupIndex,
                                 speech.episodeIndex)
                         } catch (e: Exception) {
-                            error = e.message ?: "回阅读专区失败，请从书架重新打开"
+                            error = dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "回阅读专区失败，请从书架重新打开")
                         }
                     }
                 },

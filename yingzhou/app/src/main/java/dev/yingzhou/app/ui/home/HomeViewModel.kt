@@ -198,7 +198,7 @@ class HomeViewModel : ViewModel() {
             catch (e: Exception) {
                 if (current(gen)) {
                     // 失败保留 hasMore，错误行有重试按钮可再拉这一页，不丢已加载页。
-                    _pagingError.value = e.message ?: "后续页加载失败，已保留当前列表"
+                    _pagingError.value = dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "后续页加载失败，已保留当前列表")
                 }
             } finally { if (current(gen)) _loadingMore.value = false }
         }
@@ -214,5 +214,5 @@ class HomeViewModel : ViewModel() {
     }
     private fun failure(error: Exception, title: String): LoadState.Failure =
         if (error is YingzhouException) LoadState.Failure(error.message ?: title, error.detail)
-        else LoadState.Failure(title, error.message.orEmpty())
+        else LoadState.Failure(title, dev.yingzhou.app.diagnostics.HumanError.sanitize(error.message, ""))
 }

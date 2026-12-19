@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun QuickImportSection(
     onInterfaces: (String) -> Unit,
-    onBlocks: () -> Unit,
 ) {
     var message by remember { mutableStateOf("") }
     val onMessage: (String) -> Unit = { message = it }
@@ -45,7 +44,7 @@ internal fun QuickImportSection(
             SmartKind.MUSIC_SCRIPT -> {
                 MusicStore(context).import(hit.payload, "clipboard.js")
                     .onSuccess { onMessage("音源已导入：${it.meta.name}") }
-                    .onFailure { onMessage(it.message ?: "音源导入失败") }
+                    .onFailure { onMessage(dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "音源导入失败")) }
             }
             SmartKind.MUSIC_LINK -> {
                 busy = true
@@ -56,8 +55,8 @@ internal fun QuickImportSection(
                     result.onSuccess { script ->
                         MusicStore(context).import(script, hit.payload.substringAfterLast('/'))
                             .onSuccess { onMessage("音源已导入：${it.meta.name}") }
-                            .onFailure { onMessage(it.message ?: "音源导入失败") }
-                    }.onFailure { onMessage("下载音源失败：${it.message ?: it.javaClass.simpleName}") }
+                            .onFailure { onMessage(dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "音源导入失败")) }
+                    }.onFailure { onMessage("下载音源失败：" + dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "请检查链接与网络")) }
                     busy = false
                 }
             }
@@ -88,7 +87,7 @@ internal fun QuickImportSection(
                             r.added + r.updated == 0 -> "书源已存在且不比本地新，跳过 ${r.skipped} 个"
                             else -> "书源已导入阅读：新增 ${r.added} · 更新 ${r.updated} · 跳过 ${r.skipped}"
                         })
-                    }.onFailure { onMessage("书源导入失败：${it.message ?: it.javaClass.simpleName}") }
+                    }.onFailure { onMessage("书源导入失败：" + dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "请确认是书源 JSON")) }
                     busy = false
                 }
             }

@@ -1,7 +1,5 @@
 package dev.yingzhou.app.ui.settings
 
-import android.content.Context
-
 /**
  * 设置六大分类排序：用户可上下移动分类，顺序持久化。
  * 纯逻辑 normalize/move 可单测；旧版区块 key 迁移到所属分类，
@@ -33,16 +31,3 @@ object SettingsOrder {
         SettingsCatalog.category(key)?.title ?: key
 }
 
-class SettingsOrderStore(context: Context) {
-    private val prefs = context.applicationContext
-        .getSharedPreferences("settings_order", Context.MODE_PRIVATE)
-
-    fun read(): List<String> = SettingsOrder.normalize(
-        // 类型损坏时 getString 抛 ClassCast，设置页不能因此打不开。
-        runCatching { prefs.getString("order", "") }.getOrNull().orEmpty()
-            .split(',').filter { it.isNotBlank() })
-
-    fun write(order: List<String>) {
-        prefs.edit().putString("order", SettingsOrder.normalize(order).joinToString(",")).apply()
-    }
-}

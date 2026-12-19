@@ -15,6 +15,9 @@ import java.security.MessageDigest
  *   "enabled": true,                 // false = 拉闸停用
  *   "killMessage": "维护中…",         // 拉闸时展示原因
  *   "minVersionCode": 24,            // 低于此版本强制更新（不等于拉闸）
+ *   "disabledVersionCodes": [60,61], // 按版本关停名单：命中即停用面板不可进入
+ *   "forceMessage": "请更新…",      // 强制更新面板文案（空=默认文案）
+ *   "downloadUrl": "https://github.com/…/yingzhou.apk", // 下载直达（空=用 latest.apkUrl）
  *   "latest": {
  *     "versionCode": 25, "versionName": "0.16.0",
  *     "apkUrl": "https://github.com/.../releases/download/v0.16.0/yingzhou.apk",
@@ -45,11 +48,21 @@ data class RemoteConfig(
     val killMessage: String,
     val minVersionCode: Int,
     val latest: LatestRelease?,
+    val disabledVersionCodes: Set<Int> = emptySet(),
+    val forceMessage: String = "",
+    val downloadUrl: String = "",
 ) {
     fun isExpired(nowSec: Long): Boolean = expiresAt > 0 && nowSec > expiresAt
 
-    /** 是否应拉闸：停用且未过期。过期配置失效，避免忘恢复导致永久停用。 */
+    /** 是否应拉闸：总开关停用且未过期。过期配置失效，避免忘恢复导致永久停用。 */
     fun shouldKill(nowSec: Long): Boolean = !enabled && !isExpired(nowSec)
+
+    /** 当前版本是否被按版本关停（未过期才生效，防忘恢复永久停用）。 */
+    fun isVersionDisabled(currentVersionCode: Int, nowSec: Long): Boolean =
+        !isExpired(nowSec) && currentVersionCode > 0 && currentVersionCode in disabledVersionCodes
+
+    /** 下载直达：downloadUrl 优先，空则 latest.apkUrl。 */
+    val effectiveDownloadUrl: String get() = downloadUrl.ifBlank { latest?.apkUrl ?: "" }
 }
 
 object RemoteConfigParser {
@@ -85,14 +98,27 @@ object RemoteConfigParser {
         configVersion: Long, issuedAt: Long, expiresAt: Long,
         enabled: Boolean, killMessage: String, minVersionCode: Int,
         latest: LatestRelease?,
-    ): String = listOf(
+        disabledVersionCodes: Collection<Int> = emptyList(),
+        forceMessage: String = "",
+        downloadUrl: String = "",
+    ): String {
+        val base = listOf(
         "yz-update-v1", configVersion.toString(), issuedAt.toString(),
         expiresAt.toString(), enabled.toString(), killMessage,
         minVersionCode.toString(),
         latest?.versionCode?.toString() ?: "",
         latest?.versionName ?: "", latest?.apkUrl ?: "",
         latest?.sha256 ?: "", latest?.force?.toString() ?: "",
-    ).joinToString("|")
+        )
+        // 新字段全空时与旧版规范串一致，旧配置 checksum 不失效；
+        // 任一非空则追加段参与校验，防篡改关停名单/下载地址。
+        val disabled = disabledVersionCodes.filter { it > 0 }.distinct().sorted()
+        if (disabled.isEmpty() && forceMessage.isEmpty() && downloadUrl.isEmpty())
+            return base.joinToString("|")
+        return (base + listOf(
+            "v2", disabled.joinToString(","), forceMessage, downloadUrl,
+        )).joinToString("|")
+    }
 
     fun sha256Hex(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
@@ -126,6 +152,24 @@ object RemoteConfigParser {
         if (root.has("minVersionCode") && root.opt("minVersionCode") !is Number) return null
         val minVersionCode = root.optInt("minVersionCode", 0)
         if (minVersionCode < 0) return null
+        // 按版本关停名单：类型严格，任一元素非正整数即整份配置拒绝（不误杀）。
+        val disabledVersionCodes: Set<Int> = if (!root.has("disabledVersionCodes")) emptySet() else {
+            val arr = root.optJSONArray("disabledVersionCodes") ?: return null
+            if (arr.length() > 200) return null
+            val set = mutableSetOf<Int>()
+            for (i in 0 until arr.length()) {
+                val v = arr.opt(i)
+                if (v !is Number || v.toDouble() != v.toInt().toDouble() || v.toInt() <= 0) return null
+                set += v.toInt()
+            }
+            set
+        }
+        if (root.has("forceMessage") && root.opt("forceMessage") !is String) return null
+        val rawForceMessage = root.optString("forceMessage", "")
+        val forceMessage = sanitizeDisplay(rawForceMessage, 500)
+        if (root.has("downloadUrl") && root.opt("downloadUrl") !is String) return null
+        val downloadUrl = root.optString("downloadUrl", "").trim()
+        if (downloadUrl.isNotEmpty() && !isAllowedUrl(downloadUrl)) return null
         val latest = root.optJSONObject("latest")?.let { o ->
             val apkUrl = o.optString("apkUrl", "")
             if (!isAllowedUrl(apkUrl)) return null
@@ -149,18 +193,25 @@ object RemoteConfigParser {
         val checksum = root.optString("checksum", "")
         if (checksum.isBlank()) return null
         val expect = sha256Hex(
-            canonical(configVersion, issuedAt, expiresAt, enabled, rawKillMessage, minVersionCode, latest)
+            canonical(configVersion, issuedAt, expiresAt, enabled, rawKillMessage, minVersionCode, latest,
+                disabledVersionCodes, rawForceMessage, downloadUrl)
         )
         if (!checksum.equals(expect, ignoreCase = true)) return null
-        return RemoteConfig(configVersion, issuedAt, expiresAt, enabled, killMessage, minVersionCode, latest)
+        return RemoteConfig(configVersion, issuedAt, expiresAt, enabled, killMessage, minVersionCode, latest,
+            disabledVersionCodes, forceMessage, downloadUrl)
     }
 }
 
 /** 当前版本相对远程配置的判定结果。 */
 sealed interface UpdateDecision {
     data object Ok : UpdateDecision
-    data class Killed(val message: String) : UpdateDecision
-    data class UpdateAvailable(val latest: LatestRelease, val forced: Boolean) : UpdateDecision
+    data class Killed(val message: String, val downloadUrl: String = "") : UpdateDecision
+    data class UpdateAvailable(
+        val latest: LatestRelease, val forced: Boolean,
+        val forceMessage: String = "", val downloadUrl: String = "",
+    ) : UpdateDecision
+    /** 低于最低版但无 latest 可下：强制面板不可跳过，downloadUrl 可能为空。 */
+    data class ForcedUpdate(val message: String, val downloadUrl: String) : UpdateDecision
 }
 
 object UpdateDecider {
@@ -170,13 +221,33 @@ object UpdateDecider {
         val expired = config.isExpired(nowSec)
         if (!expired && config.shouldKill(nowSec)) {
             return UpdateDecision.Killed(
-                config.killMessage.ifBlank { "映舟暂时停用维护，请稍后再试。" }
+                config.killMessage.ifBlank { "映舟暂时停用维护，请稍后再试。" },
+                config.effectiveDownloadUrl,
             )
         }
-        val latest = config.latest ?: return UpdateDecision.Ok
+        if (config.isVersionDisabled(currentVersionCode, nowSec)) {
+            return UpdateDecision.Killed(
+                config.killMessage.ifBlank { "当前版本已停用，请更新到最新版本后继续使用。" },
+                config.effectiveDownloadUrl,
+            )
+        }
         if (currentVersionCode <= 0) return UpdateDecision.Ok // 版本读不到时不误判
-        if (latest.versionCode <= currentVersionCode) return UpdateDecision.Ok
+        val latest = config.latest
+        if (latest == null || latest.versionCode <= currentVersionCode) {
+            // 低于最低支持版但没有可下载的新版信息：仍弹强制面板，不放行旧版。
+            if (!expired && config.minVersionCode > 0 && currentVersionCode < config.minVersionCode) {
+                return UpdateDecision.ForcedUpdate(
+                    config.forceMessage.ifBlank { "当前版本已停止支持，请更新后继续使用。" },
+                    config.effectiveDownloadUrl,
+                )
+            }
+            return UpdateDecision.Ok
+        }
         val forced = !expired && (latest.force || currentVersionCode < config.minVersionCode)
-        return UpdateDecision.UpdateAvailable(latest, forced)
+        return UpdateDecision.UpdateAvailable(
+            latest, forced,
+            forceMessage = if (forced) config.forceMessage else "",
+            downloadUrl = config.effectiveDownloadUrl,
+        )
     }
 }

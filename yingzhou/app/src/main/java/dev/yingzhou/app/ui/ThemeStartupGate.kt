@@ -23,6 +23,12 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val library = remember(context) { ThemeLibrary.get(context) }
     var ready by remember(library) { mutableStateOf(false) }
+    // R6 逃生：恢复反复失败时允许跳过、以默认外观进入，不把用户困在启动页。
+    // 跳过只是本次进程降级：不写主题事务日志、不清 pending，主题库仍是
+    // 未加载态（themes 空/active 空），根主题走外观设置兜底色与默认布局，
+    // 不消费半恢复的主题包；下次启动仍会先尝试恢复。主题切换/导入等
+    // 写操作仍被 ThemeLibrary.awaitLoaded/ready() 挡住，不会硬闯半恢复。
+    var skipped by remember(library) { mutableStateOf(false) }
     var failed by remember(library) { mutableStateOf(false) }
     var attempt by remember(library) { mutableIntStateOf(0) }
     LaunchedEffect(library, attempt) {
@@ -39,7 +45,7 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
             failed = true
         }
     }
-    if (ready) {
+    if (ready || skipped) {
         content()
         return
     }
@@ -70,10 +76,13 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
                 Text("外观恢复尚未完成", style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
                 Spacer(Modifier.height(8.dp))
-                Text("恢复完成后进入首页，你的站源、历史和收藏仍保留。",
+                Text("恢复完成后进入首页，你的站源、历史和收藏仍保留。" +
+                    "也可以跳过恢复、以默认外观先进入，主题切换暂时不可用，下次启动会再尝试恢复。",
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(YzSpace.heroGap))
                 YzPrimaryButton("重新恢复", onClick = { attempt++ })
+                Spacer(Modifier.height(8.dp))
+                YzTonalButton("跳过恢复，以默认外观进入", onClick = { skipped = true })
             } else {
                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
                 Spacer(Modifier.height(YzSpace.cardPadding))

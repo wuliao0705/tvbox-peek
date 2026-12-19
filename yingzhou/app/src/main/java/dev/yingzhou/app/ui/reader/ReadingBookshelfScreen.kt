@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.reader.bookshelf.*
 import kotlinx.coroutines.launch
 
@@ -108,8 +110,12 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             Icon(dev.yingzhou.app.ui.appGlyph("close"), "退出管理")
         } }, actions = {
             // 顶栏只留全局搜索 + 更多：同步/布局/排序/分组收进菜单，避免四钮挤占且与菜单重复。
-            IconButton(onClick = onSearch) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索书籍") }
-            IconButton(onClick = { menu = true }) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "书架更多") }
+            val searchInteraction = remember { MutableInteractionSource() }
+            IconButton(onClick = onSearch, interactionSource = searchInteraction,
+                modifier = Modifier.size(48.dp).yzPressScale(searchInteraction, .9f)) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索书籍") }
+            val menuInteraction = remember { MutableInteractionSource() }
+            IconButton(onClick = { menu = true }, interactionSource = menuInteraction,
+                modifier = Modifier.size(48.dp).yzPressScale(menuInteraction, .9f)) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "书架更多") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(if (grid) "切换列表" else "切换封面网格") }, leadingIcon = {
                     Icon(dev.yingzhou.app.ui.appGlyph(if (grid) "list" else "grid"), null)
@@ -285,7 +291,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(books, key = { it.key }, contentType = { "book" }) { book ->
                         Column {
-                            Box(Modifier.fillMaxWidth().combinedClickable(
+                            val cardInteraction = remember { MutableInteractionSource() }
+                            Box(Modifier.fillMaxWidth().yzPressScale(cardInteraction, .97f)
+                                .combinedClickable(interactionSource = cardInteraction, indication = null,
                                 onClick = { if (managing) selected = if (book.key in selected) selected - book.key else selected + book.key else onRead(book) },
                                 onLongClick = { onBook(book) })) {
                                 Surface(shape = RoundedCornerShape(14.dp), border = if (book.key in selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
@@ -315,7 +323,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             } else LazyColumn(Modifier.weight(1f), state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                 items(books, key = { it.key }, contentType = { "book" }) { book ->
-                    Row(Modifier.fillMaxWidth().combinedClickable(
+                    val rowInteraction = remember { MutableInteractionSource() }
+                    Row(Modifier.fillMaxWidth().yzPressScale(rowInteraction, .985f)
+                        .combinedClickable(interactionSource = rowInteraction, indication = null,
                         onClick = {
                             if (managing) selected = if (book.key in selected) selected - book.key else selected + book.key
                             else onRead(book)
@@ -344,8 +354,12 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         }
     } }
     if (sync) ReadingSyncDialog { sync = false }
-    if (deleting) AlertDialog(onDismissRequest = { if (!busy) deleting = false }, title = { Text("移出 ${selected.size} 本书？") },
-        text = { Text("只移出书架，原书源和正文阅读进度保留。本地书会同时删除导入的文件副本。") }, confirmButton = { TextButton(enabled = !busy, onClick = {
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    if (deleting) AlertDialog(onDismissRequest = { if (!busy || busyEscape) deleting = false }, title = { Text("移出 ${selected.size} 本书？") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("只移出书架，原书源和正文阅读进度保留。本地书会同时删除导入的文件副本。")
+            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
+        } }, confirmButton = { TextButton(enabled = !busy, onClick = {
             run {
                 val localIds = state.books.filter { it.key in selected &&
                     it.origin.kind == dev.yingzhou.app.reader.local.LocalBookStore.KIND }

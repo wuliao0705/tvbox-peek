@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import dev.yingzhou.app.ui.selection.SelectionIcon
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import dev.yingzhou.app.ui.rememberYzTapHaptic
+import dev.yingzhou.app.ui.yzPressScale
 
 /** Metadata/directory stage. Only an explicit chapter or full-album click opens the document. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -30,10 +33,25 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
     Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(title = { Text(if (text) "小说详情" else "漫画与图集详情", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), navigationIcon = {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                val backInteraction = remember { MutableInteractionSource() }
+                IconButton(onClick = onBack, interactionSource = backInteraction,
+                    modifier = Modifier.size(48.dp).yzPressScale(backInteraction, .9f)) {
                     Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回列表", Modifier.size(22.dp))
                 }
-            }, actions = { TextButton(onClick = onFavorite) { Text(if (favorite) "已收藏" else "收藏") } })
+            }, actions = {
+                // 收藏是本页次主行动：心形图标+文案双信号（旧版纯文字，
+                // 已收藏与未收藏只差一个字），落点轻触感确认。
+                val favInteraction = remember { MutableInteractionSource() }
+                val favHaptic = rememberYzTapHaptic()
+                TextButton(onClick = { favHaptic(); onFavorite() },
+                    interactionSource = favInteraction,
+                    modifier = Modifier.heightIn(min = 48.dp).yzPressScale(favInteraction, .94f)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph(if (favorite) "heart-filled" else "heart"),
+                        null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (favorite) "已收藏" else "收藏")
+                }
+            })
     }) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val compact = maxHeight < 460.dp
@@ -61,7 +79,15 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.8f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(item.title, style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val closeInteraction = remember { MutableInteractionSource() }
+                IconButton(onClick = { synopsis = false }, interactionSource = closeInteraction,
+                    modifier = Modifier.size(48.dp).yzPressScale(closeInteraction, .9f)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭简介", Modifier.size(22.dp))
+                }
+            }
             Text(item.vod.typeName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             Text(item.vod.vodRemarks, style = MaterialTheme.typography.bodyMedium)
             Text("简介", style = MaterialTheme.typography.titleMedium)

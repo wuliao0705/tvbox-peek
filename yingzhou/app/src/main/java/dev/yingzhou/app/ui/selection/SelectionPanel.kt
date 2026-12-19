@@ -2,6 +2,9 @@ package dev.yingzhou.app.ui.selection
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
@@ -18,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -26,8 +28,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +44,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.data.PlayGroup
+import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.LocalThemeDark
+import dev.yingzhou.app.ui.YzAlpha
+import dev.yingzhou.app.ui.YzElevation
+import dev.yingzhou.app.ui.YzGhostButton
+import dev.yingzhou.app.ui.YzPrimaryButton
+import dev.yingzhou.app.ui.YzShape
+import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzEdgeBrush
+import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.yzQuietBrush
+import dev.yingzhou.app.ui.yzSelectedBrush
+import dev.yingzhou.app.ui.yzSelectedEdgeBrush
+import dev.yingzhou.app.ui.yzSheenBrush
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -121,18 +142,36 @@ fun SelectionPanel(
         }
         Column(Modifier.fillMaxSize()) {
             // Persistent compact header leaves directory viewport available in landscape.
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                SelectionIcon(dev.yingzhou.app.ui.appGlyph("search"), "搜索全部线路或卷册", { searchOpen = !searchOpen; if (!searchOpen) query = "" })
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                YzWakeMark(height = 22.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (searching && hits == null) "正在全目录搜索…"
+                        else "${directory.size} $displayUnit" +
+                            if (searching) " · 搜索结果" else " · ${if (reversed) "倒序" else "正序"}",
+                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                SelectionIcon(dev.yingzhou.app.ui.appGlyph("search"), "搜索全部线路或卷册", { searchOpen = !searchOpen; if (!searchOpen) query = "" }, selected = searchOpen)
                 SelectionIcon(if (toolsExpanded) dev.yingzhou.app.ui.appGlyph("collapse") else dev.yingzhou.app.ui.appGlyph("settings"),
-                    if (toolsExpanded) "收起目录工具" else "展开线路、排序与分段工具", { toolsExpanded = !toolsExpanded })
+                    if (toolsExpanded) "收起目录工具" else "展开线路、排序与分段工具", { toolsExpanded = !toolsExpanded }, selected = toolsExpanded)
                 if (onClose != null) SelectionIcon(dev.yingzhou.app.ui.appGlyph("close"), "收起$title", onClose)
             }
             if (searchOpen) MediaQuery(query, { query = it.take(120) }, "搜索名称、卷册或原始序号",
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus))
-            if (toolsExpanded) Column(Modifier.fillMaxWidth().heightIn(max = headerLimit).verticalScroll(rememberScrollState())) {
+            if (toolsExpanded) Column(Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .clip(YzShape.prowCard)
+                .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+                .border(1.dp, yzEdgeBrush(LocalThemeDark.current, colors.primary,
+                    colors.outlineVariant), YzShape.prowCard)
+                .heightIn(max = headerLimit).verticalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SelectionSourceRow(groups, safeGroup, onSelect = {
                     keyboard.clearFocus(); browseGroup = it; query = ""; page = 0; anchor = SelectionAddress(it, 0)
@@ -142,19 +181,24 @@ fun SelectionPanel(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 SelectionIcon(if (reversed) dev.yingzhou.app.ui.appGlyph("down") else dev.yingzhou.app.ui.appGlyph("up"),
-                    if (reversed) "倒序，点击切换正序" else "正序，点击切换倒序", { reversed = !reversed })
+                    if (reversed) "倒序，点击切换正序" else "正序，点击切换倒序", { reversed = !reversed }, selected = reversed)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("locate"), "定位当前$displayUnit", {
                     keyboard.clearFocus(); query = ""; browseGroup = selectedGroup
                     anchor = SelectionAddress(selectedGroup, selectedEpisode); locate++
                 }, enabled = groups.getOrNull(selectedGroup)?.episodes?.getOrNull(selectedEpisode) != null)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("number"), "输入原始序号跳转", { jumpOpen = true }, enabled = count > 0)
                 SelectionIcon(if (listMode) dev.yingzhou.app.ui.appGlyph("grid") else dev.yingzhou.app.ui.appGlyph("list"),
-                    if (listMode) "切换网格" else "切换完整标题列表", { listMode = !listMode })
-                Text(if (reversed) "倒序" else "正序", Modifier.padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    if (listMode) "切换网格" else "切换完整标题列表", { listMode = !listMode }, selected = listMode)
+                Box(Modifier.clip(YzShape.prowBadge)
+                    .background(colors.primaryContainer.copy(alpha = .75f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Text(if (reversed) "倒序" else "正序",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold, color = colors.primary, maxLines = 1)
+                }
             }
             if (pages > 1) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 0.dp), verticalAlignment = Alignment.CenterVertically) {
                     LazyRow(Modifier.weight(1f), state = rangeList, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(pages, key = { it }) { index ->
                             val part = SelectionRules.range(directory.size, index, size)
@@ -168,7 +212,7 @@ fun SelectionPanel(
                     }
                     var sizeMenu by remember { mutableStateOf(false) }
                     Box {
-                        TextButton(onClick = { sizeMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("$size / 段") }
+                        YzGhostButton("$size / 段", onClick = { sizeMenu = true })
                         DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
                             DropdownMenuItem(text = { Text("自动密度") }, onClick = { manualSize = 0; sizeMenu = false })
                             listOf(50, 100, 200).forEach { value ->
@@ -181,16 +225,33 @@ fun SelectionPanel(
             val loaded = groups.sumOf { it.episodes.size }
             if (declaredCount != null && declaredCount != loaded) Text(
                 "源标注 $declaredCount $displayUnit · 已载入 $loaded 项，以实际目录为准",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant)
             if (searching) Text(if (hits == null) "正在搜索全部目录…" else "全目录匹配 ${directory.size} 项 · 保留原序号",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
-            if (!toolsExpanded) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!toolsExpanded) Row(Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .clip(YzShape.prowControl)
+                .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+                .border(1.dp, yzEdgeBrush(LocalThemeDark.current, colors.primary,
+                    colors.outlineVariant), YzShape.prowControl)
+                .heightIn(min = 56.dp).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                YzWakeMark(height = 18.dp)
+                Spacer(Modifier.width(8.dp))
                 Text("${if (reversed) "倒序" else "正序"} · ${directory.size} $displayUnit",
-                    Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("left"), "上一段", { page = (safePage - 1).coerceAtLeast(0) }, enabled = safePage > 0)
-                Text("${if (pages == 0) 0 else safePage + 1}/$pages", style = MaterialTheme.typography.labelMedium)
+                Box(Modifier.clip(YzShape.prowBadge)
+                    .background(colors.primaryContainer.copy(alpha = .75f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Text("${if (pages == 0) 0 else safePage + 1}/$pages",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold, color = colors.primary, maxLines = 1)
+                }
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("chevron"), "下一段", { page = (safePage + 1).coerceAtMost((pages - 1).coerceAtLeast(0)) }, enabled = safePage + 1 < pages)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("locate"), "定位当前$displayUnit", {
                     keyboard.clearFocus(); query = ""; browseGroup = selectedGroup
@@ -198,11 +259,21 @@ fun SelectionPanel(
                 }, enabled = groups.getOrNull(selectedGroup)?.episodes?.getOrNull(selectedEpisode) != null)
             }
             Spacer(Modifier.height(2.dp))
-            if (directory.size == 0) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text(when { searching && hits == null -> "正在查找…"; searching -> "没有匹配项，试试名称或原始序号"; else -> "当前线路或卷册暂无目录" },
-                    Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (directory.size == 0) Box(Modifier.fillMaxWidth().weight(1f)
+                .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                InlineEmptyState(
+                    when { searching && hits == null -> "正在查找…"
+                        searching -> "没有匹配项"
+                        else -> "当前线路或卷册暂无目录" },
+                    when { searching && hits == null -> "正在全目录搜索，请稍候。"
+                        searching -> "试试名称或原始序号，或清空搜索看全部目录。"
+                        else -> "换一条线路或卷册，或稍后重试。" },
+                    icon = dev.yingzhou.app.ui.appGlyph(if (searching) "search" else "list"),
+                    actionLabel = if (searching && hits != null) "清空搜索" else "",
+                    onAction = if (searching && hits != null) ({ keyboard.clearFocus(); query = "" }) else null)
             } else if (titleList) LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
-                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                 items(window.count(), key = { offset -> directory.addressAt(window.first + offset, reversed).let { "${it.group}:${it.episode}" } },
                     contentType = { "selection-list" }) { offset ->
                     val address = directory.addressAt(window.first + offset, reversed)
@@ -210,7 +281,9 @@ fun SelectionPanel(
                 }
             } else LazyVerticalGrid(columns = GridCells.Adaptive((88f * fontScale.coerceAtLeast(1f)).dp),
                 modifier = Modifier.fillMaxWidth().weight(1f), state = grid,
-                contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap),
+                verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                 items(window.count(), key = { offset -> directory.addressAt(window.first + offset, reversed).let { "${it.group}:${it.episode}" } },
                     contentType = { "selection-grid" }) { offset ->
                     val address = directory.addressAt(window.first + offset, reversed)
@@ -242,40 +315,108 @@ private fun SelectionEntry(groups: List<PlayGroup>, address: SelectionAddress, s
         compactNumber = !list && !searching, unit = unit, enabled = episode.url.isNotBlank())
 }
 
-/** No fixed text height: two-line titles and larger accessibility fonts grow with the cell. */
+/**
+ * 集数格（夜航）：选中 = 船头形主色渐变面 + 色影 + 白字（形状与面色双信号），
+ * 未选中 = 静默玻璃面 + 渐变描边，按压弹性回弹；无地址格降透明且不可点。
+ * No fixed text height: two-line titles and larger accessibility fonts grow with the cell.
+ */
 @Composable
 fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
     subtitle: String? = null, list: Boolean = false, compactNumber: Boolean = false, unit: String = "集",
     enabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
+    val dark = LocalThemeDark.current
     val display = if (compactNumber) episodeDisplayLabel(name, unit) else name
-    Surface(onClick = onClick, enabled = enabled,
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
-            this.selected = selected
-            contentDescription = name + if (selected) "，当前选择" else if (!enabled) "，暂无地址" else ""
-        }, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-        color = if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .45f),
-        contentColor = when {
-            selected -> colors.onPrimaryContainer
-            !enabled -> colors.outline
-            else -> colors.onSurface
-        }) {
-        Column(Modifier.padding(horizontal = if (list) 16.dp else 8.dp, vertical = 12.dp),
-            horizontalAlignment = if (list) Alignment.Start else Alignment.CenterHorizontally) {
-            Text(display, style = if (list) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = if (list) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) colors.onPrimaryContainer.copy(alpha = .8f) else colors.onSurfaceVariant)
+    val shape = if (list) YzShape.prowControl else YzShape.prowCard
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .alpha(if (enabled) 1f else .5f)
+            .then(if (enabled) Modifier.yzPressScale(source, .96f) else Modifier)
+            .then(if (selected && enabled) Modifier.shadow(YzElevation.selected, shape,
+                clip = false,
+                ambientColor = colors.primary.copy(alpha = YzAlpha.glow),
+                spotColor = colors.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+            .clip(shape)
+            .background(if (selected) yzSelectedBrush(colors.primary)
+                else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+            .border(1.dp, if (selected) yzSelectedEdgeBrush(colors.primary)
+                else yzEdgeBrush(dark, colors.primary, colors.outlineVariant), shape)
+            .then(if (enabled) Modifier.clickable(interactionSource = source,
+                indication = androidx.compose.material3.ripple(), onClick = onClick) else Modifier)
+            .semantics {
+                this.selected = selected
+                contentDescription = name + if (selected) "，当前选择" else if (!enabled) "，暂无地址" else ""
+            },
+    ) {
+        Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
+        Row(Modifier.fillMaxWidth()
+            .padding(horizontal = if (list) 14.dp else 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (list) Arrangement.Start else Arrangement.Center) {
+            Column(Modifier.weight(1f, fill = list),
+                horizontalAlignment = if (list) Alignment.Start else Alignment.CenterHorizontally) {
+                Text(display,
+                    style = if (list) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = when {
+                        selected -> colors.onPrimary
+                        !enabled -> colors.outline
+                        else -> colors.onSurface
+                    },
+                    maxLines = if (list) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, Modifier.padding(top = 3.dp),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) colors.onPrimary.copy(alpha = .85f)
+                        else colors.onSurfaceVariant)
+            }
+            if (selected && list) {
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.size(30.dp).clip(YzShape.prowBadge)
+                    .background(Color.White.copy(alpha = .20f)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
+                        Modifier.size(16.dp), tint = colors.onPrimary)
+                }
+            }
         }
     }
 }
 
+/**
+ * 选集工具键：船头玻璃座 + 按压回弹 + 禁用降透明（旧版裸 IconButton
+ * 在面板背景上看不出是键、禁用态也无区别）。selected 时座面转主色容器。
+ */
 @Composable
-internal fun SelectionIcon(icon: ImageVector, label: String, click: () -> Unit, enabled: Boolean = true) {
-    IconButton(onClick = click, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(icon, label, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun SelectionIcon(icon: ImageVector, label: String, click: () -> Unit,
+    enabled: Boolean = true, selected: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalThemeDark.current
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(48.dp).padding(3.dp)
+            .alpha(if (enabled) 1f else .45f)
+            .then(if (enabled) Modifier.yzPressScale(source, .92f) else Modifier)
+            .then(if (selected && enabled) Modifier.shadow(YzElevation.selected,
+                YzShape.prowControl, clip = false,
+                ambientColor = colors.primary.copy(alpha = YzAlpha.glow),
+                spotColor = colors.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+            .clip(YzShape.prowControl)
+            .background(if (selected) Brush.linearGradient(listOf(
+                    colors.primaryContainer.copy(alpha = .92f),
+                    colors.primaryContainer.copy(alpha = .55f)))
+                else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+            .border(1.dp, if (selected) yzSelectedEdgeBrush(colors.primary)
+                else yzEdgeBrush(dark, colors.primary, colors.outlineVariant), YzShape.prowControl)
+            .then(if (enabled) Modifier.clickable(interactionSource = source,
+                indication = androidx.compose.material3.ripple(), onClick = click) else Modifier)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
+        Icon(icon, null, Modifier.size(21.dp),
+            tint = if (selected) colors.primary else colors.onSurfaceVariant)
     }
 }
 
@@ -287,9 +428,10 @@ private fun SelectionJumpDialog(total: Int, unit: String, onDismiss: () -> Unit,
     dev.yingzhou.app.ui.player.PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("定位到原始序号") }, text = {
         OutlinedTextField(input, { input = it.filter(Char::isDigit).take(9) }, singleLine = true,
             label = { Text("第几$unit（1–$total）") }, supportingText = { Text("按当前线路或卷册的原始目录序号定位") },
-            isError = input.isNotEmpty() && !valid,
+            isError = input.isNotEmpty() && !valid, shape = YzShape.prowControl,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { if (valid) jump(number!! - 1) }))
-    }, confirmButton = { TextButton(onClick = { if (valid) jump(number!! - 1) }, enabled = valid) { Text("定位") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+    }, confirmButton = {
+        YzPrimaryButton("定位", onClick = { if (valid) jump(number!! - 1) }, enabled = valid)
+    }, dismissButton = { YzGhostButton("取消", onClick = onDismiss) })
 }

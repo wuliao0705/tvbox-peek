@@ -7,12 +7,23 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -23,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.Vod
@@ -30,11 +42,40 @@ import dev.yingzhou.app.ui.home.VideoFilterPanel
 import dev.yingzhou.app.ui.medialist.MediaQuery
 import kotlinx.coroutines.*
 
-/** 「映舟·夜航」短剧浏览私有船头形。 */
-private val dramaBrowseBow = RoundedCornerShape(
-    topStart = 6.dp, topEnd = 28.dp, bottomEnd = 6.dp, bottomStart = 28.dp)
-private val dramaBrowseChip = RoundedCornerShape(
-    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
+/**
+ * 「映舟·夜航」短剧形制：取共享 YzShape 船头令牌（方向恒向右），
+ * 个性留在舞台深底 + Spark 暖光 + 水痕，不再自绘对角圆角。
+ */
+private val dramaBrowseBow = dev.yingzhou.app.ui.YzShape.prowPoster
+private val dramaBrowseChip = dev.yingzhou.app.ui.YzShape.prowControl
+
+/** 渐变描边（浏览/舞台共用）：左上暖光、右下回落，深底上立得住。 */
+internal fun Modifier.dramaGradientBorder(
+    shape: androidx.compose.ui.graphics.Shape, accent: Color = Spark,
+): Modifier = border(1.dp, Brush.linearGradient(listOf(
+    Color.White.copy(alpha = .30f), accent.copy(alpha = .34f),
+    Color.White.copy(alpha = .08f), accent.copy(alpha = .16f))), shape)
+
+/** 水痕斜线（浏览页头/舞台底共用）：三道渐隐斜线沉在右下。 */
+@Composable
+internal fun DramaWaterLines(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        listOf(.08f to .92f, .30f to .72f, .52f to .52f).forEachIndexed { i, (a, b) ->
+            drawLine(color.copy(alpha = .42f - i * .12f),
+                Offset(w * a, h), Offset(w * b, 0f),
+                strokeWidth = 3f - i * .7f, cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** 封面渐入：换图 300ms 淡入，只动 alpha。 */
+@Composable
+internal fun Modifier.dramaCoverFade(key: String): Modifier {
+    val alpha = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) { alpha.animateTo(1f, tween(300)) }
+    return graphicsLayer { this.alpha = alpha.value }
+}
 
 internal class DramaPosition {
     // History promotes a played card to the front. Restore the viewport, not that card's new rank.
@@ -107,18 +148,23 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                     Box(Modifier.width(20.dp).height(4.dp)
                         .clip(dramaBrowseChip)
                         .background(dev.yingzhou.app.ui.yzAccentBrush(Spark, Color(0xffff6b8a))))
-                    Text(ImportZoneRules.classify(site.record.name, site.adapter, catalog.classes.map { it.typeName }).title + "专区", style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold, color = Spark, maxLines = 1)
+                    Text(ImportZoneRules.classify(site.record.name, site.adapter, catalog.classes.map { it.typeName }).title + "专区",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            letterSpacing = 2.sp),
+                        fontWeight = FontWeight.Bold, color = Spark, maxLines = 1)
                 }
                 Text(if (shelf) "收藏" else "浏览",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        letterSpacing = (-.5).sp),
+                    fontWeight = FontWeight.Black, maxLines = 1,
                     modifier = Modifier.padding(top = 4.dp))
             }
             Row(Modifier.weight(1f, false).heightIn(min = 48.dp)
                 .clip(dramaBrowseChip)
-                .background(Color.White.copy(alpha = .07f))
-                .border(1.dp, Color.White.copy(alpha = .10f), dramaBrowseChip)
+                .background(Brush.linearGradient(listOf(
+                    Color.White.copy(alpha = .11f),
+                    Color.White.copy(alpha = .05f))))
+                .dramaGradientBorder(dramaBrowseChip)
                 .clickable(onClick = onSites)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -137,11 +183,12 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                         .border(1.dp, Color.White.copy(alpha = .10f),
                             dramaBrowseChip)) {
                     Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新浏览") }
+                // 搜索是页头最高频键：Spark 暖光座贴右缘，刷新保持静默玻璃。
                 IconButton({ onSearch(!search) },
                     modifier = Modifier.clip(dramaBrowseChip)
-                        .background(Color.White.copy(alpha = .07f))
-                        .border(1.dp, Color.White.copy(alpha = .10f),
-                            dramaBrowseChip)) {
+                        .background(if (search) Spark.copy(alpha = .30f)
+                            else Spark.copy(alpha = .16f))
+                        .dramaGradientBorder(dramaBrowseChip)) {
                     if (search) Icon(dev.yingzhou.app.ui.appGlyph("close"), "收起搜索") else Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索剧名")
                 }
             }
@@ -172,7 +219,11 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             if (!shelf && data.filters.isNotEmpty()) IconButton({
                 browsing.filters = !browsing.filters
                 if (browsing.filters) { position.index = 0; position.offset = 0 }
-            }) {
+            }, modifier = Modifier.clip(dramaBrowseChip)
+                .background(if (browsing.filters || data.picks.isNotEmpty())
+                    Spark.copy(alpha = .18f) else Color.White.copy(alpha = .06f))
+                .dramaGradientBorder(dramaBrowseChip)
+                .semantics { selected = browsing.filters }) {
                 Icon(dev.yingzhou.app.ui.appGlyph("filter"), "展开或收起筛选", tint = if (browsing.filters || data.picks.isNotEmpty()) Spark else Pearl)
             }
         }
@@ -214,7 +265,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             }
             if (!shelf && data.keyword.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("“${data.keyword}” 的搜索结果", Modifier.weight(1f), color = Pearl, maxLines = 1,
+                    Text("搜索结果 · ${data.keyword}", Modifier.weight(1f), color = Pearl, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     TextButton({ category("") }, Modifier.heightIn(min = 48.dp)) { Text("返回精选") }
                 }
@@ -261,13 +312,22 @@ private fun DramaNotice(title: String, note: String, label: String, action: () -
 @Composable
 private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
     Box(Modifier.padding(vertical = 2.dp).heightIn(min = 48.dp)
-        .clip(dramaBrowseChip).clickable(onClick = choose),
+        .clip(dramaBrowseChip)
+        .semantics { role = Role.Tab; selected = active }
+        .clickable(onClick = choose),
         contentAlignment = Alignment.Center) {
-      Box(Modifier.clip(dramaBrowseChip)
-        .background(if (active) Brush.horizontalGradient(listOf(Spark, Color(0xffff6b8a)))
+      Box(Modifier
+        .then(if (active) Modifier.shadow(
+            dev.yingzhou.app.ui.YzElevation.raised, dramaBrowseChip, clip = false,
+            ambientColor = Spark.copy(alpha = .45f),
+            spotColor = Spark.copy(alpha = .32f)) else Modifier)
+        .clip(dramaBrowseChip)
+        .background(if (active) dev.yingzhou.app.ui.yzSelectedBrush(Spark)
             else Brush.horizontalGradient(listOf(
                 Color.White.copy(alpha = .08f), Color.White.copy(alpha = .05f))))
-        .border(1.dp, if (active) Color.Transparent else Color.White.copy(alpha = .10f), dramaBrowseChip)
+        .then(if (active) Modifier.border(1.dp,
+            Color.White.copy(alpha = .30f), dramaBrowseChip)
+            else Modifier.dramaGradientBorder(dramaBrowseChip))
         .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 42.dp)
         .padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
         Text(name, color = if (active) Color(0xff33110c) else Pearl,
@@ -280,10 +340,17 @@ private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
 
 @Composable
 private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(dramaBrowseBow)
-            .background(Slate)
-            .border(1.dp, Color.White.copy(alpha = .12f), dramaBrowseBow)) {
+    Column(Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
+        .clickable(onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(ratio)
+            .shadow(dev.yingzhou.app.ui.YzElevation.raised, dramaBrowseBow,
+                clip = false, ambientColor = Spark.copy(alpha = .22f),
+                spotColor = Color.Black.copy(alpha = .45f))
+            .clip(dramaBrowseBow)
+            .background(Brush.linearGradient(listOf(
+                Slate, Color(0xff17181d))))
+            .dramaGradientBorder(dramaBrowseBow)) {
             Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
             if (card.vodPic.isNotBlank()) {
                 val context = LocalContext.current
@@ -292,12 +359,17 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                         dev.yingzhou.app.ui.imaging.CoverUrl.request(context, card.vodPic,
                             card.vodPicHeaders, attempt = attempt,
                             onError = { if (attempt == 0) attempt = 1 })
-                    }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }, contentDescription = null,
+                    Modifier.fillMaxSize().dramaCoverFade(card.vodPic),
+                    contentScale = ContentScale.Crop)
             }
-            // 底部渐变幕：集数药丸压在暗部上，海报下沿不生硬切断。
+            // 顶部玻璃斜光 + 底部渐变幕：封面有光影层次，集数药丸压在暗部上。
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.34f)
+                .background(Brush.linearGradient(listOf(
+                    Color.White.copy(alpha = .14f), Color.Transparent))))
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.42f)
                 .background(Brush.verticalGradient(listOf(
-                    Color.Transparent, Color.Black.copy(alpha = .55f)))))
+                    Color.Transparent, Color.Black.copy(alpha = .62f)))))
             if (rank != null) Text(
                 String.format(java.util.Locale.ROOT, "%02d", rank),
                 Modifier.align(Alignment.TopStart).padding(6.dp)
@@ -321,7 +393,8 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                 Text("文件夹", color = Color.White,
                     style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
-            if (card.vodRemarks.isNotBlank()) Text(card.vodRemarks,
+            if (card.vodRemarks.isNotBlank() &&
+                card.vodRemarks != card.vodName) Text(card.vodRemarks,
                 Modifier.align(Alignment.BottomStart).padding(7.dp).fillMaxWidth(.72f)
                     .clip(dramaBrowseChip).background(Color.Black.copy(.55f))
                     .border(1.dp, Color.White.copy(alpha = .16f), dramaBrowseChip)
@@ -329,7 +402,9 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = Color.White)
         }
         Text(card.vodName, Modifier.padding(start = 2.dp, end = 2.dp, top = 9.dp),
-            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.labelLarge.copy(
+                letterSpacing = (-.2).sp),
+            fontWeight = FontWeight.SemiBold,
             color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

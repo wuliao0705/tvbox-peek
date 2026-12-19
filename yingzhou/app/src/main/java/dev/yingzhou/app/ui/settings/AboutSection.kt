@@ -73,13 +73,14 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
                             UpdateGate.currentVersionCode(context),
                             System.currentTimeMillis() / 1000)) {
                             is UpdateDecision.UpdateAvailable -> {
-                                updateUrl = d.latest.apkUrl
+                                updateUrl = d.downloadUrl.ifBlank { d.latest.apkUrl }
                                 updateForced = d.forced
                                 dialog = "发现新版本 ${d.latest.versionName}" +
                                     "（当前 ${UpdateGate.currentVersionName(context)}）" +
                                     if (d.latest.notes.isNotBlank()) "\n\n${d.latest.notes}" else ""
                             }
                             is UpdateDecision.Killed -> dialog = d.message
+                            is UpdateDecision.ForcedUpdate -> dialog = d.message
                             UpdateDecision.Ok ->
                                 dialog = "已是最新版本（${UpdateGate.currentVersionName(context)}）。"
                         }

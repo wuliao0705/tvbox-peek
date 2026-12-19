@@ -4,12 +4,17 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -21,13 +26,10 @@ import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.*
 
-/** 「映舟·夜航」短剧私有船头形：信息舱/选集舱/右轨键同母题。 */
-private val dramaBowCard = RoundedCornerShape(
-    topStart = 28.dp, topEnd = 10.dp, bottomEnd = 28.dp, bottomStart = 10.dp)
-private val dramaBowChip = RoundedCornerShape(
-    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
-private val dramaBowDisc = RoundedCornerShape(
-    topStart = 20.dp, topEnd = 8.dp, bottomEnd = 20.dp, bottomStart = 8.dp)
+/** 「映舟·夜航」短剧舞台形制：共享 YzShape 船头令牌，信息舱/选集舱/右轨键同母题。 */
+private val dramaBowCard = dev.yingzhou.app.ui.YzShape.prowCard
+private val dramaBowChip = dev.yingzhou.app.ui.YzShape.prowControl
+private val dramaBowDisc = dev.yingzhou.app.ui.YzShape.prowSeat
 
 @Composable
 internal fun BoxScope.DramaOverlay(
@@ -45,14 +47,19 @@ internal fun BoxScope.DramaOverlay(
     val failure = session.error.ifEmpty { if (item != null && state.error != null) "本集播放失败" else "" }
     if (failure.isNotEmpty()) {
         Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp)
+            .shadow(dev.yingzhou.app.ui.YzElevation.raised, dramaBowCard,
+                clip = false, ambientColor = Spark.copy(alpha = .30f),
+                spotColor = Color.Black.copy(alpha = .50f))
             .clip(dramaBowCard)
             .background(Color.Black.copy(.62f))
-            .border(1.dp, Color.White.copy(alpha = .14f), dramaBowCard)
+            .dramaGradientBorder(dramaBowCard)
             .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(failure, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            Row {
-                TextButton({ session.retry(service) }) { Text("重新加载") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Button({ session.retry(service) }, shape = dramaBowChip) {
+                    Text("重新加载") }
                 if (DramaRules.routeOrder(session.series?.groups.orEmpty(), session.line).size > 1)
                     TextButton({ session.chooseNextRoute(service) }) { Text("换线路") }
             }
@@ -65,7 +72,7 @@ internal fun BoxScope.DramaOverlay(
         }
         Column(Modifier.align(Alignment.Center).clip(dramaBowCard)
             .background(Color.Black.copy(.45f))
-            .border(1.dp, Color.White.copy(alpha = .14f), dramaBowCard)
+            .dramaGradientBorder(dramaBowCard)
             .padding(horizontal = 22.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(Modifier.size(34.dp), strokeWidth = 2.dp, color = Color.White)
@@ -80,8 +87,10 @@ internal fun BoxScope.DramaOverlay(
                 Text("源响应较慢，可继续等或换线路", color = Color.White.copy(alpha = .75f),
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 4.dp))
-                Row {
-                    TextButton({ session.retry(service) }) { Text("重试") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Button({ session.retry(service) }, shape = dramaBowChip) {
+                        Text("重试") }
                     if (DramaRules.routeOrder(session.series?.groups.orEmpty(), session.line).size > 1)
                         TextButton({ session.chooseNextRoute(service) }) { Text("换线路") }
                 }
@@ -90,8 +99,9 @@ internal fun BoxScope.DramaOverlay(
     } else if (item != null && !state.playing) {
         Box(Modifier.align(Alignment.Center).size(84.dp)
             .clip(dramaBowCard)
-            .background(Color.Black.copy(alpha = .38f))
-            .border(1.dp, Color.White.copy(alpha = .22f), dramaBowCard),
+            .background(Brush.linearGradient(listOf(
+                Color.Black.copy(alpha = .30f), Color.Black.copy(alpha = .48f))))
+            .dramaGradientBorder(dramaBowCard),
             contentAlignment = Alignment.Center) {
             Icon(dev.yingzhou.app.ui.appGlyph("play"), "已暂停", Modifier.size(40.dp),
                 tint = Color.White.copy(.92f))
@@ -104,7 +114,7 @@ internal fun BoxScope.DramaOverlay(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                 .padding(16.dp).size(52.dp).clip(dramaBowDisc)
                 .background(Color.Black.copy(alpha = .34f))
-                .border(1.dp, Color.White.copy(alpha = .18f), dramaBowDisc)) {
+                .dramaGradientBorder(dramaBowDisc)) {
             Icon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "恢复控件", tint = Color.White.copy(.9f))
         }
         return
@@ -127,12 +137,22 @@ internal fun BoxScope.DramaOverlay(
         Column(Modifier.fillMaxWidth().padding(bottom = railInset)
             .background(Brush.verticalGradient(listOf(
                 Color.Transparent, Color.Black.copy(.30f), shade, Color.Black.copy(.93f))))
+            // 水痕沉在信息层右下（不占布局高），舞台与浏览页同识别点。
+            .drawBehind {
+                val w = size.width; val h = size.height
+                listOf(.72f to .97f, .80f to .99f).forEachIndexed { i, (a, b) ->
+                    drawLine(Spark.copy(alpha = .20f - i * .07f),
+                        Offset(w * a, h), Offset(w * b, h * .55f),
+                        strokeWidth = 3f - i * .8f, cap = StrokeCap.Round)
+                }
+            }
             .then(if (continuous) Modifier.navigationBarsPadding() else Modifier)
             .padding(start = 16.dp, end = 10.dp, top = if (compact) 10.dp else 76.dp,
                 bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 10.dp, bottom = 6.dp)) {
-                    if (!compact && !detail?.vodRemarks.isNullOrBlank()) Text(detail!!.vodRemarks,
+                    if (!compact && !detail?.vodRemarks.isNullOrBlank() &&
+                        detail!!.vodRemarks != detail!!.vodName) Text(detail!!.vodRemarks,
                         Modifier.clip(dramaBowChip)
                             .background(Spark.copy(alpha = .18f))
                             .border(1.dp, Spark.copy(alpha = .35f), dramaBowChip)
@@ -187,7 +207,9 @@ internal fun BoxScope.DramaOverlay(
                             }, color = if (selectedRoute) Spark.copy(alpha = .30f) else Color.White.copy(.14f),
                                 contentColor = Color.White, shape = dramaBowChip,
                                 border = androidx.compose.foundation.BorderStroke(1.dp,
-                                    if (selectedRoute) Spark.copy(alpha = .70f) else Color.White.copy(alpha = .18f))) {
+                                    if (selectedRoute) Spark.copy(alpha = .70f) else Color.White.copy(alpha = .18f)),
+                                modifier = Modifier.semantics {
+                                    selected = selectedRoute }) {
                                 Row(Modifier.heightIn(min = 38.dp)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
@@ -210,19 +232,19 @@ internal fun BoxScope.DramaOverlay(
                         // 选集是信息层最高频键：左下宽舱、高 54，拇指横扫即达。
                         if (line != null) Surface(onClick = picker, color = Color.White.copy(.16f),
                             contentColor = Color.White, shape = dramaBowCard,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Spark.copy(alpha = .45f)),
-                            modifier = Modifier.weight(1f, false)) {
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Spark.copy(alpha = .55f)),
+                            modifier = Modifier.weight(1f, false)
+                                .shadow(dev.yingzhou.app.ui.YzElevation.raised,
+                                    dramaBowCard, clip = false,
+                                    ambientColor = Spark.copy(alpha = .35f),
+                                    spotColor = Color.Black.copy(alpha = .40f))) {
                             Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(dev.yingzhou.app.ui.appGlyph("list"), null, Modifier.size(18.dp), tint = Spark)
                                 Text(" ${line.episodes.getOrNull(session.episode)?.name ?: "选集"}",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(" / ${line.episodes.size} 集",
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = .75f),
-                                    maxLines = 1)
+                                // 总集数已在上方 EP 编号行，选集舱只留当前集名。
                             }
                         }
                         if (!continuous && line != null) TextButton(series,
@@ -276,15 +298,27 @@ private fun clock(ms: Long): String = "${ms.coerceAtLeast(0) / 60000}:${(ms.coer
 @Composable
 private fun DramaButton(icon: ImageVector, label: String, selected: Boolean, action: () -> Unit,
     emphasized: Boolean = false) {
-    Column(Modifier.widthIn(min = 56.dp).heightIn(min = 56.dp).clickable(onClick = action)
+    Column(Modifier.widthIn(min = 56.dp).heightIn(min = 56.dp)
+        .clip(dramaBowDisc)
+        .semantics { this.selected = selected }
+        .clickable(onClick = action)
         .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(if (emphasized) 56.dp else 48.dp).clip(dramaBowDisc)
-            .background(if (selected || emphasized) Spark.copy(alpha = if (selected) .26f else .16f)
-                else Color.Black.copy(alpha = .34f))
-            .border(1.dp, if (selected || emphasized) Spark.copy(alpha = .60f)
-                else Color.White.copy(alpha = .16f), dramaBowDisc),
+        Box(Modifier.size(if (emphasized) 56.dp else 48.dp)
+            .then(if (emphasized) Modifier.shadow(
+                dev.yingzhou.app.ui.YzElevation.raised, dramaBowDisc, clip = false,
+                ambientColor = Spark.copy(alpha = .45f),
+                spotColor = Color.Black.copy(alpha = .40f)) else Modifier)
+            .clip(dramaBowDisc)
+            .background(if (selected || emphasized) Brush.linearGradient(listOf(
+                    Spark.copy(alpha = if (selected) .34f else .22f),
+                    Spark.copy(alpha = if (selected) .18f else .10f)))
+                else Brush.linearGradient(listOf(
+                    Color.Black.copy(alpha = .28f),
+                    Color.Black.copy(alpha = .42f))))
+            .dramaGradientBorder(dramaBowDisc,
+                if (selected || emphasized) Spark else Color.White),
             contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(if (emphasized) 27.dp else 24.dp),
                 tint = if (selected) Spark else Color.White)

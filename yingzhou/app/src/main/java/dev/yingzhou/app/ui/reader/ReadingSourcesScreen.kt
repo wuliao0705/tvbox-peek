@@ -106,6 +106,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
     var batchRunning by remember { mutableStateOf(false) }
     var batchProgress by remember { mutableStateOf<dev.yingzhou.app.reader.legado.SourceBatchCheck.Progress?>(null) }
     var batchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val batchEscape = dev.yingzhou.app.ui.rememberBusyEscape(batchRunning)
     var onlyFailed by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         checkResults = withContext(Dispatchers.IO) { checkStore.load() }
@@ -496,7 +497,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         var checkExplore by remember { mutableStateOf(false) }
         val targets = all.filter { it.id in selected && it.snapshot.kind == "LEGADO" }
         AlertDialog(
-            onDismissRequest = { if (!batchRunning) batchDialog = false },
+            onDismissRequest = { if (!batchRunning || batchEscape) batchDialog = false },
             title = { Text("批量校验 ${targets.size} 个书源") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -526,6 +527,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                         Text("已校验 ${progress.done}/${progress.total} · 通过 ${progress.ok} · 失败 ${progress.failed}",
                             style = MaterialTheme.typography.bodySmall)
                     }
+                    if (batchEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 }
             },
             confirmButton = {
@@ -562,7 +564,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     }) { Text("开始校验") }
             },
             dismissButton = {
-                TextButton(enabled = !batchRunning, onClick = { batchDialog = false }) { Text("关闭") }
+                TextButton(enabled = !batchRunning || batchEscape, onClick = { batchDialog = false }) { Text("关闭") }
             })
     }
 

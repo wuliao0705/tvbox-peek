@@ -352,8 +352,8 @@ class DetailViewModel : ViewModel() {
                 if (gen == generation) {
                     _enriching.value = false
                     _state.value = LoadState.Failure(
-                        "详情加载失败：${e.javaClass.simpleName}",
-                        e.message ?: "",
+                        "详情加载失败",
+                        dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "网络或站源异常，可重试或换站源搜同名"),
                     )
                 }
             }

@@ -28,8 +28,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 67
-        versionName = "0.16.33"
+        versionCode = 68
+        versionName = "0.16.34"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         androidResources {
@@ -209,7 +209,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    // 不声明 documentfile：映舟侧零引用，Archive 自带 1.1.0（libs.versions.toml），
+    // 此前 app 另声明旧版 1.0.1 属重复声明（Gradle 本就取新版），删之无行为变化。
 
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
     implementation("androidx.compose.ui:ui")
@@ -239,7 +240,9 @@ dependencies {
     implementation(project(":archive"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("io.coil-kt:coil-svg:2.7.0")
+    // 不引 coil-svg：SvgDecoder 从未注册进 ImageLoader（components 只加
+    // CoverHiResInterceptor），SVG 海报现状本就走失败占位，删依赖行为不变；
+    // 将来要支持 SVG 海报时连同注册一起加回。
     // Baseline Profile 安装器：配合 src/main/baselineProfiles/ 的启动
     // 热路径规则，安装时 AOT 编译冷启动方法（release 包才生成 .prof）。
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")

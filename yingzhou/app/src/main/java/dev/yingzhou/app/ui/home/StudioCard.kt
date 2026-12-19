@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
+import dev.yingzhou.app.ui.YzMotion
 import dev.yingzhou.app.ui.appearance.legibleInk
 
 internal fun Color.legibleOn(base: Color) = Color(legibleInk(toArgb().toLong(), base.toArgb().toLong(), 4.5).toInt())
@@ -192,7 +193,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) .982f else 1f,
-        animationSpec = tween(durationMillis = if (pressed) 85 else 150),
+        animationSpec = tween(durationMillis = if (pressed) YzMotion.pressIn else YzMotion.pressOut),
     )
     val effectiveBacking = fill.compositeOver(c.surface)
     val desc = remember(list, vod.vodContent, meta) {

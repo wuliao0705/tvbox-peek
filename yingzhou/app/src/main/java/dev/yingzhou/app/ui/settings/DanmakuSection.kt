@@ -1,0 +1,173 @@
+package dev.yingzhou.app.ui.settings
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.rememberYzReducedMotion
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+// 作者：无聊
+// 弹幕聚合设置（设置-工具与插件内嵌）。原「更多区块」页只有音乐音源一节，
+// 与音乐专区「我的」音源管理双入口重复且路由实际不可达（onBlocks 链零引用），
+// 2026-12-19 合并：音源管理只留音乐专区一处，本文件只留弹幕节。
+
+/** 折叠卡：头部整行可点（标题+状态摘要+展开/收起），内容区只在展开时占高。 */
+@Composable
+private fun BlockCard(
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    SettingsSection("") {
+        Surface(onClick = onToggle, color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(summary, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                Text(if (expanded) "收起" else "展开",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                val chevronRotation by animateFloatAsState(
+                    if (expanded) 90f else 0f,
+                    if (rememberYzReducedMotion()) snap() else YzMotion.inPlace(),
+                    label = "blockChevron")
+                dev.yingzhou.app.ui.SvgIcon("chevron", null,
+                    Modifier.graphicsLayer { rotationZ = chevronRotation },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
+            }
+        }
+        // 展开 medium1 入、收起 short4 出（关比开快）；系统关动画时
+        // 不做高度形变、只短淡入，内容不靠动效承载。
+        val reducedMotion = rememberYzReducedMotion()
+        AnimatedVisibility(visible = expanded,
+            enter = if (reducedMotion) fadeIn(YzMotion.inPlace(YzMotion.short2))
+                else expandVertically(YzMotion.enter(YzMotion.medium1)) +
+                    fadeIn(YzMotion.inPlace()),
+            exit = if (reducedMotion) fadeOut(YzMotion.inPlace(YzMotion.short2))
+                else shrinkVertically(YzMotion.exit()) +
+                    fadeOut(YzMotion.inPlace())) {
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        }
+    }
+}
+
+
+@Composable
+internal fun DanmakuSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val store = remember { dev.yingzhou.app.player.DanmakuPrefsStore(context) }
+    var prefs by remember { mutableStateOf(store.read()) }
+    var baseText by remember { mutableStateOf(store.serviceBase) }
+    var savedBase by remember { mutableStateOf(store.serviceBase) }
+    fun update(next: dev.yingzhou.app.player.DanmakuPrefs) {
+        prefs = next.normalized(); store.write(prefs)
+    }
+    val summary = "${if (prefs.enabled) "已启用" else "已关闭"} · " +
+        savedBase.ifBlank { "未设置服务地址" }
+    BlockCard("弹幕聚合", summary, expanded, onToggle) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("启用弹幕聚合", style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Text("按片名集号匹配弹幕库，播放页自动挂载",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            Switch(checked = prefs.enabled,
+                onCheckedChange = { update(prefs.copy(enabled = it)) })
+        }
+        var probeBusy by remember { mutableStateOf(false) }
+        var probeStatus by remember { mutableStateOf("") }
+        val probeScope = rememberCoroutineScope()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(baseText, { baseText = it },
+                label = { Text("弹幕 API 地址") },
+                placeholder = { Text("http://127.0.0.1:9321") }, singleLine = true,
+                modifier = Modifier.weight(1f))
+            Button(onClick = {
+                store.serviceBase = baseText; baseText = store.serviceBase
+                savedBase = store.serviceBase
+                onMessage(if (baseText.isBlank()) "已清空弹幕 API 地址" else "弹幕 API 地址已保存")
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("保存") }
+            OutlinedButton(onClick = {
+                probeBusy = true
+                probeScope.launch {
+                    val result = dev.yingzhou.app.player.DanmakuRepository
+                        .probe(baseText.ifBlank { savedBase })
+                    probeStatus = result.message
+                    probeBusy = false
+                }
+            }, enabled = !probeBusy && baseText.isNotBlank(),
+                modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (probeBusy) "探活中…" else "探活") }
+        }
+        if (probeStatus.isNotBlank()) Text(probeStatus,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            DanmakuSliderRow("密度", prefs.density, 0.1f..1f,
+                "${(prefs.density * 100).roundToInt()}%") {
+                update(prefs.copy(density = it)) }
+            DanmakuSliderRow("速度", prefs.speed, 0.5f..2f,
+                "×${(prefs.speed * 10).roundToInt() / 10f}") {
+                update(prefs.copy(speed = it)) }
+            DanmakuSliderRow("不透明度", prefs.opacity, 0.1f..1f,
+                "${(prefs.opacity * 100).roundToInt()}%") {
+                update(prefs.copy(opacity = it)) }
+            DanmakuSliderRow("字号", prefs.fontScale, 0.7f..1.6f,
+                "×${(prefs.fontScale * 10).roundToInt() / 10f}") {
+                update(prefs.copy(fontScale = it)) }
+        }
+    }
+}
+
+/** 标签+滑杆+数值一行：标签定宽短字、数值定宽右对齐，滑杆吃剩余宽。 */
+@Composable
+private fun DanmakuSliderRow(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+    valueText: String, onChange: (Float) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.width(52.dp), maxLines = 1)
+        Slider(value, onChange, valueRange = range, modifier = Modifier.weight(1f))
+        Text(valueText, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
+            modifier = Modifier.width(44.dp), maxLines = 1)
+    }
+}

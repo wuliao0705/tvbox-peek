@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +45,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     val sources by vm.sources.collectAsState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val busy by vm.busy.collectAsState()
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
     val error by vm.subscriptionError.collectAsState()
     val lineSelection by vm.subscriptionLines.collectAsState()
     val message by vm.message.collectAsState()
@@ -64,7 +66,19 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     LaunchedEffect(Unit) { vm.refreshSources() }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it.text); vm.clearMessage() } }
     val canAdd = state.loaded && !busy
-    val filtered = state.configs.filter { it.label.contains(query, true) || interfaceHost(it.url).contains(query, true) }
+    // 功能设计升级（37H）：状态筛选与搜索叠加，当前/本地/网络/异常一眼分开。
+    var statusFilter by remember { mutableIntStateOf(0) } // 0 全部 1 当前使用 2 本地文件 3 网络接口 4 有异常
+    val errorCount = state.configs.count { state.errors[it.id] != null }
+    val filtered = state.configs.filter { config ->
+        (config.label.contains(query, true) || interfaceHost(config.url).contains(query, true)) &&
+            when (statusFilter) {
+                1 -> config.id == state.selectedConfigId
+                2 -> config.importedFromFile
+                3 -> !config.importedFromFile
+                4 -> state.errors[config.id] != null
+                else -> true
+            }
+    }
     Scaffold(containerColor = Color.Transparent, topBar = {
         MediaTopBar("接口管理", onBack) {
             MediaAction(dev.yingzhou.app.ui.appGlyph("folder"), "导入文件", canAdd) { fileTarget = null; fileImport = true }
@@ -76,6 +90,28 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
             item {
                 MediaQuery(query, { vm.subscriptionQuery.value = it }, "搜索接口名称或域名",
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                if (state.loaded && state.configs.isNotEmpty()) {
+                    val currentLabel = state.configs.firstOrNull { it.id == state.selectedConfigId }?.label
+                        ?: if (state.selectedConfigId == "local") "本地自定义站源" else "未选择"
+                    Text("当前使用：$currentLabel · 共 ${state.configs.size} 个接口" +
+                        if (errorCount > 0) " · $errorCount 个有异常" else "",
+                        Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (errorCount > 0) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("全部 ${state.configs.size}", "当前使用",
+                            "本地文件 ${state.configs.count { it.importedFromFile }}",
+                            "网络接口 ${state.configs.count { !it.importedFromFile }}",
+                            "有异常 $errorCount").forEachIndexed { index, label ->
+                            dev.yingzhou.app.ui.YzChip(label, selected = statusFilter == index,
+                                enabled = index != 4 || errorCount > 0,
+                                onClick = { statusFilter = index })
+                        }
+                    }
+                }
                 if (!state.loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error.isNotBlank()) Text(error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
@@ -94,7 +130,9 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                 Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("导入的接口", style = MaterialTheme.typography.titleSmall)
-                    Text(filtered.size.toString(), style = MaterialTheme.typography.bodySmall,
+                    Text(if (filtered.size == state.configs.size) filtered.size.toString()
+                        else "${filtered.size}/${state.configs.size}",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (state.loaded && filtered.isEmpty()) Box(
@@ -102,10 +140,11 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     InlineEmptyState(
                         if (state.configs.isEmpty()) "还没有接口" else "没有匹配的接口",
                         if (state.configs.isEmpty()) "从右上角添加地址或导入文件。"
-                        else "换个关键词，或清空搜索看看全部接口。",
+                        else "换个关键词，或清空搜索与状态筛选看看全部接口。",
                         icon = dev.yingzhou.app.ui.appGlyph("globe"),
-                        actionLabel = if (state.configs.isEmpty()) "添加接口" else "",
-                        onAction = if (state.configs.isEmpty()) ({ adding = true }) else null,
+                        actionLabel = if (state.configs.isEmpty()) "添加接口" else "查看全部",
+                        onAction = if (state.configs.isEmpty()) ({ adding = true })
+                            else ({ vm.subscriptionQuery.value = ""; statusFilter = 0 }),
                     )
                 }
             }
@@ -151,6 +190,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
             Column {
                 Text("检测到 ${selection.lines.size} 条线路，选择后才下载。导入后仍需选择接口内站点。", style = MaterialTheme.typography.bodySmall)
                 if (selection.invalidCount > 0) Text("已隔离 ${selection.invalidCount} 条无效线路", style = MaterialTheme.typography.bodySmall)
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(selection.lines.size, key = { index -> selection.lines[index].url }) { index ->
                         val line = selection.lines[index]
@@ -160,11 +200,14 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     }
                 }
             }
-        }, confirmButton = {}, dismissButton = { TextButton(onClick = { vm.dismissSubscriptionLines() }, enabled = !busy) { Text("取消") } })
+        }, confirmButton = {}, dismissButton = { TextButton(onClick = { vm.dismissSubscriptionLines() }, enabled = !busy || busyEscape) { Text("取消") } })
     }
     deleting?.let { config -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除接口？") },
-        text = { Text("删除「${config.label}」及其 ${config.sites.size} 个站点？正在播放的内容会继续。") },
-        confirmButton = { TextButton(onClick = { deleting = null; vm.removeSubscription(config.id) }) { Text("删除") } },
+        text = { Text("删除「${config.label}」及其 ${config.sites.size} 个站点？" +
+            (if (config.id == state.selectedConfigId) "它正是当前使用的接口，删除后需要重新选择接口。" else "") +
+            "正在播放的内容会继续，接口地址删除后需重新导入。") },
+        confirmButton = { TextButton(onClick = { deleting = null; vm.removeSubscription(config.id) }) {
+            Text("确认删除", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }) }
     siteGroup?.let { InterfaceSiteDialog(it, vm) { siteGroup = null } }
     if (localFallback) androidx.compose.ui.window.Dialog(onDismissRequest = { localFallback = false },
@@ -184,10 +227,11 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
     // 默认明文：粘贴的地址要能当场核对，圆点掩码只会把脏字符藏到报错时。
     var reveal by remember(config?.id) { mutableStateOf(true) }
     val busy by vm.busy.collectAsState()
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
     val error by vm.subscriptionError.collectAsState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(if (config == null) "新增接口" else "编辑接口") },
+    AlertDialog(onDismissRequest = { if (!busy || busyEscape) onDismiss() }, title = { Text(if (config == null) "新增接口" else "编辑接口") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") },
@@ -207,6 +251,7 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
                     }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 Text(if (config == null) "粘贴整段文字会自动提取地址。导入后可选择站点。"
                     else "改名无需下载。新地址加载成功后才会替换原接口。",
@@ -219,7 +264,7 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
                     vm.subscriptionName.value = name; vm.subscriptionUrl.value = url; vm.importSubscription(onDismiss)
                 } else vm.editSubscription(config.id, name, url, onDismiss)
             }) { Text(if (busy) "处理中…" else if (config == null) "导入" else "保存") }
-        }, dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } })
+        }, dismissButton = { TextButton(onClick = onDismiss, enabled = !busy || busyEscape) { Text("取消") } })
 }
 
 @Composable
@@ -227,18 +272,37 @@ internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismi
     val state by vm.subscriptionState.collectAsState()
     val config = state.configs.firstOrNull { it.id == groupId }
     var query by remember(groupId) { mutableStateOf("") }
+    var onlyUsable by remember(groupId) { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(config?.label ?: "选择站点") }, text = {
         Column {
             config?.let { Text(it.importSummary, style = MaterialTheme.typography.bodySmall) }
             MediaQuery(query, { query = it }, "搜索站点")
-            val sites = config?.sites.orEmpty().filter { it.name.contains(query, true) || it.key.contains(query, true) }
+            val allSites = config?.sites.orEmpty()
+            val usableCount = allSites.count { it.runtimeSupported }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                dev.yingzhou.app.ui.YzChip("全部 ${allSites.size}", selected = !onlyUsable,
+                    onClick = { onlyUsable = false })
+                dev.yingzhou.app.ui.YzChip("可使用 $usableCount", selected = onlyUsable,
+                    enabled = usableCount > 0, onClick = { onlyUsable = true })
+            }
+            val sites = allSites.filter {
+                (!onlyUsable || it.runtimeSupported) &&
+                    (it.name.contains(query, true) || it.key.contains(query, true))
+            }
+            if (query.isNotBlank() || onlyUsable) Text("显示 ${sites.size}/${allSites.size} 个站点",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.heightIn(max = 400.dp)) {
                 if (sites.isEmpty()) item {
                     InlineEmptyState(
                         if (query.isEmpty()) "暂无站点" else "没有匹配的站点",
-                        if (query.isEmpty()) "该接口还没有返回站点，稍后重新导入看看。"
-                        else "换个关键词试试。",
+                        if (query.isEmpty() && !onlyUsable) "该接口还没有返回站点，稍后重新导入看看。"
+                        else "换个关键词，或查看全部站点。",
                         icon = dev.yingzhou.app.ui.appGlyph("globe"),
+                        actionLabel = if (query.isEmpty() && !onlyUsable) "" else "查看全部",
+                        onAction = if (query.isEmpty() && !onlyUsable) null
+                            else ({ query = ""; onlyUsable = false }),
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
@@ -248,6 +312,9 @@ internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismi
                         Column(Modifier.weight(1f)) {
                             Text(site.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                             if (site.usabilityNote.isNotBlank()) Text(site.usabilityNote, style = MaterialTheme.typography.bodySmall)
+                            else if (!site.runtimeSupported && site.unsupportedReason.isNotBlank()) Text(site.unsupportedReason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (site.id == state.selectedSiteId) Icon(dev.yingzhou.app.ui.appGlyph("check"), "当前站点", Modifier.size(22.dp),
                             tint = MaterialTheme.colorScheme.primary)
@@ -269,10 +336,11 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
     var selected by remember { mutableStateOf<android.net.Uri?>(null) }
     var revealBase by remember(config?.id) { mutableStateOf(true) }
     val busy by vm.busy.collectAsState()
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
     val error by vm.subscriptionError.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected = it }
     LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(if (config == null) "导入配置文件" else "更新文件配置") },
+    AlertDialog(onDismissRequest = { if (!busy || busyEscape) onDismiss() }, title = { Text(if (config == null) "导入配置文件" else "更新文件配置") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("选择 TVBox 配置、站点数组或直播 M3U/TXT 文件（最大 8 MiB）。多线路将先显示选择页。部分站点仍需联网。", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") }, enabled = !busy, singleLine = true)
@@ -291,10 +359,11 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
                 Text(if (selected == null) "选择配置文件" else "已选择文件，点此重选")
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         } },
         confirmButton = { TextButton(enabled = !busy && selected != null && name.isNotBlank(), onClick = {
             selected?.let { vm.importSubscriptionFile(context, it, name, config?.id.orEmpty(), base, onDismiss) }
         }) { Text(if (busy) "导入中…" else "导入") } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } })
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy || busyEscape) { Text("取消") } })
 }

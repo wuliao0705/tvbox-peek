@@ -1,11 +1,18 @@
 package dev.yingzhou.app.ui.appearance
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.ui.settings.StudioFrame
+import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.settings.StudioNav
 import dev.yingzhou.app.ui.settings.StudioNote
 import dev.yingzhou.app.ui.settings.StudioSlider
@@ -56,10 +64,10 @@ internal fun AppearanceScreen(nav: StudioNav) {
     StudioFrame(nav, snack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
-            .padding(top = 12.dp,
+            .padding(top = dev.yingzhou.app.ui.YzSpace.rowGap,
                 bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            DisplayRow("日夜模式", "${modes[mode].second} · 主题/壁纸/阅读/底栏一起适配",
+            verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
+            DisplayRow(0, "日夜模式", "${modes[mode].second} · 主题/阅读/底栏一起适配",
                 dev.yingzhou.app.ui.appGlyph("contrast")) {
                 StudioSwitch(modes.map { it.second }, mode) { index ->
                     save { it.copy(themeMode = modes[index].first) }
@@ -67,24 +75,35 @@ internal fun AppearanceScreen(nav: StudioNav) {
                 StudioNote("跟随系统自动切换，也可以固定浅色/深色，或选「定时」在 19:00–07:00 自动深色。" +
                     "切换时主题浅/深配色、强调色、液态玻璃底栏、状态栏与导航栏、阅读日夜预设同步适配。")
             }
-            DisplayRow("强调色", AppearanceState.ACCENT_OPTIONS
+            DisplayRow(1, "强调色", AppearanceState.ACCENT_OPTIONS
                 .firstOrNull { it.first == state.accent }?.second ?: "跟随主题",
                 dev.yingzhou.app.ui.appGlyph("palette")) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // 强调色带真实色点预览：点哪色先看见哪色，不靠名字猜。
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.chipGap),
+                    verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.chipGap)) {
                     AppearanceState.ACCENT_OPTIONS.forEach { (key, label) ->
-                        dev.yingzhou.app.ui.YzChip(label, selected = state.accent == key,
-                            onClick = { save { it.copy(accent = key) } })
+                        AccentSwatch(key, label, selected = state.accent == key) {
+                            save { it.copy(accent = key) }
+                        }
                     }
                 }
                 StudioNote("强调色覆盖按钮、选中态与底栏高亮，主题其余配色保留。")
             }
-            DisplayRow("液态玻璃", if (state.glassEnabled) "已开启 · 底栏玻璃质感" else "已关闭 · 实色极简底栏",
+            DisplayRow(2, "液态玻璃", if (state.glassEnabled) "已开启 · 底栏玻璃质感" else "已关闭 · 实色极简底栏",
                 dev.yingzhou.app.ui.appGlyph("layers")) {
+                val colors = MaterialTheme.colorScheme
                 Row(Modifier.fillMaxWidth()
+                    .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                    .background(dev.yingzhou.app.ui.yzQuietBrush(
+                        colors.surfaceContainerHigh, colors.surfaceContainer))
+                    .border(1.dp, dev.yingzhou.app.ui.yzEdgeBrush(
+                        dev.yingzhou.app.ui.LocalThemeDark.current,
+                        colors.primary, colors.outlineVariant),
+                        dev.yingzhou.app.ui.YzShape.prowControl)
                     .toggleable(value = state.glassEnabled, role = Role.Switch,
                         onValueChange = { enabled -> save { it.copy(glassEnabled = enabled) } })
-                    .heightIn(min = 56.dp),
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("液态玻璃效果", style = MaterialTheme.typography.bodyLarge,
@@ -93,14 +112,44 @@ internal fun AppearanceScreen(nav: StudioNav) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    // 状态先读 pill、再落开关：开/关不靠开关位置猜。
+                    Box(Modifier.clip(dev.yingzhou.app.ui.YzShape.prowBadge)
+                        .background(if (state.glassEnabled)
+                            dev.yingzhou.app.ui.yzSelectedBrush(colors.primary)
+                            else Brush.linearGradient(listOf(
+                                colors.surfaceVariant.copy(alpha = .7f),
+                                colors.surfaceVariant.copy(alpha = .45f))))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)) {
+                        Text(if (state.glassEnabled) "开启" else "关闭",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (state.glassEnabled) colors.onPrimary
+                                else colors.onSurfaceVariant, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Switch(checked = state.glassEnabled, onCheckedChange = null)
                 }
             }
-            DisplayRow("字体大小", "${percent(state.fontScale)} · 保留系统字号缩放",
+            DisplayRow(3, "字体大小", "${percent(state.fontScale)} · 保留系统字号缩放",
                 dev.yingzhou.app.ui.appGlyph("font-size")) {
-                Text("阅读与观影，保持清晰舒适", fontSize = (14f * fontDraft / state.fontScale).sp,
-                    lineHeight = (21f * fontDraft / state.fontScale).sp,
-                    color = MaterialTheme.colorScheme.onSurface)
+                // 字号预览收进船头玻璃小窗：拖动时只看这一窗的真实字号变化。
+                val colors = MaterialTheme.colorScheme
+                Row(Modifier.fillMaxWidth()
+                    .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                    .background(dev.yingzhou.app.ui.yzQuietBrush(
+                        colors.surfaceContainerHigh, colors.surfaceContainer))
+                    .border(1.dp, dev.yingzhou.app.ui.yzEdgeBrush(
+                        dev.yingzhou.app.ui.LocalThemeDark.current,
+                        colors.primary, colors.outlineVariant),
+                        dev.yingzhou.app.ui.YzShape.prowControl)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    dev.yingzhou.app.ui.YzWakeMark(height = 22.dp)
+                    Text("阅读与观影，保持清晰舒适", fontSize = (14f * fontDraft / state.fontScale).sp,
+                        lineHeight = (21f * fontDraft / state.fontScale).sp,
+                        color = colors.onSurface, modifier = Modifier.weight(1f))
+                }
                 StudioSlider("应用字号", fontDraft, .85f..1.30f, percent(fontDraft),
                     { save { it.copy(fontScale = fontDraft) } }) { fontDraft = it }
                 StudioNote("拖动预览，松手后保存。系统无障碍字号仍然生效。")
@@ -109,33 +158,101 @@ internal fun AppearanceScreen(nav: StudioNav) {
     }
 }
 
+/**
+ * 外观分组卡（夜航）：编号徽标 + 船头渐变图标座 + 大标题/当前值摘要 +
+ * 水痕引线，控件整宽下沉（旧版左缩 52dp 在手机上白白吃掉控件宽度，
+ * 分段/滑杆被挤窄）。四组同形，滚动中靠编号知道自己在哪一组。
+ */
 @Composable
-private fun DisplayRow(title: String, summary: String,
+private fun DisplayRow(index: Int, title: String, summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    // 每组一面玻璃卡（与设置分组卡同形），不再是裸行+分隔线摊在背景上。
+    val dark = dev.yingzhou.app.ui.LocalThemeDark.current
     Column(Modifier.fillMaxWidth().yzGlassCard()
-        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.cardPadding, vertical = 16.dp)) {
+        Row(Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(40.dp)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(
-                    dev.yingzhou.app.ui.YzRadius.control))
-                .background(colors.primary.copy(alpha = .14f)),
+            // 图标座：船头形 + 主色渐变面 + 玻璃光泽 + 渐变描边，与全 App 座同源。
+            Box(Modifier.size(46.dp)
+                .shadow(dev.yingzhou.app.ui.YzElevation.selected,
+                    dev.yingzhou.app.ui.YzShape.prowControl, clip = false,
+                    ambientColor = colors.primary.copy(alpha = dev.yingzhou.app.ui.YzAlpha.glow),
+                    spotColor = colors.primary.copy(alpha = dev.yingzhou.app.ui.YzAlpha.glow))
+                .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                .background(dev.yingzhou.app.ui.yzSelectedBrush(colors.primary))
+                .border(1.dp, dev.yingzhou.app.ui.yzSelectedEdgeBrush(colors.primary),
+                    dev.yingzhou.app.ui.YzShape.prowControl),
                 contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(22.dp), tint = colors.primary)
+                Box(Modifier.matchParentSize()
+                    .background(dev.yingzhou.app.ui.yzSheenBrush(dark)))
+                Icon(icon, null, Modifier.size(dev.yingzhou.app.ui.YzIcon.standard),
+                    tint = colors.onPrimary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold, color = colors.onSurface,
-                    modifier = Modifier.semantics { heading() })
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dev.yingzhou.app.ui.YzIndexBadge(index + 1)
+                    Text(title, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, color = colors.onSurface,
+                        maxLines = 1, modifier = Modifier.semantics { heading() })
+                }
                 Text(summary, style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant)
+                    color = colors.onSurfaceVariant, maxLines = 2)
             }
         }
-        // Controls align under the title column, not the icon seat.
-        Column(Modifier.padding(start = 52.dp),
+        Spacer(Modifier.height(12.dp))
+        dev.yingzhou.app.ui.YzHairline()
+        Spacer(Modifier.height(14.dp))
+        Column(Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+/**
+ * 强调色色点键：真实色点（取该色板 primary）+ 名字，选中切船头形 +
+ * 主色渐变面 + 色影，未选中静默玻璃胶囊——形状即选中信号，与 YzChip 同语言，
+ * 只是多了色点预览。空 key（跟随主题）色点走当前主题主色。
+ */
+@Composable
+private fun AccentSwatch(key: String, label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val dark = dev.yingzhou.app.ui.LocalThemeDark.current
+    val dot = if (key.isBlank()) colors.primary
+        else Color(appearancePalette(key, dark).primary)
+    val shape = if (selected) dev.yingzhou.app.ui.YzShape.prowControl
+        else androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip)
+    val source = remember { MutableInteractionSource() }
+    Row(Modifier.heightIn(min = 48.dp)
+        .yzPressScale(source, .94f)
+        .then(if (selected) Modifier.shadow(dev.yingzhou.app.ui.YzElevation.selected,
+            shape, clip = false,
+            ambientColor = colors.primary.copy(alpha = dev.yingzhou.app.ui.YzAlpha.glow),
+            spotColor = colors.primary.copy(alpha = dev.yingzhou.app.ui.YzAlpha.glow)) else Modifier)
+        .clip(shape)
+        .background(if (selected) dev.yingzhou.app.ui.yzSelectedBrush(colors.primary)
+            else dev.yingzhou.app.ui.yzQuietBrush(
+                colors.surfaceContainerHigh, colors.surfaceContainer))
+        .border(1.dp, if (selected) dev.yingzhou.app.ui.yzSelectedEdgeBrush(colors.primary)
+            else dev.yingzhou.app.ui.yzEdgeBrush(dark, colors.primary, colors.outlineVariant), shape)
+        .clickable(interactionSource = source,
+            indication = androidx.compose.material3.ripple(), onClick = onClick)
+        .semantics { this.selected = selected }
+        .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 色点带白描边环：浅色点在浅玻璃面上也立得住。
+        Box(Modifier.size(18.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(dot)
+            .border(1.5.dp, Color.White.copy(alpha = .75f),
+                androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center) {
+            if (selected) Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
+                Modifier.size(11.dp), tint = Color.White)
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            maxLines = 1)
     }
 }

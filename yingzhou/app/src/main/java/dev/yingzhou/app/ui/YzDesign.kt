@@ -3,6 +3,8 @@ package dev.yingzhou.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,9 +26,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -155,6 +160,9 @@ fun YzWakeMark(
     val c = MaterialTheme.colorScheme
     Box(
         modifier.width(5.dp).height(height).rotate(18f)
+            .shadow(4.dp, YzShape.prowBadge, clip = false,
+                ambientColor = color.copy(alpha = YzAlpha.glow),
+                spotColor = color.copy(alpha = YzAlpha.glow))
             .clip(YzShape.prowBadge)
             .background(yzAccentBrush(color, c.tertiary)),
     )
@@ -165,9 +173,14 @@ fun YzWakeMark(
 fun YzIndexBadge(index: Int, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.clip(YzShape.prowBadge)
-            .background(c.primaryContainer.copy(alpha = .72f))
-            .border(1.dp, c.primary.copy(alpha = .28f), YzShape.prowBadge)
+        modifier.shadow(3.dp, YzShape.prowBadge, clip = false,
+                ambientColor = c.primary.copy(alpha = .22f),
+                spotColor = c.primary.copy(alpha = .18f))
+            .clip(YzShape.prowBadge)
+            .background(Brush.linearGradient(listOf(
+                c.primaryContainer.copy(alpha = .92f),
+                c.primaryContainer.copy(alpha = .55f))))
+            .border(1.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowBadge)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -222,12 +235,58 @@ object YzAlpha {
     /** 航迹光带（宽而淡的斜向光）。 */
     val wakeBandLight = .045f
     val wakeBandDark = .075f
+    /** 玻璃斜向光泽（左上受光面）：日间强、夜间弱，压在卡面之上内容之下。 */
+    val sheenLight = .16f
+    val sheenDark = .08f
+    /** 玻璃描边顶缘高光（渐变描边的起笔端）。 */
+    val edgeLight = .85f
+    val edgeDark = .34f
+    /** 选中面外发光阴影（chip/分段/主按钮/底栏共用强度）。 */
+    val glow = .38f
 }
 
 /** 阴影阶梯：卡片轻浮、浮层/dock 高浮；颜色由调用方取主色低透明。 */
 object YzElevation {
     val card = 3.dp
     val raised = 8.dp
+    /** 浮层/dock 深影：与主色低透明阴影叠用，浮感来自色影而非黑影。 */
+    val floating = 16.dp
+    /** 选中小件（chip/分段段/图标座）微浮。 */
+    val selected = 6.dp
+}
+
+/**
+ * 玻璃渐变描边：顶缘受光（白）→ 侧缘发丝 → 底缘主色微光。
+ * 单色描边是平面感主因；全 App 玻璃件统一走这支笔，日夜只换强度。
+ */
+fun yzEdgeBrush(dark: Boolean, primary: Color, outline: Color): Brush =
+    Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (dark) YzAlpha.edgeDark else YzAlpha.edgeLight),
+            outline.copy(alpha = YzAlpha.border),
+            primary.copy(alpha = if (dark) .30f else .22f),
+        ),
+    )
+
+/** 玻璃斜向光泽层：左上亮面斜切到中段消失，模拟玻璃反光而非平涂。 */
+fun yzSheenBrush(dark: Boolean): Brush = Brush.linearGradient(
+    listOf(
+        Color.White.copy(alpha = if (dark) YzAlpha.sheenDark else YzAlpha.sheenLight),
+        Color.White.copy(alpha = 0f),
+    ),
+)
+
+/** 选中面渐变描边：白起笔→主色收尾，与选中渐变面同方向。 */
+fun yzSelectedEdgeBrush(primary: Color): Brush = Brush.linearGradient(
+    listOf(Color.White.copy(alpha = .45f), primary.copy(alpha = .55f)),
+)
+
+// 按压缩放走共享件 YzPress.yzPressScale（分级口径见该文件），本文件只接线。
+/** 焦点环判定（遥控器/键盘）：聚焦时描边升主色 2dp，与按压收缩叠加不冲突。 */
+@Composable
+fun MutableInteractionSource.yzFocused(): Boolean {
+    val focused by collectIsFocusedAsState()
+    return focused
 }
 
 /**
@@ -289,13 +348,18 @@ fun YzSectionHeader(
                 ),
         )
         if (actionLabel.isNotBlank() && onAction != null) {
+            val actionSource = remember { MutableInteractionSource() }
             Row(
-                Modifier.heightIn(min = YzIcon.touch)
+                Modifier.heightIn(min = YzIcon.touch).yzPressScale(actionSource, .95f)
+                    .shadow(YzElevation.card, YzShape.prowControl, clip = false,
+                        ambientColor = colors.primary.copy(alpha = .16f),
+                        spotColor = colors.primary.copy(alpha = .12f))
                     .clip(YzShape.prowControl)
                     .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-                    .border(1.dp, colors.outlineVariant.copy(alpha = YzAlpha.border),
-                        YzShape.prowControl)
-                    .clickable(onClick = onAction)
+                    .border(1.dp, yzEdgeBrush(LocalThemeDark.current,
+                        colors.primary, colors.outlineVariant), YzShape.prowControl)
+                    .clickable(interactionSource = actionSource,
+                        indication = null, onClick = onAction)
                     .padding(start = 14.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -323,18 +387,29 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
     // 夜航签名：选中切船头形、未选中留胶囊，形状本身就是选中信号；
     // 左缘大圆角侧多留内边距，右缘切角侧收紧，文字视觉居中。
     val shape = if (selected) YzShape.prowControl else RoundedCornerShape(YzRadius.chip)
+    val source = remember { MutableInteractionSource() }
+    val focused = source.yzFocused()
     Box(
         modifier
             .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
+            .then(if (onClick != null && enabled) Modifier.yzPressScale(source, .94f) else Modifier)
+            .alpha(if (enabled) 1f else .55f)
+            .then(if (selected) Modifier.shadow(YzElevation.selected, shape, clip = false,
+                ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
             .clip(shape)
             .background(
                 if (selected) yzSelectedBrush(c.primary)
                 else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
-            .border(1.dp,
-                if (selected) Color.White.copy(alpha = .28f)
-                else c.outlineVariant.copy(alpha = YzAlpha.border),
+            .border(if (focused && enabled) 2.dp else 1.dp,
+                if (focused && enabled) Brush.linearGradient(
+                    listOf(c.primary, c.primary))
+                else if (selected) yzSelectedEdgeBrush(c.primary)
+                else yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant),
                 shape)
-            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null && enabled) Modifier.clickable(
+                interactionSource = source, indication = null,
+                onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
             .heightIn(min = 38.dp)
             .padding(start = if (selected) 16.dp else 14.dp,
@@ -380,11 +455,13 @@ fun YzQuickAction(
     compact: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
     Column(
-        modifier.clip(YzShape.prowCard)
+        modifier.yzPressScale(source, .95f).clip(YzShape.prowCard)
             .then(if (selected) Modifier.background(
                 c.primaryContainer.copy(alpha = .50f)) else Modifier)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = source, indication = null,
+                onClick = onClick)
             .semantics { contentDescription = description }
             .heightIn(min = if (compact) 56.dp else 68.dp)
             .padding(vertical = if (compact) 6.dp else 8.dp, horizontal = 2.dp),
@@ -395,13 +472,17 @@ fun YzQuickAction(
         // 选中再上渐变面 + 标签下航迹线，未选中静默玻璃作对照。
         val seat = YzShape.prowControl
         Box(
-            Modifier.size(if (compact) 38.dp else 46.dp).clip(seat)
+            Modifier.size(if (compact) 38.dp else 46.dp)
+                .then(if (selected) Modifier.shadow(YzElevation.selected, seat, clip = false,
+                    ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                    spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+                .clip(seat)
                 .background(
                     if (selected) yzSelectedBrush(c.primary)
                     else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
                 .border(1.dp,
-                    if (selected) Color.White.copy(alpha = .28f)
-                    else c.outlineVariant.copy(alpha = YzAlpha.border), seat),
+                    if (selected) yzSelectedEdgeBrush(c.primary)
+                    else yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant), seat),
             contentAlignment = Alignment.Center,
         ) {
             SvgIcon(icon, null, Modifier.size(if (compact) 19.dp else YzIcon.standard),
@@ -447,9 +528,13 @@ fun YzTextTabs(
     ) {
         labels.forEachIndexed { index, label ->
             val active = index == selected
+            val tabSource = remember(index) { MutableInteractionSource() }
             Box(
-                Modifier.heightIn(min = YzIcon.touch)
-                    .selectable(active, role = Role.Tab, onClick = { onSelect(index) }),
+                Modifier.heightIn(min = YzIcon.touch).yzPressScale(tabSource, .96f)
+                    .clip(YzShape.prowControl)
+                    .selectable(active, interactionSource = tabSource,
+                        indication = null, role = Role.Tab,
+                        onClick = { onSelect(index) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -463,6 +548,9 @@ fun YzTextTabs(
                 // 航迹下划线：左锚起笔、向右渐隐拖尾（船行水痕），不再居中对称小胶囊。
                 if (active) Box(
                     Modifier.align(Alignment.BottomStart).width(34.dp).height(4.dp)
+                        .shadow(5.dp, YzShape.prowBadge, clip = false,
+                            ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                            spotColor = c.primary.copy(alpha = YzAlpha.glow))
                         .clip(YzShape.prowBadge)
                         .background(
                             Brush.horizontalGradient(
@@ -504,22 +592,54 @@ fun YzIconButton(
     selected: Boolean = false,
     tint: Color? = null,
 ) {
+/** 图标座共享壳：glyph/ImageVector 两版共用一面玻璃，不再各绘一套。 */
+@Composable
+private fun YzIconSeat(
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    selected: Boolean,
+    content: @Composable () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
-    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
+    val dark = LocalThemeDark.current
+    val source = remember { MutableInteractionSource() }
+    val focused = source.yzFocused()
     Box(
-        modifier.size(YzIcon.touch).clip(YzShape.prowControl)
-            // 船头玻璃座：在氛围背景与海报上都立得住，页头动作同形可识别。
+        modifier.size(YzIcon.touch)
+            .then(if (enabled) Modifier.yzPressScale(source, .92f) else Modifier)
+            .alpha(if (enabled) 1f else .60f)
+            .then(if (selected) Modifier.shadow(YzElevation.selected,
+                YzShape.prowControl, clip = false,
+                ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+            .clip(YzShape.prowControl)
+            // 船头玻璃座：选中主色容器面、静默斜向玻璃面，在氛围背景与海报上都立得住。
             .background(
-                if (selected) c.primaryContainer.copy(alpha = .78f)
-                else c.surfaceContainerHigh.copy(alpha = .48f))
-            .border(1.dp,
-                if (selected) c.primary.copy(alpha = .40f)
-                else c.outlineVariant.copy(alpha = YzAlpha.hairline),
+                if (selected) Brush.linearGradient(listOf(
+                    c.primaryContainer.copy(alpha = .92f),
+                    c.primaryContainer.copy(alpha = .62f)))
+                else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
+            .border(if (focused && enabled) 2.dp else 1.dp,
+                if (focused && enabled) Brush.linearGradient(
+                    listOf(c.primary, c.primary))
+                else if (selected) yzSelectedEdgeBrush(c.primary)
+                else yzEdgeBrush(dark, c.primary, c.outlineVariant),
                 YzShape.prowControl)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(interactionSource = source,
+                indication = null, onClick = onClick) else Modifier)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
+        content()
+    }
+}
+
+    val c = MaterialTheme.colorScheme
+    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
+    YzIconSeat(description, onClick, modifier, enabled, selected) {
         SvgIcon(icon, null, Modifier.size(YzIcon.standard),
             tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
     }
@@ -528,8 +648,10 @@ fun YzIconButton(
 /** 分组小标题：设置/列表页的层级锚点，弱化小字 + 留白，不加色块。 */
 @Composable
 fun YzGroupLabel(text: String, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
     Row(
-        modifier.padding(start = YzSpace.page, end = YzSpace.page, top = 10.dp, bottom = 4.dp),
+        modifier.fillMaxWidth()
+            .padding(start = YzSpace.page, end = YzSpace.page, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -538,9 +660,17 @@ fun YzGroupLabel(text: String, modifier: Modifier = Modifier) {
             text.uppercase(),
             style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = c.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        // 尾随水痕引线：分组标题与内容卡左缘同锚、右向渐隐收尾。
+        Box(
+            Modifier.weight(1f).height(1.dp).background(
+                Brush.horizontalGradient(listOf(
+                    c.primary.copy(alpha = .30f),
+                    c.outlineVariant.copy(alpha = YzAlpha.hairline),
+                    Color.Transparent))),
         )
     }
 }
@@ -556,20 +686,44 @@ fun YzGlassCard(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     contentPadding: Dp = YzSpace.cardPadding,
+    // 强调卡（主视觉/状态卡）：深影 + 主色描边收尾，层级高于普通分组卡。
+    elevated: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
+    val dark = LocalThemeDark.current
     val shape = YzShape.prowCard
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
+            .then(if (onClick != null && enabled)
+                Modifier.yzPressScale(source, .985f) else Modifier)
+            .alpha(if (enabled) 1f else .62f)
+            // 双层色影：近层定形、远层晕开，玻璃才浮在氛围背景上而非贴纸。
+            .shadow(if (elevated) YzElevation.floating else YzElevation.raised,
+                shape, clip = false,
+                ambientColor = c.primary.copy(alpha = if (dark) .30f else .20f),
+                spotColor = c.primary.copy(alpha = if (dark) .24f else .16f))
             .shadow(YzElevation.card, shape, clip = false,
-                ambientColor = c.primary.copy(alpha = .18f),
-                spotColor = c.primary.copy(alpha = .14f))
+                ambientColor = Color.Black.copy(alpha = if (dark) .34f else .10f),
+                spotColor = Color.Black.copy(alpha = if (dark) .28f else .08f))
             .clip(shape)
             .background(yzCardBrush(c.surfaceContainerHigh, c.surfaceContainer))
-            .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.border), shape)
-            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier),
+            .border(1.dp, yzEdgeBrush(dark,
+                if (elevated) c.primary else c.primary.copy(alpha = .7f),
+                c.outlineVariant), shape)
+            .then(if (onClick != null && enabled) Modifier.clickable(
+                interactionSource = source, indication = null,
+                onClick = onClick) else Modifier),
     ) {
+        // 斜向光泽 + 底缘回落暗角：卡面有受光方向，不再平涂一块。
+        Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+                .background(Brush.verticalGradient(listOf(
+                    Color.Transparent,
+                    c.primary.copy(alpha = if (dark) .10f else .05f)))),
+        )
         // 顶缘水痕光：船头大圆角侧起笔向右渐隐，每张卡同识别点；
         // 内边距太小时不画，避免压住内容。
         if (contentPadding >= 12.dp) Box(
@@ -602,21 +756,35 @@ fun YzSegmented(
     // 轨道船头形、选中段船头形，未选中段无面：形状层级与 chip 同语言。
     val track = YzShape.prowButton
     Row(
-        modifier.clip(track)
+        modifier.shadow(YzElevation.card, track, clip = false,
+                ambientColor = c.primary.copy(alpha = .14f),
+                spotColor = c.primary.copy(alpha = .10f))
+            .clip(track)
             .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
-            .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.border), track)
+            .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary,
+                c.outlineVariant), track)
             .selectableGroup()
             .padding(YzSpace.tight),
         horizontalArrangement = Arrangement.spacedBy(YzSpace.tight),
     ) {
         labels.forEachIndexed { index, label ->
             val active = index == selected
+            val segSource = remember(index) { MutableInteractionSource() }
             Box(
                 Modifier.then(if (fillWidth) Modifier.weight(1f) else Modifier)
+                    .yzPressScale(segSource, .96f)
                     .heightIn(min = YzIcon.touch)
+                    .then(if (active) Modifier.shadow(YzElevation.selected,
+                        YzShape.prowControl, clip = false,
+                        ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                        spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
                     .clip(YzShape.prowControl)
-                    .then(if (active) Modifier.background(yzSelectedBrush(c.primary)) else Modifier)
-                    .selectable(active, role = Role.RadioButton, onClick = { onSelect(index) })
+                    .then(if (active) Modifier.background(yzSelectedBrush(c.primary))
+                        .border(1.dp, yzSelectedEdgeBrush(c.primary),
+                            YzShape.prowControl) else Modifier)
+                    .selectable(active, interactionSource = segSource,
+                        indication = null, role = Role.RadioButton,
+                        onClick = { onSelect(index) })
                     .padding(start = 14.dp, end = 12.dp, top = YzSpace.itemGap, bottom = YzSpace.itemGap),
                 contentAlignment = Alignment.Center,
             ) {
@@ -658,16 +826,28 @@ fun YzPrimaryButton(
 ) {
     val c = MaterialTheme.colorScheme
     val shape = YzShape.prowButton
+    val source = remember { MutableInteractionSource() }
+    val focused = source.yzFocused()
     Box(
-        modifier.heightIn(min = 52.dp).clip(shape)
+        modifier.heightIn(min = 52.dp)
+            .then(if (enabled) Modifier.yzPressScale(source, .97f) else Modifier)
+            .alpha(if (enabled) 1f else .70f)
+            .then(if (enabled) Modifier.shadow(YzElevation.raised, shape, clip = false,
+                ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+            .clip(shape)
             .background(if (enabled) yzSelectedBrush(c.primary)
                 else Brush.horizontalGradient(listOf(
                     c.surfaceContainerHigh.copy(alpha = .6f),
                     c.surfaceContainer.copy(alpha = .6f))))
-            .border(1.dp,
-                if (enabled) Color.White.copy(alpha = .24f)
-                else c.outlineVariant.copy(alpha = YzAlpha.border), shape)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .border(if (focused && enabled) 2.dp else 1.dp,
+                if (focused && enabled) Brush.linearGradient(
+                    listOf(Color.White, Color.White))
+                else if (enabled) yzSelectedEdgeBrush(c.primary)
+                else yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant),
+                shape)
+            .then(if (enabled) Modifier.clickable(interactionSource = source,
+                indication = null, onClick = onClick) else Modifier)
             .padding(start = 14.dp, end = 16.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
@@ -706,11 +886,24 @@ fun YzTonalButton(
 ) {
     val c = MaterialTheme.colorScheme
     val shape = YzShape.prowButton
+    val source = remember { MutableInteractionSource() }
+    val focused = source.yzFocused()
     Box(
-        modifier.heightIn(min = 52.dp).clip(shape)
+        modifier.heightIn(min = 52.dp)
+            .then(if (enabled) Modifier.yzPressScale(source, .97f) else Modifier)
+            .alpha(if (enabled) 1f else .62f)
+            .then(if (enabled) Modifier.shadow(YzElevation.card, shape, clip = false,
+                ambientColor = c.primary.copy(alpha = .14f),
+                spotColor = c.primary.copy(alpha = .10f)) else Modifier)
+            .clip(shape)
             .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
-            .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.border), shape)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .border(if (focused && enabled) 2.dp else 1.dp,
+                if (focused && enabled) Brush.linearGradient(
+                    listOf(c.primary, c.primary))
+                else yzEdgeBrush(LocalThemeDark.current, c.primary,
+                    c.outlineVariant), shape)
+            .then(if (enabled) Modifier.clickable(interactionSource = source,
+                indication = null, onClick = onClick) else Modifier)
             .padding(start = 18.dp, end = 16.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
@@ -737,10 +930,14 @@ fun YzGhostButton(
     enabled: Boolean = true,
 ) {
     val c = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier.heightIn(min = YzIcon.touch)
+            .then(if (enabled) Modifier.yzPressScale(source, .95f) else Modifier)
+            .alpha(if (enabled) 1f else .62f)
             .clip(YzShape.prowControl)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(interactionSource = source,
+                indication = null, onClick = onClick) else Modifier)
             .padding(start = 16.dp, end = 12.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
@@ -790,7 +987,23 @@ fun YzThumbActionBar(
  */
 @Composable
 fun YzHairline(modifier: Modifier = Modifier) {
-    Spacer(modifier.fillMaxWidth().height(2.dp))
+    val c = MaterialTheme.colorScheme
+    // 真画线（旧版只是 2dp 空 Spacer，全 App 分隔线实际不存在）：
+    // 左端船头强调段起笔 + 向右渐隐拖尾，总高仍 2dp 不改调用方布局。
+    Row(modifier.fillMaxWidth().height(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier.width(26.dp).height(2.dp).clip(YzShape.prowBadge)
+                .background(yzAccentBrush(c.primary, c.tertiary)),
+        )
+        Box(
+            Modifier.weight(1f).height(1.dp).background(
+                Brush.horizontalGradient(listOf(
+                    c.outlineVariant.copy(alpha = YzAlpha.hairline + .14f),
+                    Color.Transparent))),
+        )
+    }
 }
 
 /** 图标钮 ImageVector 版：与 glyph 版同船头玻璃座，供已持有 ImageVector 的调用方。 */
@@ -806,19 +1019,7 @@ fun YzIconButton(
 ) {
     val c = MaterialTheme.colorScheme
     val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
-    Box(
-        modifier.size(YzIcon.touch).clip(YzShape.prowControl)
-            .background(
-                if (selected) c.primaryContainer.copy(alpha = .78f)
-                else c.surfaceContainerHigh.copy(alpha = .48f))
-            .border(1.dp,
-                if (selected) c.primary.copy(alpha = .40f)
-                else c.outlineVariant.copy(alpha = YzAlpha.hairline),
-                YzShape.prowControl)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
+    YzIconSeat(description, onClick, modifier, enabled, selected) {
         Icon(image, null, Modifier.size(YzIcon.standard),
             tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
     }

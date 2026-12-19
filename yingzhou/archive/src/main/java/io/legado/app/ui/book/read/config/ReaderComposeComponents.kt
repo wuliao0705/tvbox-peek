@@ -39,10 +39,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.toColorInt
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
-import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.widget.compose.AppDialogStyle
@@ -63,14 +61,8 @@ object ReaderSheetDefaults {
 @Composable
 fun rememberReaderMenuDialogStyle(): AppDialogStyle {
     val context = LocalContext.current
-    val bgColor = if (AppConfig.readBarStyleFollowPage && ReadBookConfig.durConfig.curBgType() == 0) {
-        runCatching {
-            ReadBookConfig.durConfig.curBgStr().toColorInt()
-        }.getOrDefault(context.bottomBackground)
-    } else {
-        context.bottomBackground
-    }
-    return rememberReaderMenuDialogStyle(bgColor)
+    // 界面/设置等阅读弹层与顶/底栏同口径：跟随 App 主题，不绑正文 curBg。
+    return rememberReaderMenuDialogStyle(context.bottomBackground)
 }
 
 @Composable
@@ -84,6 +76,7 @@ fun rememberReaderMenuDialogStyle(bgColor: Int): AppDialogStyle {
         primaryText = Color(palette.textColor),
         secondaryText = Color(palette.secondaryTextColor),
         accent = Color(palette.accentColor),
+        onAccent = Color(palette.onAccentColor),
         stroke = Color(palette.stroke)
     )
 }
@@ -353,7 +346,7 @@ fun ReaderSegmentedOptions(
             options.forEach { option ->
                 val selected = option.value == selectedValue
                 val bgColor = if (selected) style.accent else style.fieldSurface
-                val textColor = if (selected) Color.White else style.primaryText
+                val textColor = if (selected) style.onAccent else style.primaryText
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -384,7 +377,7 @@ fun ReaderSegmentedOptions(
             options.forEach { option ->
                 val selected = option.value == selectedValue
                 val bgColor = if (selected) style.accent else style.fieldSurface
-                val textColor = if (selected) Color.White else style.primaryText
+                val textColor = if (selected) style.onAccent else style.primaryText
                 Row(
                     modifier = Modifier
                         .weight(1f)

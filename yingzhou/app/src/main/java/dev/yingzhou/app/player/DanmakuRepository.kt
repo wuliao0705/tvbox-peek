@@ -19,7 +19,14 @@ data class DanmakuComment(val timeMs: Long, val text: String, val color: Int = C
 
 /** Bilibili XML and common JSON timelines. All times are normalized to milliseconds. */
 object DanmakuRepository {
-    private val client = dev.yingzhou.app.net.SharedHttp.builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    // 弹幕专用 client（31 回归修复）：不挂 SharedHttp 的 DoH/Hosts/Cookie 桥，
+    // 本机 danmu-api-android（127.0.0.1/localhost 明文）直连系统解析，
+    // 独立调度器不被海报/预载队列饿死，恢复旧版链路。
+    private val client = okhttp3.OkHttpClient.Builder()
+        .dns(okhttp3.Dns.SYSTEM)
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 8; maxRequestsPerHost = 4 })
+        .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true).build()
     private const val LIMIT = 4 * 1024 * 1024
     suspend fun load(url: String, headers: Map<String, String>): List<DanmakuComment> =
         // 整链预算：慢源弹幕超时即放弃（返回空），绝不拖住/挡住播放。

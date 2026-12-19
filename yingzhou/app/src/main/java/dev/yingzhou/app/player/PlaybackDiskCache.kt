@@ -42,6 +42,16 @@ import kotlinx.coroutines.runInterruptible
 object PlaybackDiskCache {
 
     private const val MAX_BYTES = 512L * 1024 * 1024
+    private const val MAX_BYTES_LOW_RAM = 256L * 1024 * 1024
+
+    /** 与图片缓存同口径：低内存机播放磁盘缓存减半，LRU 淘汰只影响回源。 */
+    private fun maxBytes(context: Context): Long {
+        val lowRam = runCatching {
+            (context.applicationContext.getSystemService(android.app.ActivityManager::class.java))
+                ?.isLowRamDevice == true
+        }.getOrDefault(false)
+        return if (lowRam) MAX_BYTES_LOW_RAM else MAX_BYTES
+    }
 
     @Volatile private var cache: SimpleCache? = null
 
@@ -50,7 +60,7 @@ object PlaybackDiskCache {
             val dir = File(context.applicationContext.cacheDir, "media_cache")
             SimpleCache(
                 dir,
-                LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+                LeastRecentlyUsedCacheEvictor(maxBytes(context)),
                 StandaloneDatabaseProvider(context.applicationContext),
             )
         }.getOrNull().also { cache = it }
@@ -127,7 +137,7 @@ object PlaybackDiskCache {
     /** 预载可用空间（IO 线程调用，会打开缓存目录）；打开失败回 0=不预载。 */
     fun freeBytes(context: Context): Long {
         val simpleCache = get(context) ?: return 0L
-        return (MAX_BYTES - simpleCache.cacheSpace).coerceAtLeast(0L)
+        return (maxBytes(context) - simpleCache.cacheSpace).coerceAtLeast(0L)
     }
 
     /**

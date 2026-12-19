@@ -94,12 +94,14 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
         // 磁力缓存（最高 8GB）此前不进设置统计、清理也清不到，用户以为清了其实没清。
         MagnetCacheRow(refresh)
     }
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
     if (confirm) AlertDialog(
-        onDismissRequest = { if (!busy) confirm = false },
+        onDismissRequest = { if (!busy || busyEscape) confirm = false },
         title = { Text("清除应用缓存？") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("将清理图片和网络请求缓存（封面及图集图片），需要时会重新下载。")
             Text("保留书源、书架、收藏、历史、阅读进度、主题和壁纸，以及账户数据。当前播放和下载暂存不会清理。")
+            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
         } },
         confirmButton = { TextButton(enabled = !busy,
             modifier = Modifier.heightIn(min = 48.dp), onClick = {
@@ -126,7 +128,7 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
                 }
             }
         }) { Text("确认清理") } },
-        dismissButton = { TextButton(enabled = !busy,
+        dismissButton = { TextButton(enabled = !busy || busyEscape,
             modifier = Modifier.heightIn(min = 48.dp),
             onClick = { confirm = false }) { Text("取消") } },
     )

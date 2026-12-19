@@ -4,7 +4,6 @@ import androidx.compose.ui.draw.shadow
 // 作者：无聊
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -14,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -24,6 +22,7 @@ import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.VodFilter
 import dev.yingzhou.app.ui.PosterPlaceholder
+import dev.yingzhou.app.ui.yzPressable
 
 val LocalHomeLayout = staticCompositionLocalOf { HomeLayoutSpec() }
 
@@ -74,7 +73,8 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
         Row(
             modifier.fillMaxWidth().heightIn(min = 64.dp)
                 .semantics { contentDescription = if (vod.isFolder) "打开文件夹：$displayName" else "打开影片：$displayName" }
-                .clickable(role = Role.Button, onClick = onClick)
+                // 按压形变替代纯涟漪：手指挡住落点时涟漪等于无反馈（YzPress 口径）。
+                .yzPressable(onClick = onClick, pressedScale = .985f)
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -93,7 +93,7 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
     } else {
         Column(
             modifier.semantics { contentDescription = if (vod.isFolder) "打开文件夹：$displayName" else "打开影片：$displayName" }
-                .clickable(role = Role.Button, onClick = onClick),
+                .yzPressable(onClick = onClick, pressedScale = .965f),
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(when (spec.cardStyle) { "landscape" -> 16f / 9f; "square" -> 1f; else -> 2f / 3f })
                 .shadow(6.dp, shape).clip(shape).then(outline)) {

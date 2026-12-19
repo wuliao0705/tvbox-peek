@@ -45,6 +45,7 @@ import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composePanelRadius
 import io.legado.app.lib.theme.secondaryTextColor
@@ -52,6 +53,8 @@ import io.legado.app.lib.theme.rememberThemeUiPalette
 import io.legado.app.lib.theme.titleTypeface
 import io.legado.app.lib.theme.titleTextColor
 import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.ui.widget.compose.readableAccentOn
+import io.legado.app.ui.widget.compose.readableColorOn
 import io.legado.app.ui.widget.image.CoverImageView
 import io.legado.app.utils.BookIntroUtils
 
@@ -67,6 +70,7 @@ data class BookshelfListPalette(
     val accent: Color,
     val rowColor: Int,
     val rowPressedColor: Int,
+    val tabColor: Int,
     val borderColor: Int?,
     val panelRadiusPx: Float,
     val panelRadius: Dp,
@@ -97,9 +101,17 @@ fun rememberBookshelfListPalette(): BookshelfListPalette {
     val rowBaseColor = themeUiPalette.cardColor
     val rowColor = UiCorner.surfaceColor(rowBaseColor)
     val rowPressedColor = UiCorner.surfaceColor(rowBaseColor, pressed = true)
-    val primaryText = Color(context.titleTextColor)
-    val secondaryText = Color(context.secondaryTextColor)
-    val accent = Color(context.accentColor)
+    val tabColor = themeUiPalette.tabBackgroundColor
+    // 防御性配色：文字/强调色按实际落点（卡片 rowColor / 页面底色）推导，
+    // 投影主题下杜绝白卡白字、深底黑字；accent 对卡片底校验
+    val surfaces = listOf(Color(rowColor), Color(context.backgroundColor))
+    val primaryText = readableColorOn(Color(context.titleTextColor), surfaces)
+    val secondaryText = readableColorOn(
+        Color(context.secondaryTextColor),
+        surfaces,
+        minContrast = 3.5f
+    )
+    val accent = readableAccentOn(context.accentColor, Color(rowColor))
     val border = UiCorner.panelBorderColor(context)
     val panelRadiusPx = UiCorner.panelRadius(context)
     val panelRadius = context.composePanelRadius()
@@ -109,6 +121,7 @@ fun rememberBookshelfListPalette(): BookshelfListPalette {
     return remember(
         rowColor,
         rowPressedColor,
+        tabColor,
         primaryText,
         secondaryText,
         accent,
@@ -126,6 +139,7 @@ fun rememberBookshelfListPalette(): BookshelfListPalette {
             accent = accent,
             rowColor = rowColor,
             rowPressedColor = rowPressedColor,
+            tabColor = tabColor,
             borderColor = border,
             panelRadiusPx = panelRadiusPx,
             panelRadius = panelRadius,

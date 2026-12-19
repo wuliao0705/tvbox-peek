@@ -45,7 +45,8 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
         }
     }
     val isHttp = kind == LocalSourceKind.HTTP
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() },
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    AlertDialog(onDismissRequest = { if (!busy || busyEscape) dismiss() },
         title = { Text(if (record == null) "导入自定义站源" else "编辑站源") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 510.dp).verticalScroll(rememberScrollState()),
@@ -80,6 +81,7 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
                 if (record == null) Text("重名会新增独立记录，不会覆盖已有脚本。", style = MaterialTheme.typography.bodySmall)
                 else Text("改名保留原身份和文件；替换脚本校验成功后才提交，旧版本供后台和历史使用。", style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 if (localError.isNotBlank() || error.isNotBlank()) Text(localError.ifBlank { error }, color = MaterialTheme.colorScheme.error)
             }
         },
@@ -90,5 +92,5 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
                     (url.contains("t4", true) || url.contains("type=4", true)))) AdapterKind.T4 else AdapterKind.CMS_JSON
                 vm.save(record?.id, LocalSourceDraft(name, kind, url, key, ext, headers, adapter), uri, dismiss)
             }) { Text(if (busy) "正在校验…" else if (record == null) "导入" else "保存") }
-        }, dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("取消") } })
+        }, dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = dismiss) { Text("取消") } })
 }

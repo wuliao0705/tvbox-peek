@@ -11,6 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.AppGraph
@@ -30,6 +34,7 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
     var grid by remember { mutableStateOf(true) }
     var choices by remember { mutableStateOf(emptyList<SourceChoice>()) }
     var loaded by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     val settings = AppGraph.settings
     val subscriptions = AppGraph.content.subscriptions
     val active = settings.activeSubscriptionSiteId.ifBlank {
@@ -65,7 +70,12 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 singleLine = true, placeholder = { Text("搜索源名称或订阅") },
-                leadingIcon = { SvgIcon("search", null) }, shape = RoundedCornerShape(12.dp))
+                leadingIcon = { SvgIcon("search", null) },
+                trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) {
+                    SvgIcon("close", "清空搜索") } }) else null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                shape = RoundedCornerShape(12.dp))
             val groupNames = remember(choices) { listOf("全部") + choices.map { it.group }.distinct() }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(groupNames, key = { it }) { name ->

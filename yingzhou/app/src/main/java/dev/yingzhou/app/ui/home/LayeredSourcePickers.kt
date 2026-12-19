@@ -40,7 +40,8 @@ fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () 
     // 与切换站源同一套弹层规范（04 补充）：compact 圆角/标题 + 高度随内容收缩。
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val listMaxHeightDp = minOf(460, (screenHeightDp * 0.52f).toInt().coerceAtLeast(120))
-    PickerDialog("切换接口", onDismiss = { if (!busy) onDismiss() },
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    PickerDialog("切换接口", onDismiss = { if (!busy || busyEscape) onDismiss() },
         compact = true, adaptiveHeight = true) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("点击当前接口会更新接口数据", Modifier.weight(1f),
@@ -49,6 +50,7 @@ fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () 
             TextButton(onClick = onManage, enabled = !busy) { Text("接口管理") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint(Modifier.padding(vertical = 6.dp))
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
         LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp).selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(8.dp),

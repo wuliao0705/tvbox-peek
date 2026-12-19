@@ -34,58 +34,6 @@ object DanmakuConfigs {
     fun probeUrl(base: String): String = DanmuApi.searchAnimeUrl(base, "test")
 }
 
-/**
- * 可选择预置（2026-12-16 GitHub 核查）：
- * - api.danmu.icu：上游 huangxd-/danmu_api 的 OTHER_SERVER 默认兜底第三方服务器。
- * - 其余公共实例来自 ForwardWidgets 公开弹幕服务器列表；公共实例随时可能失效，
- *   启用前先探活，探活不过就换一条或自部署。
- * - 本机自部署：Docker/Node 跑 danmu_api 后默认地址（token 默认 87654321）。
- * 其他方案（自部署，最稳）：GitHub huangxd-/danmu_api 支持 Vercel / Cloudflare /
- * Netlify / EdgeOne 一键部署与 Docker（logvar/danmu-api），部署后把地址粘贴导入即可。
- */
-object DanmakuPresets {
-    data class Preset(val name: String, val base: String, val note: String)
-
-    const val GITHUB_REPO = "https://github.com/huangxd-/danmu_api"
-    const val DOCKER_CMD =
-        "docker run -d -p 9321:9321 --name danmu-api -e TOKEN=87654321 logvar/danmu-api:latest"
-
-    val ALL: List<Preset> = listOf(
-        Preset("公共实例 · danmu.icu", "https://api.danmu.icu", "上游默认兜底第三方"),
-        Preset("公共实例 · lyz05", "https://fc.lyz05.cn", "公开列表，先探活"),
-        Preset("公共实例 · 56uxi", "https://danmu.56uxi.com", "公开列表，先探活"),
-        Preset("公共实例 · hls.one", "https://dmku.hls.one", "公开列表，先探活"),
-        Preset("公共实例 · 678.ooo", "https://se.678.ooo", "公开列表，先探活"),
-        Preset("公共实例 · lxlad", "https://dm.lxlad.com", "公开列表，先探活"),
-        Preset("本机 danmu-api-android", "http://127.0.0.1:9321", "手机本机 App 服务，默认端口 9321；设了 TOKEN 在地址后加 /TOKEN"),
-        Preset("本机自部署", "http://127.0.0.1:9321/87654321", "Docker/Node 本地跑 danmu_api"),
-    )
-
-    /** App 内教程：可选配置怎么选、自部署怎么配、填什么格式、探活不过怎么办。 */
-    val TUTORIAL: List<Pair<String, String>> = listOf(
-        "方案一 · 公共实例（最省事）" to
-            "直接在上方预置里点「探活」，通过了再点「启用」。公共实例是别人部署的 danmu_api，" +
-            "随时可能失效或限流；探活不过就换下一条，不要反复重试同一条。",
-        "方案二 · 一键云部署（推荐，最稳）" to
-            "点下方「打开 GitHub 一键部署」进 huangxd-/danmu_api 仓库，选 Vercel / Cloudflare / " +
-            "Netlify / EdgeOne 任一按钮，用自己的账号一键部署；在平台的环境变量里加 TOKEN（自己定一串），" +
-            "保存后重新部署。部署完拿到形如 https://你的域名 的地址，回到这里填 https://你的域名/你的TOKEN 保存。",
-        "方案三 · Docker / 本地部署" to
-            "有 NAS 或小鸡时点「复制 Docker 命令」到机器上执行（镜像 logvar/danmu-api，端口 9321，" +
-            "TOKEN 环境变量自己改）；没 Docker 也可装 Node 18+ 后克隆仓库 npm install && npm start。" +
-            "同一局域网填 http://机器IP:9321/你的TOKEN；只在本机跑才用 127.0.0.1 预置。",
-        "地址格式" to
-            "只填服务根地址，不要带 /api/v2/... 路径。自定义 TOKEN 时格式是 域名/TOKEN；" +
-            "用默认 TOKEN 87654321 时可只填域名。填完点保存，再点对应预置或播放一集验证弹幕是否挂载。",
-        "探活不过怎么办" to
-            "先确认地址能在浏览器打开、TOKEN 没填错、云平台已重新部署生效；公共实例全挂时换自部署。" +
-            "弹幕没挂载多半是片名/集号没匹配上，可在播放页手动搜索弹幕。",
-    )
-
-    /** 预置地址都须能被 normalizeBase 接受，否则点选了也存不进去。 */
-    fun valid(): List<Preset> = ALL.filter { DanmuApi.normalizeBase(it.base).isNotBlank() }
-}
-
 class DanmakuConfigStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("yingzhou_danmaku_configs", Context.MODE_PRIVATE)

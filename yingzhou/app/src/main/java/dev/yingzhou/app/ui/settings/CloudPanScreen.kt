@@ -40,8 +40,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudPanScreen(onBack: () -> Unit, focusProvider: CloudPanProvider? = null,
-    focusRequestId: Long = 0L) {
+fun CloudPanScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { CloudPanStore(context) }
     val meta = remember { CloudPanLoginMetaStore(context) }
@@ -53,20 +52,6 @@ fun CloudPanScreen(onBack: () -> Unit, focusProvider: CloudPanProvider? = null,
     var testingAll by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun refresh() { states = meta.states(store) }
-    // HTML 专区 fm.pan.login(type) 定位：直达该家登录对话框，不让用户在列表里找。
-    // key 只含 focusProvider，重组/关对话框不会反复重开。
-    LaunchedEffect(focusProvider, focusRequestId) {
-        if (focusRequestId == 0L) return@LaunchedEffect
-        if (focusProvider == null) { loginTarget = null; return@LaunchedEffect }
-        val spec = CloudPanLoginSpecs.of(focusProvider)
-        loginTarget = spec
-        result = when {
-            spec == null -> "${focusProvider.label}暂未提供登录入口，请在列表中手动选择"
-            store.isConfigured(focusProvider) ->
-                "HTML 页面请求打开${focusProvider.label}登录；本机已有配置，可按需重新登录"
-            else -> "HTML 页面请求打开${focusProvider.label}登录；保存后返回页面重新点播"
-        }
-    }
     fun logout(provider: CloudPanProvider) {
         store.clearProvider(provider); meta.clear(provider)
         // 同步过期该网盘在 WebView 里的 Cookie，否则下次打开登录页
@@ -275,10 +260,11 @@ private fun StatusChip(status: CloudPanLoginStatus) {
 @Composable
 private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
     onDismiss: () -> Unit, onSaved: (String) -> Unit) {
-    var method by remember { mutableStateOf(spec.methods.first()) }
-    var fields by remember { mutableStateOf(spec.provider.credentialKeys.associateWith { "" }) }
-    var error by remember { mutableStateOf("") }
-    var webLogin by remember { mutableStateOf(false) }
+    // 换网盘（focus 直达可中途切换 spec）必须重置，否则方法/字段串到上一家。
+    var method by remember(spec.provider) { mutableStateOf(spec.methods.first()) }
+    var fields by remember(spec.provider) { mutableStateOf(spec.provider.credentialKeys.associateWith { "" }) }
+    var error by remember(spec.provider) { mutableStateOf("") }
+    var webLogin by remember(spec.provider) { mutableStateOf(false) }
     val webSpec = CloudPanWebLoginSpecs.of(spec.provider)
 
     if (webLogin) {

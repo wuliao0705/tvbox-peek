@@ -17,7 +17,11 @@ import dev.yingzhou.app.reader.bookshelf.ReadingShelfStore
 import dev.yingzhou.app.ui.player.SourceSearchResult
 import kotlinx.coroutines.launch
 
-/** A dedicated reading workspace: its own navigation replaces the app's root bar. */
+/**
+ * A dedicated reading workspace: its own navigation replaces the app's root bar.
+ * R7 标注保留：当前无挂载入口（阅读底栏走 Archive，见 AppNavigation），
+ * 本文件与子页保留待内嵌阅读恢复时重新挂载，勿当已接入功能对外宣称。
+ */
 @Composable
 fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
     onOpen: (SourceSearchResult, Int, Int) -> Unit, onInterfaces: () -> Unit, revision: Any? = Unit) {

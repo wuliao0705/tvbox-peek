@@ -4,6 +4,7 @@ package io.legado.app.ui.main
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -74,6 +75,7 @@ import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.applyUiTitleTypeface
+import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.lib.theme.primaryTextColor
@@ -99,6 +101,7 @@ import io.legado.app.ui.main.my.MyFragment
 import io.legado.app.ui.main.readrecord.ReadRecordFragment
 import io.legado.app.ui.main.rss.RssFragment
 import io.legado.app.ui.widget.MainTopBarView
+import io.legado.app.ui.widget.compose.readableColorIntOn
 import io.legado.app.ui.widget.StableLiquidGlassView
 import io.legado.app.ui.widget.compose.ComposeThemeImageLayer
 import io.legado.app.ui.widget.compose.ComposeThemeImageState
@@ -286,7 +289,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        setupYingzhouEmbeddedShell()
         setupMainBackgroundLayer()
         upBottomMenu()
         initView()
@@ -307,48 +309,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             }
             // 映舟内嵌：返回键直接回映舟壳，不双击退出、不退到后台像另一个 App
             finish()
-        }
-    }
-
-    /** 映舟内嵌壳：左上角夜航胶囊「‹ 映舟 · 阅读」，点按回映舟主页，
-     *  让阅读呈现为映舟区块内嵌页而非跳到另一个 App。Archive 内部导航全保留。 */
-    private fun setupYingzhouEmbeddedShell() {
-        val root = binding.root as? ViewGroup ?: return
-        if (root.findViewWithTag<View>("yingzhou_embedded_shell") != null) return
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-        val pill = TextView(this).apply {
-            tag = "yingzhou_embedded_shell"
-            text = "‹ 映舟 · 阅读"
-            textSize = 13f
-            setTextColor(Color.parseColor("#F0F3F8"))
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat()
-                setColor(Color.parseColor("#CC10151D"))
-                setStroke(dp(1), Color.parseColor("#66A9C7FF"))
-            }
-            elevation = dp(6).toFloat()
-            isClickable = true
-            isFocusable = true
-            contentDescription = "返回映舟主页"
-            setOnClickListener { finish() }
-        }
-        val params = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
-            leftMargin = dp(12)
-            bottomMargin = dp(84)
-        }
-        // root 可能是 ConstraintLayout：用 FrameLayout 包裹参数不适用时退化为通用 MarginLayoutParams
-        runCatching { root.addView(pill, params) }.onFailure {
-            val lp = ViewGroup.MarginLayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(12); bottomMargin = dp(84) }
-            root.addView(pill, lp)
         }
     }
 
@@ -1689,8 +1649,63 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         } else {
             bottomNavigationView.restoreThemeIconTint()
         }
+        applyBottomNavigationColors(hasCustomIcons = hasCustom)
         updateSideNavigationItems()
         syncSearchButtonTint()
+    }
+
+    /**
+     * 底栏防御配色（绑投影色）：选中色以 accent 为首选、按实际落点推导——
+     * 标准/实色模式压 primary indicator，墨水/玻璃模式压 bottomBackground shell；
+     * 未选色以 secondaryText 为首选对 shell 底校验。对比不足翻黑/白，防白字浅底/黑字深底。
+     */
+    private fun applyBottomNavigationColors(hasCustomIcons: Boolean) = binding.run {
+        val selectedSurface = when {
+            AppConfig.isEInkMode -> bottomBackground
+            isStandardBottomMode() || AppConfig.bottomBarEffectMode == "solid" ->
+                bottomIndicatorColor()
+            else -> bottomBackground
+        }
+        val selectedColor = readableColorIntOn(
+            accentColor,
+            listOf(selectedSurface),
+            minContrast = 3.5f
+        )
+        val unselectedColor = readableColorIntOn(
+            secondaryTextColor,
+            bottomBackground,
+            minContrast = 3.5f
+        )
+        val colors = ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(android.R.attr.state_selected),
+                intArrayOf()
+            ),
+            intArrayOf(selectedColor, selectedColor, unselectedColor)
+        )
+        bottomNavigationView.itemTextColor = colors
+        if (!hasCustomIcons) {
+            bottomNavigationView.itemIconTintList = colors
+        }
+    }
+
+    /** indicator 色绑 primary；与 shell 底撞色（对比 <1.5）时翻黑/白保证轮廓可见。 */
+    private fun bottomIndicatorColor(): Int {
+        return readableColorIntOn(primaryColor, bottomBackground, minContrast = 1.5f)
+    }
+
+    /** 夜航 prow 不对称圆角：左上大、右下小、对角两角居中。顺序 TL/TR/BR/BL。 */
+    private fun prowCornerRadii(radius: Float): FloatArray {
+        val large = radius
+        val medium = radius * 0.55f
+        val small = radius * 0.28f
+        return floatArrayOf(
+            large, large,
+            medium, medium,
+            small, small,
+            medium, medium
+        )
     }
 
     private fun syncSearchButtonTint() = binding.run {
@@ -1720,7 +1735,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         return GradientDrawable().apply {
             shape = if (oval) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
             if (!oval) {
-                this.cornerRadius = cornerRadius
+                cornerRadii = prowCornerRadii(cornerRadius)
             }
             setColor(AppColorUtils.withAlpha(baseColor, alpha))
             bottomBarBorderColor(config)?.let { setStroke(1.dpToPx(), it) }
@@ -1733,7 +1748,15 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val alpha = standardBottomBarOpacityLevel(config.opacity)
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 0f
+            // 标准底栏贴屏幕底边：仅顶角夜航 prow（左上大、右上小），底角保持直角贴边
+            val topLarge = bottomIndicatorCornerRadius
+            val topSmall = bottomIndicatorCornerRadius * 0.28f
+            cornerRadii = floatArrayOf(
+                topLarge, topLarge,
+                topSmall, topSmall,
+                0f, 0f,
+                0f, 0f
+            )
             setColor(AppColorUtils.withAlpha(baseColor, alpha))
             bottomBarBorderColor(config)?.let { setStroke(1.dpToPx(), it) }
         }
@@ -1771,7 +1794,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         return GradientDrawable().apply {
             shape = if (oval) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
             if (!oval) {
-                this.cornerRadius = cornerRadius
+                cornerRadii = prowCornerRadii(cornerRadius)
             }
             setColor(baseColor)
             setStroke(1.dpToPx(), AppColorUtils.withAlpha(Color.BLACK, 0.42f))
@@ -1781,8 +1804,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     private fun createSolidBottomIndicatorDrawable(cornerRadius: Float = bottomIndicatorCornerRadius): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            this.cornerRadius = cornerRadius
-            setColor(primaryColor)
+            cornerRadii = prowCornerRadii(cornerRadius)
+            setColor(bottomIndicatorColor())
         }
     }
 

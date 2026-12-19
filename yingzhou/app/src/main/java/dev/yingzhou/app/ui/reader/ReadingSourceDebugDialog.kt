@@ -135,7 +135,8 @@ internal fun ReadingSourceDebugDialog(
         }
     }
 
-    Dialog(onDismissRequest = { if (!running) dismiss() },
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(running)
+    Dialog(onDismissRequest = { if (!running || busyEscape) dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth()
                 .heightIn(max = 760.dp),
@@ -157,6 +158,7 @@ internal fun ReadingSourceDebugDialog(
                     }
                 }
                 if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 Column(Modifier.weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -170,7 +172,7 @@ internal fun ReadingSourceDebugDialog(
                             color = colors.onSurfaceVariant)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(enabled = !running, onClick = dismiss) { Text("关闭") }
+                    TextButton(enabled = !running || busyEscape, onClick = dismiss) { Text("关闭") }
                 }
             }
         }

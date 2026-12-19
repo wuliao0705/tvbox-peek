@@ -1,5 +1,10 @@
 package dev.yingzhou.app.ui.detail
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -261,9 +266,19 @@ internal fun TitleDetailHeader(
     detail: EnrichedTitleDetail,
     sourceName: String = "",
     compact: Boolean = false,
+    // 35：详情页标题/元信息整块可点开详情弹层（简介/演职/评分/短评收进弹层，
+    // 页面下方不再铺详情区块）；播放页 i 键弹层内不传，保持纯展示。
+    onOpenDetail: (() -> Unit)? = null,
+    // 36 分型：false 时隐藏 TMDB/豆瓣评分与导演（短剧/未匹配不硬凑）。
+    showExternal: Boolean = true,
     overlay: @Composable () -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
+    // 超级美化：呼吸光晕（无 TMDB 版靠海报氛围撑高级感，有版靠双评分舱）。
+    val glowPulse by rememberInfiniteTransition(label = "detailGlow").animateFloat(
+        initialValue = .55f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse),
+        label = "detailGlowAlpha")
     // 样式二（横版大图，默认）：头图加高、标题压图底渐变上；样式一保持海报重叠排版。
     // 此前样式只作用于推荐货架，详情页选了样式二也毫无变化——现在真正生效。
     val headerContext = LocalContext.current.applicationContext
@@ -271,25 +286,24 @@ internal fun TitleDetailHeader(
         dev.yingzhou.app.recommendation.DiscoverPreferences(headerContext).read().style ==
             dev.yingzhou.app.recommendation.TmdbStyle.STYLE2
     }
+    val badges = if (showExternal) detailRatingBadges(detail.ratings) else emptyList()
     var showPoster by remember(vod.vodId) { mutableStateOf(false) }
     if (showPoster) dev.yingzhou.app.ui.player.PosterViewerDialog(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
     Box(Modifier.fillMaxWidth()) {
         Column {
-            Box(Modifier.fillMaxWidth().height(if (compact) 190.dp else if (wideStyle) 300.dp else 256.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (compact) 150.dp else if (wideStyle) 216.dp else 184.dp)) {
                 when {
                     detail.backdrop.isNotBlank() -> DetailFallbackImage(
                         TitleDetailRules.imageCandidates(detail.backdrop, detail.poster, vod.vodPic),
                         "${vod.vodName}剧照大图", Modifier.fillMaxSize(),
                     )
-                    // 无横版大图时不再放大海报做大模糊块（用户反馈丑且卡）：
-                    // 夜航干净渐变底 + 下方小海报信息层。
-                    detail.poster.isNotBlank() || vod.vodPic.isNotBlank() -> Box(
-                        Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
-                                MaterialTheme.colorScheme.surface,
-                            ))))
+                    // 无横版大图时用海报裁切填满头图区（34：顶部不再大片空白），
+                    // 下方多段渐变负责压暗溶入底色，不做昂贵模糊。
+                    detail.poster.isNotBlank() || vod.vodPic.isNotBlank() -> DetailFallbackImage(
+                        TitleDetailRules.imageCandidates(detail.poster, vod.vodPic, detail.backdrop),
+                        "${vod.vodName}海报背景", Modifier.fillMaxSize(),
+                    )
                     else -> Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(
@@ -316,13 +330,21 @@ internal fun TitleDetailHeader(
                         )
                     )
                 )
+                Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = .34f * glowPulse),
+                        Color.Transparent),
+                    center = Offset(240f, 40f), radius = 620f)))
+                Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+                    listOf(MaterialTheme.colorScheme.tertiary.copy(alpha = .26f * glowPulse),
+                        Color.Transparent),
+                    center = Offset(980f, 120f), radius = 560f)))
                 DetailWaterlines(
                     Color.White,
                     Modifier.align(Alignment.BottomEnd).size(width = 150.dp, height = 92.dp)
                         .padding(end = 6.dp, bottom = 54.dp))
                 overlay()
             }
-            Spacer(Modifier.height(if (compact) 18.dp else 72.dp))
+            Spacer(Modifier.height(if (compact) 10.dp else 44.dp))
         }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -334,9 +356,9 @@ internal fun TitleDetailHeader(
                 detail.poster, vod.vodPic, detail.backdrop)
             Box(
                 Modifier.width(132.dp).aspectRatio(2f / 3f).rotate(-1.6f)
-                    .shadow(16.dp, detailBowPoster)
+                    .shadow(26.dp, detailBowPoster, clip = false)
                     .clip(detailBowPoster)
-                    .border(1.dp, Color.White.copy(alpha = .30f), detailBowPoster)
+                    .border(1.5.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .55f), MaterialTheme.colorScheme.primary.copy(alpha = .75f), Color.White.copy(alpha = .18f))), detailBowPoster)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     // 无海报时不可点（旧版点开是空白查看器）；有海报带无障碍标签。
                     .then(if (posterCandidates.isNotEmpty()) Modifier.clickable(
@@ -353,21 +375,47 @@ internal fun TitleDetailHeader(
                     posterCandidates,
                     "${vod.vodName}海报", Modifier.fillMaxSize(),
                 )
+                Box(Modifier.fillMaxSize().background(Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = .16f), Color.Transparent,
+                        Color.Black.copy(alpha = .28f)))))
             }
             Column(
-                Modifier.weight(1f).padding(bottom = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                Modifier.weight(1f).padding(bottom = 2.dp)
+                    .shadow(14.dp, detailBowCard, clip = false)
+                    .clip(detailBowCard)
+                    .background(Brush.linearGradient(listOf(
+                        MaterialTheme.colorScheme.surface.copy(alpha = .72f),
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .42f),
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = .30f))))
+                    .border(1.dp, Brush.linearGradient(listOf(
+                        Color.White.copy(alpha = .38f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = .45f),
+                        Color.Transparent)), detailBowCard)
+                    .then(if (onOpenDetail != null) Modifier.clickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClickLabel = "查看详情",
+                        ) { onOpenDetail() } else Modifier)
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 // 夜航眉题：编号索引 + 斜切短线，大字标题压阵（不再是豆瓣式小标题）。
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("YZ · DETAIL", fontFamily = FontFamily.Monospace,
+                    Text(if (showExternal) "YZ · CINEMA" else "YZ · NIGHT VOYAGE", fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp, letterSpacing = 2.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary)
                     Box(Modifier.width(26.dp).height(2.dp).rotate(-18f)
                         .clip(detailBowChip)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = .65f)))
+                    if (onOpenDetail != null) {
+                        Spacer(Modifier.weight(1f))
+                        Icon(appGlyph("info"), contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.primary)
+                        Text("详情", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                 }
                 Text(
                     vod.vodName, fontSize = 27.sp, lineHeight = 33.sp,
@@ -382,7 +430,28 @@ internal fun TitleDetailHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                val directors = detail.directors.map { cleanDetailMeta(it) }
+                // 35：评分大舱收进详情弹层，标题区只留一行紧凑分（点整块看全）。
+                if (onOpenDetail != null && badges.isNotEmpty()) Row(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    badges.forEach { badge ->
+                        val accent = ratingAccent(badge.source)
+                        Row(
+                            Modifier.clip(detailBowChip)
+                                .background(accent.copy(alpha = .16f))
+                                .border(1.dp, accent.copy(alpha = .55f), detailBowChip)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                            Text("${badge.source} ${detailRatingText(badge.score)}",
+                                fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold, color = accent,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                val directors = if (!showExternal) emptyList() else
+                    detail.directors.map { cleanDetailMeta(it) }
                     .filter { it.isNotBlank() }.distinct()
                 if (directors.isNotEmpty()) Text(
                     "导演：${directors.joinToString(" / ")}",
@@ -393,14 +462,14 @@ internal fun TitleDetailHeader(
                 if (cleanDetailMeta(vod.vodRemarks).isNotBlank()) Text(
                     vod.vodRemarks.trim(), style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(detailBowChip)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .8f))
+                        .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .88f), MaterialTheme.colorScheme.tertiary.copy(alpha = .78f))))
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 )
                 if (sourceName.isNotBlank()) Text(
-                    "当前源：${dev.yingzhou.app.data.FriendlySourceName.label(sourceName)}", style = MaterialTheme.typography.labelSmall,
+                    "● 当前源 · ${dev.yingzhou.app.data.FriendlySourceName.label(sourceName)}", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -409,8 +478,7 @@ internal fun TitleDetailHeader(
     }
     // 双评分：豆瓣/TMDB 各自成徽章并标注来源与人数，不合并、不混淆；
     // 无效分（0/超10/NaN）与同源重复在 detailRatingBadges 已过滤。
-    val badges = detailRatingBadges(detail.ratings)
-    if (badges.isNotEmpty()) {
+    if (onOpenDetail == null && badges.isNotEmpty()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
@@ -433,6 +501,32 @@ internal fun TitleDetailHeader(
     }
 }
 
+/** 35：详情弹层内的评分大舱行（与头图下方同一套 RatingBlock）。 */
+@Composable
+internal fun DetailRatingBadgesRow(detail: EnrichedTitleDetail) {
+    val badges = detailRatingBadges(detail.ratings)
+    if (badges.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(badges, key = { it.source.lowercase(Locale.ROOT) }) { rating ->
+                RatingBlock(rating)
+            }
+        }
+        if (detail.matchedSources.isNotEmpty()) Text(
+            "资料来源：${detail.matchedSources.joinToString(" / ")}",
+            Modifier.padding(
+                start = dev.yingzhou.app.ui.YzSpace.page,
+                end = dev.yingzhou.app.ui.YzSpace.page, top = 8.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** 评分来源品牌色：豆瓣绿、TMDB 蓝，其余金色；两边分数一眼分开不混。 */
 internal fun ratingAccent(source: String): Color = when {
     source.contains("豆瓣") -> Color(0xFF00B51D)
@@ -447,12 +541,12 @@ private fun RatingBlock(rating: RatingInfo) {
     val accent = ratingAccent(rating.source)
     Box(
         Modifier.widthIn(min = 172.dp)
-            .shadow(5.dp, detailBowCard)
+            .shadow(12.dp, detailBowCard, clip = false)
             .clip(detailBowCard)
             .background(Brush.linearGradient(listOf(
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .78f),
                 MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .62f))))
-            .border(1.dp, accent.copy(alpha = .42f), detailBowCard)
+            .border(1.5.dp, Brush.linearGradient(listOf(accent.copy(alpha = .85f), accent.copy(alpha = .18f))), detailBowCard)
             .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 11.dp),
     ) {
         DetailWaterlines(accent,
@@ -509,6 +603,7 @@ private fun formatCount(count: Int): String = when {
 @Composable
 internal fun DetailSectionTitle(
     title: String, glyph: String? = null, compact: Boolean = false,
+    actionLabel: String? = null, onAction: (() -> Unit)? = null,
 ) {
     // 夜航分区头：等宽舱位编号 + 大字标题 + 向右渐隐的水痕线，
     // 滚动中靠编号定位，不再是竖条+小标题的平常排版。
@@ -516,8 +611,8 @@ internal fun DetailSectionTitle(
     Row(
         Modifier.fillMaxWidth().padding(
             start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page,
-            top = if (compact) 16.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
-            bottom = if (compact) 8.dp else 12.dp),
+            top = if (compact) 10.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
+            bottom = if (compact) 4.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -531,7 +626,13 @@ internal fun DetailSectionTitle(
         Box(Modifier.weight(1f).height(10.dp)) {
             DetailWaterlines(c.primary, Modifier.fillMaxSize())
         }
-        if (glyph != null) Icon(appGlyph(glyph), contentDescription = null,
+        if (glyph != null && onAction != null) {
+            // 34：带动作的分区图标必须是真按钮（48dp 触控），不留点不动的假键。
+            IconButton(onClick = onAction, modifier = Modifier.size(48.dp)) {
+                Icon(appGlyph(glyph), contentDescription = actionLabel,
+                    modifier = Modifier.size(20.dp), tint = c.primary)
+            }
+        } else if (glyph != null) Icon(appGlyph(glyph), contentDescription = null,
             modifier = Modifier.size(17.dp), tint = c.onSurfaceVariant.copy(alpha = .7f))
     }
 }
@@ -552,7 +653,7 @@ internal fun DetailFallbackImage(
     AsyncImage(
         model = coil.request.ImageRequest.Builder(
             androidx.compose.ui.platform.LocalContext.current)
-            .data(current).crossfade(220).build(),
+            .data(current).crossfade(360).build(), // 36：图片渐入更顺滑
         contentDescription = contentDescription,
         modifier = modifier, contentScale = contentScale,
         onError = { if (index < candidates.lastIndex) index++ },
@@ -608,7 +709,13 @@ internal fun DetailOverviewSection(
     // 也会截断且无展开入口，全文看不到）。与 TMDB 页 TmdbExpandableText 同口径。
     var overflowed by remember(overview) { mutableStateOf(false) }
     DetailSectionTitle("简介", "book")
-    Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
+        .shadow(8.dp, detailBowCard, clip = false).clip(detailBowCard)
+        .background(Brush.linearGradient(listOf(
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .66f),
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .40f))))
+        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .28f), detailBowCard)
+        .padding(horizontal = 15.dp, vertical = 13.dp)) {
         Text(
             overview.trim(), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * 1.25f),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = .82f),
@@ -666,9 +773,10 @@ internal fun DetailCastSection(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(
-                    Modifier.size(width = 68.dp, height = 78.dp).clip(detailBowPoster)
+                    Modifier.size(width = 68.dp, height = 78.dp)
+                        .shadow(9.dp, detailBowPoster, clip = false).clip(detailBowPoster)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
+                        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .4f), MaterialTheme.colorScheme.primary.copy(alpha = .5f))),
                             detailBowPoster),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -715,7 +823,7 @@ internal fun DetailStillsSection(
         itemsIndexed(stills, key = { index, still -> index.toString() + "|" + still.thumb }) { index, still ->
             Box(
                 Modifier.width(160.dp).aspectRatio(16f / 9f)
-                    .shadow(5.dp, detailBowPoster)
+                    .shadow(11.dp, detailBowPoster, clip = false)
                     .clip(detailBowPoster)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { viewing = index },
@@ -1157,7 +1265,12 @@ internal fun DetailCommentsSection(
 @Composable
 private fun CommentRow(comment: CommentInfo) {
     var expanded by remember(comment.author, comment.text) { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            .clip(detailBowCard)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .42f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f), detailBowCard)
+            .padding(horizontal = 12.dp, vertical = 10.dp)) {
         Box(
             Modifier.size(36.dp).clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant),

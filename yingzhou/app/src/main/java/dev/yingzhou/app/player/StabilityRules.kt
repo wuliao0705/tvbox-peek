@@ -75,10 +75,13 @@ object PlaybackRecoveryRules {
  */
 object DanmakuStabilityRules {
     /** 来源弹幕整链预算：超时放弃弹幕，播放不受影响。 */
-    const val SOURCE_BUDGET_MS = 15_000L
+    const val SOURCE_BUDGET_MS = 30_000L
 
-    /** 弹幕服务匹配整链预算（候选查询 + 最多 3 条候选拉取共享）。 */
-    const val SERVICE_BUDGET_MS = 12_000L
+    /** 弹幕服务匹配整链预算（候选查询 + 最多 3 条候选拉取共享）。
+     *  31 回归修复：12s 太紧，本机 danmu-api 首次匹配要现查上游源，
+     *  常超 12s 被静默超时吞掉表现为「弹幕播放不了」；放宽到 45s，
+     *  弹幕迟到仍可上屏，不挡播放。 */
+    const val SERVICE_BUDGET_MS = 45_000L
 
     /** 单条弹幕时间上限（12 小时）：超限视为脏数据丢弃。 */
     const val MAX_TIME_MS = 12L * 3_600_000L

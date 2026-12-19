@@ -19,6 +19,8 @@ import dev.yingzhou.app.ui.player.SourceSearchResult
 import dev.yingzhou.app.ui.EmptyBlock
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.LoadingBlock
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import dev.yingzhou.app.ui.yzPressScale
 
 /** A native Python novel catalog today; a future book-source adapter can feed the same screen. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,13 +35,21 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(state.sources, key = { it.id }) { source ->
+                val interaction = remember { MutableInteractionSource() }
+                val current = state.selected?.id == source.id
                 Surface(onClick = { picking = false; vm.select(source) },
+                    interactionSource = interaction,
+                    modifier = Modifier.yzPressScale(interaction, .985f),
                     shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-                    color = if (state.selected?.id == source.id) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
-                    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(source.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(source.groupName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(source.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(source.groupName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (current) SvgIcon("check", "当前小说源", Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -55,8 +65,14 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             actions = {
-                IconButton(onClick = { if (state.sources.isEmpty()) onManage() else picking = true }) { SvgIcon("book", "切换小说源") }
-                IconButton(onClick = { vm.refreshSources(force = true) }) { SvgIcon("refresh", "刷新书库") }
+                val sourceInteraction = remember { MutableInteractionSource() }
+                IconButton(onClick = { if (state.sources.isEmpty()) onManage() else picking = true },
+                    interactionSource = sourceInteraction,
+                    modifier = Modifier.size(48.dp).yzPressScale(sourceInteraction, .9f)) { SvgIcon("book", "切换小说源") }
+                val refreshInteraction = remember { MutableInteractionSource() }
+                IconButton(onClick = { vm.refreshSources(force = true) },
+                    interactionSource = refreshInteraction,
+                    modifier = Modifier.size(48.dp).yzPressScale(refreshInteraction, .9f)) { SvgIcon("refresh", "刷新书库") }
             }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (state.classes.isNotEmpty()) LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -94,8 +110,11 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
                             modifier = Modifier.padding(vertical = 16.dp))
                     }
                     if (state.hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
+                        val moreInteraction = remember { MutableInteractionSource() }
                         TextButton(onClick = vm::more, enabled = !state.loadingMore,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            interactionSource = moreInteraction,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .yzPressScale(moreInteraction, .985f)) {
                             Text(if (state.loadingMore) "正在加载…" else "加载更多")
                         }
                     }

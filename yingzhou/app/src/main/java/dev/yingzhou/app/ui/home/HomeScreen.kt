@@ -1,9 +1,11 @@
 package dev.yingzhou.app.ui.home
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -88,6 +90,8 @@ import dev.yingzhou.app.ui.EmptyBlock
 import dev.yingzhou.app.ui.ErrorBlock
 import dev.yingzhou.app.ui.LoadingBlock
 import dev.yingzhou.app.ui.PosterPlaceholder
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.rememberYzReducedMotion
 
 /**
  * 相同字段组合在不同命名空间内独立计数。
@@ -158,19 +162,18 @@ private fun LegacyContinueLoading(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        TextButton(
+        dev.yingzhou.app.ui.YzTonalButton(
+            label = "继续加载",
             onClick = { gate.request(manual = true, load = onLoadMore) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text("继续加载")
-        }
+            modifier = Modifier.widthIn(min = 168.dp),
+        )
     }
 }
 
 @Composable
 private fun LegacyHomeSkeleton(grid: LegacyGridMetrics) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
+    val shape = NightSailCardShape
     val placeholder = c.surfaceVariant.copy(alpha = .58f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxHeight < 240.dp || maxWidth < 180.dp) {
@@ -192,8 +195,13 @@ private fun LegacyHomeSkeleton(grid: LegacyGridMetrics) {
                     Box(
                         Modifier.fillMaxWidth()
                             .height(152.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(c.surfaceVariant.copy(alpha = .28f)),
+                            .clip(NightSailHeroShape)
+                            .background(Brush.linearGradient(listOf(
+                                c.primaryContainer.copy(alpha = .38f),
+                                c.surfaceVariant.copy(alpha = .24f))))
+                            .border(1.dp, Brush.linearGradient(listOf(
+                                c.primary.copy(alpha = .30f),
+                                c.outlineVariant.copy(alpha = .14f))), NightSailHeroShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         LoadingBlock("正在加载首页…")
@@ -212,7 +220,7 @@ private fun LegacyHomeSkeleton(grid: LegacyGridMetrics) {
                             Box(
                                 Modifier.weight(1f)
                                     .height(34.dp)
-                                    .clip(RoundedCornerShape(17.dp))
+                                    .clip(NightSailCardShape)
                                     .background(placeholder),
                             )
                         }
@@ -331,12 +339,7 @@ fun LegacyHomeScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = {
-                            focusManager.clearFocus()
-                            sourcePicker = true
-                        }) {
-                            dev.yingzhou.app.ui.SvgIcon("switch", "切换接口或 Python 源")
-                        }
+                        // 切换入口只在标题处（点标题/源名），顶栏不再叠第二个切换键。
                         IconButton(onClick = onOpenSettings) {
                             dev.yingzhou.app.ui.SvgIcon("source", "管理接口与文件")
                         }
@@ -363,7 +366,7 @@ fun LegacyHomeScreen(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = NightSailCardShape,
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
@@ -371,17 +374,21 @@ fun LegacyHomeScreen(
                         focusedBorderColor = MaterialTheme.colorScheme.outlineVariant),
                 )
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.End,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    FilledTonalButton(
-                        onClick = submitSearch,
-                        enabled = keyword.isNotBlank(),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("搜索") }
                     if (mode != HomeViewModel.Mode.HOME) {
                         TextButton(onClick = returnHome, modifier = Modifier.heightIn(min = 48.dp)) { Text("返回首页") }
                     }
+                    Spacer(Modifier.weight(1f))
+                    dev.yingzhou.app.ui.YzPrimaryButton(
+                        label = "搜索",
+                        onClick = submitSearch,
+                        enabled = keyword.isNotBlank(),
+                        icon = "search",
+                        modifier = Modifier.widthIn(min = 132.dp),
+                    )
                 }
             }
         },
@@ -517,9 +524,14 @@ private fun HomeBody(
                     ) {
                         Column(
                             Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .34f))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .clip(NightSailPanelShape)
+                                .background(Brush.linearGradient(listOf(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .78f),
+                                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .52f))))
+                                .border(1.dp, Brush.linearGradient(listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = .32f),
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = .14f))), NightSailPanelShape)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text("源已返回一级分类，推荐与二级筛选暂未返回。可先进入分类，或刷新首页重试。",
@@ -550,7 +562,7 @@ private fun HomeBody(
                     }
                 }
                 itemsIndexed(data.list, key = { i, _ -> posterKeys[i] }, contentType = { _, _ -> "poster" }) { _, vod ->
-                    VodCard(vod, onClick = { onOpenDetail(vod) })
+                    Box(Modifier.animateItem()) { VodCard(vod, onClick = { onOpenDetail(vod) }) }
                 }
             }
         }
@@ -621,7 +633,7 @@ private fun CategoryBody(
                     }
                 }
                 itemsIndexed(state.data.list, key = { i, _ -> posterKeys[i] }, contentType = { _, _ -> "poster" }) { _, vod ->
-                    VodCard(vod, onClick = { onOpenDetail(vod) })
+                    Box(Modifier.animateItem()) { VodCard(vod, onClick = { onOpenDetail(vod) }) }
                 }
                 if (loadingMore) {
                     item(
@@ -710,7 +722,7 @@ private fun SearchBody(
                 state = gridState,
             ) {
                 itemsIndexed(state.data.list, key = { i, _ -> posterKeys[i] }, contentType = { _, _ -> "poster" }) { _, vod ->
-                    VodCard(vod, onClick = { onOpenDetail(vod) })
+                    Box(Modifier.animateItem()) { VodCard(vod, onClick = { onOpenDetail(vod) }) }
                 }
                 if (loadingMore) {
                     item(
@@ -763,7 +775,10 @@ private fun FilterBar(
         legacyHomeKeys("legacy-filter", filters) { it.key }
     }
     var expanded by remember(filterKeys) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().animateContentSize()
+    // 筛选展开高度动画走令牌（medium1）；系统关动画时直接落位不形变。
+    Column(Modifier.fillMaxWidth().animateContentSize(
+            if (rememberYzReducedMotion()) snap()
+            else YzMotion.enter(YzMotion.medium1))
         .padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(dev.yingzhou.app.ui.appGlyph("settings"), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

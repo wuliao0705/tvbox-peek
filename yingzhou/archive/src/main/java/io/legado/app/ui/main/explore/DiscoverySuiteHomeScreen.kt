@@ -70,6 +70,7 @@ import io.legado.app.ui.widget.compose.BookCoverImage
 import io.legado.app.ui.widget.compose.SearchBookPreviewOverlay
 import io.legado.app.ui.widget.compose.SearchBookPreviewState
 import io.legado.app.ui.widget.compose.appSettingPanelBackground
+import io.legado.app.ui.widget.compose.readableColorOn
 import io.legado.app.ui.widget.compose.rememberAppManagementPalette
 import io.legado.app.ui.widget.image.CoverImageView
 import kotlin.math.roundToInt
@@ -750,6 +751,8 @@ private fun DiscoverySuiteTagBarWidget(
 ) {
     val palette = renderConfig.palette
     val radiusPx = with(LocalDensity.current) { palette.actionRadius.toPx() }
+    // 筛选 chip 底色绑 themeUiPalette.tabBackground，未选文字按该底色推导（防浅底白字）
+    val chipTextColor = readableColorOn(palette.primaryText, listOf(Color(palette.tabColor)))
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -763,7 +766,7 @@ private fun DiscoverySuiteTagBarWidget(
                 modifier = Modifier
                     .height(36.dp)
                     .appSettingPanelBackground(
-                        normalColor = palette.rowColor,
+                        normalColor = palette.tabColor,
                         panelImage = renderConfig.panelImage,
                         borderColor = palette.borderColor,
                         radiusPx = radiusPx
@@ -779,7 +782,7 @@ private fun DiscoverySuiteTagBarWidget(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = palette.bodyFontFamily,
-                    color = palette.primaryText
+                    color = chipTextColor
                 )
             }
         }

@@ -131,7 +131,9 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
+    // 不引 ui-tooling-preview 进 release：main 源码零 @Preview / tooling.preview
+    // 引用（2026-12-19 全仓扫描），此前 implementation 声明让预览库进正式包。
+    // Manifest overrideLibrary 里的 tooling.preview 条目保留（传递依赖仍可能带入）。
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.reorderable)
@@ -199,7 +201,9 @@ dependencies {
 
     //Glide
     implementation(libs.glide.glide)
-    implementation(libs.glide.okhttp)
+    // 不引 glide-okhttp：LegadoGlideModule 已用自研 OkHttpModeLoaderFactory
+    // replace 掉 GlideUrl->InputStream 加载器，全仓零 glide.integration.okhttp
+    // 引用，官方集成库只剩被覆盖的注册，删之行为不变。
     ksp(libs.glide.ksp)
 
     //Svg

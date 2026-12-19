@@ -61,6 +61,10 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                 options.buffer.startMs, options.buffer.rebufferMs)
             // 按时长而非字节数判缓冲：高码率源旧口径要攒满大字节才开播。
             .setPrioritizeTimeOverSizeThresholds(true)
+            // 回退缓冲 10 秒（与双击/媒体键快退增量同值）：Media3 默认 0，
+            // 快退一步就要重新取片等缓冲；保留已播 10 秒并从关键帧起留，
+            // 快退落点直接命中内存缓冲（39 深研·播放器批，官方 setBackBuffer）。
+            .setBackBuffer(10_000, true)
             .build())
         .build().apply {
         setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()

@@ -1,0 +1,83 @@
+package dev.yingzhou.app.ui
+
+import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+
+/**
+ * 全 App 动效令牌（39 深研·设计系统批落地）。
+ *
+ * 此前时长散落在各页手写（70/85/150/180/220/260/300/600…），同一类动作
+ * 不同页手感不一致，也无处统一调。现收敛为唯一令牌源：
+ * - 时长阶梯对齐 Material Design 3 motion duration tokens
+ *   （short 50/100/150/200、medium 250/300/350/400、long 450/500/550/600），
+ *   小状态变化走 short、进出场走 medium、整页/大面走 long，不许再手写新数值。
+ * - 缓动对齐 M3 easing tokens：入场 emphasized-decelerate、退场
+ *   emphasized-accelerate、原地小变化 standard。入场慢收尾、退场快离场，
+ *   与时长不对称同理（进 250~400 / 出 150~200）。
+ * - 按压是唯一例外档：按下 70ms 跟手（比 short2 更快，手指落点被手指挡住，
+ *   反馈慢了等于没有）、松手 150ms 回弹，数值保留既有手感只收进令牌。
+ * - 系统关动画（ANIMATOR_DURATION_SCALE=0，无障碍「移除动画」/开发者选项）
+ *   时按压形变等装饰动效直接停，信息不靠动效承载（Apple HIG Reduce Motion
+ *   同口径）；图片交叉淡入此前已按此口径处理（YingzhouApp），现推广到按压层。
+ */
+object YzMotion {
+    // M3 duration tokens（ms）。
+    const val short1 = 50
+    const val short2 = 100
+    const val short3 = 150
+    const val short4 = 200
+    const val medium1 = 250
+    const val medium2 = 300
+    const val medium3 = 350
+    const val medium4 = 400
+    const val long1 = 450
+    const val long2 = 500
+    const val long3 = 550
+    const val long4 = 600
+
+    /** 按压：按下跟手 / 松手回弹（既有手感数值，见文件头）。 */
+    const val pressIn = 70
+    const val pressOut = short3
+
+    /** 入场缓动：快起慢收，元素落位有「刹车感」。 */
+    val enterEasing: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    /** 退场缓动：慢起快走，不拖泥带水占屏。 */
+    val exitEasing: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+    /** 原地小变化（选中/展开/数值滚动）：匀称标准曲线。 */
+    val standardEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    /** 进场规格：medium 档 + 入场缓动。面板/抽屉/卡片入场统一走它。 */
+    fun <T> enter(durationMs: Int = medium2): TweenSpec<T> =
+        tween(durationMs, easing = enterEasing)
+
+    /** 退场规格：比入场短一档 + 退场缓动，关得比开得快。 */
+    fun <T> exit(durationMs: Int = short4): TweenSpec<T> =
+        tween(durationMs, easing = exitEasing)
+
+    /** 原地变化规格：short 档 + 标准缓动。 */
+    fun <T> inPlace(durationMs: Int = short3): TweenSpec<T> =
+        tween(durationMs, easing = standardEasing)
+
+    /** 系统动画缩放为 0 即用户明确关动画，装饰动效停（纯函数便于单测）。 */
+    fun isReducedMotion(animatorDurationScale: Float): Boolean =
+        animatorDurationScale == 0f
+}
+
+/** 读系统「移除动画」状态；读不到按未关处理，不误杀动效。 */
+@Composable
+fun rememberYzReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        val scale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }.getOrDefault(1f)
+        YzMotion.isReducedMotion(scale)
+    }
+}

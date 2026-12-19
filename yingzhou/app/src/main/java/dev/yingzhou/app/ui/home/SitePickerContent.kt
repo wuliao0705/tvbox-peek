@@ -152,7 +152,8 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
     // 不按固定行高估算，避免字体放大/行高变化时估算失准；上限随屏高收紧防小屏溢出。
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val listMaxHeightDp = minOf(460, (screenHeightDp * 0.52f).toInt().coerceAtLeast(120))
-    PickerDialog("切换站源", onDismiss = { if (!busy && drag.id == null) onDismiss() },
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    PickerDialog("切换站源", onDismiss = { if ((!busy || busyEscape) && drag.id == null) onDismiss() },
         compact = true, adaptiveHeight = true) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -216,6 +217,8 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
         if (busy || !catalogReady || !state.loaded || (isLocal && !localState.loaded)) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busyEscape && deleting == null) dev.yingzhou.app.ui.BusyEscapeHint(
+            Modifier.padding(vertical = 6.dp))
         val shownError = error.ifBlank { if (isLocal) localState.error else "" }
         if (shownError.isNotBlank()) Text(shownError, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
@@ -271,12 +274,13 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
         }
     }
     deleting?.let { site ->
-        AlertDialog(onDismissRequest = { if (!busy) { deleting = null; error = "" } }, title = { Text("删除这个站源？") },
+        AlertDialog(onDismissRequest = { if (!busy || busyEscape) { deleting = null; error = "" } }, title = { Text("删除这个站源？") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("将从本地列表移除「${site.name}」。" +
                         if (site.id == active) "当前选择会清空，请重新选择站源。脚本保留供后台播放与历史使用，不会再次自动导入。"
                         else "脚本保留供后台播放与历史使用，不会再次自动导入。")
+                    if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             }, confirmButton = {
@@ -300,7 +304,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                         }
                     }
                 }) { Text(if (busy) "删除中…" else "确认删除") }
-            }, dismissButton = { TextButton(enabled = !busy, onClick = { deleting = null; error = "" }) { Text("取消") } })
+            }, dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = { deleting = null; error = "" }) { Text("取消") } })
     }
 }
 

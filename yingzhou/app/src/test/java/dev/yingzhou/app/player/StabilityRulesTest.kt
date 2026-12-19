@@ -72,7 +72,7 @@ class StabilityRulesTest {
         listOf(
             "弹幕服务未匹配到本集弹幕",
             "暂无弹幕 · 可在「工具与插件」配置弹幕 API 自动匹配",
-            "暂无弹幕 · 弹幕聚合已关闭，可在「更多区块」开启",
+            "暂无弹幕 · 弹幕聚合已关闭，可在「设置-弹幕设置」开启",
             "弹幕加载中…",
             "",
         ).forEach { assertFalse(DanmakuStabilityRules.surfaceAsPopup(it)) }
@@ -80,7 +80,7 @@ class StabilityRulesTest {
 
     @Test fun danmakuBudgetsAreBounded() {
         assertTrue(DanmakuStabilityRules.SOURCE_BUDGET_MS in 1..30_000L)
-        assertTrue(DanmakuStabilityRules.SERVICE_BUDGET_MS in 1..30_000L)
+        assertTrue(DanmakuStabilityRules.SERVICE_BUDGET_MS in 1..60_000L)
     }
 
     @Test fun dirtyDanmakuTimesAreRejected() {

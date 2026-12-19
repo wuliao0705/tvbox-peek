@@ -99,7 +99,8 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
         catch (_: Exception) { failed = true; message = "已存账号暂时不可读，请重试；不会覆盖原凭据" }
         finally { busy = false }
     }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("阅读备份与恢复") }, text = {
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    AlertDialog(onDismissRequest = { if (!busy || busyEscape) onDismiss() }, title = { Text("阅读备份与恢复") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("WebDAV 账号", style = MaterialTheme.typography.titleSmall)
             Text("仅在点击验证、上传或查看备份时连接服务器。凭据加密保存在本机。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -181,11 +182,12 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
             if (busy) {
                 if (progressLabel.isNotBlank()) Text(progressLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
             }
             if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
                 color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }, confirmButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("完成") } })
+    }, confirmButton = { TextButton(onClick = onDismiss, enabled = !busy || busyEscape) { Text("完成") } })
     if (confirmRestore) AlertDialog(
         onDismissRequest = { confirmRestore = false },
         title = { Text("确认合并恢复？") },

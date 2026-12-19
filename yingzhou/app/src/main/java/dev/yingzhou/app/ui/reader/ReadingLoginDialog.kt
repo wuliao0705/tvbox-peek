@@ -137,6 +137,8 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
     var hasSession by remember(sourceId) { mutableStateOf<Boolean?>(null) }
     var hasSavedForm by remember(sourceId) { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // R8：关闭时自动保存失败已提示过一次；用户再点完成才不保存关闭。
+    var saveFailureShown by remember(sourceId) { mutableStateOf(false) }
     var draftAction by remember(sourceId) { mutableStateOf<Pair<DiscoverItem, String>?>(null) }
     val revision by ReadingActions.revision.collectAsState()
     val activePage by ReadingActions.page.collectAsState()
@@ -231,15 +233,23 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
         if (!busy && entry == draftAction && entry.first.action.isNotBlank()) run { execute(entry.first.action) }
     }
     // 未点「保存表单」就关闭：先把已输入的表单落盘再关，不静默丢输入
-    // （下次打开自动回填）；保存失败也照常关闭，不把用户困在弹窗里。
+    // （下次打开自动回填）。R8：保存失败先原地提示并留在弹窗（输入还在，
+    // 可改后点「保存表单」重试），用户看过提示再点完成才不保存关闭，
+    // 不再失败也静默关掉让人以为已保存。
     fun finish() {
-        if (busy || edits.isEmpty()) { dismiss(); return }
+        if (edits.isEmpty() || saveFailureShown) { dismiss(); return }
+        if (busy) return
         busy = true
         scope.launch {
-            try { persist() } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { }
-            finally { busy = false }
-            dismiss()
+            try {
+                persist()
+                dismiss()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                saveFailureShown = true
+                message = "表单保存失败，刚才输入的内容尚未保存。可点「保存表单」重试，" +
+                    "或再点一次「完成」不保存关闭。"
+            } finally { busy = false }
         }
     }
     AlertDialog(onDismissRequest = ::finish, title = { Text("账号与书源设置") }, text = {
@@ -268,7 +278,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
                 Text(if (widgets.isEmpty()) "加载书源表单" else "刷新书源表单")
             }
             widgets.forEach { item ->
-                fun update(value: String) { values = values + (item.title to value); edits = edits + (item.title to value); draftAction = item to value }
+                fun update(value: String) { values = values + (item.title to value); edits = edits + (item.title to value); draftAction = item to value; saveFailureShown = false }
                 when (item.type) {
                     "text", "password" -> OutlinedTextField(values[item.title].orEmpty(), { update(it.take(4000)) },
                         Modifier.fillMaxWidth(), label = { Text(item.label) }, enabled = !busy, singleLine = true,
@@ -280,7 +290,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
                 }
             }
             if (widgets.any { it.type in setOf("text", "password", "select", "toggle") }) {
-                Button(onClick = { run { persist(); message = "表单已保存 · 请使用书源按钮验证" } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("保存表单") }
+                Button(onClick = { run { persist(); saveFailureShown = false; message = "表单已保存 · 请使用书源按钮验证" } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("保存表单") }
             }
             if (hasSavedForm && !busy) TextButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("清除此书源的已保存表单", color = MaterialTheme.colorScheme.error)

@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // 作者：无聊
-// 洛雪音源可选预置选择器：音乐专区音源页 + 更多区块音乐音源共用。
+// 洛雪音源可选预置选择器：音乐专区「我的」音源管理唯一入口。
 // 点「导入」按原始链接下载，失败自动依次换加速链接；点「加速导入」反之。
 // 只下载用户点选的那一条，不批量导入；可用性以上游每日检测与真机为准。
 
@@ -32,9 +32,7 @@ import kotlinx.coroutines.withContext
 fun LxPresetPicker(
     store: MusicStore,
     onMessage: (String) -> Unit,
-    // 更多区块已用分段页签控制显隐，传 false 去掉自带展开头、直接出列表；
-    // 音乐专区等旧入口保持自带折叠头。onChanged 保持末位供尾随 lambda。
-    showHeader: Boolean = true,
+    // onChanged 保持末位供尾随 lambda。
     onChanged: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -42,7 +40,7 @@ fun LxPresetPicker(
     var busySlug by remember { mutableStateOf("") }
     var probingSlug by remember { mutableStateOf("") }
     val probeResults = remember { mutableStateMapOf<String, String>() }
-    var expanded by remember(showHeader) { mutableStateOf(!showHeader) }
+    var expanded by remember { mutableStateOf(false) }
     var selectedSlug by remember { mutableStateOf("") }
 
     fun probePreset(preset: LxSourcePresets.Preset) {
@@ -89,7 +87,7 @@ fun LxPresetPicker(
         }
     }
 
-    if (showHeader) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text("洛雪音源预置（${LxSourcePresets.valid().size} 条可选）",
@@ -102,10 +100,7 @@ fun LxPresetPicker(
         OutlinedButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "收起" else "展开选择")
         }
-    } else Text("洛雪音源预置 ${LxSourcePresets.valid().size} 条 · 点选才下载，失败自动换加速链接",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-        overflow = TextOverflow.Ellipsis)
+    }
     if (expanded) {
         // 双列点选芯片 + 选中详情操作栏：17 条预置从逐行三按钮压到约 9 行芯片，
         // 名称单行省略、备注在详情区整行展示，文字永不被按钮挤压。

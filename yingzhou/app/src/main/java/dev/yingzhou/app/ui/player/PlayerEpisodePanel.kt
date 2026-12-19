@@ -1,6 +1,9 @@
 package dev.yingzhou.app.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import dev.yingzhou.app.ui.rememberYzTapHaptic
+import dev.yingzhou.app.ui.yzPressScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -175,7 +178,9 @@ fun PlayerEpisodePanel(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onClose) {
+            val closeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            IconButton(onClick = onClose, interactionSource = closeInteraction,
+                modifier = Modifier.yzPressScale(closeInteraction, .9f)) {
                 Icon(dev.yingzhou.app.ui.appGlyph("close"), "收起选集")
             }
         }
@@ -289,8 +294,10 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
     ) {
         items(segments, key = { it }) { index ->
             val selected = index == segment
+            val interaction = remember { MutableInteractionSource() }
             Surface(
                 onClick = { onSegment(index) },
+                interactionSource = interaction,
                 shape = episodeBowChip,
                 color = if (selected) {
                     MaterialTheme.colorScheme.primary
@@ -302,7 +309,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.height(40.dp).semantics {
+                modifier = Modifier.height(40.dp).yzPressScale(interaction, .94f).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
                 },
@@ -338,8 +345,10 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
     ) {
         itemsIndexed(groups, key = { index, _ -> index }) { index, group ->
             val isSelected = index == selected
+            val interaction = remember { MutableInteractionSource() }
             Surface(
                 onClick = { onSelect(index) },
+                interactionSource = interaction,
                 shape = episodeBowChip,
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primaryContainer
@@ -351,7 +360,8 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.height(42.dp).semantics { this.selected = isSelected },
+                modifier = Modifier.height(42.dp).yzPressScale(interaction, .94f)
+                    .semantics { this.selected = isSelected },
             ) {
                 Row(
                     Modifier.padding(horizontal = 12.dp),
@@ -386,8 +396,11 @@ internal fun EpisodeCell(
     selectedTag: String? = "正在播放", disabledTag: String = "不可播",
 ) {
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val tapHaptic = rememberYzTapHaptic()
     Surface(
-        onClick = onClick, enabled = enabled,
+        onClick = { tapHaptic(); onClick() }, enabled = enabled,
+        interactionSource = interaction,
         shape = episodeBowCell,
         border = if (selected) androidx.compose.foundation.BorderStroke(
             1.dp, colors.onPrimary.copy(alpha = .45f)) else null,
@@ -397,7 +410,7 @@ internal fun EpisodeCell(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.height(44.dp).semantics {
+        modifier = modifier.height(44.dp).yzPressScale(interaction, .92f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()
@@ -425,8 +438,11 @@ internal fun EpisodeRow(
     selectedTag: String? = "播放中", disabledTag: String = "不可播",
 ) {
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val tapHaptic = rememberYzTapHaptic()
     Surface(
-        onClick = onClick, enabled = enabled,
+        onClick = { tapHaptic(); onClick() }, enabled = enabled,
+        interactionSource = interaction,
         shape = episodeBowCell,
         color = if (selected) {
             colors.primaryContainer
@@ -438,7 +454,8 @@ internal fun EpisodeRow(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .yzPressScale(interaction, .985f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()
@@ -502,8 +519,11 @@ internal fun EpisodeChip(
     enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val tapHaptic = rememberYzTapHaptic()
     Surface(
-        onClick = onClick, enabled = enabled,
+        onClick = { tapHaptic(); onClick() }, enabled = enabled,
+        interactionSource = interaction,
         shape = episodeBowChip,
         color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
         contentColor = when {
@@ -511,7 +531,8 @@ internal fun EpisodeChip(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = Modifier.height(36.dp).widthIn(min = 48.dp, max = 168.dp).semantics {
+        modifier = Modifier.height(36.dp).widthIn(min = 48.dp, max = 168.dp)
+            .yzPressScale(interaction, .94f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) "，正在播放" else if (!enabled) "，不可播" else ""

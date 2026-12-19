@@ -1,11 +1,15 @@
 package dev.yingzhou.app.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -85,6 +89,9 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
             Triple("reading", "阅读", "book"), Triple("settings", "设置", "settings"))
     }
     val c = MaterialTheme.colorScheme
+    // 系统关动画时底栏不滑行/回弹：指示器与图标直接落位（HIG 减少动效
+    // 口径，位移去掉、选中信号靠面色/描边保留），颜色淡入保留。
+    val reducedMotion = rememberYzReducedMotion()
     val spec = bottomBarSpec(style)
     // 船头 dock：左上大圆角、右下小切角，样式基准圆角派生（liquid 最张扬）。
     val shape = YzShape.prowDock(spec.radiusDp)
@@ -122,30 +129,46 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         val cellWidths = weights.map { (baseCell * it * shrink).dp }
         val width = cellWidths.fold(8.dp) { acc, w -> acc + w }
         val height = navigationHeight(scale).coerceAtLeast(spec.heightDp).dp
-        val index = selectedIndex.coerceIn(items.indices)
+        // R9：「返回主页」是退出动作不是页签，不参与选中——专区模式末位
+        // 永不作选中位，调用方误传末位索引时指示器钳到最后一个真页签。
+        val selectableLast = if (drama || reading || music) items.lastIndex - 1 else items.lastIndex
+        val index = selectedIndex.coerceIn(0, selectableLast)
         val targetX = cellWidths.take(index).fold(0.dp) { acc, w -> acc + w }
-        val x by animateDpAsState(targetX, spring(dampingRatio = .94f, stiffness = 520f), label = "navSelection")
+        val x by animateDpAsState(targetX,
+            if (reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 520f),
+            label = "navSelection")
         val selWidth by animateDpAsState(cellWidths[index],
-            spring(dampingRatio = .94f, stiffness = 520f), label = "navSelectionWidth")
+            if (reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 520f),
+            label = "navSelectionWidth")
         val lift = if (style == "minimal") spec.elevationDp else spec.elevationDp + 8
         Box(Modifier.width(width).height(height)
             .shadow(lift.dp, shape, clip = false,
                 ambientColor = c.primary.copy(alpha = if (dark) .45f else .30f),
                 spotColor = c.primary.copy(alpha = if (dark) .40f else .26f))
             .clip(shape).background(glass)
-            .border(1.dp, if (dark) Color.White.copy(alpha = .20f) else c.outlineVariant.copy(alpha = .55f), shape)
+            // 渐变描边：顶缘受光白→底缘主色，dock 是玻璃件不是色板。
+            .border(1.dp, yzEdgeBrush(dark, c.primary, c.outlineVariant), shape)
             .padding(horizontal = 4.dp, vertical = spec.insetDp.dp)) {
             if (style == "minimal") Box(Modifier.align(Alignment.BottomStart)
                 .offset(x + (selWidth - 22.dp) / 2)
                 .width(22.dp).height(3.dp)
+                .shadow(5.dp, YzShape.prowBadge, clip = false,
+                    ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                    spotColor = c.primary.copy(alpha = YzAlpha.glow))
                 .clip(YzShape.prowBadge)
                 .background(Brush.horizontalGradient(
                     listOf(c.primary, c.tertiary.copy(alpha = .30f)))))
             else if (style == "frosted") Box(Modifier.offset(x).width(selWidth).fillMaxHeight()
                 .padding(horizontal = 3.dp)
+                .shadow(YzElevation.selected, YzShape.prowControl, clip = false,
+                    ambientColor = c.primary.copy(alpha = YzAlpha.glow),
+                    spotColor = c.primary.copy(alpha = YzAlpha.glow))
                 .clip(YzShape.prowControl)
-                .background(c.primary.copy(alpha = treat.selectedContainerAlpha))
-                .border(1.dp, c.primary.copy(alpha = .32f), YzShape.prowControl))
+                .background(Brush.linearGradient(listOf(
+                    c.primary.copy(alpha = (treat.selectedContainerAlpha + .10f)
+                        .coerceAtMost(1f)),
+                    c.primary.copy(alpha = treat.selectedContainerAlpha * .72f))))
+                .border(1.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowControl))
             else {
                 NavigationGlassSelection(Modifier.offset(x).width(selWidth).fillMaxHeight().padding(horizontal = 3.dp),
                     tint = c.primary, dark = dark,
@@ -166,18 +189,40 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 .clip(YzShape.prowBadge)
                 .background(Brush.horizontalGradient(listOf(
                     Color.White.copy(alpha = highlight), Color.Transparent))))
+            // 斜向光泽带 + 底缘回落暗角：dock 上半受光、下半沉底，选中透镜在其上再亮一档。
+            if (style != "minimal") {
+                Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .fillMaxHeight(.42f).background(Brush.verticalGradient(listOf(
+                        Color.Transparent,
+                        c.primary.copy(alpha = if (dark) .14f else .07f)))))
+                // 船头水痕段锚在 dock 左上大圆角侧，与页头/卡片同识别点。
+                Box(Modifier.align(Alignment.TopStart)
+                    .padding(start = 18.dp, top = 3.dp).width(30.dp).height(3.dp)
+                    .clip(YzShape.prowBadge)
+                    .background(Brush.horizontalGradient(listOf(
+                        c.primary.copy(alpha = .65f), Color.Transparent))))
+            }
             Row(Modifier.fillMaxSize().selectableGroup()) {
                 items.forEachIndexed { itemIndex, (_, title, name) ->
-                    val selected = itemIndex == index
+                    val returnHome = itemIndex == items.lastIndex && (drama || reading || music)
+                    val selected = !returnHome && itemIndex == index
                     val color by animateColorAsState(
                         if (selected) c.primary else c.onSurface.copy(alpha = treat.unselectedAlpha),
                         label = "navInk")
-                    val returnHome = itemIndex == items.lastIndex && (drama || reading || music)
                     val displayTitle = if (returnHome && drama) "返回" else title
                     val glyphName = if (returnHome) "arrow"
                         else if (selected && "$name-filled" in YingzhouGlyphs.names) "$name-filled" else name
                     val glyphScale by animateFloatAsState(if (selected) 1.12f else 1f,
-                        spring(dampingRatio = .8f, stiffness = 520f), label = "navGlyph")
+                        if (reducedMotion) snap() else spring(dampingRatio = .8f, stiffness = 520f),
+                        label = "navGlyph")
+                    // 按压反馈：整格弹性收缩（与选中放大叠加），手指落点有回应。
+                    val itemSource = remember(itemIndex) { MutableInteractionSource() }
+                    val itemPressed by itemSource.collectIsPressedAsState()
+                    val itemScale by animateFloatAsState(
+                        if (itemPressed && !reducedMotion) .90f else 1f,
+                        if (reducedMotion) snap() else spring(dampingRatio = .62f, stiffness = 640f),
+                        label = "navPress")
                     // 紧凑竖排：图标上、标签下、航迹线托底（预留高，切换不跳动）。
                     val slot: @Composable () -> Unit = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally,
@@ -209,9 +254,18 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                             Color.Transparent))))
                     Box(Modifier.width(if (returnHome) cellWidths[itemIndex] - 2.dp
                             else cellWidths[itemIndex]).fillMaxHeight()
+                        .scale(itemScale)
                         .clip(YzShape.prowControl)
                         .semantics { contentDescription = if (returnHome) "返回主页" else title }
-                        .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(itemIndex) }),
+                        // R9：返回主页用 Role.Button 且无 selected 语义，
+                        // 读屏不会报「已选中页签」；真页签仍 Role.Tab+selected。
+                        .then(if (returnHome) Modifier.clickable(
+                            interactionSource = itemSource, indication = null,
+                            role = Role.Button, onClick = { onSelect(itemIndex) })
+                        else Modifier.selectable(selected = selected,
+                            interactionSource = itemSource,
+                            indication = null, role = Role.Tab,
+                            onClick = { onSelect(itemIndex) })),
                         contentAlignment = Alignment.Center) { slot() }
                 }
             }

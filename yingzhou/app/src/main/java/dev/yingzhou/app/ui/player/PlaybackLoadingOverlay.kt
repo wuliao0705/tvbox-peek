@@ -69,7 +69,7 @@ internal fun PlaybackLoadingOverlay(
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             // 每集信息：剧照小图 + E编号/集名/介绍/时长（缺失自动收起，不空白）
-            episodeInfo?.let { info ->
+            if (!compact) episodeInfo?.let { info ->
                 Row(Modifier.padding(top = if (compact) 6.dp else 14.dp).widthIn(max = 560.dp)
                     .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
                     .background(Color.White.copy(alpha = .07f))

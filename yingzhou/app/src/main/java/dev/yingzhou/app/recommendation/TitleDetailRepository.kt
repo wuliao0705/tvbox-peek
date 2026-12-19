@@ -162,9 +162,16 @@ class TitleDetailRepository internal constructor(
                     }
                     val files = dir.listFiles()
                         ?.filter { it.isFile && it.name.endsWith(".json") }.orEmpty()
-                    if (files.size > 128) {
-                        files.sortedBy { it.lastModified() }
-                            .take(files.size - 128).forEach { it.delete() }
+                    // 条数+字节双控：单条上限 2MB 时只控 128 条理论可达
+                    // 256MB。资料 JSON 实际远小于上限，32MB 足够容纳
+                    // 128 条常规资料；从最旧删起、至少保留最新一条。
+                    var total = files.sumOf { it.length() }
+                    var remaining = files.size
+                    for (f in files.sortedBy { it.lastModified() }) {
+                        if (remaining <= 1) break
+                        if (remaining <= 128 && total <= 32L * 1024 * 1024) break
+                        val n = f.length()
+                        if (f.delete()) { total -= n; remaining-- }
                     }
                 }
             }

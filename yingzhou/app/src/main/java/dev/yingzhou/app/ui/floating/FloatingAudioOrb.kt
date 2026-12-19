@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.floating
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlin.math.roundToInt
 
 // 作者：无聊
@@ -89,6 +92,8 @@ fun FloatingAudioOrb(
     var expanded by remember(content.kind) { mutableStateOf(false) }
     // 内容消失/换曲时收起面板，避免面板指向旧内容。
     LaunchedEffect(content.title) { expanded = false }
+    // 面板展开时系统返回先收面板，不误退当前页面（与弹窗/抽屉口径一致）。
+    BackHandler(enabled = expanded) { expanded = false }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -104,10 +109,17 @@ fun FloatingAudioOrb(
             .coerceIn(marginPx, marginPx + availH)
 
         // ---- 展开面板（先画，圆框压在其上） ----
+        // 面板从圆框侧浮现（缩放 .92→1 + 淡入）；系统关动画时只淡入，
+        // 播放脉冲一并停（装饰性循环动效，减少动效下必须停）。
+        val reducedMotion = rememberYzReducedMotion()
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f),
-            exit = fadeOut() + scaleOut(targetScale = 0.92f),
+            enter = if (reducedMotion) fadeIn(YzMotion.inPlace(YzMotion.short2))
+                else fadeIn(YzMotion.inPlace()) + scaleIn(
+                    YzMotion.enter(YzMotion.medium1), initialScale = 0.92f),
+            exit = if (reducedMotion) fadeOut(YzMotion.inPlace(YzMotion.short2))
+                else fadeOut(YzMotion.inPlace()) + scaleOut(
+                    YzMotion.exit(), targetScale = 0.92f),
             modifier = Modifier.offset {
                 val panelW = with(density) { PANEL_WIDTH_DP.dp.toPx() }
                 val panelH = with(density) { PANEL_EST_HEIGHT_DP.dp.toPx() }
@@ -137,7 +149,7 @@ fun FloatingAudioOrb(
             animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
             label = "orbPulseScale",
         ).value
-        val pulse = if (content.playing) pulseValue else 1f
+        val pulse = if (content.playing && !reducedMotion) pulseValue else 1f
         Box(
             Modifier
                 .offset { IntOffset(orbX.roundToInt(), orbY.roundToInt()) }
@@ -300,7 +312,10 @@ private fun OrbPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (content.error.isNotBlank()) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // 错误原因给三行：单行截断会把「为什么播不了」切掉，
+                // 只剩半句，用户无从判断是重试还是换源。
+                maxLines = if (content.error.isNotBlank()) 3 else 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (content.progressLabel.isNotBlank()) {
                 Text(

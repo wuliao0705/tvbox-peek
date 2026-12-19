@@ -93,7 +93,10 @@ object DohDns : Dns {
     /** 系统结果全为私有/保留地址且域名非本地域：疑似 DNS 污染/劫持。 */
     internal fun looksPolluted(hostname: String, addresses: List<InetAddress>): Boolean {
         val host = hostname.lowercase()
-        if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan") ||
+        // 本地弹幕服务等本地域名直连不走 DoH：localhost/*.localhost/单标签
+        // 主机名/局域网后缀一律不判污染（31 回归修复）。
+        if (host == "localhost" || host.endsWith(".localhost") || '.' !in host ||
+            host.endsWith(".local") || host.endsWith(".lan") ||
             host.endsWith(".home") || host.endsWith(".internal")) return false
         if (HostsRegistry.isIpLiteral(host)) return false
         // 私网地址（siteLocal/linkLocal）可能是公司 VPN/内网源站的合法

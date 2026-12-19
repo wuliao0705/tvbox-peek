@@ -100,10 +100,19 @@ internal fun rememberReadingImport(vm: ReadingHubViewModel, notify: (String) -> 
             } }) { Text("确认导入") } },
             dismissButton = { TextButton(onClick = { python = null }) { Text("取消") } })
     }
+    val savingEscape = dev.yingzhou.app.ui.rememberBusyEscape(saving && job != null)
     job?.let { running ->
-        AlertDialog(onDismissRequest = { if (!saving) running.cancel() },
-            title = { Text(if (saving) "正在保存" else "正在读取书源") }, text = { LinearProgressIndicator() },
-            confirmButton = { if (!saving) TextButton(onClick = { running.cancel() }) { Text("取消") } })
+        AlertDialog(onDismissRequest = { if (!saving || savingEscape) running.cancel() },
+            title = { Text(if (saving) "正在保存" else "正在读取书源") }, text = {
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    LinearProgressIndicator()
+                    if (savingEscape) Text("已等待超过 30 秒，可取消等待；保存可能仍在后台继续或已部分完成，结果以书源列表为准。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { if (!saving || savingEscape) TextButton(onClick = { running.cancel() }) { Text("取消") } })
     }
     return { kind ->
         if (kind == ReadingImportKind.File) {

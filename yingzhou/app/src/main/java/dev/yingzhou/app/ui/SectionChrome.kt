@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -48,25 +49,42 @@ private val YZ_PAGE_EYEBROW_EN = mapOf(
 @Composable
 private fun YzWakeRule(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier.width(38.dp).height(4.dp).clip(YzShape.prowBadge)
-                .background(yzAccentBrush(colors.primary, colors.tertiary)),
-        )
-        Box(
-            Modifier.weight(1f).height(1.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            colors.outlineVariant.copy(alpha = YzAlpha.hairline + .18f),
-                            Color.Transparent,
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // 船头强调段带色影发光 + 尾随短段拖尾，航迹有速度感而非一条死线。
+            Box(
+                Modifier.width(38.dp).height(4.dp)
+                    .shadow(5.dp, YzShape.prowBadge, clip = false,
+                        ambientColor = colors.primary.copy(alpha = YzAlpha.glow),
+                        spotColor = colors.primary.copy(alpha = YzAlpha.glow))
+                    .clip(YzShape.prowBadge)
+                    .background(yzAccentBrush(colors.primary, colors.tertiary)),
+            )
+            Box(
+                Modifier.width(14.dp).height(3.dp).clip(YzShape.prowBadge)
+                    .background(colors.tertiary.copy(alpha = .45f)),
+            )
+            Box(
+                Modifier.weight(1f).height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                colors.outlineVariant.copy(alpha = YzAlpha.hairline + .18f),
+                                Color.Transparent,
+                            ),
                         ),
                     ),
-                ),
+            )
+        }
+        // 页头下软影晕：标题区与滚动内容分层，内容滑入时有纵深。
+        Box(
+            Modifier.fillMaxWidth().height(8.dp).background(
+                Brush.verticalGradient(listOf(
+                    colors.primary.copy(alpha = .07f), Color.Transparent))),
         )
     }
 }
@@ -121,11 +139,16 @@ fun YzPageHeader(
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                colors.primary.copy(alpha = .34f),
+                                colors.primary.copy(alpha = .42f),
+                                colors.tertiary.copy(alpha = .18f),
                                 Color.Transparent,
                             ),
                         ),
                     ),
+            )
+            Box(
+                Modifier.width(5.dp).height(5.dp).clip(YzShape.prowBadge)
+                    .background(colors.primary.copy(alpha = .55f)),
             )
         }
         // 标题行：超大标题 + 说明左置，动作下沉基线行贴右缘（拇指热区上沿）。
@@ -149,14 +172,26 @@ fun YzPageHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle.isNotBlank()) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 5.dp),
-                    )
+                    Row(
+                        Modifier.padding(top = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(
+                            Modifier.width(14.dp).height(3.dp)
+                                .clip(YzShape.prowBadge)
+                                .background(yzAccentBrush(
+                                    colors.primary.copy(alpha = .75f),
+                                    colors.tertiary.copy(alpha = .75f))),
+                        )
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             // 动作与说明行底对齐：比标题顶低一档，离滚动内容与拇指都更近。
@@ -216,9 +251,14 @@ fun YzSubPageHeader(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (count != null) Box(
-                        Modifier.clip(YzShape.prowBadge)
-                            .background(colors.primaryContainer.copy(alpha = .72f))
-                            .border(1.dp, colors.primary.copy(alpha = .28f),
+                        Modifier.shadow(3.dp, YzShape.prowBadge, clip = false,
+                                ambientColor = colors.primary.copy(alpha = .22f),
+                                spotColor = colors.primary.copy(alpha = .18f))
+                            .clip(YzShape.prowBadge)
+                            .background(Brush.linearGradient(listOf(
+                                colors.primaryContainer.copy(alpha = .92f),
+                                colors.primaryContainer.copy(alpha = .55f))))
+                            .border(1.dp, yzSelectedEdgeBrush(colors.primary),
                                 YzShape.prowBadge)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {

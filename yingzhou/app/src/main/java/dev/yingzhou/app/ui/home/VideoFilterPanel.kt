@@ -1,7 +1,6 @@
 package dev.yingzhou.app.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -87,6 +86,26 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     if (dimensions.isEmpty()) return
     Surface(Modifier.fillMaxWidth(), color = Color.Transparent, contentColor = c.onSurface) {
         Column {
+            // 功能设计升级（37H）：已选条件汇总 + 一键重置放在面板顶部，
+            // 不必先展开某一维才知道筛了什么、才找得到重置（弹层内重复重置已删）。
+            val activeSelections = dimensions.mapNotNull { dimension ->
+                val value = selected[dimension.key].orEmpty()
+                if (value.isEmpty()) null else {
+                    val name = filterEntries(dimension).firstOrNull { it.value == value }
+                        ?.homeDisplayName ?: value
+                    "${dimension.name.trim().ifBlank { dimension.key }}：$name"
+                }
+            }
+            if (activeSelections.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("已选 ${activeSelections.size} 项 · " + activeSelections.joinToString(" · "),
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                    color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = reset, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("重置全部")
+                }
+            }
             Column(Modifier.fillMaxWidth().heightIn(max = visibleHeight)
                 .nestedScroll(scrollBoundary).verticalScroll(rowScroll)) {
                 dimensions.forEach { dimension ->
@@ -157,13 +176,12 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                         modifier = Modifier.size(48.dp),
                     ) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选择") }
                 }
-                if (selected.values.any { it.isNotEmpty() }) TextButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        reset()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("重置全部筛选") }
+                Text("当前选择：" + (options.firstOrNull { it.value == current }
+                        ?.homeDisplayName ?: current.ifBlank { "全部" }) +
+                    if (selected.values.count { it.isNotEmpty() } > 1)
+                        " · 共已选 ${selected.values.count { it.isNotEmpty() }} 项，重置在筛选面板顶部" else "",
+                    style = MaterialTheme.typography.bodySmall, color = c.primary,
+                    modifier = Modifier.padding(bottom = 4.dp))
                 if (options.size > 18) OutlinedTextField(
                     query,
                     { query = it.take(100) },
@@ -334,12 +352,8 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     val touchHeight = maxOf(rowHeight, 48.dp)
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
     Row(Modifier.fillMaxWidth().height(touchHeight), verticalAlignment = Alignment.CenterVertically) {
+        // 去重复按键：展开入口只留行尾 v 键，维度名只作标签（无障碍读当前选择）。
         Text(dimensionName, Modifier.width(48.dp).heightIn(min = 48.dp)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = "展开全部筛选项",
-                onClick = onOpen,
-            )
             .semantics {
                 contentDescription = "$dimensionName，当前选择$currentName"
             }

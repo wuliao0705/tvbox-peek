@@ -50,7 +50,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.toColorInt
 import io.legado.app.R
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
@@ -62,7 +61,6 @@ import io.legado.app.help.book.library.LibraryCloudState
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
-import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.source.getSourceType
@@ -283,9 +281,6 @@ class ReadMenu @JvmOverloads constructor(
     private var isMenuOutAnimating = false
     private var onMenuOutEnd: (() -> Unit)? = null
     private var contentObserver: ContentObserver? = null
-
-    private val immersiveMenu: Boolean
-        get() = AppConfig.readBarStyleFollowPage && ReadBookConfig.durConfig.curBgType() == 0
 
     private val showBrightnessView: Boolean
         get() = context.getPrefBoolean(PreferKey.showBrightnessView, true)
@@ -612,14 +607,9 @@ class ReadMenu @JvmOverloads constructor(
 
     @Composable
     private fun rememberReadMenuStyle(): AppDialogStyle {
-        val bgColor = if (immersiveMenu && !ReadBook.usesPageTemplate()) {
-            runCatching {
-                ReadBookConfig.durConfig.curBgStr().toColorInt()
-            }.getOrDefault(context.bottomBackground)
-        } else {
-            context.bottomBackground
-        }
-        return rememberReaderMenuDialogStyle(bgColor)
+        // 外壳跟随 App 主题（bottomBackground/themeCardColor），不绑正文 curBg：
+        // 正文黑底时顶/底栏也不再拼 Archive 灰蓝，正文字色/背景设置不受影响。
+        return rememberReaderMenuDialogStyle(context.bottomBackground)
     }
     // endregion
 

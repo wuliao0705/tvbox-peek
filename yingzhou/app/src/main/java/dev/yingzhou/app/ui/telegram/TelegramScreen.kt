@@ -1,6 +1,9 @@
 package dev.yingzhou.app.ui.telegram
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -11,13 +14,13 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -43,8 +46,25 @@ import dev.yingzhou.app.telegram.TgRepository
 import dev.yingzhou.app.ui.EmptyBlock
 import dev.yingzhou.app.ui.ErrorBlock
 import dev.yingzhou.app.ui.LoadingBlock
+import dev.yingzhou.app.ui.LocalThemeDark
+import dev.yingzhou.app.ui.YzElevation
+import dev.yingzhou.app.ui.YzGhostButton
+import dev.yingzhou.app.ui.YzGlassCard
+import dev.yingzhou.app.ui.YzHairline
+import dev.yingzhou.app.ui.YzIconButton
+import dev.yingzhou.app.ui.YzIndexBadge
+import dev.yingzhou.app.ui.YzPrimaryButton
+import dev.yingzhou.app.ui.YzShape
+import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzTonalButton
+import dev.yingzhou.app.ui.YzWakeMark
 import dev.yingzhou.app.ui.appGlyph
-import dev.yingzhou.app.ui.appearance.pageAppearanceColor
+import dev.yingzhou.app.ui.yzEdgeBrush
+import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.yzQuietBrush
+import dev.yingzhou.app.ui.yzSelectedBrush
+import dev.yingzhou.app.ui.yzSelectedEdgeBrush
+import dev.yingzhou.app.ui.yzSheenBrush
 import dev.yingzhou.app.ui.medialist.MediaAction
 import dev.yingzhou.app.ui.medialist.MediaQuery
 import dev.yingzhou.app.ui.medialist.MediaTopBar
@@ -72,6 +92,8 @@ fun TelegramScreen(onBack: () -> Unit) {
     var notice by remember { mutableStateOf("") }
 
     val channel = current
+    // 详情页系统返回先回频道列表，不直接退出 TG 区块（顶栏返回同口径）。
+    BackHandler(enabled = channel != null) { current = null }
     if (channel == null) {
         Scaffold(containerColor = Color.Transparent, topBar = {
             MediaTopBar("TG 频道", onBack, count = channels.size) {
@@ -80,13 +102,38 @@ fun TelegramScreen(onBack: () -> Unit) {
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Text("公开频道免登录：粘贴 t.me/频道名 直接刷视频。私有频道免申请 api_id：邀请链接预览或自备机器人转发，点右上角锁。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                // 说明收进玻璃卡：与频道卡同面，不再裸字摊在氛围背景上。
+                YzGlassCard(Modifier.fillMaxWidth()
+                    .padding(horizontal = YzSpace.page, vertical = 8.dp),
+                    contentPadding = 14.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        YzWakeMark(height = 30.dp)
+                        Text("公开频道免登录：粘贴 t.me/频道名 直接刷视频。私有频道免申请 api_id：邀请链接预览或自备机器人转发，点右上角锁。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                    }
+                }
+                if (notice.isNotBlank()) {
+                    val colors = MaterialTheme.colorScheme
+                    Row(Modifier.fillMaxWidth()
+                        .padding(horizontal = YzSpace.page, vertical = 4.dp)
+                        .clip(YzShape.prowControl)
+                        .background(Brush.linearGradient(listOf(
+                            colors.errorContainer.copy(alpha = .85f),
+                            colors.errorContainer.copy(alpha = .55f))))
+                        .border(1.dp, colors.error.copy(alpha = .35f), YzShape.prowControl)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(appGlyph("alert"), null, Modifier.size(17.dp),
+                            tint = colors.error)
+                        Text(notice, color = colors.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f))
+                    }
+                }
                 if (channels.isEmpty()) {
                     // 按钮收进空态内部：旧写法 EmptyBlock 占满屏把按钮挤到屏外。
                     EmptyBlock(
@@ -95,8 +142,8 @@ fun TelegramScreen(onBack: () -> Unit) {
                         actionLabel = "添加频道", onAction = { adding = true },
                     )
                 } else LazyColumn(Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    contentPadding = PaddingValues(horizontal = YzSpace.page, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap)) {
                     items(channels, key = { it.username }) { item ->
                         ChannelRow(item,
                             onOpen = { current = item },
@@ -152,24 +199,29 @@ fun TelegramScreen(onBack: () -> Unit) {
 @Composable
 private fun ChannelRow(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Surface(onClick = onOpen, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small),
-        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+    // 频道行 = 玻璃卡整卡可点（按压回弹）+ 右侧进入箭头座 + 删除键入座：
+    // 主行动（进频道）占整卡、次行动（移除）收小座，层级不打架。
+    YzGlassCard(Modifier.fillMaxWidth(), onClick = onOpen, contentPadding = 14.dp) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Avatar(channel, 44.dp)
+            Avatar(channel, 50.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(channel.displayTitle, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(channel.displayTitle, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("@${channel.username}" +
                     if (channel.subscribers.isNotBlank()) " · ${channel.subscribers} 订阅" else "",
-                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, color = c.primary,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (channel.description.isNotBlank()) Text(channel.description,
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
-                Icon(appGlyph("delete"), "移除频道", Modifier.size(20.dp), tint = c.onSurfaceVariant)
+            YzIconButton("delete", "移除频道", onRemove)
+            Box(Modifier.size(36.dp).clip(YzShape.prowBadge)
+                .background(yzSelectedBrush(c.primary)),
+                contentAlignment = Alignment.Center) {
+                Icon(appGlyph("chevron"), null, Modifier.size(18.dp), tint = c.onPrimary)
             }
         }
     }
@@ -179,10 +231,20 @@ private fun ChannelRow(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> U
 private fun Avatar(channel: TgChannel, size: androidx.compose.ui.unit.Dp) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
-    Box(Modifier.size(size).clip(CircleShape).background(c.primaryContainer),
+    Box(Modifier.size(size)
+        .shadow(YzElevation.card, YzShape.prowControl, clip = false,
+            ambientColor = c.primary.copy(alpha = .22f),
+            spotColor = c.primary.copy(alpha = .16f))
+        .clip(YzShape.prowControl)
+        .background(Brush.linearGradient(listOf(
+            c.primaryContainer.copy(alpha = .95f),
+            c.primaryContainer.copy(alpha = .55f))))
+        .border(1.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowControl),
         contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().background(yzSheenBrush(LocalThemeDark.current)))
         Text(channel.displayTitle.removePrefix("@").take(1).ifBlank { "T" },
-            color = c.onPrimaryContainer, fontWeight = FontWeight.Bold)
+            color = c.onPrimaryContainer, fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.titleMedium)
         if (channel.avatar.isNotBlank()) AsyncImage(
             model = remember(context, channel.avatar) {
                 ImageRequest.Builder(context).data(channel.avatar).crossfade(true).build() },
@@ -253,23 +315,29 @@ private fun TgChannelDetail(
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Avatar(channel, 40.dp)
-                Column(Modifier.weight(1f)) {
-                    Text("@${channel.username}" +
-                        if (channel.subscribers.isNotBlank()) " · ${channel.subscribers} 订阅" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    if (channel.description.isNotBlank()) Text(channel.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+            YzGlassCard(Modifier.fillMaxWidth()
+                .padding(horizontal = YzSpace.page, vertical = 6.dp),
+                contentPadding = 12.dp) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Avatar(channel, 46.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("@${channel.username}" +
+                            if (channel.subscribers.isNotBlank()) " · ${channel.subscribers} 订阅" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        if (channel.description.isNotBlank()) Text(channel.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    YzWakeMark(height = 30.dp)
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                 TgFilter.entries.forEach { item ->
                     dev.yingzhou.app.ui.YzChip(item.label, selected = filter == item,
                         onClick = { filter = item })
@@ -278,19 +346,24 @@ private fun TgChannelDetail(
                     onClick = { load(null, false, query) })
             }
             MediaQuery(query, { query = it }, "搜索本频道消息",
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp),
                 onSubmit = { load(null, false, query) })
             if (error.isNotBlank() && shown.isNotEmpty()) Surface(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 4.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
-                Row(Modifier.padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+                shape = YzShape.prowCard,
+                border = androidx.compose.foundation.BorderStroke(1.dp,
+                    MaterialTheme.colorScheme.error.copy(alpha = .35f))) {
+                Row(Modifier.padding(start = 14.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(appGlyph("alert"), null, Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.error)
                     Text(error, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f))
-                    TextButton(onClick = { load(cursor, cursor != null && messages.isNotEmpty()) },
-                        modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
+                        modifier = Modifier.weight(1f), maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                    YzGhostButton("重试", onClick = { load(cursor, cursor != null && messages.isNotEmpty()) })
                 }
             }
             when {
@@ -304,9 +377,9 @@ private fun TgChannelDetail(
                     if (filter == TgFilter.VIDEO) "切到「全部消息」，或点下方加载更早消息。"
                     else "点下方加载更早消息，或刷新频道。")
                 else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    contentPadding = PaddingValues(horizontal = YzSpace.page, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(YzSpace.cardGap),
+                    verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap)) {
                     items(shown, key = { it.postId }) { msg ->
                         MessageCard(msg, playing = playingId == msg.postId, onClick = {
                             if (!msg.playable) { onNotice("这条是${msg.kind.label}，暂不支持在映舟打开"); return@MessageCard }
@@ -321,18 +394,16 @@ private fun TgChannelDetail(
                         })
                     }
                     if (cursor != null) item(span = { GridItemSpan(maxLineSpan) }) {
-                        OutlinedButton(onClick = { load(cursor, true) }, enabled = !loading,
-                            modifier = Modifier.fillMaxWidth()) {
-                            Text(if (loading) "加载中…" else "加载更早消息")
-                        }
+                        YzTonalButton(if (loading) "加载中…" else "加载更早消息",
+                            onClick = { load(cursor, true) }, enabled = !loading,
+                            modifier = Modifier.fillMaxWidth(), icon = "down")
                     }
                 }
             }
             if (shown.isEmpty() && cursor != null && !loading) {
-                OutlinedButton(onClick = { load(cursor, true) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Text("加载更早消息")
-                }
+                YzTonalButton("加载更早消息", onClick = { load(cursor, true) },
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = YzSpace.page, vertical = 8.dp), icon = "down")
             }
         }
     }
@@ -342,40 +413,68 @@ private fun TgChannelDetail(
 private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
-    Surface(onClick = onClick, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small),
-        color = pageAppearanceColor(true, c.surfaceContainerLow), contentColor = c.onSurface) {
-        Column {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(c.surfaceVariant),
+    val source = remember { MutableInteractionSource() }
+    // 消息卡：船头玻璃面 + 按压回弹 + 图上光泽/底渐变，播放键船头玻璃座
+    // 居中（拇指落点），角标 prow 形与海报角标同源。
+    Column(Modifier.fillMaxWidth()
+        .yzPressScale(source, .975f)
+        .shadow(YzElevation.raised, YzShape.prowCard, clip = false,
+            ambientColor = c.primary.copy(alpha = .20f),
+            spotColor = c.primary.copy(alpha = .14f))
+        .clip(YzShape.prowCard)
+        .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
+        .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant),
+            YzShape.prowCard)
+        .clickable(interactionSource = source,
+            indication = androidx.compose.material3.ripple(), onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(c.surfaceVariant),
+            contentAlignment = Alignment.Center) {
+            Icon(appGlyph(when (msg.kind) {
+                TgMediaKind.PHOTO -> "image"; TgMediaKind.AUDIO, TgMediaKind.VOICE -> "headphones"
+                TgMediaKind.DOCUMENT -> "list"; else -> "film"
+            }), null, Modifier.size(32.dp), tint = c.onSurfaceVariant)
+            if (msg.thumb.isNotBlank()) AsyncImage(
+                model = remember(context, msg.thumb) {
+                    ImageRequest.Builder(context).data(msg.thumb).crossfade(true).build() },
+                contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize())
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+                Color.White.copy(alpha = .10f), Color.Transparent,
+                Color.Black.copy(alpha = .38f)))))
+            if (msg.playable) Box(Modifier.size(48.dp)
+                .shadow(YzElevation.selected, YzShape.prowControl, clip = false,
+                    ambientColor = Color.Black.copy(alpha = .45f),
+                    spotColor = Color.Black.copy(alpha = .35f))
+                .clip(YzShape.prowControl)
+                .background(Brush.linearGradient(listOf(
+                    Color.Black.copy(alpha = .55f), Color.Black.copy(alpha = .38f))))
+                .border(1.dp, Color.White.copy(alpha = .35f), YzShape.prowControl),
                 contentAlignment = Alignment.Center) {
-                Icon(appGlyph(when (msg.kind) {
-                    TgMediaKind.PHOTO -> "image"; TgMediaKind.AUDIO, TgMediaKind.VOICE -> "headphones"
-                    TgMediaKind.DOCUMENT -> "list"; else -> "film"
-                }), null, Modifier.size(32.dp), tint = c.onSurfaceVariant)
-                if (msg.thumb.isNotBlank()) AsyncImage(
-                    model = remember(context, msg.thumb) {
-                        ImageRequest.Builder(context).data(msg.thumb).crossfade(true).build() },
-                    contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize())
-                if (msg.playable) Box(Modifier.size(44.dp).clip(CircleShape)
-                    .background(Color.Black.copy(alpha = .45f)), contentAlignment = Alignment.Center) {
-                    if (playing) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White)
-                    else Icon(appGlyph("play"), "播放", Modifier.size(22.dp), tint = Color.White)
-                }
-                Row(Modifier.align(Alignment.BottomStart).padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (msg.duration.isNotBlank()) Badge(msg.duration)
-                    if (msg.mediaCount > 1) Badge("${msg.mediaCount} 个媒体")
-                    if (!msg.playable) Badge(msg.kind.label)
-                }
+                if (playing) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White)
+                else Icon(appGlyph("play"), "播放", Modifier.size(22.dp), tint = Color.White)
             }
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(msg.title, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val meta = listOf(msg.dateIso.take(10), msg.views.takeIf { it.isNotBlank() }?.let { "$it 次观看" })
-                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.align(Alignment.BottomStart).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (msg.duration.isNotBlank()) Badge(msg.duration)
+                if (msg.mediaCount > 1) Badge("${msg.mediaCount} 个媒体")
+                if (!msg.playable) Badge(msg.kind.label)
             }
+            if (msg.playable) Box(Modifier.align(Alignment.TopEnd).padding(8.dp)
+                .clip(YzShape.prowBadge)
+                .background(yzSelectedBrush(c.primary))
+                .padding(horizontal = 7.dp, vertical = 3.dp)) {
+                Text("可播", style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold, color = c.onPrimary, maxLines = 1)
+            }
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(msg.title, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val meta = listOf(msg.dateIso.take(10), msg.views.takeIf { it.isNotBlank() }?.let { "$it 次观看" })
+                .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+            if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -383,13 +482,16 @@ private fun MessageCard(msg: TgMessage, playing: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Badge(text: String) {
     Text(text, style = MaterialTheme.typography.labelSmall, color = Color.White,
-        modifier = Modifier.background(Color.Black.copy(alpha = dev.yingzhou.app.ui.YzAlpha.scrim), RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs))
-            .padding(horizontal = 6.dp, vertical = 2.dp), maxLines = 1)
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.background(Color.Black.copy(alpha = dev.yingzhou.app.ui.YzAlpha.scrim), YzShape.prowBadge)
+            .border(1.dp, Color.White.copy(alpha = .22f), YzShape.prowBadge)
+            .padding(horizontal = 7.dp, vertical = 3.dp), maxLines = 1)
 }
 
 @Composable
 private fun AddChannelDialog(onDismiss: () -> Unit, onAdd: (TgLink) -> Unit) {
     var input by remember { mutableStateOf("") }
+    var pasteHint by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     AlertDialog(onDismissRequest = onDismiss, title = { Text("添加 TG 频道") },
         text = {
@@ -398,17 +500,25 @@ private fun AddChannelDialog(onDismiss: () -> Unit, onAdd: (TgLink) -> Unit) {
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(input, { input = it }, label = { Text("频道链接 / @用户名") },
                     placeholder = { Text("t.me/telegram") }, singleLine = false,
+                    shape = YzShape.prowControl,
                     modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = { clipboard.getText()?.text?.let { input = it } }) {
-                    Text("粘贴剪贴板")
-                }
+                YzTonalButton("粘贴剪贴板",
+                    onClick = {
+                        val text = clipboard.getText()?.text.orEmpty()
+                        if (text.isBlank()) pasteHint = "剪贴板里没有文本，请直接输入频道链接或用户名。"
+                        else { input = text; pasteHint = "" }
+                    },
+                    modifier = Modifier.fillMaxWidth(), icon = "paste")
+                if (pasteHint.isNotBlank()) Text(pasteHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            TextButton(enabled = input.isNotBlank(),
-                onClick = { onAdd(TgLinkParser.parse(input)) }) { Text("添加") }
+            YzPrimaryButton("添加", onClick = { onAdd(TgLinkParser.parse(input)) },
+                enabled = input.isNotBlank(), icon = "add")
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+        dismissButton = { YzGhostButton("取消", onClick = onDismiss) })
 }
 
 /**
@@ -452,16 +562,17 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                 Text("公开频道免登录已可用。私有频道不用申请 api_id，下面两条路任选：",
                     style = MaterialTheme.typography.bodySmall)
 
-                Text("① 邀请链接预览", fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleSmall)
+                TgAuthSection(1, "邀请链接预览")
                 Text("粘贴 t.me/+xxxx，免登录看频道名/简介/成员数，再跳 Telegram 加入观看。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(invite, { invite = it },
                     label = { Text("私有频道邀请链接") }, singleLine = true,
+                    shape = YzShape.prowControl,
                     modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = invite.isNotBlank() && !busy, onClick = {
+                Row(horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap)) {
+                    YzTonalButton("解析预览", modifier = Modifier.weight(1f),
+                        enabled = invite.isNotBlank() && !busy, icon = "eye", onClick = {
                         busy = true; message = ""
                         scope.launch {
                             runCatching { repo.invitePreview(invite.trim()) }
@@ -469,37 +580,41 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                                 .onFailure { message = tgErrorText(it, "预览失败") }
                             busy = false
                         }
-                    }) { Text("解析预览") }
-                    OutlinedButton(enabled = invite.isNotBlank(),
-                        onClick = { openExternal(invite.trim()) }) { Text("在 Telegram 打开") }
+                    })
+                    YzTonalButton("在 Telegram 打开", modifier = Modifier.weight(1.2f),
+                        enabled = invite.isNotBlank(), icon = "external",
+                        onClick = { openExternal(invite.trim()) })
                 }
                 preview?.let { pv ->
-                    Text(pv.title.ifBlank { "私有频道" } +
-                        if (pv.members.isNotBlank()) " · ${pv.members} 成员/订阅" else "",
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyMedium)
-                    if (pv.description.isNotBlank()) Text(pv.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    YzGlassCard(Modifier.fillMaxWidth(), contentPadding = 12.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(pv.title.ifBlank { "私有频道" } +
+                                if (pv.members.isNotBlank()) " · ${pv.members} 成员/订阅" else "",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium)
+                            if (pv.description.isNotBlank()) Text(pv.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(2.dp))
-                Text("② 自备机器人转发（推荐）", fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleSmall)
+                TgAuthSection(2, "自备机器人转发（推荐）")
                 Text("在 Telegram 找 @BotFather 发 /newbot 建机器人（免 api_id）→ " +
                     "把机器人加为私有频道管理员 → 把 token 填这里。之后频道新帖能在映舟里刷和播" +
                     "（历史帖 Bot API 拿不到，20MB 以上媒体跳 Telegram 看）。token 加密存本机、不回显。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (botSaved) "状态：机器人 token 已保存" else "状态：未保存机器人",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TgStatusLine(botSaved, if (botSaved) "机器人 token 已保存" else "未保存机器人")
                 OutlinedTextField(botToken, { botToken = it.trim() },
                     label = { Text("机器人 token") }, singleLine = true,
+                    shape = YzShape.prowControl,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = botToken.isNotBlank() && !busy, onClick = {
+                Row(horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap)) {
+                    YzTonalButton("保存并校验", modifier = Modifier.weight(1f),
+                        enabled = botToken.isNotBlank() && !busy, icon = "shield", onClick = {
                         busy = true; message = ""
                         scope.launch {
                             runCatching {
@@ -511,8 +626,10 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                             }.onFailure { message = tgErrorText(it, "机器人校验失败") }
                             busy = false
                         }
-                    }) { Text("保存并校验") }
-                    Button(enabled = botSaved && !busy, onClick = {
+                    })
+                    YzPrimaryButton("拉取频道新帖",
+                        modifier = Modifier.weight(1.2f),
+                        enabled = botSaved && !busy, icon = "refresh", onClick = {
                         busy = true; message = ""
                         scope.launch {
                             runCatching { botRepo.channelPosts(store.secret("bot_token")) }
@@ -525,7 +642,7 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                                 .onFailure { message = tgErrorText(it, "拉取新帖失败") }
                             busy = false
                         }
-                    }) { Text(if (busy) "处理中…" else "拉取频道新帖") }
+                    })
                 }
                 posts.forEach { post ->
                     Surface(onClick = {
@@ -536,8 +653,10 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                             post.overBotLimit -> "这条超过 Bot API 20MB 上限，请在 Telegram 里看"
                             else -> "这条是${post.kind.label}，暂不支持在映舟打开"
                         }
-                    }, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    }, shape = YzShape.prowControl,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = androidx.compose.foundation.BorderStroke(1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(post.title, style = MaterialTheme.typography.bodyMedium,
@@ -549,53 +668,100 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                         }
                     }
                 }
-                if (botSaved) TextButton(onClick = {
+                if (botSaved) YzGhostButton("清除机器人 token", onClick = {
                     store.put(mapOf("bot_token" to "")); botSaved = false; posts = emptyList()
                     message = "已清除机器人 token"
-                }) { Text("清除机器人 token") }
+                })
 
                 Spacer(Modifier.height(2.dp))
-                TextButton(onClick = { showApi = !showApi }) {
-                    Text(if (showApi) "③ api_id 账号授权（可选兜底）▲"
-                        else "③ api_id 账号授权（可选兜底）▼")
-                }
+                YzGhostButton(
+                    if (showApi) "③ api_id 账号授权（可选兜底）▲"
+                    else "③ api_id 账号授权（可选兜底）▼",
+                    onClick = { showApi = !showApi })
                 if (showApi) {
                     Text("已有 my.telegram.org 的 api_id/api_hash 才填这里，加密存本机、不回显；" +
                         "没有就用上面两条路，不用申请。映舟不收集手机号、密码和验证码。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (configured) "状态：已保存授权凭据（不回显）" else "状态：未保存",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TgStatusLine(configured,
+                        if (configured) "已保存授权凭据（不回显）" else "未保存授权凭据")
                     OutlinedTextField(apiId, { apiId = it.filter { ch -> ch.isDigit() } },
                         label = { Text("api_id") }, singleLine = true,
+                        shape = YzShape.prowControl,
                         modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(apiHash, { apiHash = it.trim() },
                         label = { Text("api_hash") }, singleLine = true,
+                        shape = YzShape.prowControl,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = apiId.isNotBlank() && apiHash.length >= 16,
-                            onClick = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap)) {
+                        YzTonalButton("加密保存", modifier = Modifier.weight(1f),
+                            enabled = apiId.isNotBlank() && apiHash.length >= 16,
+                            icon = "lock", onClick = {
                                 runCatching { store.put(mapOf("api_id" to apiId, "api_hash" to apiHash)) }
                                     .onSuccess {
                                         configured = true; apiId = ""; apiHash = ""
                                         message = "已加密保存（可选兜底）"
                                     }
-                                    .onFailure { message = it.message ?: "保存失败" }
-                            }) { Text("加密保存") }
-                        if (configured) TextButton(onClick = {
+                                    .onFailure { message = dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "保存失败") }
+                            })
+                        if (configured) YzGhostButton("清除凭据", onClick = {
                             store.put(mapOf("api_id" to "", "api_hash" to ""))
                             configured = false; message = "已清除授权凭据"
-                        }) { Text("清除凭据") }
+                        })
                     }
                 }
-                if (message.isNotBlank()) Text(message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary)
+                if (message.isNotBlank()) {
+                    val colors = MaterialTheme.colorScheme
+                    Row(Modifier.fillMaxWidth().clip(YzShape.prowBadge)
+                        .background(colors.primaryContainer.copy(alpha = .65f))
+                        .border(1.dp, yzSelectedEdgeBrush(colors.primary), YzShape.prowBadge)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(appGlyph("info"), null, Modifier.size(16.dp), tint = colors.primary)
+                        Text(message, style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium, color = colors.onPrimaryContainer,
+                            modifier = Modifier.weight(1f))
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+        confirmButton = { YzPrimaryButton("关闭", onClick = onDismiss) })
+}
+
+/** 私有频道三条路的编号节头：编号徽标 + 标题 + 水痕引线，与外观分组同形。 */
+@Composable
+private fun TgAuthSection(index: Int, title: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        YzIndexBadge(index)
+        Text(title, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f)) { YzHairline() }
+    }
+}
+
+/** 凭据状态行：已保存走主色勾座、未保存弱化，状态不靠读完整句。 */
+@Composable
+private fun TgStatusLine(saved: Boolean, text: String) {
+    val c = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(Modifier.size(24.dp).clip(YzShape.prowBadge)
+            .background(if (saved) yzSelectedBrush(c.primary)
+                else c.surfaceVariant.copy(alpha = .7f)),
+            contentAlignment = Alignment.Center) {
+            Icon(appGlyph(if (saved) "check" else "lock"), null,
+                Modifier.size(13.dp),
+                tint = if (saved) c.onPrimary else c.onSurfaceVariant)
+        }
+        Text("状态：$text", style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (saved) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (saved) c.primary else c.onSurfaceVariant)
+    }
 }
 
 /** 错误文案带诊断详情（如需开代理），不只给一句失败。 */

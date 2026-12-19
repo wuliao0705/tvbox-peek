@@ -44,7 +44,15 @@ class LegadoGlideModule : AppGlideModule() {
         val bitmapPool = AsyncRecycleBitmapPool(calculator.bitmapPoolSize)
         builder.setMemorySizeCalculator(calculator)
         builder.setBitmapPool(bitmapPool)
-        builder.setDiskCache(InternalCacheDiskCacheFactory(context, 1024 * 1024 * 1000))
+        // 磁盘缓存上限与映舟 Coil 同口径（256MB，低内存机 128MB）：此前 1000MB
+        // 上限让封面/漫画图缓存可涨到 1GB 挤占存储；LRU 淘汰只影响回源重下，
+        // 不影响功能。InternalCacheDiskCacheFactory 第二参为字节数（Long 重载）。
+        val lowRam = runCatching {
+            (context.getSystemService(android.app.ActivityManager::class.java))?.isLowRamDevice == true
+        }.getOrDefault(false)
+        builder.setDiskCache(
+            InternalCacheDiskCacheFactory(context, if (lowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
+        )
         if (!BuildConfig.DEBUG && !AppConfig.recordLog) {
             builder.setLogLevel(Log.ERROR)
         }

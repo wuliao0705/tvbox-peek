@@ -10,16 +10,15 @@ import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.legado.app.R
-import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.TopBarConfig
 import io.legado.app.lib.theme.UiCorner
-import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.lib.theme.primaryColor
 import io.legado.app.lib.theme.primaryTextColor
-import io.legado.app.lib.theme.themeCardColorOrDefault
-import io.legado.app.lib.theme.themeColorOrNull
-import io.legado.app.lib.theme.themeMutedColorOrDefault
+import io.legado.app.lib.theme.themeUiPalette
 import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.ui.widget.compose.readableColorIntOn
 import io.legado.app.utils.ColorUtils
 
 class RoundedTagBarView @JvmOverloads constructor(
@@ -76,23 +75,26 @@ class RoundedTagBarView @JvmOverloads constructor(
     }
 
     fun applyTopBarStyle(force: Boolean = false) {
-        val signature = "${TopBarConfig.currentSignature(AppConfig.isNightTheme)}|$displayMode|$backgroundOverrideColor"
+        // 签名含投影色：tab 底/主色/文字色变化时筛选条必须重算（防浅底白字残留）
+        val signature = "${TopBarConfig.currentSignature(AppConfig.isNightTheme)}|$displayMode|" +
+            "$backgroundOverrideColor|${context.themeUiPalette().signature}|" +
+            "${context.primaryColor}|${context.primaryTextColor}"
         if (!force && styleSignature == signature) return
         styleSignature = signature
         val config = TopBarConfig.currentConfig(context, AppConfig.isNightTheme)
+        // 筛选条底色绑 themeUiPalette.tabBackground（旧实现常规样式写死白底，
+        // 投影白字落上去未选 chip 看不见）；用户显式配置 tagBarColor 时仍尊重配置
         val tagBarColor = config.tagBarColor
-            ?: if (config.style == TopBarConfig.STYLE_REGULAR) {
-                Color.WHITE
-            } else {
-                context.themeColorOrNull(PreferKey.themeTabBackgroundColor)
-                    ?: context.themeMutedColorOrDefault()
-            }
+            ?: context.themeUiPalette().tabBackgroundColor
+        // 选中态绑 primary，文字 onPrimary 按选中底推导
         val selectedColor = config.tagSelectedColor
-            ?: context.themeCardColorOrDefault()
+            ?: context.primaryColor
+        val effectiveBarColor = backgroundOverrideColor
+            ?: TopBarConfig.withOpacity(tagBarColor, config.tagBarAlpha)
         background = when (displayMode) {
             DisplayMode.TEXT -> null
             else -> UiCorner.opaqueRounded(
-                backgroundOverrideColor ?: TopBarConfig.withOpacity(tagBarColor, config.tagBarAlpha),
+                effectiveBarColor,
                 UiCorner.panelRadius(context)
             )
         }
@@ -105,22 +107,28 @@ class RoundedTagBarView @JvmOverloads constructor(
             if (displayMode == DisplayMode.TEXT) 0 else verticalPadding
         )
         adapter.selectedBackgroundColor = TopBarConfig.withOpacity(selectedColor, config.tagSelectedAlpha)
-        adapter.selectedTextColor = readableTagTextColor(context.accentColor, adapter.selectedBackgroundColor)
-        adapter.normalTextColor = context.primaryTextColor
+        // onPrimary：以白字为首选、对比不足翻黑，保证选中 chip 恒可读
+        adapter.selectedTextColor = readableTagTextColor(Color.WHITE, adapter.selectedBackgroundColor)
+        // 未选文字按筛选条实际底色推导；TEXT 模式无底，落点是页面底色
+        val normalSurface = if (displayMode == DisplayMode.TEXT) {
+            context.backgroundColor
+        } else {
+            effectiveBarColor
+        }
+        adapter.normalTextColor = readableTagTextColor(context.primaryTextColor, normalSurface)
         adapter.notifyDataSetChanged()
     }
 
     private fun readableTagTextColor(preferredColor: Int, backgroundColor: Int): Int {
-        if (Color.alpha(backgroundColor) < 40) return preferredColor
-        val preferredIsLight = ColorUtils.isColorLight(preferredColor)
-        val backgroundIsLight = ColorUtils.isColorLight(backgroundColor)
-        return if (preferredIsLight != backgroundIsLight) {
-            preferredColor
-        } else if (backgroundIsLight) {
-            Color.BLACK
+        val alpha = Color.alpha(backgroundColor)
+        if (alpha < 40) return preferredColor
+        // 半透明底先与页面底合成，再按真实对比度推导（旧实现只看明暗二分，中明度底仍会低对比）
+        val surface = if (alpha < 255) {
+            ColorUtils.blendColors(context.backgroundColor, backgroundColor, alpha / 255f)
         } else {
-            Color.WHITE
+            backgroundColor
         }
+        return readableColorIntOn(preferredColor, surface)
     }
 
     fun setDisplayMode(mode: DisplayMode) {
@@ -224,9 +232,12 @@ class RoundedTagBarView @JvmOverloads constructor(
 
     private inner class TagAdapter : RecyclerView.Adapter<TagViewHolder>() {
 
-        var selectedBackgroundColor: Int = context.themeCardColorOrDefault()
-        var selectedTextColor: Int = context.accentColor
-        var normalTextColor: Int = context.primaryTextColor
+        var selectedBackgroundColor: Int = context.primaryColor
+        var selectedTextColor: Int = readableTagTextColor(Color.WHITE, context.primaryColor)
+        var normalTextColor: Int = readableTagTextColor(
+            context.primaryTextColor,
+            context.themeUiPalette().tabBackgroundColor
+        )
 
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): TagViewHolder {
             val textView = LayoutInflater.from(parent.context)

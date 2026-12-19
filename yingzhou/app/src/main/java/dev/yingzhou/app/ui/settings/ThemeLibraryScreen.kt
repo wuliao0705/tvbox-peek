@@ -37,6 +37,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
     val grid = rememberLazyGridState()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
+    var sort by rememberSaveable { mutableIntStateOf(0) } // 0 推荐 1 名称 2 我的优先 3 当前优先
     var busy by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var previewKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -111,13 +112,20 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         studioIds.mapNotNull { id -> state.themes.firstOrNull { it.manifest.id == id } }
     }
     val mine = remember(state.themes, builtins) { state.themes.filterNot { it in builtins } }
-    val visible = remember(builtins, mine, query, filter) {
+    val visible = remember(builtins, mine, query, filter, sort, state.active) {
         val items = when (filter) { 1 -> builtins; 2 -> mine; else -> builtins + mine }
         val keyword = query.trim()
-        if (keyword.isEmpty()) items else items.filter { item ->
+        val matched = if (keyword.isEmpty()) items else items.filter { item ->
             with(item.manifest) {
                 listOf(name, id, author, description).any { it.contains(keyword, ignoreCase = true) }
             }
+        }
+        // 功能设计升级（37H）：排序只换展示顺序，不动主题数据与当前应用。
+        when (sort) {
+            1 -> matched.sortedBy { it.manifest.name }
+            2 -> matched.sortedBy { it in builtins }
+            3 -> matched.sortedBy { it.key != state.active }
+            else -> matched
         }
     }
     StudioFrame(nav, snack, busy, actions = {
@@ -146,7 +154,12 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (loading || busy) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(if (loading) "正在载入主题库…" else "正在处理主题，请勿重复操作…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (loadFailed) StudioPanel {
                         TextButton(onClick = { retry++ }) { Text("未能载入全部主题，点此重试") }
                     }
@@ -154,6 +167,20 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     StudioSearch(query, onQuery = { query = it },
                         labels = listOf("全部 ${state.themes.size}", "内置 ${builtins.size}", "我的 ${mine.size}"),
                         selected = filter, onSelect = { focus.clearFocus(); filter = it })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("排序", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        listOf("推荐", "名称", "我的优先", "当前优先").forEachIndexed { index, label ->
+                            dev.yingzhou.app.ui.YzChip(label, selected = sort == index,
+                                onClick = { sort = index })
+                        }
+                    }
+                    if (state.loaded && (query.isNotBlank() || filter != 0))
+                        Text("显示 ${visible.size}/${state.themes.size} 个主题" +
+                            (current?.let { " · 当前使用「${it.manifest.name}」" } ?: " · 当前为默认主题"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             items(visible, key = { it.key }) { entry ->
@@ -166,8 +193,10 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             if (visible.isEmpty() && ready) item(span = { GridItemSpan(maxLineSpan) }) {
                 StudioPanel {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (query.isNotBlank()) {
-                            InlineEmptyState("没有匹配的主题", "换个关键词，或查看全部主题。",
+                        if (query.isNotBlank() || filter == 1) {
+                            InlineEmptyState("没有匹配的主题",
+                                if (filter == 1 && query.isBlank()) "内置主题暂未载入，可查看全部或稍后重试。"
+                                else "换个关键词，或查看全部主题。",
                                 icon = dev.yingzhou.app.ui.appGlyph("search"),
                                 actionLabel = "查看全部",
                                 onAction = { query = ""; filter = 0; focus.clearFocus() })
@@ -195,10 +224,10 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
     if (stopping) AlertDialog(onDismissRequest = { stopping = false },
         title = { Text("停用当前主题？") },
         text = { Text("首页恢复默认布局，全局配色和底栏恢复默认。日夜模式保持不变；主题文件仍保留，可在菜单撤销。") },
-        confirmButton = { Button(onClick = {
+        confirmButton = { TextButton(onClick = {
             stopping = false
             action("已停用主题") { library.deactivate() }
-        }) { Text("停用主题") } },
+        }) { Text("停用主题", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { stopping = false }) { Text("取消") } })
     deleting?.let { entry ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除主题？") },

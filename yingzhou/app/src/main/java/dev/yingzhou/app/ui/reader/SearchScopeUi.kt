@@ -166,7 +166,8 @@ internal fun PasteBookUrlDialog(
     submit: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() },
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    AlertDialog(onDismissRequest = { if (!busy || busyEscape) dismiss() },
         title = { Text("粘贴网址加书") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,6 +179,7 @@ internal fun PasteBookUrlDialog(
                     minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp),
                     placeholder = { Text("https://…") }, enabled = !busy)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
             }
@@ -185,7 +187,7 @@ internal fun PasteBookUrlDialog(
         confirmButton = {
             TextButton(onClick = { submit(text) }, enabled = text.isNotBlank() && !busy) { Text("打开这本书") }
         },
-        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("取消") } })
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy || busyEscape) { Text("取消") } })
 }
 
 /** 网址反查同级多命中时让用户挑源，不猜。 */

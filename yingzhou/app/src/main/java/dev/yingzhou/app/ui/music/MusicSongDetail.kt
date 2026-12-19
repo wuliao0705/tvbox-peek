@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -159,17 +158,15 @@ fun MusicSongDetailScreen(
                 Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = {
-                    when {
-                        showQueue -> showQueue = false
-                        showLyrics -> showLyrics = false
-                        else -> onClose()
-                    }
-                }) {
-                    SvgIcon("arrow",
-                        if (showQueue || showLyrics) "回封面" else "返回",
-                        Modifier.size(22.dp))
-                }
+                dev.yingzhou.app.ui.YzIconButton("arrow",
+                    if (showQueue || showLyrics) "回封面" else "返回",
+                    onClick = {
+                        when {
+                            showQueue -> showQueue = false
+                            showLyrics -> showLyrics = false
+                            else -> onClose()
+                        }
+                    })
                 Column(Modifier.weight(1f)) {
                     Text(
                         when {
@@ -177,16 +174,13 @@ fun MusicSongDetailScreen(
                             showLyrics -> "歌词"
                             else -> "歌曲详情"
                         },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            letterSpacing = (-.2).sp),
+                        fontWeight = FontWeight.Bold,
                     )
+                    // 音质只在功能行出现（可点切换），顶栏只留来源不重复。
                     Text(
-                        song?.let {
-                            listOf(it.source,
-                                if (state.quality.isBlank()) ""
-                                else qualityLabel(state.quality))
-                                .filter { s -> s.isNotBlank() }.joinToString(" · ")
-                        }.orEmpty().ifBlank { "音乐专区" },
+                        song?.source.orEmpty().ifBlank { "音乐专区" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -195,9 +189,11 @@ fun MusicSongDetailScreen(
                 // 封面/歌词分段切换：当前面高亮，点另一面真切换
                 // （同时关队列，免得切了却被队列盖住看不见）。
                 Row(
-                    Modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
-                        .background(MaterialTheme.colorScheme
-                            .surfaceContainerLow)
+                    Modifier.clip(MusicBowControl)
+                        .background(dev.yingzhou.app.ui.yzQuietBrush(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.surfaceContainer))
+                        .musicGradientBorder(MusicBowControl)
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -210,17 +206,20 @@ fun MusicSongDetailScreen(
                             fontWeight = if (selected) FontWeight.SemiBold
                                 else FontWeight.Normal,
                             color = if (selected)
-                                MaterialTheme.colorScheme.onPrimaryContainer
+                                MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip))
-                                .background(if (selected) MaterialTheme
-                                    .colorScheme.primaryContainer
-                                    else Color.Transparent)
+                                .clip(MusicBowControl)
+                                .background(if (selected)
+                                    dev.yingzhou.app.ui.yzSelectedBrush(
+                                        MaterialTheme.colorScheme.primary)
+                                    else Brush.linearGradient(listOf(
+                                        Color.Transparent, Color.Transparent)))
                                 .clickable {
                                     showQueue = false; showLyrics = lyrics
                                 }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .heightIn(min = 40.dp)
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
                         )
                     }
                 }
@@ -342,12 +341,9 @@ fun MusicSongDetailScreen(
                         }
                         Spacer(Modifier.height(18.dp))
                         // 歌词两行预览收进胶囊面，点进歌词页。
-                        Surface(
-                            Modifier.fillMaxWidth()
+                        Box(
+                            Modifier.fillMaxWidth().musicGlassCard(MusicBow)
                                 .clickable { showLyrics = true },
-                            shape = MusicBow,
-                            color = MaterialTheme.colorScheme
-                                .surfaceContainerLow.copy(alpha = 0.85f),
                         ) {
                             Box {
                                 MusicWaterLines(Modifier.fillMaxWidth()
@@ -422,7 +418,7 @@ fun MusicSongDetailScreen(
                 ) { showQuality = true }
                 PlayerFunction(
                     icon = "list",
-                    label = "队列 ${state.queue.size}",
+                    label = "队列",
                     active = showQueue,
                     modifier = Modifier.weight(1f),
                 ) { showQueue = !showQueue }
@@ -516,9 +512,7 @@ fun MusicSongDetailScreen(
                             MusicRepeatMode.SEQUENCE -> "顺序播放"
                             MusicRepeatMode.SHUFFLE -> "随机播放"
                             MusicRepeatMode.ONE -> "单曲循环"
-                        } +
-                        if (state.quality.isNotBlank())
-                            " · ${qualityLabel(state.quality)}" else "",
+                        },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -546,7 +540,13 @@ fun MusicSongDetailScreen(
                     }
                     FilledIconButton(
                         onClick = { player.togglePlay() },
-                        modifier = Modifier.size(78.dp), shape = CircleShape,
+                        modifier = Modifier.size(78.dp)
+                            .shadow(14.dp, CircleShape, clip = false,
+                                ambientColor = MaterialTheme.colorScheme.primary
+                                    .copy(alpha = .50f),
+                                spotColor = MaterialTheme.colorScheme.primary
+                                    .copy(alpha = .34f)),
+                        shape = CircleShape,
                     ) {
                         if (state.isLoading && state.wantPlay) {
                             CircularProgressIndicator(
@@ -589,13 +589,15 @@ private fun QueuePage(
     Column(modifier.padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("播放队列", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold)
+                // 标题已在顶栏，这里只留计数不重复。
                 Text("共 ${state.queue.size} 首 · 正在播第 ${state.index + 1} 首",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = onClear) { Text("清空队列") }
+            TextButton(onClick = onClear,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error)) {
+                Text("清空队列") }
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),
@@ -642,11 +644,14 @@ private fun PlayerFunction(
     val tint = if (active) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        modifier.clip(MusicBowSmall)
-            .background(if (active) MaterialTheme.colorScheme
-                .primaryContainer.copy(alpha = 0.65f)
-                else MaterialTheme.colorScheme
-                    .surfaceContainerLow.copy(alpha = 0.55f))
+        modifier.clip(MusicBowControl)
+            .background(if (active) Brush.linearGradient(listOf(
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = .85f),
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .55f)))
+                else dev.yingzhou.app.ui.yzQuietBrush(
+                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                    MaterialTheme.colorScheme.surfaceContainer))
+            .musicGradientBorder(MusicBowControl)
             .clickable { onClick() }
             .heightIn(min = 58.dp)
             .padding(vertical = 8.dp),
@@ -684,7 +689,9 @@ private fun VinylDisc(
     Box(modifier.clickable { onClick() }, contentAlignment = Alignment.Center) {
         Box(
             Modifier.fillMaxSize()
-                .shadow(24.dp, CircleShape)
+                .shadow(28.dp, CircleShape, clip = false,
+                    ambientColor = accent.copy(alpha = .45f),
+                    spotColor = Color.Black.copy(alpha = .55f))
                 .clip(CircleShape)
                 .background(Color(0xFF131318))
                 .graphicsLayer { rotationZ = angle() % 360f },
@@ -702,6 +709,7 @@ private fun VinylDisc(
                 candidates = candidates,
                 contentDescription = title,
                 modifier = Modifier.fillMaxSize(0.68f).clip(CircleShape)
+                    .musicCoverFade(candidates.firstOrNull().orEmpty())
                     .background(Brush.linearGradient(listOf(
                         MaterialTheme.colorScheme.primaryContainer,
                         MaterialTheme.colorScheme.secondaryContainer,
@@ -753,10 +761,10 @@ private fun LyricSettingsPanel(
     translationLineCount: Int = 0,
     onChange: (LyricSettings) -> Unit,
 ) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp)
+            .musicGlassCard(MusicBowCard),
     ) {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -953,10 +961,17 @@ private fun LyricPage(
                 } else {
                     Column(
                         Modifier.fillMaxWidth().alpha(lineAlpha)
-                            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.poster))
-                            .background(if (active) MaterialTheme.colorScheme
-                                .primaryContainer.copy(alpha = 0.45f)
-                                else Color.Transparent)
+                            .clip(MusicBowSmall)
+                            .background(if (active) Brush.linearGradient(listOf(
+                                    MaterialTheme.colorScheme.primaryContainer
+                                        .copy(alpha = 0.55f),
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                        .copy(alpha = 0.30f)))
+                                else Brush.linearGradient(listOf(
+                                    Color.Transparent, Color.Transparent)))
+                            .then(if (active) Modifier
+                                .musicGradientBorder(MusicBowSmall)
+                                else Modifier)
                             .clickable { player.seekTo((line.timeMs - settings.offsetMs).coerceAtLeast(0)) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -998,6 +1013,7 @@ private fun LyricPage(
         }
         if (state.lyricIndex >= 0) {
             FilledTonalButton(
+                shape = MusicBowControl,
                 onClick = {
                     scope.launch {
                         listState.animateScrollToItem(

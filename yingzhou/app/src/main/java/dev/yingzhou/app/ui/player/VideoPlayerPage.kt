@@ -53,7 +53,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     val prefs = remember { PlaybackUiPreferences(context) }
     val displayStore = remember { PlaybackDisplayPreferences(context) }
     var display by remember { mutableStateOf(displayStore.read()) }
-    // 弹幕聚合偏好（更多区块）：速度/透明度/字号倍率叠加到播放页弹幕配置。
+    // 弹幕聚合偏好（设置-弹幕设置）：速度/透明度/字号倍率叠加到播放页弹幕配置。
     val danmakuAggregate = remember { DanmakuPrefsStore(context).read() }
     val advancedStore = remember { PlaybackAdvancedPreferences(context) }
     val behaviorStore = remember { PlaybackBehaviorPreferences(context) }
@@ -178,21 +178,21 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             loaded = DanmakuRepository.load(item.data.danmaku, item.data.header)
             if (loaded.isNotEmpty()) origin = "来源弹幕"
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = e.javaClass.simpleName) }
+        catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}") }
         // 弹幕静默口径：未匹配/未配置/失败只写功能面板状态，
         // 永不弹窗、不进反馈条、不挡播放（DanmakuStabilityRules）。
         val statusText = if (loaded.isEmpty()) {
-            // 「更多区块·弹幕聚合」开关真生效：关时不做服务匹配，来源弹幕不受影响。
+            // 「设置-弹幕设置」弹幕聚合开关真生效：关时不做服务匹配，来源弹幕不受影响。
             val aggregate = DanmakuPrefsStore(context).read()
             val base = if (aggregate.enabled) DanmakuConfigStore(context).activeBase() else ""
             if (base.isNotBlank()) try {
                 loaded = DanmakuRepository.loadFromService(base, item.title, item.episodeName)
                 if (loaded.isNotEmpty()) origin = "弹幕服务匹配"
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { AppLog.record("弹幕", "弹幕服务匹配失败", "ERROR", detail = e.javaClass.simpleName) }
+            catch (e: Exception) { AppLog.record("弹幕", "弹幕服务匹配失败", "ERROR", detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}") }
             when {
                 loaded.isNotEmpty() -> "$origin · ${loaded.size} 条"
-                !aggregate.enabled -> "暂无弹幕 · 弹幕聚合已关闭，可在「更多区块」开启"
+                !aggregate.enabled -> "暂无弹幕 · 弹幕聚合已关闭，可在「设置-弹幕设置」开启"
                 base.isBlank() -> "暂无弹幕 · 可在「工具与插件」配置弹幕 API 自动匹配"
                 else -> "弹幕服务未匹配到本集弹幕"
             }

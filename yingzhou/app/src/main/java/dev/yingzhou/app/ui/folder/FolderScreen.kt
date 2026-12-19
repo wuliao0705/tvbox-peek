@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.folder
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -10,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -20,7 +24,12 @@ import dev.yingzhou.app.data.YingzhouException
 import dev.yingzhou.app.ui.EmptyBlock
 import dev.yingzhou.app.ui.ErrorBlock
 import dev.yingzhou.app.ui.LoadingBlock
-import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.YzGhostButton
+import dev.yingzhou.app.ui.YzHairline
+import dev.yingzhou.app.ui.YzIconButton
+import dev.yingzhou.app.ui.YzShape
+import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzSubPageHeader
 import dev.yingzhou.app.ui.home.VodCard
 import dev.yingzhou.app.ui.player.RecommendationResolver
 import dev.yingzhou.app.ui.player.SourceSearchResult
@@ -202,53 +211,26 @@ fun FolderScreen(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-            .navigationBarsPadding(),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        // 页头与全 App 子页同一件：船头玻璃返回座 + 眉题 + 大标题 + 水痕线，
+        // 收藏键入座贴右缘（拇指热区），选中态座面转主色容器。
+        val meta = listOf(
+            folder.vodRemarks.trim(),
+            if (total > 0) "共 $total 项" else if (items.isNotEmpty()) "已加载 ${items.size} 项" else "",
+        ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        YzSubPageHeader(
+            title = folder.vodName.ifBlank { "文件夹" },
+            subtitle = meta,
+            eyebrow = "文件夹 · FOLDER",
+            onBack = onBack,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                SvgIcon("back", "返回")
-            }
-            SvgIcon(
-                "folder", null,
-                tint = MaterialTheme.colorScheme.primary, size = 20.dp,
-            )
-            Spacer(Modifier.width(6.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    folder.vodName.ifBlank { "文件夹" },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                val meta = listOf(
-                    folder.vodRemarks.trim(),
-                    if (total > 0) "共 $total 项" else if (items.isNotEmpty()) "已加载 ${items.size} 项" else "",
-                ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                if (meta.isNotBlank()) Text(
-                    meta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(
-                onClick = ::toggleFavorite,
+            YzIconButton(
+                if (favorite) "star-filled" else "star",
+                if (favorite) "取消收藏这个文件夹" else "收藏这个文件夹",
+                ::toggleFavorite,
                 enabled = !favoriteBusy,
-                modifier = Modifier.size(48.dp),
-            ) {
-                SvgIcon(
-                    if (favorite) "star-filled" else "star",
-                    if (favorite) "取消收藏这个文件夹" else "收藏这个文件夹",
-                    tint = if (favorite) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                selected = favorite,
+            )
         }
         when {
             loading && items.isEmpty() -> LoadingBlock("正在打开文件夹…")
@@ -266,9 +248,10 @@ fun FolderScreen(
                 columns = GridCells.Adaptive(104.dp),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page,
+                    top = YzSpace.rowGap, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap),
+                verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap + 2.dp),
             ) {
                 itemsIndexed(
                     items,
@@ -280,30 +263,42 @@ fun FolderScreen(
                 if (loadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
                     LoadingBlock("正在加载下一页…", Modifier.height(72.dp))
                 } else if (pagingError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    val colors = MaterialTheme.colorScheme
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            .clip(YzShape.prowCard)
+                            .background(Brush.linearGradient(listOf(
+                                colors.errorContainer.copy(alpha = .85f),
+                                colors.errorContainer.copy(alpha = .55f))))
+                            .border(1.dp, colors.error.copy(alpha = .35f), YzShape.prowCard)
+                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
                     ) {
                         Text(
                             pagingError,
-                            color = MaterialTheme.colorScheme.error,
+                            color = colors.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
-                        TextButton(onClick = {
+                        YzGhostButton("重试", onClick = {
                             hasMore = true
                             load(page + 1, append = true)
-                        }) { Text("重试") }
+                        })
                     }
                 } else if (!hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        "已显示 ${items.size} 项",
-                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
+                    Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        YzHairline(Modifier.fillMaxWidth(.55f))
+                        Text(
+                            if (total > items.size) "已显示 ${items.size} / $total 项" else "已显示全部 ${items.size} 项",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

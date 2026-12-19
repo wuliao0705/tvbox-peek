@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -143,7 +144,7 @@ fun SearchScreen(
         null
     }
 
-    Scaffold(containerColor = Color.Transparent, topBar = { MediaTopBar("多源搜索", back) }) { padding ->
+    Scaffold(containerColor = Color.Transparent, topBar = { MediaTopBar("", back) }) { padding ->
         LazyColumn(Modifier.fillMaxSize()
             .padding(padding)
             .consumeWindowInsets(padding)
@@ -154,27 +155,16 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(key = "search-form", contentType = "search-form-panel") {
                 // 搜索区收进一张面板：关键词/范围/快速开关同组，不再整宽平铺。
-                Column(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape)
-                    .clip(NightSailPanelShape)
-                    .background(searchPanelColor(wallpaperThrough = true))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f), NightSailPanelShape)
-                    .padding(vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 8.dp)) {
                     // 夜航大字页眉：kicker + 大标题 + 水痕，搜索框在其下放大。
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
                         .semantics { heading() }) {
                         NightMasthead(kicker = "SEARCH · 多源夜航", title = "搜什么", titleSize = 34)
                     }
-                    // 副题只报目录真实计数；打字不发请求，点「搜索」才搜，防卡死。
-                    val (searchableCount, quickCount) = remember(sources) {
-                        dev.yingzhou.app.ui.search.searchSourceCounts(sources)
-                    }
+                    // 副题只讲交互关系（来源计数在表单范围提示里唯一出现）；打字不发请求。
                     Text(
-                        when {
-                            catalogLoading -> "正在准备搜索来源…"
-                            searchableCount > 0 ->
-                                "$searchableCount 个可搜索来源 · $quickCount 个快速源 · 点搜索才开始"
-                            else -> "来源就绪后即可搜索 · 点搜索才开始"
-                        },
+                        if (catalogLoading) "正在准备搜索来源…"
+                        else "点搜索才开始 · 结果先进详情选集再播",
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -190,12 +180,6 @@ fun SearchScreen(
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                "正在加载搜索来源…",
-                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             LinearProgressIndicator(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(4.dp))
@@ -225,6 +209,59 @@ fun SearchScreen(
                             onClick = refresh,
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) { Text("重试") }
+                    }
+                }
+            }
+
+            // 29：搜索历史放在推荐货架上方（搜索控制区之后、第一个货架之前）；
+            // 无历史时整块不渲染不占位，点击/单删/清空逻辑不变。
+            if (recent.isNotEmpty()) {
+                item(
+                    key = "search-history",
+                    contentType = "search-history-panel",
+                ) {
+                    Column(Modifier.fillMaxWidth().searchGlassPanel().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("搜索历史",
+                                Modifier.weight(1f).semantics { heading() },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+
+                            Text(
+                                "${recent.size} 条",
+                                Modifier.padding(end = 8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            TextButton(onClick = {
+                                dismissInput()
+                                clearConfirm = true
+                            }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error.copy(alpha = .85f))) {
+                                Text("清空")
+                            }
+                        }
+
+                        // 历史紧凑胶囊行：横向流式排布，不再一条占一整行。
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            recent.forEachIndexed { historyIndex, word ->
+                                key(word) {
+                                    SearchHistoryChip(
+                                        word = word,
+                                        index = historyIndex,
+                                        isSelected = currentKeyword.isNotEmpty() &&
+                                            currentKeyword == word.trim(),
+                                        enabled = historyEnabled,
+                                        onSearch = { submit(word) },
+                                        onRemove = { vm.history.remove(word) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -281,9 +318,14 @@ fun SearchScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                Text("${shelf.items.size} 条 · 全部 ›",
+                                Text("全部 ›",
+                                    Modifier.clip(NightSailCardShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .72f))
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), NightSailCardShape)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary)
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(shelf.items.distinctBy {
@@ -292,11 +334,22 @@ fun SearchScreen(
                                     key = { it.key.ifBlank {
                                         "${it.provider}|${it.providerId}|${it.title}|${it.year}" } },
                                     contentType = { "search-shelf-card" }) { title ->
-                                    Column(Modifier.width(104.dp)
+                                    Column(Modifier.animateItem().width(112.dp)
+                                        .shadow(6.dp, NightSailCardShape, clip = false,
+                                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .16f),
+                                            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
+                                        .clip(NightSailCardShape)
+                                        .background(Brush.linearGradient(listOf(
+                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .80f),
+                                            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .55f))))
+                                        .border(1.dp, Brush.linearGradient(listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = .30f),
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = .16f))), NightSailCardShape)
                                         .clickable(role = Role.Button,
                                             onClickLabel = "打开${title.title}详情") {
                                             dismissInput(); discoverOpenedHere = true; discoverVm.open(title)
-                                        }) {
+                                        }
+                                        .padding(6.dp)) {
                                         MediaPoster(title.poster, title.title,
                                             Modifier.fillMaxWidth())
                                         Text(title.title,
@@ -322,10 +375,7 @@ fun SearchScreen(
                 key = "search-suggestions",
                 contentType = "search-suggestions-panel",
             ) {
-                Column(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape).clip(NightSailPanelShape)
-                    .background(searchPanelColor(wallpaperThrough = true))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.border), NightSailPanelShape)
-                    .padding(vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 8.dp)) {
                     Text("历史建议",
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
                             .semantics { heading() },
@@ -372,8 +422,7 @@ fun SearchScreen(
                 key = "search-tips",
                 contentType = "search-help-panel",
             ) {
-                Column(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape).clip(NightSailPanelShape)
-                    .background(searchPanelColor(wallpaperThrough = true)).padding(16.dp),
+                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("怎么搜更准",
                         Modifier.semantics { heading() },
@@ -386,55 +435,6 @@ fun SearchScreen(
                 }
             }
 
-            if (recent.isNotEmpty()) {
-                item(
-                    key = "search-history",
-                    contentType = "search-history-panel",
-                ) {
-                    Column(Modifier.fillMaxWidth().shadow(3.dp, NightSailPanelShape).clip(NightSailPanelShape)
-                        .background(searchPanelColor(wallpaperThrough = true)).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("搜索历史",
-                                Modifier.weight(1f).semantics { heading() },
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
-
-                            Text(
-                                "${recent.size} 条",
-                                Modifier.padding(end = 8.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            TextButton(onClick = {
-                                dismissInput()
-                                clearConfirm = true
-                            }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                                Text("清空")
-                            }
-                        }
-
-                        // 历史紧凑胶囊行：横向流式排布，不再一条占一整行。
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            recent.forEachIndexed { historyIndex, word ->
-                                key(word) {
-                                    SearchHistoryChip(
-                                        word = word,
-                                        index = historyIndex,
-                                        isSelected = currentKeyword.isNotEmpty() &&
-                                            currentKeyword == word.trim(),
-                                        enabled = historyEnabled,
-                                        onSearch = { submit(word) },
-                                        onRemove = { vm.history.remove(word) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -490,12 +490,6 @@ private fun SearchHistoryChip(
     val colors = MaterialTheme.colorScheme
     val shape = NightSailCardShape
 
-    val container = if (isSelected) {
-        colors.secondaryContainer
-    } else {
-        colors.surfaceVariant.copy(alpha = 0.52f)
-    }
-
     val outline = if (isSelected) {
         colors.primary.copy(alpha = 0.58f)
     } else {
@@ -504,7 +498,7 @@ private fun SearchHistoryChip(
 
     val labelColor = when {
         !enabled -> colors.onSurface.copy(alpha = 0.38f)
-        isSelected -> colors.onSecondaryContainer
+        isSelected -> colors.onPrimary
         else -> colors.onSurface
     }
 
@@ -512,7 +506,11 @@ private fun SearchHistoryChip(
         modifier = Modifier.wrapContentWidth()
             .heightIn(min = 44.dp)
             .clip(shape)
-            .background(container)
+            .background(
+                if (isSelected) dev.yingzhou.app.ui.yzSelectedBrush(colors.primary)
+                else Brush.linearGradient(listOf(
+                    colors.surfaceContainerHigh.copy(alpha = .78f),
+                    colors.surfaceVariant.copy(alpha = .45f))))
             .border(1.dp, outline, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -563,11 +561,30 @@ private fun SearchHistoryChip(
                 contentDescription = "删除搜索记录 $word",
                 modifier = Modifier.size(18.dp),
                 tint = if (isSelected) {
-                    colors.onSecondaryContainer
+                    colors.onPrimary
                 } else {
                     colors.onSurfaceVariant
                 },
             )
         }
     }
+}
+
+/**
+ * 搜索页玻璃面板：深影 + 斜向玻璃面 + 主色→透明渐变描边，
+ * 全页面板同源（主搜索/历史/建议/提示），不再各写一套 shadow+border。
+ */
+@Composable
+private fun Modifier.searchGlassPanel(): Modifier {
+    val c = MaterialTheme.colorScheme
+    return this
+        .shadow(10.dp, NightSailPanelShape, clip = false,
+            ambientColor = c.primary.copy(alpha = .18f),
+            spotColor = c.primary.copy(alpha = .13f))
+        .clip(NightSailPanelShape)
+        .background(searchPanelColor(wallpaperThrough = true))
+        .border(1.dp, Brush.linearGradient(listOf(
+            c.primary.copy(alpha = .36f),
+            c.outlineVariant.copy(alpha = .16f),
+            c.tertiary.copy(alpha = .26f))), NightSailPanelShape)
 }

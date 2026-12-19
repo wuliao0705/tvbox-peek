@@ -687,6 +687,13 @@ private fun ReadMenuButton(
 ) {
     val title = readMenuButtonTitle(ref, customButtonMetadata)
     val iconRes = readMenuButtonIconRes(ref, autoPageActive, isNightTheme)
+    // 选中/激活态（自动翻页进行中、夜间已开）走 accent，其余图标与文字同色。
+    val isActive = ref.type == ReadMenuButtonConfig.TYPE_BUILTIN && when (ref.id) {
+        ReadMenuButtonConfig.Builtin.AUTO_PAGE -> autoPageActive
+        ReadMenuButtonConfig.Builtin.NIGHT_THEME -> isNightTheme
+        else -> false
+    }
+    val contentColor = if (isActive) style.accent else style.primaryText
     val customIconPath = if (ref.type == ReadMenuButtonConfig.TYPE_CUSTOM) {
         ref.id.toLongOrNull()?.let { customButtonMetadata[it]?.iconPath }
     } else null
@@ -709,21 +716,21 @@ private fun ReadMenuButton(
                     setImageDrawable(
                         ReadMenuButtonIconHelper.drawable(context, ref, iconRes, customIconPath)
                     )
-                    setColorFilter(style.primaryText.toArgb(), PorterDuff.Mode.SRC_IN)
+                    setColorFilter(contentColor.toArgb(), PorterDuff.Mode.SRC_IN)
                 }
             },
             update = { imageView ->
                 imageView.setImageDrawable(
                     ReadMenuButtonIconHelper.drawable(imageView.context, ref, iconRes, customIconPath)
                 )
-                imageView.setColorFilter(style.primaryText.toArgb(), PorterDuff.Mode.SRC_IN)
+                imageView.setColorFilter(contentColor.toArgb(), PorterDuff.Mode.SRC_IN)
             },
             onRelease = { it.releaseComposeImage() },
             modifier = Modifier.size(22.dp)
         )
         Text(
             text = title,
-            color = style.primaryText,
+            color = contentColor,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

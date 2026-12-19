@@ -3,7 +3,6 @@ package dev.yingzhou.app.ui.medialist
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -11,7 +10,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -26,8 +32,11 @@ import dev.yingzhou.app.ui.YzGhostButton
 import dev.yingzhou.app.ui.YzHairline
 import dev.yingzhou.app.ui.YzIcon
 import dev.yingzhou.app.ui.YzIconButton
-import dev.yingzhou.app.ui.YzRadius
+import dev.yingzhou.app.ui.LocalThemeDark
+import dev.yingzhou.app.ui.YzElevation
+import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.YzSubPageHeader
 import dev.yingzhou.app.ui.YzTextTabs
 import dev.yingzhou.app.ui.yzQuietBrush
@@ -83,14 +92,27 @@ internal fun MediaQuery(
     val focus = LocalFocusManager.current
     val canSubmit = submitEnabled && value.isNotBlank()
     val colors = MaterialTheme.colorScheme
+    // 焦点层级：聚焦时描边升主色 2dp + 色影加深，输入态一眼可辨。
+    var focused by remember { mutableStateOf(false) }
     val style = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true,
         modifier = modifier.fillMaxWidth().semantics { contentDescription = hint }
-            .clip(RoundedCornerShape(YzRadius.control))
+            .onFocusChanged { focused = it.isFocused }
+            .shadow(if (focused) YzElevation.raised else YzElevation.card,
+                YzShape.prowControl, clip = false,
+                ambientColor = colors.primary.copy(
+                    alpha = if (focused) YzAlpha.glow else .14f),
+                spotColor = colors.primary.copy(
+                    alpha = if (focused) YzAlpha.glow else .10f))
+            .clip(YzShape.prowControl)
             .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-            .border(1.dp, colors.outlineVariant.copy(alpha = YzAlpha.border),
-                RoundedCornerShape(YzRadius.control)),
+            .border(if (focused) 2.dp else 1.dp,
+                if (focused) Brush.linearGradient(
+                    listOf(colors.primary, colors.tertiary))
+                else yzEdgeBrush(LocalThemeDark.current, colors.primary,
+                    colors.outlineVariant),
+                YzShape.prowControl),
         textStyle = style, cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(imeAction = if (onSubmit == null) ImeAction.Done else ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { if (canSubmit) onSubmit?.invoke() },
@@ -98,7 +120,17 @@ internal fun MediaQuery(
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().heightIn(min = YzIcon.touch).padding(start = YzSpace.rowGap),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(YzIcon.standard), tint = colors.onSurfaceVariant)
+                // 搜索图标进船头小座，聚焦时座面转主色容器，与描边同步升层级。
+                Box(Modifier.size(34.dp).clip(YzShape.prowBadge)
+                    .background(if (focused)
+                        colors.primaryContainer.copy(alpha = .85f)
+                        else colors.surfaceContainerHigh.copy(alpha = .55f)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("search"), null,
+                        Modifier.size(YzIcon.inline),
+                        tint = if (focused) colors.primary
+                            else colors.onSurfaceVariant)
+                }
                 Spacer(Modifier.width(YzSpace.chipGap))
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     if (value.isEmpty()) Text(hint, style = style, color = colors.onSurfaceVariant,

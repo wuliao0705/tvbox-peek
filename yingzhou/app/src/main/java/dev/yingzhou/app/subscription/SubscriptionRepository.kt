@@ -410,6 +410,12 @@ class ResourceCache(private val dir: File) {
             } finally { stage.delete() }
         }
         SubscriptionRepository.atomic(ref, file.name.toByteArray())
+        // Stale .ref pointers accumulate forever (excluded from the size
+        // bound below); dropping refs older than 7 days only forces a
+        // re-validate on next use, content files stay bounded as before.
+        val refCutoff = System.currentTimeMillis() - 7L * 86_400_000
+        dir.listFiles()?.filter { it.name.endsWith(".ref") && it.lastModified() < refCutoff }
+            ?.forEach { it.delete() }
         // Bound cache to 128 MiB; never remove the freshly returned file.
         var size = dir.listFiles()?.sumOf { it.length() } ?: 0
         dir.listFiles()?.filter { it != file && !it.name.endsWith(".ref") }?.sortedBy { it.lastModified() }?.forEach {

@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -120,35 +121,120 @@ data class AppManagementMenuAction(
     val onClick: () -> Unit
 )
 
+/**
+ * 防御性可读色：前景色按实际落点背景的亮度/对比度校验。
+ * 投影主题的文字色与卡片/页面/底栏底色可能来自不同来源（白卡白字、深底黑字），
+ * 对比不足时翻黑/白（取与所有落点最小对比度更高者），杜绝看不见。
+ */
+fun readableColorOn(
+    preferred: Color,
+    backgrounds: List<Color>,
+    minContrast: Float = 4.5f
+): Color {
+    // 透明/半透明落点（如背景图模式下 backgroundColor=TRANSPARENT）无法判定明暗，跳过不参与推导
+    val surfaces = backgrounds.filter { it.alpha >= 0.5f }
+    if (surfaces.isEmpty()) return preferred
+    if (surfaces.all { contrastRatioOn(preferred, it) >= minContrast }) return preferred
+    val black = Color.Black.copy(alpha = preferred.alpha)
+    val white = Color.White.copy(alpha = preferred.alpha)
+    val blackScore = surfaces.minOf { contrastRatioOn(black, it) }
+    val whiteScore = surfaces.minOf { contrastRatioOn(white, it) }
+    return if (blackScore >= whiteScore) black else white
+}
+
+/** [readableColorOn] 的 Int 色版，供 View 体系（筛选条/底栏/空状态）共用。 */
+fun readableColorIntOn(preferred: Int, background: Int, minContrast: Float = 4.5f): Int {
+    return readableColorOn(Color(preferred), listOf(Color(background)), minContrast).toArgb()
+}
+
+/** [readableColorOn] 的 Int 色多落点版（如底栏选中色同时压 indicator 与 shell）。 */
+fun readableColorIntOn(preferred: Int, backgrounds: List<Int>, minContrast: Float = 4.5f): Int {
+    return readableColorOn(Color(preferred), backgrounds.map { Color(it) }, minContrast).toArgb()
+}
+
+/**
+ * 强调色对落点背景校验：对比不足时沿色相压暗/提亮（保留主题色身份），
+ * 仍不足才翻黑/白。
+ */
+fun readableAccentOn(accentArgb: Int, background: Color, minContrast: Float = 3f): Color {
+    val accent = Color(accentArgb)
+    if (contrastRatioOn(accent, background) >= minContrast) return accent
+    var best = accent
+    var bestRatio = contrastRatioOn(accent, background)
+    for (step in 1..10) {
+        val darken = Color(ColorUtils.shiftColor(accentArgb, Math.pow(0.85, step.toDouble()).toFloat()))
+        val lighten = Color(ColorUtils.shiftColor(accentArgb, Math.pow(1.18, step.toDouble()).toFloat()))
+        for (candidate in listOf(darken, lighten)) {
+            val ratio = contrastRatioOn(candidate, background)
+            if (ratio > bestRatio) {
+                best = candidate
+                bestRatio = ratio
+            }
+            if (ratio >= minContrast) return candidate
+        }
+    }
+    return if (bestRatio >= minContrast) {
+        best
+    } else {
+        readableColorOn(accent, listOf(background), minContrast)
+    }
+}
+
+private fun contrastRatioOn(foreground: Color, background: Color): Float {
+    // 半透明前景先与落点底色合成再算对比度；底色按不透明 RGB 处理
+    val alpha = foreground.alpha.coerceIn(0f, 1f)
+    val composited = Color(
+        red = foreground.red * alpha + background.red * (1f - alpha),
+        green = foreground.green * alpha + background.green * (1f - alpha),
+        blue = foreground.blue * alpha + background.blue * (1f - alpha)
+    )
+    val fgLuminance = composited.luminance()
+    val bgLuminance = Color(background.red, background.green, background.blue).luminance()
+    val lighter = maxOf(fgLuminance, bgLuminance)
+    val darker = minOf(fgLuminance, bgLuminance)
+    return (lighter + 0.05f) / (darker + 0.05f)
+}
+
 @Composable
 fun rememberAppSettingPalette(): AppSettingPalette {
     val context = LocalContext.current
     val dialogStyle = rememberAppDialogStyle()
     val themeUiPalette = rememberThemeUiPalette()
     val rowBaseColor = themeUiPalette.cardColor
-    // 文字/强调前景色按实际背景明暗推导，避免随 night 标志产生深底深字/浅底白字
+    // 文字/强调前景色按实际落点底色（卡片 row / 页面 page / 底栏 bottomBar）亮度推导：
+    // 投影主题下文字色与底色来源可能不一致，对比不足翻黑/白，杜绝白卡白字/深底黑字
     val customUiText = AppConfig.uiFontColor.toThemeTextColorOrNull()
     val customTitleText = AppConfig.titleFontColor.toThemeTextColorOrNull()
-    val secondaryText = if (customUiText != null) {
-        Color(customUiText).copy(alpha = 0.72f)
-    } else {
-        Color(context.secondaryTextColor)
-    }
     val page = Color(context.backgroundColor)
     val row = UiCorner.surfaceColor(rowBaseColor)
     val rowPressed = UiCorner.surfaceColor(rowBaseColor, pressed = true)
+    val rowColor = Color(row)
     val divider = Color(themeUiPalette.dividerColor)
     val bottomBarBase = if (themeUiPalette.hasCustomCardColor || themeUiPalette.hasCustomMutedColor) {
         themeUiPalette.mutedColor
     } else {
         context.bottomBackground
     }
-    val bottomBarText = Color(customUiText ?: context.primaryTextColor)
+    val bottomBarText = readableColorOn(
+        Color(customUiText ?: context.primaryTextColor),
+        listOf(Color(bottomBarBase))
+    )
     val border = UiCorner.panelBorderColor(context)
-    val primaryText = Color(customTitleText ?: customUiText ?: context.titleTextColor)
-    val accentArgb = context.accentColor
-    val accent = Color(accentArgb)
-    val onAccent = if (ColorUtils.isColorLight(accentArgb)) Color.Black else Color.White
+    val primaryText = readableColorOn(
+        Color(customTitleText ?: customUiText ?: context.titleTextColor),
+        listOf(rowColor, page)
+    )
+    val secondaryText = readableColorOn(
+        if (customUiText != null) {
+            Color(customUiText).copy(alpha = 0.72f)
+        } else {
+            Color(context.secondaryTextColor)
+        },
+        listOf(rowColor, page),
+        minContrast = 3.5f
+    )
+    val accent = readableAccentOn(context.accentColor, rowColor)
+    val onAccent = readableColorOn(Color.White, listOf(accent))
     val panelRadiusPx = UiCorner.panelRadius(context)
     return remember(
         page,

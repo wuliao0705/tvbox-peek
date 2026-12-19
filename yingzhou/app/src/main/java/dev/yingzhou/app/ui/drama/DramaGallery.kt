@@ -7,6 +7,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,15 +96,15 @@ internal data class DramaGallery(
 internal fun DramaGalleryViewer(gallery: DramaGallery, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var note by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
+    var note by remember(gallery) { mutableStateOf("") }
+    var saving by remember(gallery) { mutableStateOf(false) }
     val pager = rememberPagerState { gallery.images.size }
-    var zoomed by remember { mutableStateOf(false) }
+    var zoomed by remember(gallery) { mutableStateOf(false) }
     BackHandler { onClose() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, modifier = Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
-            var scale by remember(page) { mutableFloatStateOf(1f) }
-            var offset by remember(page) { mutableStateOf(Offset.Zero) }
+            var scale by remember(gallery, page) { mutableFloatStateOf(1f) }
+            var offset by remember(gallery, page) { mutableStateOf(Offset.Zero) }
             LaunchedEffect(scale, pager.currentPage) {
                 if (page == pager.currentPage) zoomed = scale > 1.01f
             }
@@ -120,6 +122,12 @@ internal fun DramaGalleryViewer(gallery: DramaGallery, onClose: () -> Unit) {
                     modifier = Modifier.fillMaxSize()
                         .graphicsLayer(scaleX = scale, scaleY = scale,
                             translationX = offset.x, translationY = offset.y)
+                        .pointerInput(gallery, page) {
+                            detectTapGestures(onDoubleTap = {
+                                if (scale > 1.01f) { scale = 1f; offset = Offset.Zero }
+                                else scale = 2.5f
+                            })
+                        }
                         .transformable(state),
                     contentScale = ContentScale.Fit)
             }
@@ -202,5 +210,5 @@ private suspend fun saveGalleryImage(
                 resolver.update(uri, values, null, null)
             }
             "已保存到相册"
-        }.getOrElse { "保存失败：${it.message ?: "网络错误"}" }
+        }.getOrElse { "保存失败：" + dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "网络错误") }
     }

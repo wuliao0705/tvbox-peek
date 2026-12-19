@@ -26,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.yingzhou.app.data.VodFilter
 import androidx.compose.ui.graphics.Color
 import dev.yingzhou.app.ui.SvgIcon
 
@@ -79,13 +78,6 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
             }
         }
     }
-}
-
-/** Compatibility entry for older homepage callers. */
-@Composable
-fun InlineFilterPanel(filters: List<VodFilter>, selected: Map<String, String>,
-    onPick: (String, String) -> Unit, onReset: () -> Unit) {
-    VideoFilterPanel(filters, selected, onPick, onReset)
 }
 
 /**

@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,7 +21,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.player.PlaybackItem
+import dev.yingzhou.app.ui.YzMotion
 import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
+import dev.yingzhou.app.ui.rememberYzReducedMotion
 import dev.yingzhou.app.ui.selection.SelectionPanel
 
 /** Shares the same source-address based directory as video and the aggregate entry screen. */
@@ -54,9 +55,18 @@ internal fun ReaderSectionDrawer(item: PlaybackItem, images: Boolean, focusSearc
             }
         }
         val drawerState = remember { MutableTransitionState(false).apply { targetState = true } }
-        AnimatedVisibility(visibleState = drawerState, enter = fadeIn(tween(150)) + slideInHorizontally(
-            animationSpec = tween(220), initialOffsetX = { -it }),
-            exit = fadeOut(tween(130)) + slideOutHorizontally(
-                animationSpec = tween(180), targetOffsetX = { -it })) { drawerContent() }
+        // 抽屉从左缘滑入（空间来源可读）；时长走 YzMotion 令牌，入场
+        // medium1、退场 short4 关得比开得快。系统关动画时只淡入不滑行。
+        val reducedMotion = rememberYzReducedMotion()
+        AnimatedVisibility(visibleState = drawerState,
+            enter = if (reducedMotion) fadeIn(YzMotion.inPlace(YzMotion.short2))
+                else fadeIn(YzMotion.inPlace()) + slideInHorizontally(
+                    animationSpec = YzMotion.enter(YzMotion.medium1),
+                    initialOffsetX = { -it }),
+            exit = if (reducedMotion) fadeOut(YzMotion.inPlace(YzMotion.short2))
+                else fadeOut(YzMotion.inPlace()) + slideOutHorizontally(
+                    animationSpec = YzMotion.exit(), targetOffsetX = { -it })) {
+            drawerContent()
+        }
     }
 }

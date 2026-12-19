@@ -2,7 +2,6 @@ package dev.yingzhou.app.ui.player
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -27,6 +26,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
 import dev.yingzhou.app.player.*
 import dev.yingzhou.app.player.advanced.PlaybackOrder
+import dev.yingzhou.app.ui.rememberYzTapHaptic
+import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.yzPressable
 import kotlin.math.roundToInt
 
 @Composable
@@ -54,8 +56,11 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                         listOf("播放", "画面", "声音字幕", "屏显", "弹幕").forEachIndexed { index, label ->
                             val selected = tab == index
+                            val tabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             Box(Modifier.widthIn(min = if (index == 2) 90.dp else 64.dp)
-                                .selectable(selected, role = Role.Tab, onClick = { tab = index })
+                                .yzPressScale(tabInteraction, .94f)
+                                .selectable(selected, interactionSource = tabInteraction,
+                                    indication = null, role = Role.Tab, onClick = { tab = index })
                                 .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                                 Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
                                     color = if (selected) colors.primary else colors.onSurfaceVariant)
@@ -168,7 +173,8 @@ private fun FunctionGroup(title: String, content: @Composable ColumnScope.() -> 
 
 @Composable
 private fun RowScope.Shortcut(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button, onClick = onClick)
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(4.dp))
+        .yzPressable(onClick = onClick, pressedScale = .94f)
         .heightIn(min = 48.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
@@ -179,7 +185,9 @@ private fun RowScope.Shortcut(icon: ImageVector, label: String, onClick: () -> U
 @Composable
 internal fun FunctionToggle(label: String, value: Boolean, onChange: (Boolean) -> Unit,
     enabled: Boolean = true, icon: ImageVector? = null, angle: Float = 0f) {
-    Row(Modifier.fillMaxWidth().toggleable(value, enabled, role = Role.Switch, onValueChange = onChange)
+    val tapHaptic = rememberYzTapHaptic()
+    Row(Modifier.fillMaxWidth().toggleable(value, enabled, role = Role.Switch,
+        onValueChange = { tapHaptic(); onChange(it) })
         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (icon != null) Icon(icon, null, Modifier.size(22.dp).rotate(angle), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -191,7 +199,8 @@ internal fun FunctionToggle(label: String, value: Boolean, onChange: (Boolean) -
 
 @Composable
 private fun FunctionAction(icon: ImageVector, label: String, value: String = "", onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp),
+    Row(Modifier.fillMaxWidth().yzPressable(onClick = onClick, pressedScale = .985f)
+        .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))

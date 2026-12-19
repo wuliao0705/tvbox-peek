@@ -38,10 +38,11 @@ import kotlin.math.roundToInt
 private val studioPages = listOf("主题库", "首页布局", "显示")
 private val studioIcons = listOf(dev.yingzhou.app.ui.appGlyph("palette"), dev.yingzhou.app.ui.appGlyph("grid"), dev.yingzhou.app.ui.appGlyph("image"))
 
-/** Existing indices deep-link into a feature; the default entry is the 3-action hub. */
+/** 外观中心：默认 3 入口 hub，点选进主题库/首页布局/显示子页。 */
 @Composable
-fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel, initialTab: Int = -1) {
-    var page by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(-1, studioPages.lastIndex)) }
+fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel,
+    onTelegram: () -> Unit = {}, onCloudPan: () -> Unit = {}) {
+    var page by rememberSaveable { mutableIntStateOf(-1) }
     val holder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     val nav = StudioNav(page = if (page == -1) -1 else page, back = {
@@ -54,7 +55,7 @@ fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel, initialTab: Int 
         focus.clearFocus()
         page = -1
     }
-    if (page == -1) StudioHub(nav) else holder.SaveableStateProvider(page) {
+    if (page == -1) StudioHub(nav, onTelegram, onCloudPan) else holder.SaveableStateProvider(page) {
         when (page) {
             0 -> ThemeLibraryScreen(nav, homeVm)
             1 -> HomeThemeScreen(nav, homeVm)
@@ -71,7 +72,7 @@ internal class StudioNav(val page: Int, val back: () -> Unit, val select: (Int) 
  * 设置分类页与显示页的重复开关已删）。hiddenNav 双写旧存储不变。
  */
 @Composable
-private fun StudioHub(nav: StudioNav) {
+private fun StudioHub(nav: StudioNav, onTelegram: () -> Unit = {}, onCloudPan: () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember(context) { AppearanceStore.get(context) }
     val state by store.state.collectAsState()
@@ -139,12 +140,15 @@ private fun StudioHub(nav: StudioNav) {
                         zoneVisible(Zones.TELEGRAM)) { shown ->
                         zoneStore.setVisible(Zones.TELEGRAM, shown); zoneTick++
                     }
+                    // 32 条：TG/网盘入口不在设置露出，改从这里打开，无死路。
+                    TextButton(onClick = onTelegram) { Text("打开 TG 频道") }
                     Spacer(Modifier.height(2.dp))
                     BlockSwitchRow(dev.yingzhou.app.ui.appGlyph("cloud-sync"), "网盘一键登录",
                         if (zoneVisible(Zones.CLOUD_PAN)) "入口显示中" else "入口已隐藏",
                         zoneVisible(Zones.CLOUD_PAN)) { shown ->
                         zoneStore.setVisible(Zones.CLOUD_PAN, shown); zoneTick++
                     }
+                    TextButton(onClick = onCloudPan) { Text("打开网盘一键登录") }
                 }
             }
             StudioNote("隐藏的区块数据保留，回到这里重新启用即可；" +
@@ -258,7 +262,9 @@ internal fun StudioFrame(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    BackHandler(enabled = busy) { /* Let the current file operation finish. */ }
+    // busy 锁返回最多 30 秒：超时放行离开并提示后台可能继续，不把用户困在页面里。
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    BackHandler(enabled = busy && !busyEscape) { /* Let the current file operation finish. */ }
     Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snack) },
         topBar = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -268,7 +274,7 @@ internal fun StudioFrame(
                             else studioPages.getOrElse(nav.page) { "外观个性化" },
                         subtitle = if (hub) "主题、首页布局、区块显隐与显示方式，改动立即生效" else "",
                         eyebrow = if (hub) "设置" else "外观个性化",
-                        onBack = if (busy) null else nav.back,
+                        onBack = if (busy && !busyEscape) null else nav.back,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -279,6 +285,8 @@ internal fun StudioFrame(
                     }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             }
         }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),

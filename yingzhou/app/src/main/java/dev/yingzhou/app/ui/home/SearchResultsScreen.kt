@@ -24,10 +24,10 @@ fun SearchResultsScreen(
     // back 同时承担「改关键词」：表单状态留在 VM 里，回去即回填。
     val back = { vm.leaveResults(); onBack() }
     BackHandler(onBack = back)
-    // 顶栏只做导航，关键词大标题在正文头部，避免同一词出现两次。
+    // 顶栏只留返回：关键词在正文搜索框、计数在正文状态行，各出现一次，
+    // 顶栏不再叠「搜索结果」标题与正文重复抢层级。
     Scaffold(containerColor = Color.Transparent, topBar = {
-        // 改词在正文搜索框直接改，顶栏不再放重复铅笔入口。
-        MediaTopBar("搜索结果", back)
+        MediaTopBar("", back)
     }) { padding ->
         SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourceMore,
             vm::cancelSearch, onOpen = { result ->

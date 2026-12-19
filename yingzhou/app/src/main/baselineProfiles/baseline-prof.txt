@@ -7,3 +7,7 @@ HSPLdev/yingzhou/app/YingzhouApp;->onCreate()V
 HSPLdev/yingzhou/app/MainActivity;-><init>()V
 HSPLdev/yingzhou/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
 HSPLdev/yingzhou/app/MainActivity;->onStart()V
+HSPLdev/yingzhou/app/MainActivity;->onStop()V
+HSPLdev/yingzhou/app/MainActivity;->onSaveInstanceState(Landroid/os/Bundle;)V
+HSPLdev/yingzhou/app/YingzhouApp;->onTrimMemory(I)V
+HSPLdev/yingzhou/app/YingzhouApp;->newImageLoader()Lcoil/ImageLoader;

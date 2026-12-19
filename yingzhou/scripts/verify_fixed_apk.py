@@ -66,7 +66,7 @@ def require_update_integrity(config: dict) -> None:
             raise ValueError("latest.versionName format invalid")
     if int(config.get("expiresAt", 0)) and int(config["expiresAt"]) <= int(config.get("issuedAt", 0)):
         raise ValueError("update.json expiresAt must be after issuedAt")
-    canonical = "|".join([
+    parts = [
         "yz-update-v1",
         str(config["configVersion"]), str(config["issuedAt"]),
         str(config["expiresAt"]),
@@ -75,7 +75,13 @@ def require_update_integrity(config: dict) -> None:
         str(latest.get("versionCode", "")), latest.get("versionName", ""),
         latest.get("apkUrl", ""), latest.get("sha256", ""),
         ("true" if latest.get("force") else "false") if latest else "",
-    ])
+    ]
+    disabled = sorted({int(v) for v in (config.get("disabledVersionCodes") or []) if int(v) > 0})
+    force_message = config.get("forceMessage", "") or ""
+    download_url = config.get("downloadUrl", "") or ""
+    if disabled or force_message or download_url:
+        parts += ["v2", ",".join(str(v) for v in disabled), force_message, download_url]
+    canonical = "|".join(parts)
     expect = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     if str(config.get("checksum", "")).lower() != expect:
         raise ValueError("update.json checksum mismatch; app would reject this config")

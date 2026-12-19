@@ -25,7 +25,6 @@ import io.legado.app.ui.config.compose.SettingSwitchSpec
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.widget.compose.showComposeNumberPickerDialog
-import io.legado.app.lib.theme.dialogSurfaceBackground
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.postEvent
@@ -51,7 +50,10 @@ class MoreConfigDialog : BasePrefDialogFragment() {
     ): View {
         (activity as ReadBookActivity).bottomDialog++
         return FrameLayout(requireContext()).apply {
-            background = requireContext().dialogSurfaceBackground
+            // 设置弹层与顶/底栏同口径：App 主题 surface 玻璃底，不再单独取 dialog_surface。
+            background = ReaderSheetStyle.topSheetDrawable(
+                ReaderSheetStyle.resolve(requireContext())
+            )
             clipChildren = true
             clipToPadding = true
             clipToOutline = true

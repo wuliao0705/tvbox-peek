@@ -52,7 +52,9 @@ import io.legado.app.databinding.FragmentBooksBinding
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryColor
+import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.ui.book.info.BookInfoNavigator
 import io.legado.app.ui.main.MainViewModel
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItemUi
@@ -64,6 +66,7 @@ import io.legado.app.ui.main.bookshelf.compose.buildBookshelfItems
 import io.legado.app.ui.main.bookshelf.compose.rememberBookshelfListRenderConfig
 import io.legado.app.ui.main.bookshelf.compose.updateBookshelfItemUpdating
 import io.legado.app.ui.widget.compose.ComposeLazyGridFastScroller
+import io.legado.app.ui.widget.compose.readableColorIntOn
 import io.legado.app.ui.widget.compose.ComposeLazyListFastScroller
 import io.legado.app.utils.cnCompare
 import io.legado.app.utils.applyMainBottomBarPadding
@@ -143,6 +146,10 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
             onlyUpdateRead = it.getBoolean("onlyUpdateRead", false)
             binding.refreshLayout.isEnabled = enableRefresh
         }
+        // 空书架文字按页面底色推导（布局未设 textColor，默认黑字落深底看不见）
+        binding.tvEmptyMsg.setTextColor(
+            readableColorIntOn(requireContext().secondaryTextColor, requireContext().backgroundColor)
+        )
         initRecyclerView()
         upRecyclerData()
     }

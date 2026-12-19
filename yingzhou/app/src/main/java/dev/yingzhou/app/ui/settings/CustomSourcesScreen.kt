@@ -60,6 +60,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
     var deleting by remember { mutableStateOf<LocalSource?>(null) }
     var cloning by remember { mutableStateOf<LocalSource?>(null) }
     var rename by remember { mutableStateOf(false) }
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
     val enabled = !busy && state.loaded && state.error.isBlank()
     val snackbar = remember { SnackbarHostState() }
     var sorting by remember { mutableStateOf(false) }
@@ -165,8 +166,9 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
                         if (state.entries.isEmpty()) "点右上角添加，可导入本地脚本或 HTTP 站源。"
                         else "换个关键词，或清空搜索看看全部站源。",
                         icon = dev.yingzhou.app.ui.appGlyph("source"),
-                        actionLabel = if (state.entries.isEmpty()) "添加站源" else "",
-                        onAction = if (state.entries.isEmpty()) ({ adding = true }) else null,
+                        actionLabel = if (state.entries.isEmpty()) "添加站源" else "查看全部",
+                        onAction = if (state.entries.isEmpty()) ({ adding = true })
+                            else ({ query = ""; filter = 0 }),
                     )
                 }
             }
@@ -245,13 +247,16 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
         }
     }
     if (adding || editing != null) CustomSourceEditor(editing, vm) { adding = false; editing = null }
-    deleting?.let { record -> AlertDialog(onDismissRequest = { if (!busy) deleting = null },
-        title = { Text("删除这个站源？") }, text = { Text("将从列表移除「${dev.yingzhou.app.data.FriendlySourceName.of(record.name)}」。${if (record.id == state.selectedId) "当前选择会清空，请重新选择站源。" else ""}脚本保留供后台播放与历史使用，不会再次自动导入。") },
+    deleting?.let { record -> AlertDialog(onDismissRequest = { if (!busy || busyEscape) deleting = null },
+        title = { Text("删除这个站源？") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("将从列表移除「${dev.yingzhou.app.data.FriendlySourceName.of(record.name)}」。${if (record.id == state.selectedId) "当前选择会清空，请重新选择站源。" else ""}脚本保留供后台播放与历史使用，不会再次自动导入。")
+            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
+        } },
         confirmButton = { TextButton(enabled = !busy, onClick = { vm.remove(record.id) { deleting = null } }) { Text("确认删除") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = { deleting = null }) { Text("取消") } }) }
-    if (rename) CustomNameDialog("接口名称", state.groupName, busy, error,
+        dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = { deleting = null }) { Text("取消") } }) }
+    if (rename) CustomNameDialog("接口名称", state.groupName, busy, busyEscape, error,
         { rename = false }) { vm.rename(it) { rename = false } }
-    cloning?.let { record -> CustomNameDialog("克隆为新站源", record.name + " 副本", busy, error,
+    cloning?.let { record -> CustomNameDialog("克隆为新站源", record.name + " 副本", busy, busyEscape, error,
         { cloning = null }) { vm.clone(record.id, it) { cloning = null } } }
 }
 
@@ -300,15 +305,16 @@ internal fun customKindLabel(source: LocalSource): String = when (source.kind) {
 }
 
 @Composable
-private fun CustomNameDialog(title: String, initial: String, busy: Boolean, error: String,
+private fun CustomNameDialog(title: String, initial: String, busy: Boolean, busyEscape: Boolean, error: String,
     dismiss: () -> Unit, save: (String) -> Unit) {
     var name by remember(initial) { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(title) }, text = {
+    AlertDialog(onDismissRequest = { if (!busy || busyEscape) dismiss() }, title = { Text(title) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true)
             if (title.startsWith("克隆")) Text("创建独立副本，原站源不会改变。", style = MaterialTheme.typography.bodySmall)
+            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         }
     }, confirmButton = { TextButton(enabled = !busy && name.isNotBlank(), onClick = { save(name) }) { Text("保存") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("取消") } })
+        dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = dismiss) { Text("取消") } })
 }

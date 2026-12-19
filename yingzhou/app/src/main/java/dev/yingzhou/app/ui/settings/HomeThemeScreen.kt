@@ -79,6 +79,17 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                 }
                 TextButton({ resetting = true }, enabled = edit != HomeLayoutSpec()) { Text("恢复默认") }
             }
+            // 状态一目了然：改没改、能撤销几步、是否已保存一行说清。
+            Text(when {
+                    editor.draft != null -> "调整中，松手自动保存"
+                    edit == editor.original -> "与进入时布局相同 · 已保存"
+                    else -> "已调整 · 自动保存" +
+                        if (editor.history.isNotEmpty()) " · 可撤销 ${editor.history.size} 步" else ""
+                },
+                Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (edit == editor.original && editor.draft == null)
+                    c.onSurfaceVariant else c.primary)
             Spacer(Modifier.height(2.dp))
             ScrollableTabRow(selectedTabIndex = section.ordinal, edgePadding = 0.dp,
                 containerColor = Color.Transparent, contentColor = c.primary) {
@@ -86,7 +97,11 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     Tab(selected = section == group, onClick = {
                         section = group
                         editor = editor.copy(target = group.anchor, comparing = false, draft = null)
-                    }, text = { Text(group.label, maxLines = 1) }, unselectedContentColor = c.onSurfaceVariant)
+                    }, text = {
+                        // 改过的节打点，扫标签就知道动过哪里。
+                        Text(group.label + if (sectionModified(group, edit, editor.original)) " ·" else "",
+                            maxLines = 1)
+                    }, unselectedContentColor = c.onSurfaceVariant)
                 }
             }
             key(section) {
@@ -96,8 +111,15 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     if (section == LayoutSection.HERO && banners.isEmpty()) StudioNote("当前首页暂无轮播内容，设置会保留。")
                     if (section == LayoutSection.FILTERS && (mode != HomeViewModel.Mode.CATEGORY || filters.isEmpty()))
                         StudioNote("当前首页未展示二级筛选，可在首页进入带筛选的分类后预览。")
-                    LayoutControls(section, edit, current?.manifest?.name ?: "默认首页", ::update)
+                    LayoutControls(section, edit, current?.manifest?.name ?: "当前主题", ::update)
                     HomeFineTune(section, edit, ::update)
+                    if (section != LayoutSection.PLAN &&
+                        sectionModified(section, edit, editor.original)) {
+                        TextButton(onClick = {
+                            update(restoreSection(section, edit, editor.original),
+                                section.anchor, true)
+                        }) { Text("本节恢复进入时") }
+                    }
                 }
             }
         }
@@ -118,7 +140,7 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     controls(Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
-                val height = (maxHeight * (if (zoom) .54f else .36f)).coerceAtMost(
+                val height = (maxHeight * (if (zoom) .60f else .42f)).coerceAtMost(
                     (maxHeight - 216.dp).coerceAtLeast(maxHeight * .23f))
                 Column(Modifier.fillMaxSize()) {
                     previewPane(Modifier.fillMaxWidth().height(height))
@@ -132,8 +154,47 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
         focus = editor.target, initialDark = actualDark)
     if (resetting) AlertDialog(onDismissRequest = { resetting = false }, title = { Text("恢复默认布局？") },
         text = { Text("将恢复默认叠层布局，保留主题。可撤销这次调整。") },
-        confirmButton = { Button({ resetting = false; update(HomeLayoutSpec(), "top", true) }) { Text("恢复默认") } },
+        confirmButton = { TextButton({ resetting = false; update(HomeLayoutSpec(), "top", true) }) {
+            Text("恢复默认", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ resetting = false }) { Text("取消") } })
+}
+
+// 功能设计升级（37H）：按节判断「相对进入时改过没有」，标签打点、
+// 本节可一键恢复进入时，不必整页恢复默认。只读比较，不改数据逻辑。
+private fun sectionModified(section: LayoutSection, edit: HomeLayoutSpec,
+    original: HomeLayoutSpec): Boolean {
+    val topLevel = when (section) {
+        LayoutSection.PLAN -> edit.id != original.id
+        LayoutSection.HERO -> edit.heroStyle != original.heroStyle ||
+            edit.heroHeightDp != original.heroHeightDp
+        LayoutSection.CARDS -> edit.cardStyle != original.cardStyle ||
+            edit.gridColumns != original.gridColumns
+        LayoutSection.TYPE -> edit.fontScale != original.fontScale ||
+            edit.radiusDp != original.radiusDp || edit.borderWidthDp != original.borderWidthDp
+        else -> false
+    }
+    if (topLevel) return true
+    val a = edit.detail.json(); val b = original.detail.json()
+    return section.keys.any { key -> a.opt(key)?.toString() != b.opt(key)?.toString() }
+}
+
+private fun restoreSection(section: LayoutSection, edit: HomeLayoutSpec,
+    original: HomeLayoutSpec): HomeLayoutSpec {
+    var detail = edit.detail
+    val source = original.detail.json()
+    section.keys.forEach { key ->
+        detail = detail.edit(key, if (source.has(key)) source.opt(key) else null)
+    }
+    val base = edit.copy(detail = detail)
+    return when (section) {
+        LayoutSection.HERO -> base.copy(heroStyle = original.heroStyle,
+            heroHeightDp = original.heroHeightDp)
+        LayoutSection.CARDS -> base.copy(cardStyle = original.cardStyle,
+            gridColumns = original.gridColumns)
+        LayoutSection.TYPE -> base.copy(fontScale = original.fontScale,
+            radiusDp = original.radiusDp, borderWidthDp = original.borderWidthDp)
+        else -> base
+    }
 }
 
 internal typealias LayoutChange = (HomeLayoutSpec, String, Boolean) -> Unit
@@ -143,15 +204,22 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
     fun edit(value: HomeLayoutSpec, done: Boolean = true) = change(value.copy(id = "custom"), group.anchor, done)
     when (group) {
         LayoutSection.PLAN -> {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            StudioNote("${HomeThemeOptions.heroes.labelFor(s.heroStyle)} · ${HomeThemeOptions.cards.labelFor(s.cardStyle)} · ${s.effectiveColumns} 列")
-            Column(Modifier.selectableGroup()) {
+            // 33 条：取消糊涂「默认首页」，统一方案列表；每方案带结构缩略图，
+            // 点选上方实时预览立刻变，当前方案标「使用中」。
+            Text("首页方案 · $title", style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            StudioNote("当前：${HomeThemeOptions.heroes.labelFor(s.heroStyle)} · " +
+                "${HomeThemeOptions.cards.labelFor(s.cardStyle)} · ${s.effectiveColumns} 列" +
+                if (s.id == "custom") " · 自定义" else "")
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HomeThemeOptions.presets.forEach { p ->
                     val glyph = when (p.id) { "cinema-banner" -> "crop"; "clean-library" -> "grid"; else -> "layers" }
-                    LayoutOption(p.title, appGlyph(glyph), s.id == p.id, p.description) { change(p.layout, "top", true) }
+                    LayoutOption(p.title, appGlyph(glyph), s.id == p.id,
+                        p.description + if (s.id == p.id) " · 使用中" else "",
+                        thumb = { LayoutThumb(p.layout) }) { change(p.layout, "top", true) }
                 }
             }
-            StudioNote("滑动预览可查看首页其他位置。松手即保存，选择“看原样”可对照进入时的布局。")
+            StudioNote("点方案上方预览立刻变效果；滑动预览可查看首页其他位置，松手即保存，「看原样」对照进入时布局，撤销/恢复默认在预览下方。")
         }
         LayoutSection.HERO -> {
             LayoutSwitch(HomeThemeOptions.heroes, s.heroStyle) { edit(s.copy(heroStyle = it)) }
@@ -182,7 +250,7 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
 
 @Composable
 private fun LayoutOption(title: String, icon: ImageVector, chosen: Boolean, detail: String? = null,
-    pick: () -> Unit) {
+    thumb: (@Composable () -> Unit)? = null, pick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)
     val ink = if (chosen) colors.onPrimaryContainer else colors.onSurface
@@ -190,7 +258,7 @@ private fun LayoutOption(title: String, icon: ImageVector, chosen: Boolean, deta
         .selectable(selected = chosen, role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp)
         .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (thumb != null) thumb() else Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (chosen) colors.primary else colors.onSurfaceVariant)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -212,3 +280,30 @@ private fun LayoutSwitch(options: List<HomeThemeOption>, selected: String, pick:
     }
 }
 
+
+
+/** 方案结构缩略图：轮播形态 + 片目列数一眼看清，不靠文字猜。 */
+@Composable
+private fun LayoutThumb(spec: HomeLayoutSpec) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.width(64.dp).height(76.dp).clip(RoundedCornerShape(8.dp))
+        .background(colors.surfaceContainerHigh.copy(alpha = .7f))
+        .border(1.dp, colors.outlineVariant.copy(alpha = .6f), RoundedCornerShape(8.dp))
+        .padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (spec.heroStyle != "none") {
+            Box(Modifier.fillMaxWidth()
+                .height(if (spec.heroStyle == "banner") 20.dp else 28.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(colors.primary.copy(alpha = .55f)))
+        }
+        val cols = spec.effectiveColumns.coerceIn(1, 4)
+        repeat(2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(cols) {
+                    Box(Modifier.weight(1f).height(16.dp).clip(RoundedCornerShape(3.dp))
+                        .background(colors.primary.copy(alpha = .28f)))
+                }
+            }
+        }
+    }
+}

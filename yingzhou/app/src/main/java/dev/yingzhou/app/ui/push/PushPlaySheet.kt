@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
@@ -20,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -33,23 +34,39 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.push.*
-import dev.yingzhou.app.ui.YzShape
-import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.LocalThemeDark
+import dev.yingzhou.app.ui.YzAlpha
+import dev.yingzhou.app.ui.YzChip
+import dev.yingzhou.app.ui.YzElevation
+import dev.yingzhou.app.ui.YzGhostButton
+import dev.yingzhou.app.ui.YzGlassCard
+import dev.yingzhou.app.ui.YzHairline
+import dev.yingzhou.app.ui.YzIconButton
+import dev.yingzhou.app.ui.YzPrimaryButton
+import dev.yingzhou.app.ui.YzShape
+import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzTonalButton
+import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.appearance.pageAppearanceColor
+import dev.yingzhou.app.ui.yzEdgeBrush
+import dev.yingzhou.app.ui.yzQuietBrush
+import dev.yingzhou.app.ui.yzSelectedBrush
+import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PushPlaySheet(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInterface: (String) -> Unit) {
+fun PushPlaySheet(onDismiss: () -> Unit, onImportInterface: (String) -> Unit) {
     val vm: PushPlayViewModel = viewModel(key = "push-play")
     ModalBottomSheet(onDismissRequest = { vm.cancel(); onDismiss() },
+        shape = YzShape.prowSheet,
         containerColor = pageAppearanceColor(true, MaterialTheme.colorScheme.surface), contentColor = MaterialTheme.colorScheme.onSurface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        PushPlayScreen(onDismiss, onOpenPlayer, onImportInterface, vm)
+        PushPlayScreen(onDismiss, onImportInterface, vm)
     }
     DisposableEffect(vm) { onDispose { vm.cancel() } }
 }
@@ -62,7 +79,7 @@ fun PushPlaySheet(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInter
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInterface: (String) -> Unit,
+fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
     vm: PushPlayViewModel = viewModel(key = "push-play")) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -86,7 +103,8 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.attachSubtitle(uri)
     }
-    LaunchedEffect(state.opened) { if (state.opened != 0L) { vm.consumeOpened(); onDismiss(); onOpenPlayer() } }
+    // opened 表示已交给 PushPlayback 播放，这里只收起弹层。
+    LaunchedEffect(state.opened) { if (state.opened != 0L) { vm.consumeOpened(); onDismiss() } }
     var clipboardHint by remember { mutableStateOf("") }
     // 打开推送时剪贴板里已有可识别链接（磁力/网盘/直链/接口）就自动填入并切模式，省一次粘贴。
     LaunchedEffect(Unit) {
@@ -106,16 +124,26 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
     val services = vm.services
     if (parserMenu && state.mode == PushMode.PARSE) {
         ModalBottomSheet(onDismissRequest = { parserMenu = false },
+            shape = YzShape.prowSheet,
             containerColor = pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding().padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("选择解析服务", Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp))
-                    IconButton(onClick = { parserMenu = false }, modifier = Modifier.size(48.dp)) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭解析服务列表", Modifier.size(20.dp))
+            Column(Modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding()
+                .padding(horizontal = YzSpace.page)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    YzWakeMark(height = 22.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("选择解析服务", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("当前：${services.firstOrNull { it.second == state.parseService }?.first ?: "自动嗅探"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
                     }
+                    YzIconButton("close", "关闭解析服务列表", { parserMenu = false })
                 }
+                YzHairline()
                 val parserOptions = remember(services) { listOf("自动嗅探" to "") + services }
                 LazyColumn(Modifier.weight(1f).selectableGroup(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
@@ -124,22 +152,45 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                         val chosen = state.parseService == url
                         val colors = MaterialTheme.colorScheme
                         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (chosen) colors.primary.copy(alpha = .14f)
-                                else colors.surfaceVariant.copy(alpha = .38f))
-                            .border(if (chosen) 1.5.dp else 1.dp,
-                                if (chosen) colors.primary else colors.outlineVariant,
-                                RoundedCornerShape(14.dp))
+                            .alpha(if (state.busy) .55f else 1f)
+                            .then(if (chosen) Modifier.shadow(YzElevation.selected,
+                                YzShape.prowControl, clip = false,
+                                ambientColor = colors.primary.copy(alpha = YzAlpha.glow),
+                                spotColor = colors.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+                            .clip(YzShape.prowControl)
+                            .background(if (chosen) Brush.linearGradient(listOf(
+                                    colors.primaryContainer.copy(alpha = .92f),
+                                    colors.primaryContainer.copy(alpha = .55f)))
+                                else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+                            .border(1.dp, if (chosen) yzSelectedEdgeBrush(colors.primary)
+                                else yzEdgeBrush(LocalThemeDark.current, colors.primary,
+                                    colors.outlineVariant), YzShape.prowControl)
                             .selectable(chosen, enabled = !state.busy, role = Role.RadioButton,
                                 onClick = { vm.parseService(url); parserMenu = false })
-                            .padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(chosen, onClick = null, enabled = !state.busy)
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(name, style = MaterialTheme.typography.bodyMedium,
-                                    color = if (chosen) colors.primary else colors.onSurface)
-                                if (url.isNotBlank()) Text(url, style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // 选中座代替裸 RadioButton：勾在船头小座里，与选集同形。
+                            Box(Modifier.size(36.dp).clip(YzShape.prowBadge)
+                                .background(if (chosen) yzSelectedBrush(colors.primary)
+                                    else colors.surfaceContainerHigh.copy(alpha = .7f)),
+                                contentAlignment = Alignment.Center) {
+                                if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
+                                    Modifier.size(18.dp), tint = colors.onPrimary)
+                                else Icon(dev.yingzhou.app.ui.appGlyph("link"), null,
+                                    Modifier.size(17.dp), tint = colors.onSurfaceVariant)
                             }
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (chosen) colors.primary else colors.onSurface,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (url.isNotBlank()) Text(url, style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                            if (chosen) Text("当前", style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold, color = colors.primary, maxLines = 1)
                         }
                     }
                 }
@@ -152,11 +203,14 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
     val compactHeight = maxHeight < 560.dp
     Column(Modifier.fillMaxSize()) {
         // 吸顶：标题栏（与各选择弹层统一 20sp 标题 + 48dp 关闭键/20dp 图标）。
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 4.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .padding(start = YzSpace.page, end = 10.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            YzWakeMark(height = 26.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("推送播放", style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                Text("推送播放", style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(clipboardHint.ifBlank { "粘贴链接，或选择本地视频与音频" },
                     style = MaterialTheme.typography.bodySmall,
@@ -164,31 +218,36 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                         else MaterialTheme.colorScheme.primary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { vm.cancel(); onDismiss() }, modifier = Modifier.size(48.dp)) {
-                Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭推送播放", Modifier.size(20.dp))
-            }
+            YzIconButton("close", "关闭推送播放", { vm.cancel(); onDismiss() })
         }
         // 吸顶：模式行 + 固定高说明，切模式顶栏纹丝不动。
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Column(Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                 PushMode.entries.forEach { mode ->
-                    PushModeChip(mode.label, selected = state.mode == mode,
+                    YzChip(mode.label, selected = state.mode == mode,
                         onClick = { manualMode = true; vm.mode(mode); pasteError = ""; recognized = "" },
-                        enabled = !state.busy)
+                        enabled = !state.busy,
+                        icon = when (mode) {
+                            PushMode.DIRECT -> "play"
+                            PushMode.PARSE -> "link"
+                            PushMode.INTERFACE -> "interfaces"
+                            PushMode.MAGNET -> "download"
+                            PushMode.CLOUD -> "cloud-sync"
+                        })
                 }
             }
             if (!compactHeight) PushModeDescription(state.mode)
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+        YzHairline(Modifier.padding(horizontal = YzSpace.page))
         // 中间滚动区：各模式内容长短不一，只滚这里；切模式回顶部，
         // 不继承上一模式的深滚动位置。
         val contentScroll = rememberScrollState()
         LaunchedEffect(state.mode) { contentScroll.scrollTo(0) }
         Column(Modifier.weight(1f).verticalScroll(contentScroll)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.Start) {
+            .padding(horizontal = YzSpace.page, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap), horizontalAlignment = Alignment.Start) {
         if (compactHeight) PushModeDescription(state.mode)
         PushSection("播放内容") {
         OutlinedTextField(value = state.input, onValueChange = { value ->
@@ -211,6 +270,12 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             }
         },
             enabled = !state.busy, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5,
+            shape = YzShape.prowControl,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .75f),
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
+                focusedBorderColor = MaterialTheme.colorScheme.primary),
             label = { Text(when {
                 state.mode == PushMode.MAGNET -> "磁力链接"
                 state.mode == PushMode.CLOUD -> "网盘分享链接或文件路径"
@@ -252,34 +317,39 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             }, enabled = !state.busy, modifier = Modifier.size(48.dp)) {
                 Icon(dev.yingzhou.app.ui.appGlyph("paste"), "从剪贴板粘贴", Modifier.size(22.dp))
             } })
-        if (recognized.isNotBlank()) Text(recognized, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary)
+        if (recognized.isNotBlank()) {
+            val colors = MaterialTheme.colorScheme
+            Row(Modifier.fillMaxWidth().clip(YzShape.prowBadge)
+                .background(colors.primaryContainer.copy(alpha = .65f))
+                .border(1.dp, yzSelectedEdgeBrush(colors.primary), YzShape.prowBadge)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null,
+                    Modifier.size(16.dp), tint = colors.primary)
+                Text(recognized, style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium, color = colors.onPrimaryContainer,
+                    modifier = Modifier.weight(1f))
+            }
+        }
         // 次级区：本地文件/字幕收成一排紧凑双钮，不每模式各占整行。
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap)) {
+            YzTonalButton("本地音视频", onClick = {
                 runCatching { local.launch(arrayOf("video/*", "audio/*")) }
                     .onFailure { pasteError = "无法打开文件选择器，请改为粘贴播放地址" }
-            }, enabled = !state.busy,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    .semantics { contentDescription = "选择本地视频或音频" },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-                Icon(dev.yingzhou.app.ui.appGlyph("folder"), null, Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("本地音视频", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            OutlinedButton(onClick = {
-                runCatching { subtitlePicker.launch(arrayOf("*/*")) }
-                    .onFailure { pasteError = "无法打开文件选择器" }
-            }, enabled = !state.busy,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            }, modifier = Modifier.weight(1f)
+                .semantics { contentDescription = "选择本地视频或音频" },
+                enabled = !state.busy, icon = "folder")
+            // 字幕已附加时图标换勾：状态不只靠文字。
+            YzTonalButton(if (state.subtitleUri.isBlank()) "附加字幕" else "字幕已附加",
+                onClick = {
+                    runCatching { subtitlePicker.launch(arrayOf("*/*")) }
+                        .onFailure { pasteError = "无法打开文件选择器" }
+                }, modifier = Modifier.weight(1f)
                     .semantics { contentDescription = if (state.subtitleUri.isBlank())
                         "附加同目录字幕（可选，srt/ass/vtt）" else "已附加字幕，点击更换" },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-                Icon(dev.yingzhou.app.ui.appGlyph("subtitle"), null, Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (state.subtitleUri.isBlank()) "附加字幕" else "字幕已附加",
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                enabled = !state.busy,
+                icon = if (state.subtitleUri.isBlank()) "subtitle" else "check")
         }
         if (state.mode == PushMode.MAGNET) {
             if (state.input.isNotBlank() && !state.input.startsWith("torrent-file:") &&
@@ -290,28 +360,24 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
             }
-            OutlinedButton(onClick = {
-                runCatching { torrentPicker.launch(arrayOf("*/*")) }
-                    .onFailure { pasteError = "无法打开文件选择器" }
-            }, enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("upload"), null, Modifier.size(22.dp))
-                    Text(if (state.torrentName.isBlank()) "导入 .torrent 种子文件"
-                        else "已导入种子：${state.torrentName}", Modifier.weight(1f))
-                }
-            }
+            YzTonalButton(
+                if (state.torrentName.isBlank()) "导入 .torrent 种子文件"
+                else "已导入种子：${state.torrentName}",
+                onClick = {
+                    runCatching { torrentPicker.launch(arrayOf("*/*")) }
+                        .onFailure { pasteError = "无法打开文件选择器" }
+                }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy,
+                icon = if (state.torrentName.isBlank()) "upload" else "check")
         }
         }
         if (state.mode == PushMode.INTERFACE) {
             PushSection("接口用途") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PushModeChip("读取媒体 JSON", selected = state.interfaceAction == InterfaceAction.MEDIA_JSON,
+                    YzChip("读取媒体 JSON", selected = state.interfaceAction == InterfaceAction.MEDIA_JSON,
                         onClick = { vm.interfaceAction(InterfaceAction.MEDIA_JSON); pasteError = "" },
                         enabled = !state.busy)
-                    PushModeChip("导入配置", selected = importing,
+                    YzChip("导入配置", selected = importing,
                         onClick = { vm.interfaceAction(InterfaceAction.IMPORT_CONFIG); pasteError = "" },
                         enabled = !state.busy)
                 }
@@ -330,10 +396,8 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                     else "已配置：${state.cloudConfigured}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = { configOpen = true }, enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("一键配置网盘", modifier = Modifier.fillMaxWidth())
-                }
+                YzTonalButton("一键配置网盘", onClick = { configOpen = true },
+                    modifier = Modifier.fillMaxWidth(), enabled = !state.busy, icon = "cloud-sync")
                 if (configResult.isNotBlank()) Text(configResult,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
@@ -352,31 +416,31 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = {
+                        YzPrimaryButton("保存配置", onClick = {
                             configResult = vm.importCloudConfig(configText)
                             if (configResult.startsWith("已配置")) { configOpen = false; configText = "" }
-                        }) { Text("保存配置") }
+                        }, enabled = configText.isNotBlank())
                     },
                     dismissButton = {
-                        TextButton(onClick = { configOpen = false }) { Text("取消") }
+                        YzGhostButton("取消", onClick = { configOpen = false })
                     })
             }
         }
         if (state.mode == PushMode.PARSE) {
             PushSection("解析服务") {
                 Box(Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { parserMenu = true }, enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if (state.parseService.isBlank()) "自动嗅探 · 选择解析服务"
-                            else services.firstOrNull { it.second == state.parseService }?.first ?: "自定义解析服务",
-                            modifier = Modifier.fillMaxWidth())
-                    }
+                    YzTonalButton(
+                        if (state.parseService.isBlank()) "自动嗅探 · 选择解析服务"
+                        else services.firstOrNull { it.second == state.parseService }?.first ?: "自定义解析服务",
+                        onClick = { parserMenu = true },
+                        modifier = Modifier.fillMaxWidth(), enabled = !state.busy, icon = "link")
 
                 }
                 if (services.isEmpty()) InlineEmptyState(
                     "暂无预设解析服务", "可直接用自动嗅探，或在下方填写服务地址。",
                     icon = dev.yingzhou.app.ui.appGlyph("link"))
                 OutlinedTextField(value = state.parseService, onValueChange = vm::parseService,
+                    shape = YzShape.prowControl,
                     label = { Text("服务地址（可选）") },
                     supportingText = { Text("支持 {url} 占位符，留空使用自动嗅探。") },
                     enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -390,10 +454,9 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                     "。下载完成后保留缓存，重开同一资源可续播；超配额自动淘汰最久未用的。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = { vm.clearCache() }, enabled = !state.busy && state.cacheEntries > 0,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("清理磁力缓存（不删正在播放的）", modifier = Modifier.fillMaxWidth())
-                }
+                YzTonalButton("清理磁力缓存（不删正在播放的）", onClick = { vm.clearCache() },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.busy && state.cacheEntries > 0, icon = "delete")
             }
         }
         if (state.mode == PushMode.CLOUD) {
@@ -404,20 +467,22 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                         share,
                         providerConfigured = share.provider.label in state.cloudConfigured,
                         alistConfigured = "AList" in state.cloudConfigured,
-                    ).forEach { step ->
-                        Text(step, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ).forEachIndexed { stepIndex, step ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top) {
+                            dev.yingzhou.app.ui.YzIndexBadge(stepIndex + 1)
+                            Text(step, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(top = 3.dp))
+                        }
                     }
-                    OutlinedButton(onClick = {
+                    YzTonalButton("打开分享链接转存", onClick = {
                         val url = dev.yingzhou.app.cloudpan.CloudPanLinkParser.urlWithExtractCode(share)
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }.onFailure { pasteError = "无法打开分享链接，请复制到浏览器打开" }
-                    }, enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text("打开分享链接转存", modifier = Modifier.fillMaxWidth())
-                    }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy, icon = "external")
                 }
             }
         }
@@ -427,27 +492,45 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                         state.files.forEachIndexed { index, file ->
                             if (index > 0) Spacer(Modifier.height(8.dp))
                             val fileChosen = file.index == state.selected
+                            val colors = MaterialTheme.colorScheme
                             Row(Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (fileChosen) MaterialTheme.colorScheme.primary.copy(alpha = .14f)
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
-                                .border(if (fileChosen) 1.5.dp else 1.dp,
-                                    if (fileChosen) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(14.dp))
+                                .alpha(if (state.busy) .55f else 1f)
+                                .then(if (fileChosen) Modifier.shadow(YzElevation.selected,
+                                    YzShape.prowControl, clip = false,
+                                    ambientColor = colors.primary.copy(alpha = YzAlpha.glow),
+                                    spotColor = colors.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+                                .clip(YzShape.prowControl)
+                                .background(if (fileChosen) Brush.linearGradient(listOf(
+                                        colors.primaryContainer.copy(alpha = .92f),
+                                        colors.primaryContainer.copy(alpha = .55f)))
+                                    else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+                                .border(1.dp, if (fileChosen) yzSelectedEdgeBrush(colors.primary)
+                                    else yzEdgeBrush(LocalThemeDark.current, colors.primary,
+                                        colors.outlineVariant), YzShape.prowControl)
                                 .selectable(selected = fileChosen,
                                 enabled = !state.busy, role = Role.RadioButton, onClick = { vm.select(file.index) })
-                                .heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                    RadioButton(file.index == state.selected, onClick = null, enabled = !state.busy)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(Modifier.size(38.dp).clip(YzShape.prowBadge)
+                                    .background(if (fileChosen) yzSelectedBrush(colors.primary)
+                                        else colors.surfaceContainerHigh.copy(alpha = .7f)),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(dev.yingzhou.app.ui.appGlyph(
+                                        if (fileChosen) "check" else "film"), null,
+                                        Modifier.size(18.dp),
+                                        tint = if (fileChosen) colors.onPrimary
+                                            else colors.onSurfaceVariant)
                                 }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(file.name.substringAfterLast('/'), style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium)
-                                    Text(dev.yingzhou.app.push.TorrentCacheManager.formatBytes(file.size), style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        fontWeight = if (fileChosen) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(dev.yingzhou.app.push.TorrentCacheManager.formatBytes(file.size) +
+                                        if (fileChosen) " · 已选" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (fileChosen) colors.primary
+                                            else colors.onSurfaceVariant)
                                 }
                             }
                         }
@@ -460,20 +543,28 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
             }
         }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+        YzHairline(Modifier.padding(horizontal = YzSpace.page))
         // 吸底：状态/错误/取消/播放常驻，切模式不跳。
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Column(Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.progress.isNotBlank()) Text(state.progress, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (error.isNotBlank()) Surface(color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer, shape = MaterialTheme.shapes.medium) {
+                contentColor = MaterialTheme.colorScheme.onErrorContainer, shape = YzShape.prowCard,
+                border = androidx.compose.foundation.BorderStroke(1.dp,
+                    MaterialTheme.colorScheme.error.copy(alpha = .35f))) {
                 Column(Modifier.fillMaxWidth().heightIn(max = 128.dp)
                     .verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("未能继续", style = MaterialTheme.typography.titleSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("alert"), null,
+                            Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                        Text("未能继续", style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold)
+                    }
                     Text(error, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     Text("请检查输入或切换播放方式后重试。", style = MaterialTheme.typography.bodySmall)
@@ -483,11 +574,18 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                 Text("还没有播放内容，请粘贴地址或选择本地文件。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (state.busy) OutlinedButton(onClick = vm::cancel,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(16.dp)) {
-                Text("取消解析或下载", modifier = Modifier.fillMaxWidth())
-            }
-            Button(onClick = {
+            if (state.busy) YzTonalButton("取消解析或下载", onClick = vm::cancel,
+                modifier = Modifier.fillMaxWidth(), icon = "stop")
+            YzPrimaryButton(
+                label = when {
+                    importing -> "前往接口管理"
+                    state.mode == PushMode.MAGNET && state.files.isEmpty() -> "获取文件列表"
+                    state.mode == PushMode.MAGNET && state.selected < 0 -> "选择文件后播放"
+                    state.mode == PushMode.CLOUD && state.files.isNotEmpty() && state.selected < 0 -> "选择文件后播放"
+                    state.mode == PushMode.CLOUD && state.files.isEmpty() -> "打开网盘"
+                    else -> "播放"
+                },
+                onClick = {
                 pasteError = ""
                 if (importing) {
                     val value = state.input.trim()
@@ -495,71 +593,76 @@ fun PushPlayScreen(onDismiss: () -> Unit, onOpenPlayer: () -> Unit, onImportInte
                         vm.cancel(); onDismiss(); onImportInterface(value)
                     } else pasteError = "请输入 HTTP(S) 接口配置地址"
                 } else vm.play()
-            }, enabled = !state.busy && state.input.isNotBlank() &&
-                (state.mode != PushMode.MAGNET || state.files.isEmpty() || state.selected >= 0),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(16.dp)) {
-                Text(when {
-                    importing -> "前往接口管理"
-                    state.mode == PushMode.MAGNET && state.files.isEmpty() -> "获取文件列表"
-                    state.mode == PushMode.MAGNET && state.selected < 0 -> "选择文件后播放"
-                    state.mode == PushMode.CLOUD && state.files.isNotEmpty() && state.selected < 0 -> "选择文件后播放"
-                    state.mode == PushMode.CLOUD && state.files.isEmpty() -> "打开网盘"
-                    else -> "播放"
-                }, modifier = Modifier.fillMaxWidth())
-            }
+            },
+                // 网盘已出文件列表未选文件时与磁力同门控：文案说「选择文件后播放」
+                // 就必须真的不可点（旧版只门控磁力，网盘态是能点的假键）。
+                enabled = !state.busy && state.input.isNotBlank() &&
+                    (state.mode != PushMode.MAGNET || state.files.isEmpty() || state.selected >= 0) &&
+                    (state.mode != PushMode.CLOUD || state.files.isEmpty() || state.selected >= 0),
+                modifier = Modifier.fillMaxWidth(),
+                icon = when {
+                    importing -> "interfaces"
+                    state.mode == PushMode.MAGNET && state.files.isEmpty() -> "list"
+                    state.mode == PushMode.CLOUD && state.files.isEmpty() -> "cloud-sync"
+                    else -> "play"
+                },
+                trailingIcon = if (importing) "chevron" else null)
         }
     }
     }
 }
 
-/** 模式说明：恒预留两行（minLines=2），字体放大时五模式同高不跳。 */
-@Composable
-private fun PushModeDescription(mode: PushMode) {
-    Text(when (mode) {
-        PushMode.DIRECT -> "直接播放媒体链接，也支持选择本地文件。"
-        PushMode.PARSE -> "先解析页面或链接，再交给播放器。"
-        PushMode.INTERFACE -> "读取媒体信息，或将配置地址导入接口管理。"
-        PushMode.MAGNET -> "粘贴磁力或导入 .torrent，选文件后边下边播；同目录字幕自动匹配。"
-        PushMode.CLOUD -> "粘贴网盘分享自动识别；配置 AList/WebDAV 后粘贴文件路径观看。"
-    }, style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-}
-
 /**
- * 模式胶囊：选中/未选中同形（夜航船头形），只变填充与描边——
- * 切模式时胶囊不换形、不跳位（优化清单 04 补充）。
+ * 模式说明：玻璃小窗 + 信息座，恒预留两行（minLines=2），
+ * 字体放大时五模式同高不跳。
  */
 @Composable
-private fun PushModeChip(label: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
+private fun PushModeDescription(mode: PushMode) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.heightIn(min = 48.dp)
-        .alpha(if (enabled) 1f else .55f)
+    Row(Modifier.fillMaxWidth()
         .clip(YzShape.prowControl)
-        .background(if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .38f))
-        .border(1.dp, if (selected) colors.primary else colors.outlineVariant, YzShape.prowControl)
-        .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+        .border(1.dp, yzEdgeBrush(LocalThemeDark.current, colors.primary,
+            colors.outlineVariant), YzShape.prowControl)
+        .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Box(Modifier.size(32.dp).clip(YzShape.prowBadge)
+            .background(colors.primaryContainer.copy(alpha = .75f)),
+            contentAlignment = Alignment.Center) {
+            Icon(dev.yingzhou.app.ui.appGlyph("info"), null,
+                Modifier.size(16.dp), tint = colors.primary)
+        }
+        Text(when (mode) {
+            PushMode.DIRECT -> "直接播放媒体链接，也支持选择本地文件。"
+            PushMode.PARSE -> "先解析页面或链接，再交给播放器。"
+            PushMode.INTERFACE -> "读取媒体信息，或将配置地址导入接口管理。"
+            PushMode.MAGNET -> "粘贴磁力或导入 .torrent，选文件后边下边播；同目录字幕自动匹配。"
+            PushMode.CLOUD -> "粘贴网盘分享自动识别；配置 AList/WebDAV 后粘贴文件路径观看。"
+        }, style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
     }
 }
 
-/** Keep mode, source, service and execution controls in readable functional groups. */
+/**
+ * 推送分区：全 App 玻璃卡 + 水痕锚点标题（旧版 surfaceVariant 灰块自绘一套）。
+ * 模式/来源/服务/执行控件按功能分组，标题层级与设置分组同口径。
+ */
 @Composable
 private fun PushSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
-            .background(colors.surfaceVariant.copy(alpha = .30f))
-            .border(1.dp, colors.outlineVariant.copy(alpha = .45f),
-                RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        content()
+    YzGlassCard(Modifier.fillMaxWidth(), contentPadding = YzSpace.cardPadding) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                YzWakeMark(height = 18.dp)
+                Text(title, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            YzHairline()
+            content()
+        }
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,6 +67,7 @@ private fun YzStateShell(
             YzGlassCard(
                 Modifier.widthIn(max = 420.dp),
                 contentPadding = if (compact) YzSpace.cardPadding else YzSpace.statePadding,
+                elevated = true,
             ) {
                 Column(
                     Modifier.fillMaxWidth(),
@@ -76,19 +78,36 @@ private fun YzStateShell(
     }
 }
 
-/** 状态图标座：船头形光晕座 + 发丝描边，空/错/载共用（错态换 error 色）。 */
+/** 状态座共享壳：外圈渐变描边 + 内圈光晕 + 色影，空/错/载共用一面。 */
 @Composable
-private fun YzStateIconSeat(icon: ImageVector, tint: Color, glow: Color) {
+private fun YzStateSeatShell(glow: Color, content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
     Box(
-        Modifier.size(72.dp).clip(YzShape.prowSeat)
-            .background(
-                Brush.radialGradient(
-                    listOf(glow.copy(alpha = .22f), glow.copy(alpha = .06f)),
-                ),
-            )
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = YzAlpha.hairline), YzShape.prowSeat),
+        Modifier.size(76.dp)
+            .shadow(YzElevation.raised, YzShape.prowSeat, clip = false,
+                ambientColor = glow.copy(alpha = YzAlpha.glow),
+                spotColor = glow.copy(alpha = YzAlpha.glow))
+            .clip(YzShape.prowSeat)
+            .background(Brush.radialGradient(
+                listOf(glow.copy(alpha = .26f), glow.copy(alpha = .07f))))
+            .border(1.dp, yzEdgeBrush(LocalThemeDark.current, glow,
+                c.outlineVariant), YzShape.prowSeat),
         contentAlignment = Alignment.Center,
     ) {
+        // 内圈发丝环：双环层次让座像嵌在玻璃里的徽章而非平涂色块。
+        Box(
+            Modifier.size(58.dp).clip(YzShape.prowSeat)
+                .border(1.dp, glow.copy(alpha = .28f), YzShape.prowSeat)
+                .background(yzSheenBrush(LocalThemeDark.current)),
+        )
+        content()
+    }
+}
+
+/** 状态图标座：船头形光晕座，空/错共用（错态换 error 色）。 */
+@Composable
+private fun YzStateIconSeat(icon: ImageVector, tint: Color, glow: Color) {
+    YzStateSeatShell(glow) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp), tint = tint)
     }
 }
@@ -115,18 +134,10 @@ fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier, f
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         ) {
-            Box(
-                Modifier.size(72.dp).clip(YzShape.prowSeat)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(c.primary.copy(alpha = .22f), c.primary.copy(alpha = .06f)),
-                        ),
-                    )
-                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), YzShape.prowSeat),
-                contentAlignment = Alignment.Center,
-            ) {
+            YzStateSeatShell(c.primary) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp, color = c.primary,
+                    trackColor = c.primary.copy(alpha = .16f),
                 )
             }
             Spacer(Modifier.height(YzSpace.cardGap))
@@ -232,13 +243,18 @@ fun InlineEmptyState(
             horizontalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
         ) {
             Box(
-                Modifier.size(46.dp).clip(YzShape.prowControl)
+                Modifier.size(46.dp)
+                    .shadow(YzElevation.card, YzShape.prowControl, clip = false,
+                        ambientColor = c.primary.copy(alpha = .22f),
+                        spotColor = c.primary.copy(alpha = .16f))
+                    .clip(YzShape.prowControl)
                     .background(
                         Brush.radialGradient(
-                            listOf(c.primary.copy(alpha = .20f), c.primary.copy(alpha = .05f)),
+                            listOf(c.primary.copy(alpha = .24f), c.primary.copy(alpha = .06f)),
                         ),
                     )
-                    .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), YzShape.prowControl),
+                    .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary,
+                        c.outlineVariant), YzShape.prowControl),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.standard),
@@ -266,11 +282,20 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
     val shape = YzShape.prowPoster
     Box(
         modifier
+            .shadow(YzElevation.card, shape, clip = false,
+                ambientColor = c.primary.copy(alpha = .16f),
+                spotColor = c.primary.copy(alpha = .12f))
             .clip(shape)
-            .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
-            .border(1.dp, c.outlineVariant.copy(alpha = YzAlpha.hairline), shape),
+            // 占位渐变：主色容器斜切到容器色，与真海报同明暗节奏，加载不闪白。
+            .background(Brush.linearGradient(listOf(
+                c.primaryContainer.copy(alpha = .55f),
+                c.surfaceContainerHigh.copy(alpha = .85f),
+                c.surfaceContainer.copy(alpha = .92f))))
+            .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary,
+                c.outlineVariant), shape),
         contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.matchParentSize().background(yzSheenBrush(LocalThemeDark.current)))
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

@@ -37,14 +37,15 @@ internal fun ThemePreviewDialog(
     var dark by rememberSaveable(currentDark, entry?.key) { mutableStateOf(currentDark) }
     var source by rememberSaveable { mutableStateOf(startWithSource && canApply) }
     val holder = rememberSaveableStateHolder()
-    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    Dialog(onDismissRequest = { if (!busy || busyEscape) onDismiss() }, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
-        dismissOnBackPress = !busy, dismissOnClickOutside = false)) {
+        dismissOnBackPress = !busy || busyEscape, dismissOnClickOutside = false)) {
         Surface(Modifier.fillMaxSize(), color = colors.surface) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 3.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss, enabled = !busy) {
+                    IconButton(onClick = onDismiss, enabled = !busy || busyEscape) {
                         Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "退出预览")
                     }
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -52,6 +53,7 @@ internal fun ThemePreviewDialog(
                             fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (!canApply) "当前布局预览" else if (source) "主题源码 · 只读" else "首页预览 · 配色与底栏全局生效",
                             style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                        if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                     }
                     if (canApply) {
                         Button(enabled = !busy && !applied, onClick = { onApply?.invoke() },
@@ -75,7 +77,7 @@ internal fun ThemePreviewDialog(
                     }
                     if (canApply) {
                         Spacer(Modifier.weight(.08f))
-                        TextButton(enabled = !busy, onClick = { source = !source }) {
+                        TextButton(enabled = !busy || busyEscape, onClick = { source = !source }) {
                             Icon(if (source) dev.yingzhou.app.ui.appGlyph("eye") else dev.yingzhou.app.ui.appGlyph("code"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (source) "返回预览" else "查看源码", fontSize = 14.sp)

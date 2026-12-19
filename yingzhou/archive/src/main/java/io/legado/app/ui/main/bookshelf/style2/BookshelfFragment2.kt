@@ -45,7 +45,9 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.FragmentBookshelf2Binding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryColor
+import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.ui.book.group.GroupEditDialog
 import io.legado.app.ui.book.info.BookInfoNavigator
 import io.legado.app.ui.book.search.SearchActivity
@@ -60,6 +62,7 @@ import io.legado.app.ui.main.bookshelf.compose.buildBookshelfItems
 import io.legado.app.ui.main.bookshelf.compose.rememberBookshelfListRenderConfig
 import io.legado.app.ui.main.bookshelf.compose.updateBookshelfItemUpdating
 import io.legado.app.ui.widget.compose.ComposeLazyGridFastScroller
+import io.legado.app.ui.widget.compose.readableColorIntOn
 import io.legado.app.ui.widget.compose.ComposeLazyListFastScroller
 import io.legado.app.utils.applyMainBottomBarPadding
 import io.legado.app.utils.cnCompare
@@ -122,6 +125,10 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
     private var composeListIntroLines by mutableIntStateOf(AppConfig.bookshelfListIntroLines)
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
+        // 空书架文字按页面底色推导（布局未设 textColor，默认黑字落深底看不见）
+        binding.tvEmptyMsg.setTextColor(
+            readableColorIntOn(requireContext().secondaryTextColor, requireContext().backgroundColor)
+        )
         setSupportToolbar(binding.titleBar.toolbar)
         installModernBookshelfOverflow(binding.titleBar.toolbar)
         initRecyclerView()

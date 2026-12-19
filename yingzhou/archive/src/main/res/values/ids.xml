@@ -16,6 +16,12 @@
     <item name="menu_read_record" type="id" />
     <item name="menu_ai" type="id" />
 
+    <!-- 书架菜单已删五项（远程书/网址添加/书架管理/下载/分组管理）：仅保留 id 定义，
+         使 BaseBookshelfFragment 的 handler 与数据代码继续编译，日后恢复菜单只需加回 item -->
+    <item name="menu_remote" type="id" />
+    <item name="menu_add_url" type="id" />
+    <item name="menu_bookshelf_manage" type="id" />
+
     <item name="fast_scroller" type="id" />
 
     <item name="bettermovementmethod_highlight_background_span" type="id" />

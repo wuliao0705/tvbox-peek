@@ -3,7 +3,6 @@ package dev.yingzhou.app.ui.music
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -12,14 +11,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.music.ImportedPlugin
 import dev.yingzhou.app.music.MusicPluginKind
-import dev.yingzhou.app.music.MusicPluginParser
 import dev.yingzhou.app.music.MusicRepository
 import dev.yingzhou.app.plugin.PluginRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.yingzhou.app.ui.InlineEmptyState
-import dev.yingzhou.app.ui.YzRadius
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.appearance.ZoneGlassCard
 
@@ -177,6 +174,15 @@ private fun MusicPluginRow(
     // 健康统计变更（检测/播放记账）即时刷新胶囊，不等重进页面。
     val libraryChanges by repository.library.changes.collectAsState()
     var showVariables by remember(plugin.id) { mutableStateOf(false) }
+    var confirmDelete by remember(plugin.id) { mutableStateOf(false) }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("删除这个音源？") },
+        text = { Text("将移除「${plugin.meta.name.ifBlank { "未命名音源" }}」及其填写的变量，删除后需重新导入。") },
+        confirmButton = { TextButton(onClick = {
+            confirmDelete = false; store.remove(plugin.id); onChanged()
+        }) { Text("删除") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } })
     ZoneGlassCard {
         Column(Modifier.padding(YzSpace.page), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,15 +210,12 @@ private fun MusicPluginRow(
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         dev.yingzhou.app.ui.YzChip(
                             dev.yingzhou.app.music.MusicSourceHealthRules.label(health),
-                            selected = health != null && health.success > 0,
-                            onClick = {})
+                            selected = health != null && health.success > 0)
                         if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
                             if (plugin.meta.searchTypes.isEmpty())
-                                dev.yingzhou.app.ui.YzChip("平台运行时识别",
-                                    selected = false, onClick = {})
+                                dev.yingzhou.app.ui.YzChip("平台运行时识别", selected = false)
                             plugin.meta.searchTypes.forEach { platform ->
-                                dev.yingzhou.app.ui.YzChip(platform.uppercase(),
-                                    selected = false, onClick = {})
+                                dev.yingzhou.app.ui.YzChip(platform.uppercase(), selected = false)
                             }
                         }
                     }
@@ -248,7 +251,7 @@ private fun MusicPluginRow(
                         onChanged()
                     }
                 }, enabled = !testing) { Text(if (testing) "检测中…" else "检测") }
-                OutlinedButton(onClick = { store.remove(plugin.id); onChanged() }) {
+                OutlinedButton(onClick = { confirmDelete = true }) {
                     Text("删除")
                 }
             }

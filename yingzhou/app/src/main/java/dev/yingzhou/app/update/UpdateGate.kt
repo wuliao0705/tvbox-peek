@@ -39,8 +39,8 @@ object UpdateGate {
     private const val KEY_SNOOZE_UNTIL = "snooze_until_ms"
     private const val KEY_SNOOZE_VERSION = "snooze_version_code"
 
-    /** 自动检查节流：6 小时一次，避免每次启动都打网络。 */
-    private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+    /** 自动检查节流：30 分钟一次（启动/回前台触发，关停尽快生效），避免每次启动都打网络。 */
+    private const val CHECK_INTERVAL_MS = 30 * 60 * 1000L
 
     private val client: OkHttpClient by lazy {
         dev.yingzhou.app.net.SharedHttp.builder()
@@ -131,10 +131,10 @@ object UpdateGate {
                     else p.edit().putLong(KEY_LAST_CHECK, now).apply()
                     return@withContext RefreshResult.Network(config)
                 }
-                // 联网失败只退避 30 分钟再自动重试，不把一次断网变成 6 小时不查
+                // 联网失败只退避 10 分钟再自动重试，不把一次断网变成 6 小时不查
                 // （拉闸恢复/新版提示都会被拖住）。
                 p.edit().putLong(KEY_LAST_CHECK,
-                    now - CHECK_INTERVAL_MS + 30 * 60 * 1000L).apply()
+                    now - CHECK_INTERVAL_MS + 10 * 60 * 1000L).apply()
                 RefreshResult.NetworkFailedCache(cachedConfig(context))
             }
         }
