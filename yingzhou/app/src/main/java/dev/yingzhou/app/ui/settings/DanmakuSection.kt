@@ -83,7 +83,7 @@ private fun BlockCard(
 
 
 @Composable
-internal fun DanmakuSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
+internal fun DanmakuSectionLegacy(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val store = remember { dev.yingzhou.app.player.DanmakuPrefsStore(context) }
     var prefs by remember { mutableStateOf(store.read()) }

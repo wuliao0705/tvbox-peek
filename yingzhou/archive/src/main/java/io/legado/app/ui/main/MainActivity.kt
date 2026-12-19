@@ -2206,6 +2206,13 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     private fun notifyAppCrash() {
+        // 首进阅读不弹 Archive 崩溃弹窗: yingzhou_embedded_shell 首次标记后直接返回
+        val shellPrefs = getSharedPreferences("yingzhou_embedded_shell", MODE_PRIVATE)
+        if (!shellPrefs.contains("entered")) {
+            shellPrefs.edit().putBoolean("entered", true).apply()
+            LocalConfig.appCrash = false
+            return
+        }
         if (!LocalConfig.appCrash || BuildConfig.DEBUG) {
             return
         }

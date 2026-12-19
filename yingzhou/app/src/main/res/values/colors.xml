@@ -21,4 +21,8 @@
     <color name="md_red_600">#2563EB</color>
     <color name="md_grey_100">#EDF1F6</color>
     <color name="md_grey_200">#DFE7F0</color>
+    <color name="md_deep_orange_800">#A9C7FF</color>
+    <color name="md_grey_900">#10151D</color>
+    <color name="md_grey_850">#1A222E</color>
+    <color name="md_blue_grey_600">#A9C7FF</color>
 </resources>

@@ -19,7 +19,7 @@ enum class DecoderMode(val title: String, val detail: String) {
     SOFTWARE("软解优先", "优先系统软件解码，缺少对应软解时使用硬件解码")
 }
 data class KernelOptions(val preferredKernel: String = "exo", val hardwareDecoding: Boolean = true,
-    val audioFocus: Boolean = true, val buffer: BufferPreset = BufferPreset.BALANCED,
+    val audioFocus: Boolean = true, val buffer: BufferPreset = BufferPreset.QUICK,
     val decoderMode: DecoderMode = if (hardwareDecoding) DecoderMode.AUTO else DecoderMode.SOFTWARE)
 class KernelOptionsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("kernel-options", Context.MODE_PRIVATE)
@@ -27,7 +27,7 @@ class KernelOptionsStore(context: Context) {
         val mode = runCatching { DecoderMode.valueOf(prefs.getString("decoder-mode", "").orEmpty()) }
             .getOrDefault(if (prefs.getBoolean("hw", true)) DecoderMode.AUTO else DecoderMode.SOFTWARE)
         return KernelOptions("exo", mode != DecoderMode.SOFTWARE, prefs.getBoolean("focus", true),
-            runCatching { BufferPreset.valueOf(prefs.getString("buffer", "BALANCED").orEmpty()) }.getOrDefault(BufferPreset.BALANCED), mode)
+            runCatching { BufferPreset.valueOf(prefs.getString("buffer", "QUICK").orEmpty()) }.getOrDefault(BufferPreset.QUICK), mode)
     }
     fun write(value: KernelOptions) { prefs.edit().putString("kernel", "exo")
         .putBoolean("hw", value.decoderMode != DecoderMode.SOFTWARE).putString("decoder-mode", value.decoderMode.name)

@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.recommend
+import dev.yingzhou.app.ui.background
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

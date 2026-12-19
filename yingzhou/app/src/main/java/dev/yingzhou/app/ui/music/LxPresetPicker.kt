@@ -33,6 +33,7 @@ fun LxPresetPicker(
     store: MusicStore,
     onMessage: (String) -> Unit,
     // onChanged 保持末位供尾随 lambda。
+    showHeader: Boolean = true,
     onChanged: () -> Unit = {},
 ) {
     val context = LocalContext.current

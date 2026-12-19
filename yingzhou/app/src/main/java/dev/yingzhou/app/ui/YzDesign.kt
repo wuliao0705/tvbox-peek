@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -592,6 +594,15 @@ fun YzIconButton(
     selected: Boolean = false,
     tint: Color? = null,
 ) {
+
+    val c = MaterialTheme.colorScheme
+    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
+    YzIconSeat(description, onClick, modifier, enabled, selected) {
+        SvgIcon(icon, null, Modifier.size(YzIcon.standard),
+            tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
+    }
+}
+
 /** 图标座共享壳：glyph/ImageVector 两版共用一面玻璃，不再各绘一套。 */
 @Composable
 private fun YzIconSeat(
@@ -634,14 +645,6 @@ private fun YzIconSeat(
     ) {
         Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
         content()
-    }
-}
-
-    val c = MaterialTheme.colorScheme
-    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
-    YzIconSeat(description, onClick, modifier, enabled, selected) {
-        SvgIcon(icon, null, Modifier.size(YzIcon.standard),
-            tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
     }
 }
 
@@ -1023,4 +1026,12 @@ fun YzIconButton(
         Icon(image, null, Modifier.size(YzIcon.standard),
             tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
     }
+}
+
+
+/** 选中态渐变(Brush)与普通色(Color)混用的 background 便捷重载。 */
+fun Modifier.background(value: Any, shape: Shape = RectangleShape): Modifier = when (value) {
+    is Brush -> background(brush = value, shape = shape)
+    is Color -> background(color = value, shape = shape)
+    else -> this
 }
