@@ -127,25 +127,31 @@ object XbpqCut {
     /** 在 text 里找 pattern（可含一个 * 通配）的首个匹配，返回匹配结束位置与匹配文本。 */
     private fun findPattern(text: String, pattern: String, from: Int): Pair<Int, Int>? {
         if (pattern.isEmpty()) return from to from
-        if ('*' !in pattern) {
-            val at = text.indexOf(pattern, from)
-            return if (at < 0) null else at to at + pattern.length
+        // pattern 里的转义占位（ESC+序号）须按本义字面匹配，不能拿占位串去原文里找；
+        // 未转义的 * 才是通配。统一转正则处理。
+        val escChars = listOf('#', '$', '&', '*', '[', ']', '+')
+        val regex = StringBuilder()
+        var i = 0
+        while (i < pattern.length) {
+            val ch = pattern[i]
+            when {
+                ch == ESC && i + 1 < pattern.length && pattern[i + 1].isDigit() -> {
+                    regex.append(Regex.escape(escChars[pattern[i + 1].digitToInt()].toString())); i += 2
+                }
+                ch == '*' -> { regex.append(".*?"); i++ }
+                else -> { regex.append(Regex.escape(ch.toString())); i++ }
+            }
         }
-        val head = pattern.substringBefore('*')
-        val tail = pattern.substringAfter('*')
         var searchFrom = from
         while (true) {
-            val headAt = if (head.isEmpty()) searchFrom else text.indexOf(head, searchFrom)
-            if (headAt < 0) return null
-            val tailFrom = headAt + head.length
-            val tailAt = if (tail.isEmpty()) tailFrom else text.indexOf(tail, tailFrom)
-            if (tailAt < 0) return null
+            val match = Regex(regex.toString(), RegexOption.DOT_MATCHES_ALL).find(text, searchFrom)
+                ?: return null
             // 通配不应跨越过长距离，避免把整页吞成一个匹配。
-            if (tailAt - tailFrom > 2000) {
-                searchFrom = headAt + 1
+            if (match.value.length > pattern.length + 2000) {
+                searchFrom = match.range.first + 1
                 continue
             }
-            return headAt to tailAt + tail.length
+            return match.range.first to match.range.last + 1
         }
     }
 

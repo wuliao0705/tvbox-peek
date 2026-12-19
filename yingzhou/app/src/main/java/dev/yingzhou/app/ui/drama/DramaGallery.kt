@@ -66,13 +66,16 @@ internal object DramaGalleryRules {
         if (videos > 0 && videos >= images) return false
         if (images == urls.size) return true
         // 名称命中且地址不明确是视频（token 型地址点开再探测还原）。
-        return nameLooksGallery(group.name) && images * 2 >= urls.size - videos
+        // token 型地址无扩展名可判：名称命中且未被视频占多数（上方已排除）即图集。
+        return nameLooksGallery(group.name)
     }
     /** 标题与简介重复：简介以标题开头时剥掉标题前缀，只显一份。 */
     fun introAfterTitle(title: String, content: String): String {
         val t = title.trim().trim('…', '。', ' ')
         var body = content.trim()
-        if (t.length >= 4 && body.startsWith(t)) {
+        val next = body.getOrNull(t.length)
+        if (t.length >= 2 && body.startsWith(t) &&
+            (t.length >= 4 || next == null || next in "。，, …：:")) {
             body = body.removePrefix(t).trimStart('。', '，', ',', ' ', '…', '：', ':')
         }
         return if (body == t) "" else body
