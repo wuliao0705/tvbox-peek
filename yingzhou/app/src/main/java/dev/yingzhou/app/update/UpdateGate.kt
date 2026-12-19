@@ -24,11 +24,11 @@ import java.util.concurrent.TimeUnit
  * 缓存只存配置 JSON 本身，不动任何用户数据。
  */
 object UpdateGate {
-    // 仓库：wuliao0705/tvbox-peek 的 yingzhou-build 分支 yingzhou/ 目录。
+    // 公开仓 wuliao0705/wuliao 的 yingzhou/ 目录（只放 update.json 与 APK Release；源码仓私有，raw 未登录 404 拉不到）。
     // 发布新版时：把 APK 传 GitHub Releases，更新 update.json 的 latest.apkUrl 直达地址。
     private val configUrls = listOf(
-        "https://raw.githubusercontent.com/wuliao0705/tvbox-peek/yingzhou-build/yingzhou/update.json",
-        "https://github.com/wuliao0705/tvbox-peek/releases/latest/download/update.json",
+        "https://raw.githubusercontent.com/wuliao0705/wuliao/main/yingzhou/update.json",
+        "https://github.com/wuliao0705/wuliao/releases/latest/download/update.json",
     )
 
     private const val CACHE_FILE = "remote_update_config.json"

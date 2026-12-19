@@ -89,7 +89,7 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
             }, enabled = !checking, icon = "refresh")
         SettingsDivider()
         SettingsNavigationRow("更新发布页", "Releases 下载与更新说明",
-            { open("https://github.com/wuliao0705/tvbox-peek/releases") }, icon = "download")
+            { open("https://github.com/wuliao0705/wuliao/releases") }, icon = "download")
         SettingsDivider()
         SettingsNavigationRow("关于映舟",
             "版本 ${dev.yingzhou.app.BuildConfig.VERSION_NAME} · 作者 无聊",
