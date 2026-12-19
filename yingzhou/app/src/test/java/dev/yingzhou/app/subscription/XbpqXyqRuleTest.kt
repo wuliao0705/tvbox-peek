@@ -213,7 +213,7 @@ class XbpqXyqRuleTest {
         assertEquals("https://img.example.com/2.jpg", category.list[1].vodPic)
 
         val detail = engine.detail("https://www.kanyingv.com/vod/1/")!!
-        assertEquals("线路一$$$线路二", detail.vodPlayFrom)
+        assertEquals("线路一\$\$\$线路二", detail.vodPlayFrom)
         assertTrue(detail.vodPlayUrl.contains("第1集\$https://www.kanyingv.com/play/1-1.html"))
         assertEquals("一部电影的简介", detail.vodContent)
 
