@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.appearance
 
+import dev.yingzhou.app.ui.YzSwitch
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,7 +129,7 @@ internal fun AppearanceScreen(nav: StudioNav) {
                                 else colors.onSurfaceVariant, maxLines = 1)
                     }
                     Spacer(Modifier.width(10.dp))
-                    Switch(checked = state.glassEnabled, onCheckedChange = null)
+                    YzSwitch(checked = state.glassEnabled, onCheckedChange = null)
                 }
             }
             DisplayRow(3, "字体大小", "${percent(state.fontScale)} · 保留系统字号缩放",
@@ -236,7 +238,7 @@ private fun AccentSwatch(key: String, label: String, selected: Boolean, onClick:
         .border(1.dp, if (selected) dev.yingzhou.app.ui.yzSelectedEdgeBrush(colors.primary)
             else dev.yingzhou.app.ui.yzEdgeBrush(dark, colors.primary, colors.outlineVariant), shape)
         .clickable(interactionSource = source,
-            indication = androidx.compose.material3.ripple(), onClick = onClick)
+            indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
         .semantics { this.selected = selected }
         .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

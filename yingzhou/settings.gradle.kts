@@ -25,6 +25,14 @@ dependencyResolutionManagement {
                 includeGroupByRegex("com\\.github.*")
             }
         }
+        // IJKPlayer 官方包只在已停的 jcenter，Maven Central 无；阿里云镜像
+        // 留存 0.8.8，只放行该 group，其余依赖不走此仓。
+        maven {
+            url = uri("https://maven.aliyun.com/repository/public")
+            content {
+                includeGroup("tv.danmaku.ijk.media")
+            }
+        }
     }
 }
 

@@ -32,7 +32,7 @@ import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
 
 /**
- * 海报共享件（全 App 封面同源）：船头形裁切 + 渐变占位 + 300ms crossfade 渐入
+ * 海报共享件（全 App 封面同源）：船头形裁切 + 渐变占位 + crossfade 渐入（关动画时关）
  * + 渐变描边压在图上 + 底缘压暗渐变（角标/叠字可读）+ 顶缘光泽。
  * 占位与真图同明暗节奏，列表滚动加载不闪白、不跳高（2:3 固定比）。
  */
@@ -65,10 +65,10 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
             val context = LocalContext.current
             var attempt by remember(pic) { mutableIntStateOf(0) }
             AsyncImage(model = remember(context, pic, attempt) {
-                    // 显式 300ms crossfade：占位渐变与真图交叉溶解，不硬切。
+                    // crossfade 走 CoverUrl 全局口径（系统关动画时关），不再请求级强开覆盖。
                     dev.yingzhou.app.ui.imaging.CoverUrl.request(context, pic, attempt = attempt,
                         onError = { if (attempt == 0) attempt = 1 })
-                        .newBuilder().crossfade(300).build()
+                        .newBuilder().size(360, 540).build()
                 },
                 contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize())

@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -309,7 +310,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.height(40.dp).yzPressScale(interaction, .94f).semantics {
+                modifier = Modifier.minimumInteractiveComponentSize().height(40.dp).yzPressScale(interaction, .94f).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
                 },
@@ -360,7 +361,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.height(42.dp).yzPressScale(interaction, .94f)
+                modifier = Modifier.minimumInteractiveComponentSize().height(42.dp).yzPressScale(interaction, .94f)
                     .semantics { this.selected = isSelected },
             ) {
                 Row(
@@ -410,7 +411,7 @@ internal fun EpisodeCell(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.height(44.dp).yzPressScale(interaction, .92f).semantics {
+        modifier = modifier.minimumInteractiveComponentSize().height(44.dp).yzPressScale(interaction, .92f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()
@@ -531,7 +532,7 @@ internal fun EpisodeChip(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = Modifier.height(36.dp).widthIn(min = 48.dp, max = 168.dp)
+        modifier = Modifier.minimumInteractiveComponentSize().height(36.dp).widthIn(min = 48.dp, max = 168.dp)
             .yzPressScale(interaction, .94f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +

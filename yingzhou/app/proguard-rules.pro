@@ -64,3 +64,7 @@
 
 # 猫源 Node JNI 桥：native 方法名与类名必须原样保留。
 -keep class dev.yingzhou.app.catnode.** { *; }
+
+# IJK / MPV 内核：JNI 回调按类名找 Java 方法，整包保留。
+-keep class tv.danmaku.ijk.media.player.** { *; }
+-keep class dev.jdtech.mpv.** { *; }

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,25 +26,37 @@ import androidx.compose.ui.semantics.Role
  * 图标小键 .88~.92（小键形变要放大才看得见）、整行行项 .985
  * （整行大缩会显得飘，只给一口气）。
  */
+/** 焦点放大档：只浮起一口气（1.03），网格里不挤邻居、不引起跳行。 */
+internal const val YZ_FOCUS_SCALE = 1.03f
+
 @Composable
 fun Modifier.yzPressScale(
     interaction: InteractionSource,
     pressedScale: Float = .965f,
 ): Modifier {
     val pressed by interaction.collectIsPressedAsState()
+    // 焦点（遥控/键盘）轻放大：学 OneFilm/MyDouyin 焦点可预测——一格一格走、
+    // 焦点件浮起一档不用猜落点；与按压收缩叠加时按压优先（按下即确认）。
+    // 此前只有描边变色，TV/键盘下大面积看不清焦点在哪。
+    val focused by interaction.collectIsFocusedAsState()
     // 系统关动画（移除动画）时形变停：反馈改靠面色/描边等静态变化，不强迫动效。
     val reducedMotion = rememberYzReducedMotion()
     // 按下快跟手、松手慢回弹，不对称才有弹性（时长走 YzMotion 令牌）。
     val scale by animateFloatAsState(
-        targetValue = if (pressed && !reducedMotion) pressedScale else 1f,
+        targetValue = when {
+            reducedMotion -> 1f
+            pressed -> pressedScale
+            focused -> YZ_FOCUS_SCALE
+            else -> 1f
+        },
         animationSpec = tween(if (pressed) YzMotion.pressIn else YzMotion.pressOut),
         label = "yzPressScale",
     )
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale
-        // 透明度随形变联动：缩得越多越透，按压感不靠单一通道。
-        alpha = 1f - (1f - scale) * 1.4f
+        // 透明度随收缩联动：缩得越多越透；焦点放大不透（浮起要更实）。
+        alpha = if (scale < 1f) 1f - (1f - scale) * 1.4f else 1f
     }
 }
 

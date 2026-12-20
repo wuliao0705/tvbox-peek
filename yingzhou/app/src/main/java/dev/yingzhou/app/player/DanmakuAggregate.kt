@@ -52,8 +52,49 @@ object DanmakuMatcher {
     }
 
     /**
+     * 非正片分集标记（GoodBoy 思路）：预告/抢先看/花絮/幕后/前情提要等
+     * 常与正片同集号（如「第5集预告」），只按集号匹配会把预告弹幕挂到
+     * 正片上。正片匹配时整组排除；用户本人在看这类分集时不排除同类。
+     */
+    private val NON_MAIN_MARKERS = listOf(
+        "预告", "抢先看", "抢先版", "花絮", "幕后", "前情提要", "片花",
+        "先导片", "先导预告", "特辑", "访谈", "彩蛋", "番外", "特别篇",
+        "特别版", "制作花絮", "拍摄花絮", "删减片段", "未播片段",
+        "trailer", "teaser", "preview", "recap", "behind the scenes",
+        "making of", "bonus",
+    )
+
+    /** 集名/候选名是否为非正片分集（预告、花絮等）。 */
+    fun isNonMainEpisode(name: String): Boolean {
+        val s = name.lowercase()
+        return NON_MAIN_MARKERS.any { it in s }
+    }
+
+    /**
+     * 在分集组里为 [wantEpisode] 挑一集（dandan bangumi 链）。
+     * 只在正片组匹配：先剔除非正片分集（用户看的本身是非正片时不剔），
+     * 再按集号命中，其次按正片组内序号兜底（预告排在组首时旧逻辑
+     * 按全组序号会错位一集）。正片组为空返回 null，宁缺毋挂预告弹幕。
+     */
+    fun pickEpisode(
+        episodes: List<Pair<Long, String>>,
+        wantEpisode: String,
+    ): Pair<Long, String>? {
+        val pool = if (isNonMainEpisode(wantEpisode)) episodes
+            else episodes.filterNot { isNonMainEpisode(it.second) }
+        if (pool.isEmpty()) return null
+        val wantNo = episodeNumber(wantEpisode)
+        if (wantNo != null) {
+            pool.firstOrNull { episodeNumber(it.second) == wantNo }?.let { return it }
+            pool.getOrNull(wantNo - 1)?.let { return it }
+        }
+        return pool.firstOrNull()
+    }
+
+    /**
      * 候选打分（越高越好，<=0 不推荐自动挂）。
      * 集号命中权重最高，其次标题包含与相似度，季号不一致扣分。
+     * 正片要集时非正片候选直接判负到底，永不自动挂。
      */
     fun score(
         wantTitle: String,
@@ -63,6 +104,10 @@ object DanmakuMatcher {
         val want = cleanTitle(wantTitle)
         val cand = cleanTitle(candidateName)
         if (want.isBlank() || cand.isBlank()) return 0
+        // 「第5集预告」集号与正片相同，不先排除会被集号权重顶到最前。
+        if (!isNonMainEpisode(wantEpisode) && isNonMainEpisode(candidateName)) {
+            return Int.MIN_VALUE / 2
+        }
         var score = 0
         if (cand == want) score += 5000
         else if (cand.contains(want) || want.contains(cand)) score += 3000
@@ -132,15 +177,26 @@ data class DanmakuPrefs(
         )
     }
 
-    /** 按密度均匀抽稀并应用时间偏移；偏移后为负的丢弃。 */
+    /**
+     * 按密度均匀抽稀并应用时间偏移。
+     * 起点 2 秒宽容：偏移后落在 [-2s, 0) 的钳到 0 不丢（片头对齐误差）；
+     * 更早的丢弃。若偏移把整表滤空（偏移过大/整集弹幕都在片头），
+     * 退回未偏移的完整结果，防「明明解析到了却整屏无弹幕」被误判
+     * 加载失败反复重搜。用户屏蔽规则滤空则尊重规则，不在此退回——
+     * 调用方以过滤前结果判定加载成败，同样不会误判重搜。
+     */
     fun apply(comments: List<DanmakuComment>): List<DanmakuComment> {
         val p = normalized()
         if (!p.enabled) return emptyList()
         val filtered = DanmakuFilterRules.apply(comments, p.filter)
         val shifted = filtered.mapNotNull { c ->
             val t = c.timeMs + p.offsetSec * 1000L
-            if (t < 0) null else if (p.offsetSec == 0) c else c.copy(timeMs = t)
-        }
+            when {
+                t >= 0 -> if (p.offsetSec == 0) c else c.copy(timeMs = t)
+                t >= -DanmakuStabilityRules.START_TOLERANCE_MS -> c.copy(timeMs = 0L)
+                else -> null
+            }
+        }.ifEmpty { filtered }
         if (p.density >= 1f) return shifted
         val step = 1f / p.density
         val out = ArrayList<DanmakuComment>((shifted.size * p.density).toInt() + 1)

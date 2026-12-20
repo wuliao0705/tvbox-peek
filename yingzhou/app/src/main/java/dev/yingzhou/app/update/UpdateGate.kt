@@ -12,6 +12,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
+import dev.yingzhou.app.data.getIntSafe
+import dev.yingzhou.app.data.getLongSafe
 
 /**
  * 更新/拉闸配置拉取与本地缓存。
@@ -65,21 +67,43 @@ object UpdateGate {
 
     // 偏好类型损坏（恢复数据/旧版）时 getLong/getInt 会抛 ClassCast，启动路径不能崩。
     private fun safeLong(context: Context, key: String): Long =
-        runCatching { prefs(context).getLong(key, 0) }.getOrDefault(0)
+        runCatching { prefs(context).getLongSafe(key, 0) }.getOrDefault(0)
     private fun safeInt(context: Context, key: String): Int =
-        runCatching { prefs(context).getInt(key, 0) }.getOrDefault(0)
+        runCatching { prefs(context).getIntSafe(key, 0) }.getOrDefault(0)
 
     fun lastCheckMs(context: Context): Long = safeLong(context, KEY_LAST_CHECK)
     fun seenConfigVersion(context: Context): Long = safeLong(context, KEY_CONFIG_VERSION)
 
+    // 启动预载的缓存配置快照：UpdateGateHost 首帧组合里调 cachedConfig，
+    // 此前在主线程读文件+解析 JSON。Application 阶段后台 preloadCached
+    // 先读好，首帧只做一次 stat 校验（mtime+长度）即命中内存；
+    // refresh 写盘后 mtime 变化，下次调用自动重读，不会吃到旧配置。
+    private class Preloaded(val modified: Long, val length: Long, val config: RemoteConfig?)
+    @Volatile private var preloaded: Preloaded? = null
+
+    /** 后台预载本地缓存配置（Application 启动线程调用，只读不写）。 */
+    fun preloadCached(context: Context) {
+        runCatching { cachedConfig(context) }
+    }
+
     /** 本地缓存配置（可能为 null）。缓存损坏同样返回 null，不拉闸。 */
     fun cachedConfig(context: Context): RemoteConfig? {
         val file = File(context.filesDir, CACHE_FILE)
-        if (!file.exists()) return null
-        val text = runCatching { if (file.length() > 1024 * 1024) null else file.readText() }.getOrNull() ?: return null
+        if (!file.exists()) {
+            preloaded = null
+            return null
+        }
+        val modified = file.lastModified()
+        val length = file.length()
+        preloaded?.let { if (it.modified == modified && it.length == length) return it.config }
+        val text = runCatching { if (length > 1024 * 1024) null else file.readText() }.getOrNull()
         // 缓存同样防回滚：低于已见 configVersion 的旧缓存不生效。
-        return RemoteConfigParser.parse(text, seenConfigVersion(context),
-            System.currentTimeMillis() / 1000)
+        val config = text?.let {
+            RemoteConfigParser.parse(it, seenConfigVersion(context),
+                System.currentTimeMillis() / 1000)
+        }
+        preloaded = Preloaded(modified, length, config)
+        return config
     }
 
     /**

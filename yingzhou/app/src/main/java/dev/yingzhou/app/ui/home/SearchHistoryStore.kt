@@ -5,6 +5,7 @@ import dev.yingzhou.app.AppGraph
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
+import dev.yingzhou.app.data.getStringSafe
 
 /** 历史词纯规则：归一化与合并可单测，存储层只负责读写。 */
 internal object SearchHistoryRules {
@@ -36,12 +37,14 @@ class SearchHistoryStore(private val prefs: SharedPreferences = AppGraph.setting
     private val _entries = MutableStateFlow(read())
     val entries = _entries.asStateFlow()
     private fun read(): List<String> = runCatching {
-        val array = JSONArray(prefs.getString("keywords", "[]"))
+        val array = JSONArray(prefs.getStringSafe("keywords", "[]"))
         SearchHistoryRules.sanitize((0 until array.length()).map { array.optString(it) })
     }.getOrDefault(emptyList())
     @Synchronized fun add(word: String) = save(SearchHistoryRules.merge(_entries.value, word))
     @Synchronized fun remove(word: String) = save(_entries.value.filterNot { it == word })
     @Synchronized fun clear() = save(emptyList())
+    /** ChiTV 经验：清空带撤销，恢复清空前快照（仍走清洗防脏数据）。 */
+    @Synchronized fun restore(snapshot: List<String>) = save(SearchHistoryRules.sanitize(snapshot))
     private fun save(values: List<String>) {
         // 无变化不写盘、不发新列表，避免无谓重组（重复提交同词、删不存在的词）。
         if (values == _entries.value) return

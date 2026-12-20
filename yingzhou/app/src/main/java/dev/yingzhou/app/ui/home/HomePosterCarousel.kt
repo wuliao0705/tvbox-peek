@@ -45,6 +45,8 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -150,12 +152,14 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
     }
 }
 
-/** 生命周期、手势和当前滚动状态共同控制自动轮播，离开前台时暂停。 */
+/** 生命周期、手势和当前滚动状态共同控制自动轮播，离开前台时暂停；
+ * 系统减少动画（移除动画）时不自动推进，只留手滑。 */
 @Composable
 private fun CarouselAutoPlayEffect(pager: PagerState, count: Int) {
     val dragged by pager.interactionSource.collectIsDraggedAsState()
+    val reducedMotion = rememberYzReducedMotion()
     val life = LocalLifecycleOwner.current.lifecycle
-    if (count > 1 && !dragged) LaunchedEffect(pager, life, count) {
+    if (YzMotion.carouselAutoPlayAllowed(count, reducedMotion) && !dragged) LaunchedEffect(pager, life, count) {
         life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 snapshotFlow { pager.isScrollInProgress }.first { !it }

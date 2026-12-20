@@ -130,4 +130,37 @@ class SearchRulesTest {
         assertEquals("b", defaultSearchSourceId(groups, "gone"))
         assertNull(defaultSearchSourceId(emptyList(), null))
     }
+
+    @Test fun titleRankExactPrefixContainsOther() {
+        assertEquals(0, searchTitleRank("庆余年", "庆余年"))
+        // 季/年后缀与标点归一后仍算精确/前缀，不被写法差异埋没。
+        assertEquals(0, searchTitleRank("庆余年", "庆余年 第二季（2024）"))
+        assertEquals(1, searchTitleRank("庆余年", "庆余年：外传"))
+        assertEquals(2, searchTitleRank("庆余年", "新版庆余年传"))
+        assertEquals(3, searchTitleRank("庆余年", "无关推荐"))
+        assertEquals(3, searchTitleRank("庆余年", ""))
+        // 只搜年份时归一为空，退回原文比较仍能分级。
+        assertEquals(0, searchTitleRank("2024", "2024"))
+        assertEquals(1, searchTitleRank("2024", "2024贺岁档"))
+    }
+
+    @Test fun sortByTitleKeepsSameRankOriginalOrderAndKeepsOthers() {
+        val a = source("a")
+        val items = listOf(
+            result(a, "1", "无关推荐甲"),
+            result(a, "2", "庆余年外传"),
+            result(a, "3", "新版庆余年传"),
+            result(a, "4", "庆余年"),
+            result(a, "5", "庆余年第二季"),
+            result(a, "6", "无关推荐乙"),
+            result(a, "7", "庆余年番外"),
+        )
+        val sorted = sortSearchResultsByTitle("庆余年", items)
+        // 精确(4,5 保原序) > 前缀(2,7) > 包含(3) > 其他(1,6)；其他只沉底不剔除。
+        assertEquals(listOf("4", "5", "2", "7", "3", "1", "6"),
+            sorted.map { it.vod.vodId })
+        assertEquals(items.size, sorted.size)
+        // 空关键词不重排。
+        assertSame(items, sortSearchResultsByTitle("  ", items))
+    }
 }

@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.YzSwitch
+
 import dev.yingzhou.app.ui.appearance.yzGlassCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -224,7 +226,7 @@ private fun BlockSwitchRow(icon: ImageVector, title: String, summary: String,
                 color = if (checked) colors.onSurface else colors.onSurfaceVariant)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = null)
+        YzSwitch(checked = checked, onCheckedChange = null)
     }
 }
 

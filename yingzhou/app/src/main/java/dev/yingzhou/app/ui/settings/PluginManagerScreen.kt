@@ -189,7 +189,7 @@ private fun PluginRow(
             Text("${typeLabel(m.type?.name)} · 作者 ${m.author}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("能力：${m.capabilities.sorted().joinToString("、")}" +
+            Text("运行时：${if (m.entry.endsWith(".py")) "Python" else "JavaScript"} · 能力：${m.capabilities.sorted().joinToString("、")}" +
                 if (m.homeGroup.isNotBlank()) " · 首页分组 ${m.homeGroup}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -227,7 +227,7 @@ private fun PluginRow(
                             val capability = m.capabilities.firstOrNull { it in setOf("home", "search", "detail") }
                                 ?: m.capabilities.first()
                             val kv = store.kv(m.id)
-                            PluginRuntime.call(plugin, store.scriptText(m.id), capability,
+                            PluginRuntime.callAny(plugin, store.scriptText(m.id), capability,
                                 """{"keyword":"测试","page":1}""", kv,
                                 onKvChanged = { store.saveKv(m.id, it) })
                         }

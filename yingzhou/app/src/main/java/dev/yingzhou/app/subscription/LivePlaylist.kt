@@ -74,6 +74,39 @@ private data class Channel(val name: String, val url: String, val group: String,
         return Vod(vodId = url, vodName = name, vodPic = logo, vodRemarks = remarks, typeName = group,
             vodPlayFrom = DEFAULT_GROUP, vodPlayUrl = "$label\$$link", tvgId = tvgId)
     }
+
+    /**
+     * 已播节目的回看 Vod（节目单点播走现有 onPlay 快照通路）：vodId 用回看地址本身，
+     * 与直播频道 id 不同——否则播放器会把正在播的同 id 条目当同一集恢复成直播。
+     * 频道 header 以管道参数附在选集地址上，PlaybackSource.finish 拆出合并
+     * （LIVE 快照通路只带站点 header，不附则回看丢 UA/Referer）。
+     * 不可回看（不支持/超窗/模板坏）返回 null，原因口径见 LiveCatchupResolver。
+     */
+    fun catchupVod(title: String, startMs: Long, stopMs: Long, nowMs: Long): Vod? {
+        val catchupUrl = LiveCatchupResolver.resolve(url, catchup, startMs, stopMs, nowMs).url
+            ?: return null
+        val label = title.replace('#', '＃').replace('$', '＄').ifBlank { "回看" }
+        val pipe = headers.entries
+            .filter { (key, value) -> key.isNotBlank() && value.isNotBlank() }
+            .joinToString("&") { (key, value) -> "$key=${percentEncodeHeader(value)}" }
+        val link = catchupUrl.replace("$$$", "%24%24%24") +
+            if (pipe.isEmpty()) "" else "|$pipe"
+        return Vod(vodId = catchupUrl, vodName = "$name · $title", vodPic = logo,
+            vodRemarks = "回看", typeName = group,
+            vodPlayFrom = "直播回看", vodPlayUrl = "$label\$$link", tvgId = tvgId)
+    }
+}
+
+/** 管道头值百分号编码：PlaybackSource.splitPipeHeaders 以 & 切分、% 解码，值里的分隔符必须编码。 */
+private fun percentEncodeHeader(value: String): String {
+    val safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?@!$'()*+,;=[]"
+    val out = StringBuilder(value.length)
+    for (byte in value.toByteArray(Charsets.UTF_8)) {
+        val ch = (byte.toInt() and 0xFF).toChar()
+        if (ch in safe) out.append(ch)
+        else out.append('%').append("%02X".format(byte.toInt() and 0xFF))
+    }
+    return out.toString()
 }
 
 internal class LivePlaylist private constructor(private val byUrl: Map<String, Channel>,
@@ -94,8 +127,12 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
     /** 直播回看地址（源声明 catchup 时）；不可回看返回 null，原因见 LiveCatchupResolver。 */
     fun catchupUrl(id: String, startMs: Long, stopMs: Long, nowMs: Long): String? =
         byUrl[id]?.let { LiveCatchupResolver.resolve(it.url, it.catchup, startMs, stopMs, nowMs).url }
-    fun hasCatchup(id: String): Boolean =
-        byUrl[id]?.catchup?.let { it.days > 0 || it.source.isNotBlank() } == true
+    fun hasCatchup(id: String): Boolean = byUrl[id]?.catchup?.capable == true
+    /** 有效回看天数（节目单放宽窗口与明示用）；不支持/频道不存在为 0。 */
+    fun catchupDays(id: String): Int = byUrl[id]?.catchup?.effectiveDays ?: 0
+    /** 已播节目回看 Vod；不可回看返回 null（见 Channel.catchupVod）。 */
+    fun catchupVod(id: String, title: String, startMs: Long, stopMs: Long, nowMs: Long): Vod? =
+        byUrl[id]?.catchupVod(title, startMs, stopMs, nowMs)
     fun category(group: String, page: Int) = groups[group].orEmpty().page(page)
     fun search(key: String, page: Int) = byUrl.values.filter {
         dev.yingzhou.app.ui.live.LiveRules.matchesQuery(it.name, it.group, it.tvgId, key)
@@ -278,7 +315,8 @@ private fun metadata(line: String): Info {
             "group-title" -> group = value
             "tvg-logo" -> logo = value
             "tvg-id" -> tvgId = value
-            "catchup", "catchup-days", "catchup-source" ->
+            "catchup", "catchup-days", "catchup_days", "catchup-source",
+            "catchup_source", "timeshift" ->
                 catchupAttrs[match.groupValues[1].lowercase()] = value
             "http-user-agent", "user-agent" -> if (value.isNotBlank()) headers["User-Agent"] = value
             "http-referrer", "http-referer", "referer" -> if (value.isNotBlank()) headers["Referer"] = value

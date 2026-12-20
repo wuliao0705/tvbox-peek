@@ -289,7 +289,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     // 右拇指热区（见下），顶栏不再放常用键让人够。
                     Row(Modifier.playerGlassDock().padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 44.dp, textLabel = "功能")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 48.dp, textLabel = "功能")
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center,
@@ -297,16 +297,21 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     if (feedback != null && !compactFeedback) PlaybackFeedback(feedback, feedbackLoading,
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp))
                     if (!loading) Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        // 上/下一集拇指大键：真机反馈 64/72dp 圆盘还是小，
+                        // 再放大一档到 80/92dp 触控、44/50dp 图标；播放键同步
+                        // 88/96dp 保层级，间距收紧，三键竖屏总宽约 276dp 不挤屏。
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("previous"), "上一集", { action(onPrevious) },
-                            enabled = canPrevious, iconSize = 26.dp)
-                        Spacer(Modifier.width(if (fullscreen) 32.dp else 20.dp))
+                            enabled = canPrevious, iconSize = if (fullscreen) 50.dp else 44.dp,
+                            target = if (fullscreen) 92.dp else 80.dp, disc = true, haptic = true)
+                        Spacer(Modifier.width(if (fullscreen) 22.dp else 14.dp))
                         TransportIcon(if (playing) dev.yingzhou.app.ui.appGlyph("pause") else dev.yingzhou.app.ui.appGlyph("play"),
                             if (playing) "暂停" else "播放", {
                                 action { if (player.playWhenReady) player.pause() else player.play() }
-                            }, iconSize = if (fullscreen) 40.dp else 36.dp, target = 72.dp, disc = true, haptic = true)
-                        Spacer(Modifier.width(if (fullscreen) 32.dp else 20.dp))
+                            }, iconSize = if (fullscreen) 52.dp else 48.dp, target = if (fullscreen) 96.dp else 88.dp, disc = true, haptic = true)
+                        Spacer(Modifier.width(if (fullscreen) 22.dp else 14.dp))
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("next"), "下一集", { action(onNext) },
-                            enabled = canNext, iconSize = 26.dp)
+                            enabled = canNext, iconSize = if (fullscreen) 50.dp else 44.dp,
+                            target = if (fullscreen) 92.dp else 80.dp, disc = true, haptic = true)
                     }
                 }
                 // 拖动预览气泡：大字时间 + 相对位移，松手才真正 seek。

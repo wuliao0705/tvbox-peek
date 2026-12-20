@@ -127,8 +127,12 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         if (!foreground || nextCard == null) return@LaunchedEffect
         delay(1500)
         session.prefetch(nextCard)
+        // 预载限尺寸：无 size 的 enqueue 按原图全尺寸解码进内存缓存，
+        // 一张大海报挤掉整屏封面；540×960 足够全屏占位图清晰，
+        // 真上屏时 AsyncImage 按布局尺寸从磁盘缓存再解码。
         if (nextCard.vodPic.isNotBlank()) coil.Coil.imageLoader(context).enqueue(
-            coil.request.ImageRequest.Builder(context).data(nextCard.vodPic).build())
+            coil.request.ImageRequest.Builder(context).data(nextCard.vodPic)
+                .size(540, 960).crossfade(false).build())
     }
     LaunchedEffect(active, selected?.vodId, foreground) {
         if (foreground && selected != null) session.show(active, selected)
@@ -232,7 +236,12 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
                 }
                 player.addListener(listener); onDispose { player.removeListener(listener) }
             }
-            KernelVideoSurface(service.kernel, Modifier.fillMaxSize())
+            // 短剧同走 Exo：继承已保存的字幕字号档位等样式，不再用默认参数。
+            val dramaContext = LocalContext.current
+            val dramaAdvanced = remember(dramaContext) {
+                dev.yingzhou.app.player.advanced.PlaybackAdvancedPreferences(dramaContext).read()
+            }
+            KernelVideoSurface(service.kernel, Modifier.fillMaxSize(), options = dramaAdvanced)
             if (buffering) Box(Modifier.align(Alignment.Center).size(76.dp)
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 10.dp,
                     bottomEnd = 26.dp, bottomStart = 10.dp))

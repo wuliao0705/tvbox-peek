@@ -36,6 +36,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.rememberYzReducedMotion
 import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import kotlinx.coroutines.delay
@@ -115,8 +117,10 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
     val count = posters.size
     val pager = rememberPagerState(initialPage = CarouselWindow.initial(count)) { CarouselWindow.pages(count) }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
+    val reducedMotion = rememberYzReducedMotion()
     val life = LocalLifecycleOwner.current.lifecycle
-    if (count > 1 && !dragged) LaunchedEffect(pager, life) {
+    // 系统减少动画时停自动轮播，手滑与点指示器不受影响。
+    if (YzMotion.carouselAutoPlayAllowed(count, reducedMotion) && !dragged) LaunchedEffect(pager, life) {
         life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 snapshotFlow { pager.isScrollInProgress }.first { !it }
@@ -226,7 +230,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                 color = c.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp))
             repeat(count) { i ->
                 Box(
-                    Modifier.size(width = 40.dp, height = 32.dp)
+                    Modifier.minimumInteractiveComponentSize().size(width = 40.dp, height = 32.dp)
                         .semantics {
                             contentDescription = "第${i + 1}张，共${count}张"
                             selected = i == active

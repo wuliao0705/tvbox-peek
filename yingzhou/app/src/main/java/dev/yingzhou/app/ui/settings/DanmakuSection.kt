@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.YzSlider
+
+import dev.yingzhou.app.ui.YzSwitch
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -83,7 +87,7 @@ private fun BlockCard(
 
 
 @Composable
-internal fun DanmakuSectionLegacy(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
+internal fun DanmakuSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val store = remember { dev.yingzhou.app.player.DanmakuPrefsStore(context) }
     var prefs by remember { mutableStateOf(store.read()) }
@@ -106,7 +110,7 @@ internal fun DanmakuSectionLegacy(expanded: Boolean, onToggle: () -> Unit, onMes
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
-            Switch(checked = prefs.enabled,
+            YzSwitch(checked = prefs.enabled,
                 onCheckedChange = { update(prefs.copy(enabled = it)) })
         }
         var probeBusy by remember { mutableStateOf(false) }
@@ -165,7 +169,7 @@ private fun DanmakuSliderRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.width(52.dp), maxLines = 1)
-        Slider(value, onChange, valueRange = range, modifier = Modifier.weight(1f))
+        YzSlider(value, onChange, valueRange = range, modifier = Modifier.weight(1f))
         Text(valueText, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
             modifier = Modifier.width(44.dp), maxLines = 1)

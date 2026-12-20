@@ -266,6 +266,35 @@ object MusicRecommend {
     }
 }
 
+/**
+ * 每日推荐兜底（纯逻辑）：MusicFree/LX 生态无 daily 能力定义
+ * （PluginMeta.CAPABILITIES 无此项），无从调音源的每日推荐时，
+ * 以当日日期为种子从榜单池稳定抽 30 首——同一天多次打开同一份、
+ * 次日换一份，不依赖随机数状态、不造假数据。池不足 30 全给。
+ */
+object MusicDailyRecommend {
+    const val LIMIT = 30
+
+    fun pick(pool: List<MusicSong>, date: java.time.LocalDate,
+             limit: Int = LIMIT): List<MusicSong> {
+        if (limit <= 0) return emptyList()
+        val seed = date.toEpochDay()
+        return pool.distinctBy { it.key }
+            .sortedBy { stableHash(seed, it.key) }
+            .take(limit)
+    }
+
+    /** FNV-1a + splitmix64 收尾：同种子同 key 恒同值，跨进程/版本稳定。 */
+    internal fun stableHash(seed: Long, key: String): Long {
+        var h = -3750763034362895579L // FNV offset basis
+        h = (h xor seed) * 1099511628211L
+        for (c in key) h = (h xor c.code.toLong()) * 1099511628211L
+        h = h xor (h ushr 30); h *= -4658895280553007687L
+        h = h xor (h ushr 27); h *= -7723592293110705685L
+        return h xor (h ushr 31)
+    }
+}
+
 /** 队列切歌下标（纯逻辑，播放器与单测共用）。返回 -1 表示停在当前首。 */
 object MusicQueueNav {
     fun nextIndex(

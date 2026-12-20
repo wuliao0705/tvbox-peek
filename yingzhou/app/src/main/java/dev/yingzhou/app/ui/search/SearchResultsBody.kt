@@ -1,10 +1,5 @@
 package dev.yingzhou.app.ui.search
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -323,7 +318,9 @@ internal fun SearchResultsBody(
                             if (filtering) "此来源没有符合筛选的结果" else "此来源没有匹配结果",
                             if (showRail) "点左侧其他站源看看，或改个关键词再搜。"
                             else "换个关键词，或扩大来源范围再试。",
-                            icon = dev.yingzhou.app.ui.appGlyph("search"))
+                            icon = dev.yingzhou.app.ui.appGlyph("search"),
+                            actionLabel = if (filtering) "清除筛选" else "重新搜索",
+                            onAction = if (filtering) ({ filter = "" }) else onRetry)
                     }
                     if (group.hasMore) item(key = "more:${group.source.id}",
                         span = { GridItemSpan(maxLineSpan) }) {
@@ -408,45 +405,12 @@ private fun SearchStateCard(
     }
 }
 
-/** 加载骨架：呼吸透明度，海报位与文字行与真卡同构。 */
+/** 加载骨架：走全 App 共享 YzPosterSkeletonCard（船头占位+航迹光带，
+ *  减少动画时静止），与推荐/详情骨架同语言，不再本页自绘呼吸脉冲。 */
 @Composable
 private fun SearchSkeletonCard(layout: SearchResultLayout) {
-    val transition = rememberInfiniteTransition(label = "search-skeleton")
-    val pulse by transition.animateFloat(
-        initialValue = 0.45f, targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-        label = "search-skeleton-alpha",
-    )
-    val block = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = pulse)
-    if (layout == SearchResultLayout.LIST) {
-        Row(Modifier.fillMaxWidth().alpha(0.9f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(64.dp).aspectRatio(2f / 3f)
-                .clip(NightSailCardShape)
-                .background(block))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth(.8f).height(14.dp)
-                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)).background(block))
-                Box(Modifier.fillMaxWidth(.5f).height(11.dp)
-                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)).background(block))
-                Box(Modifier.fillMaxWidth(.35f).height(11.dp)
-                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)).background(block))
-            }
-        }
-    } else {
-        Column {
-            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                .clip(NightSailCardShape)
-                .background(block))
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth(.82f).height(12.dp)
-                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)).background(block))
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth(.55f).height(10.dp)
-                .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)).background(block))
-        }
-    }
+    dev.yingzhou.app.ui.YzPosterSkeletonCard(
+        list = layout == SearchResultLayout.LIST)
 }
 
 /** 评分小牌：豆瓣分优先，无真实评分不显示（不编造）。 */

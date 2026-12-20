@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -219,8 +220,11 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                     // 按压反馈：整格弹性收缩（与选中放大叠加），手指落点有回应。
                     val itemSource = remember(itemIndex) { MutableInteractionSource() }
                     val itemPressed by itemSource.collectIsPressedAsState()
+                    // 焦点态（遥控/键盘）：落点格浮起+主色环，与选中指示器分开认，
+                    // 此前底栏无焦点视觉、遥控盲走（审计缺口）。
+                    val itemFocused by itemSource.collectIsFocusedAsState()
                     val itemScale by animateFloatAsState(
-                        if (itemPressed && !reducedMotion) .90f else 1f,
+                        when { itemPressed && !reducedMotion -> .90f; itemFocused && !reducedMotion -> 1.04f; else -> 1f },
                         if (reducedMotion) snap() else spring(dampingRatio = .62f, stiffness = 640f),
                         label = "navPress")
                     // 紧凑竖排：图标上、标签下、航迹线托底（预留高，切换不跳动）。
@@ -256,6 +260,8 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                             else cellWidths[itemIndex]).fillMaxHeight()
                         .scale(itemScale)
                         .clip(YzShape.prowControl)
+                        .then(if (itemFocused) Modifier.border(2.dp, c.primary,
+                            YzShape.prowControl) else Modifier)
                         .semantics { contentDescription = if (returnHome) "返回主页" else title }
                         // R9：返回主页用 Role.Button 且无 selected 语义，
                         // 读屏不会报「已选中页签」；真页签仍 Role.Tab+selected。

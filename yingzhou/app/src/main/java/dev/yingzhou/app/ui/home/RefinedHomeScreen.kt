@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.home
 
 // 作者：无聊
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
@@ -51,6 +52,12 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val banners by vm.banners.collectAsState()
     val sections by vm.sections.collectAsState()
     val pagingError by vm.pagingError.collectAsState()
+    val folderStack by vm.folderStack.collectAsState()
+    // 文件夹页内展开：点文件夹不推新页面，内容区替换为子列表；普通片照常进详情/播放。
+    val openItem: (Vod) -> Unit = { vod ->
+        if (!preview && vod.isFolder) vm.openFolder(vod) else onOpenDetail(vod)
+    }
+    if (!preview) BackHandler(enabled = folderStack.isNotEmpty()) { vm.backFolder() }
     var showInterfaces by rememberSaveable { mutableStateOf(false) }
     var showSites by rememberSaveable { mutableStateOf(false) }
     var filtersVisible by rememberSaveable { mutableStateOf(true) }
@@ -87,15 +94,16 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         onContentsChanged = { vm.refreshSourceLabel(); vm.loadHome(true) })
 
     val data = (home as? LoadState.Success<HomeData>)?.data
-    val content = if (mode == HomeViewModel.Mode.CATEGORY) (page as? LoadState.Success<PageData>)?.data?.list.orEmpty()
+    val content = if (mode == HomeViewModel.Mode.CATEGORY || mode == HomeViewModel.Mode.FOLDER) (page as? LoadState.Success<PageData>)?.data?.list.orEmpty()
         else data?.list.orEmpty()
     val grid = rememberLazyGridState()
+    // 距底 15 项提前预取（旧版 5 项，快滑到底等请求）；含页眉项故比网格口径略大。
     val nearingEnd by remember { derivedStateOf {
         val count = grid.layoutInfo.totalItemsCount
-        count > 0 && (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= count - 5
+        count > 0 && (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= count - 15
     } }
     if (!preview) LaunchedEffect(nearingEnd, hasMore, more, mode) {
-        if (nearingEnd && hasMore && !more && mode == HomeViewModel.Mode.CATEGORY) vm.loadMore()
+        if (nearingEnd && hasMore && !more && (mode == HomeViewModel.Mode.CATEGORY || mode == HomeViewModel.Mode.FOLDER)) vm.loadMore()
     }
     if (!preview) LaunchedEffect(sections) {
         if (sections.isNotEmpty()) sectionStore.noteSeen(
@@ -105,10 +113,11 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         // Both category rows and the same hero remain mounted; keep new results reachable.
         if (activeType.isNotBlank() && grid.firstVisibleItemIndex > 0) grid.scrollToItem(0)
     }
+    if (!preview) LaunchedEffect(content) { dev.yingzhou.app.ui.imaging.CoverUrl.prefetch(context, content.take(18).map { it.vodPic }) }
     val homeBlocks = remember { sectionStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME) }
     val railLayout = remember { sectionStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME_RAILS) }
     fun blockShown(key: String) = preview || key !in homeBlocks.hidden
-    val heroShown = blockShown("hero") && layout.heroStyle != "none" && (banners.isNotEmpty() || home is LoadState.Loading)
+    val heroShown = blockShown("hero") && layout.heroStyle != "none" && (banners.isNotEmpty() || home is LoadState.Loading || ((mode == HomeViewModel.Mode.CATEGORY || mode == HomeViewModel.Mode.FOLDER) && page is LoadState.Loading))
     val filtersShown = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty() && filtersVisible
     // Scroll on section changes, never on every slider tick. Each preview owns its own grid.
     if (preview && previewFocus != null) LaunchedEffect(previewFocus, heroShown, filtersShown) {
@@ -140,6 +149,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     )
     val columns = if (d.active && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 &&
         layout.cardStyle !in setOf("list", "landscape")) d.n("wideColumns").roundToInt() else layout.effectiveColumns
+    val homeOffline = dev.yingzhou.app.ui.rememberIsOffline()
     LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
         // safeDrawing 顶/底 inset 避让状态栏、挖孔与系统手势区。
         modifier = Modifier.fillMaxSize().then(if (preview) Modifier else Modifier
@@ -147,6 +157,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))),
         contentPadding = PaddingValues(start = d.n("pageInsetDp").dp, end = d.n("pageInsetDp").dp, bottom = 22.dp + LocalBottomBarClearance.current),
         horizontalArrangement = Arrangement.spacedBy(d.n("columnGapDp").dp), verticalArrangement = Arrangement.spacedBy(d.n("rowGapDp").dp)) {
+        if (!preview && homeOffline)
+            item(key = "offline-banner", span = { GridItemSpan(maxLineSpan) }) {
+                dev.yingzhou.app.ui.YzOfflineBanner()
+            }
         // 站点胶囊 + 搜索圆钮独立成行位于 Hero 之上，不再浮压海报顶部（用户：顶部遮挡）。
         item(key = "site-capsule-row", span = { GridItemSpan(maxLineSpan) }) {
             // 夜航页眉：大字排版占左上，站源胶囊沉到标题下；
@@ -183,8 +197,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .24f),
                         spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .18f))) {
                     if (banners.isNotEmpty()) {
-                        if (layout.heroStyle == "cinema") HomeCinemaHero(banners, layout, onOpenDetail)
-                        else HomePosterCarousel(banners, onOpenDetail, layout)
+                        if (layout.heroStyle == "cinema") HomeCinemaHero(banners, layout, openItem)
+                        else HomePosterCarousel(banners, openItem, layout)
                     } else Box(Modifier.fillMaxWidth().height(160.dp), Alignment.Center) { CircularProgressIndicator() }
                 }
             }
@@ -224,7 +238,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         }
         itemsIndexed(rails, key = { _, it -> "rail:" + it.typeId + ":" + it.title },
             span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "rail" }) { railIndex, section ->
-            HomeSectionRail(section, onOpenDetail, index = railIndex,
+            HomeSectionRail(section, openItem, index = railIndex,
                 onOpenAll = if (section.typeId.isNotBlank() && !preview) {
                     { filtersVisible = true
                       vm.openCategory(section.typeId, section.title,
@@ -240,12 +254,26 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-        val state = if (mode == HomeViewModel.Mode.CATEGORY) page else home
+        if (folderStack.isNotEmpty()) item(key = "folder-breadcrumb", span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .72f))
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .35f), RoundedCornerShape(14.dp))
+                .padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { vm.backFolder() }) { Text("‹ 返回上级") }
+                Text(folderStack.joinToString(" / ") { it.vodName },
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("文件夹", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        val state = if (mode == HomeViewModel.Mode.CATEGORY || mode == HomeViewModel.Mode.FOLDER) page else home
         when (state) {
             is LoadState.Idle, is LoadState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载片目…", Modifier.height(240.dp)) }
             is LoadState.Failure -> item(span = { GridItemSpan(maxLineSpan) }) { ErrorBlock(state.message, state.detail, { if (!preview) vm.refreshCurrent() }, Modifier.heightIn(min = 240.dp)) }
             is LoadState.Success<*> -> {
-                if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyBlock("暂时没有片目", "切换分类、调整筛选或刷新当前站点。", modifier = Modifier.height(240.dp)) }
+                if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyBlock("暂时没有片目", "切换分类、调整筛选或刷新当前站点。", modifier = Modifier.height(240.dp), actionLabel = if (preview) "" else "刷新当前站点", onAction = if (preview) null else ({ vm.refreshCurrent() })) }
                 itemsIndexed(content, key = { index, vod -> "vod:$index:${vod.vodId.ifBlank { vod.vodName }.take(96)}" },
                     span = { index, _ -> GridItemSpan(if (layout.cardStyle == "magazine" && index % 6 == 0) maxLineSpan else 1) },
                     contentType = { _, _ -> "poster" }) { index, vod ->
@@ -255,8 +283,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         else ((index % columns) * 9).dp
                     Box(Modifier.animateItem().padding(top = stagger)) {
                         if (d.active || layout.cardStyle in setOf("square", "overlay", "magazine")) {
-                            StudioCard(vod, layout, magazineLead, Modifier) { onOpenDetail(vod) }
-                        } else VodCard(vod, { onOpenDetail(vod) })
+                            StudioCard(vod, layout, magazineLead, Modifier) { openItem(vod) }
+                        } else VodCard(vod, { openItem(vod) })
                         if (!magazineLead && index < 9) {
                             NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(6.dp))
                         }
@@ -276,7 +304,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         TextButton(onClick = { if (!preview) vm.loadMore() }) { Text("重试") }
                     }
                 }
-                if (mode == HomeViewModel.Mode.CATEGORY && !hasMore && content.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                if ((mode == HomeViewModel.Mode.CATEGORY || mode == HomeViewModel.Mode.FOLDER) && !hasMore && content.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {

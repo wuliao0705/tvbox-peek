@@ -10,9 +10,10 @@ package dev.yingzhou.app.gapfix
  */
 object BackupGuard {
 
-    /** 粘贴导入的文本上限：历史 300 + 收藏 1000 条的正常备份远小于此。 */
+    /** 粘贴导入的文本上限：历史 500 + 收藏 1000 条的正常备份远小于此。 */
     const val MAX_TEXT_CHARS = 2_000_000
-    const val MAX_HISTORY = 300
+    /** 历史条数天花板（与 LibraryStore 默认上限 500 一致；用户选 200/300 时合并再按其上限裁）。 */
+    const val MAX_HISTORY = 500
     const val MAX_FAVORITES = 1000
     const val MAX_FIELD_CHARS = 2_000
     const val MAX_URL_CHARS = 8_000

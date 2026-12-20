@@ -1,6 +1,7 @@
 package dev.yingzhou.app.music
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -58,6 +59,18 @@ data class MusicPlayerState(
     val coverCandidates: List<String> = emptyList(),
     val quality: String = "",
     val error: String = "",
+    /** 睡眠定时（Spotify 式）：关 / 预设分钟 / 播完本曲。 */
+    val sleepMode: MusicSleepMode = MusicSleepMode.OFF,
+    /** MINUTES 模式选的预设分钟数（对话框回显选中档），其余为 0。 */
+    val sleepMinutes: Int = 0,
+    /** MINUTES 模式剩余毫秒（每秒刷新），其余为 0。 */
+    val sleepRemainMs: Long = 0L,
+    /** 均衡器预设名（EqualizerPresetPolicy 目录，持久化）。 */
+    val equalizerPreset: String = EqualizerPresetPolicy.DEFAULT_NAME,
+    /** 系统均衡器创建/下发失败（本机不支持）：已降级原声，UI 如实提示。 */
+    val equalizerFailed: Boolean = false,
+    /** 倍速（五档之一，持久化；变速不变调）。 */
+    val playbackSpeed: Float = MusicSpeedRules.DEFAULT,
 ) {
     val current: MusicSong? get() = queue.getOrNull(index)
 }
@@ -69,7 +82,9 @@ class MusicPlayer(
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val _state = MutableStateFlow(MusicPlayerState())
+    private val _state = MutableStateFlow(MusicPlayerState(
+        equalizerPreset = repository.library.equalizerPreset,
+        playbackSpeed = repository.library.playbackSpeed))
     val state: StateFlow<MusicPlayerState> = _state
     private var ticker: Job? = null
     private var resolveJob: Job? = null
@@ -83,12 +98,139 @@ class MusicPlayer(
     private var playGeneration = 0
     private var lastMediaUrl = ""
     private val failedUrls = LinkedHashSet<String>()
+    // 睡眠定时：截止走 elapsedRealtime（改系统时间不提前/延后暂停）；
+    // job 只在 MINUTES 模式跑，END_OF_TRACK 靠 ticker 渐弱 + onEnded 停。
+    private var sleepJob: Job? = null
+    private var sleepDeadlineElapsedMs = 0L
+    // 自动下一首走 playAt 时不取消「播完本曲」（手动切歌才取消）。
+    private var autoAdvancing = false
 
-    private val httpClient = dev.yingzhou.app.net.SharedHttp.builder()
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true).build()
+    // MusicPlayer 活在根导航层、冷启动首帧就构造：ExoPlayer 与
+    // OkHttpClient 此前随构造在主线程建成，不进音乐专区也付费。
+    // 改为首播才建；暂停/停止/释放等入口只碰已建实例，
+    // 不为「暂停一个不存在的播放器」反向把播放器建出来。
+    private val httpClientDelegate = lazy {
+        dev.yingzhou.app.net.SharedHttp.builder()
+            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true).build()
+    }
+    private val httpClient by httpClientDelegate
 
-    private val player: ExoPlayer = ExoPlayer.Builder(appContext).build().apply {
+    private var playerOrNull: ExoPlayer? = null
+
+    // 均衡器（学 Auxio/Gramophone/OuterTune）：系统 Equalizer 挂本
+    // 播放器 audioSessionId，预设增益经 EqualizerPresetPolicy 映射到
+    // 设备实际频段下发；创建/下发失败 runCatching 降级原声，绝不挡
+    // 播放（同视频侧 ExoKernel LoudnessEnhancer 挂法）。前级余量与
+    // 睡眠渐弱在 applyVolume 里乘法合成，互不覆盖。
+    private var equalizer: android.media.audiofx.Equalizer? = null
+    private var equalizerSessionId: Int = 0
+    // 上次下发失败的会话：同会话不每首歌重试建均衡器，会话变了才补挂。
+    private var equalizerFailedSessionId: Int = 0
+    private var preampDb: Double = 0.0
+    private var sleepVolumeFactor: Float = 1f
+
+    private fun ensurePlayer(): ExoPlayer = playerOrNull ?: buildPlayer().also {
+        playerOrNull = it
+        attachAudioFx(it)
+    }
+
+    /** 播放器建成后挂音效：倍速 + 当前预设 + 合成音量。 */
+    private fun attachAudioFx(player: ExoPlayer) {
+        runCatching { player.setPlaybackSpeed(_state.value.playbackSpeed) }
+        applyEqualizerTo(player)
+        applyVolume()
+    }
+
+    /** 合成音量唯一出口：前级余量 x 睡眠渐弱，任何一处不许直写 volume。 */
+    private fun applyVolume() {
+        playerOrNull?.volume = MusicAudioFxRules.composeVolume(
+            preampDb, sleepVolumeFactor)
+    }
+
+    /**
+     * 把当前预设下发到设备频段。平直预设直接禁用均衡器并撤前级；
+     * 设备不支持/会话无效/频段异常时释放并标 equalizerFailed，
+     * 前级归零（没有真增益就不衰减音量），播放照常。
+     */
+    private fun applyEqualizerTo(player: ExoPlayer) {
+        val preset = EqualizerPresetPolicy.byName(_state.value.equalizerPreset)
+            ?: EqualizerPresetPolicy.PRESETS.first()
+        if (EqualizerPresetPolicy.isFlat(preset)) {
+            runCatching { equalizer?.enabled = false }
+            preampDb = 0.0
+            if (_state.value.equalizerFailed) {
+                _state.value = _state.value.copy(equalizerFailed = false)
+            }
+            applyVolume()
+            return
+        }
+        var attemptedSessionId = 0
+        val ok = runCatching {
+            val sessionId = player.audioSessionId
+            attemptedSessionId = sessionId
+            check(sessionId != 0) { "audioSessionId 无效" }
+            val eq = equalizer?.takeIf { equalizerSessionId == sessionId }
+                ?: run {
+                    runCatching { equalizer?.release() }
+                    android.media.audiofx.Equalizer(0, sessionId).also {
+                        equalizer = it; equalizerSessionId = sessionId
+                    }
+                }
+            val bands = eq.numberOfBands.toInt()
+            check(bands > 0) { "均衡器无频段" }
+            val milliHz = (0 until bands).map {
+                eq.getCenterFreq(it.toShort())
+            }
+            check(MusicAudioFxRules.freqsUsable(milliHz)) { "频段频率异常" }
+            val applied = EqualizerPresetPolicy.apply(
+                preset, MusicAudioFxRules.centerFreqsHz(milliHz))
+            val range = eq.bandLevelRange
+            applied.gainsDb.forEachIndexed { i, db ->
+                eq.setBandLevel(i.toShort(), MusicAudioFxRules
+                    .gainDbToMillibel(db, range[0].toInt(), range[1].toInt()))
+            }
+            eq.enabled = true
+            preampDb = applied.preampDb
+        }.isSuccess
+        if (!ok) {
+            runCatching { equalizer?.release() }
+            equalizer = null; equalizerSessionId = 0; preampDb = 0.0
+            equalizerFailedSessionId = attemptedSessionId
+        } else {
+            equalizerFailedSessionId = 0
+        }
+        if (_state.value.equalizerFailed == ok) {
+            _state.value = _state.value.copy(equalizerFailed = !ok)
+        }
+        applyVolume()
+    }
+
+    /**
+     * 选均衡器预设（详情/专区 chips 共用）：持久化 + 立即下发；
+     * 播放器未建时只记状态，首播 attachAudioFx 时生效。
+     * 未知预设名拒绝（返回 false 不动现状）。
+     */
+    fun setEqualizerPreset(name: String): Boolean {
+        val preset = EqualizerPresetPolicy.byName(name) ?: return false
+        repository.library.equalizerPreset = preset.name
+        _state.value = _state.value.copy(equalizerPreset = preset.name)
+        playerOrNull?.let { applyEqualizerTo(it) }
+        return true
+    }
+
+    /**
+     * 设倍速（学 AntennaPod 五档）：吸附档位、持久化、立即生效，
+     * 变速不变调（ExoPlayer Sonic）。播放器未建时首播 attach 生效。
+     */
+    fun setPlaybackSpeed(speed: Float) {
+        val normalized = MusicSpeedRules.normalize(speed)
+        repository.library.playbackSpeed = normalized
+        _state.value = _state.value.copy(playbackSpeed = normalized)
+        playerOrNull?.let { runCatching { it.setPlaybackSpeed(normalized) } }
+    }
+
+    private fun buildPlayer(): ExoPlayer = ExoPlayer.Builder(appContext).build().apply {
         setAudioAttributes(AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         setHandleAudioBecomingNoisy(true)
@@ -114,9 +256,15 @@ class MusicPlayer(
                     // 二者只在用户显式点歌/切歌（playAt）时重置。
                     consecutiveFailures = 0
                     failedKeysInRun.clear()
+                    // 建播放器时会话未就绪致均衡器失败的，READY 后补挂一次；
+                    // 已挂好（equalizer 非空）不重复下发。
+                    if (equalizer == null && _state.value.equalizerFailed &&
+                        playerOrNull?.audioSessionId != equalizerFailedSessionId) {
+                        playerOrNull?.let { applyEqualizerTo(it) }
+                    }
                     _state.value = _state.value.copy(
                         isLoading = false,
-                        durationMs = if (player.duration > 0) player.duration else _state.value.durationMs)
+                        durationMs = playerOrNull?.duration?.takeIf { it > 0 } ?: _state.value.durationMs)
                 } else if (playbackState == Player.STATE_ENDED) {
                     onEnded()
                 }
@@ -151,6 +299,10 @@ class MusicPlayer(
     }
 
     fun playAt(index: Int) {
+        // 手动点歌/切歌后「播完本曲」指的已不是原来那首，取消之；
+        // 分钟定时是墙钟口径，手动切歌不取消（Spotify 同款）。
+        if (!autoAdvancing &&
+            _state.value.sleepMode == MusicSleepMode.END_OF_TRACK) clearSleepTimer()
         // 显式点歌/切歌即播放意图；同曲换源重试走 playAtInternal 保留暂停意图。
         _state.value = _state.value.copy(wantPlay = true)
         streamRetries = 0
@@ -172,7 +324,7 @@ class MusicPlayer(
         val generation = ++playGeneration
         resolveJob?.cancel()
         ticker?.cancel() // 新歌取链期旧 ticker 不再写旧进度/时长
-        player.stop()
+        playerOrNull?.stop()
         _state.value = _state.value.copy(
             index = index, isLoading = true, isPlaying = false, positionMs = resumePositionMs,
             durationMs = song.durationSec * 1000L, lyricLines = emptyList(),
@@ -206,6 +358,7 @@ class MusicPlayer(
                                 ?.let { setArtworkUri(android.net.Uri.parse(it)) }
                         }.build())
                     .build()
+                val player = ensurePlayer()
                 player.setMediaSource(
                     DefaultMediaSourceFactory(factory).createMediaSource(item))
                 player.prepare()
@@ -279,10 +432,16 @@ class MusicPlayer(
     }
 
     private fun onEnded() {
+        // 播完本曲：曲终即停，不进下一首、单曲循环也不重播。
+        if (_state.value.sleepMode == MusicSleepMode.END_OF_TRACK) {
+            clearSleepTimer()
+            pause()
+            return
+        }
         when (_state.value.repeatMode) {
             MusicRepeatMode.ONE -> {
-                player.seekTo(0)
-                if (_state.value.wantPlay) player.play()
+                playerOrNull?.seekTo(0)
+                if (_state.value.wantPlay) playerOrNull?.play()
             }
             else -> next(auto = true)
         }
@@ -295,22 +454,21 @@ class MusicPlayer(
      */
     fun pause() {
         _state.value = _state.value.copy(wantPlay = false, isPlaying = false)
-        player.playWhenReady = false
-        player.pause()
+        playerOrNull?.let { it.playWhenReady = false; it.pause() }
     }
 
     /** 继续播放：暂停处续播；已结束/空闲则重播当前首。 */
     fun resume() {
         if (_state.value.current == null) return
         _state.value = _state.value.copy(wantPlay = true)
-        if (player.isPlaying) return
         // 取链进行中恢复：等当前请求，备好后按 wantPlay 自动播，
         // 不取消重取链（旧实现 IDLE 分支会 playAt 重来一遍）。
         if (_state.value.isLoading && resolveJob?.isActive == true) return
-        if (player.playbackState == Player.STATE_IDLE ||
+        val player = playerOrNull
+        if (player == null || player.playbackState == Player.STATE_IDLE ||
             player.playbackState == Player.STATE_ENDED) {
             playAt(_state.value.index)
-        } else {
+        } else if (!player.isPlaying) {
             player.playWhenReady = true
             player.play()
         }
@@ -338,13 +496,14 @@ class MusicPlayer(
             }
             return
         }
-        playAt(nextIndex)
+        autoAdvancing = auto
+        try { playAt(nextIndex) } finally { autoAdvancing = false }
     }
 
     fun previous() {
         val state = _state.value
         if (state.queue.isEmpty()) return
-        if (player.currentPosition > 3000) { player.seekTo(0); return }
+        playerOrNull?.let { if (it.currentPosition > 3000) { it.seekTo(0); return } }
         playAt(MusicQueueNav.previousIndex(state.queue.size, state.index))
     }
 
@@ -352,7 +511,7 @@ class MusicPlayer(
         val dur = _state.value.durationMs
         val target = positionMs.coerceAtLeast(0)
             .let { if (dur > 0) it.coerceAtMost(dur) else it }
-        player.seekTo(target)
+        playerOrNull?.seekTo(target)
         _state.value = _state.value.copy(
             positionMs = target,
             lyricIndex = LrcParser.indexAt(_state.value.lyricLines,
@@ -438,16 +597,89 @@ class MusicPlayer(
         _state.value = _state.value.copy(repeatMode = next)
     }
 
+    /**
+     * 设睡眠定时（预设分钟，Spotify 式 5/10/15/30/45/60）。
+     * 非预设档拒绝（返回 false 不动现状）；到期前 30 秒渐弱、到期暂停
+     * 并恢复音量，队列与进度保留，手动点播放即可继续。
+     */
+    fun setSleepTimerMinutes(minutes: Int): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val deadline = MusicSleepTimerRules.deadlineMs(now, minutes) ?: return false
+        sleepJob?.cancel()
+        sleepDeadlineElapsedMs = deadline
+        sleepVolumeFactor = 1f; applyVolume()
+        _state.value = _state.value.copy(
+            sleepMode = MusicSleepMode.MINUTES, sleepMinutes = minutes,
+            sleepRemainMs = MusicSleepTimerRules.remainMs(deadline, now))
+        sleepJob = scope.launch {
+            var lastShownSec = -1L
+            while (isActive) {
+                val remain = MusicSleepTimerRules.remainMs(
+                    sleepDeadlineElapsedMs, SystemClock.elapsedRealtime())
+                sleepVolumeFactor = MusicDetailRules.sleepVolumeFactor(remain)
+                applyVolume()
+                if (remain <= 0L) {
+                    clearSleepTimer()
+                    pause()
+                    break
+                }
+                // 状态只按秒刷新，免得 250ms 渐弱节拍拖着整页重组。
+                val shownSec = (remain + 999L) / 1000L
+                if (shownSec != lastShownSec) {
+                    lastShownSec = shownSec
+                    _state.value = _state.value.copy(sleepRemainMs = remain)
+                }
+                delay(250)
+            }
+        }
+        return true
+    }
+
+    /** 播完本曲后暂停（曲终渐弱见 ticker，停播见 onEnded）。 */
+    fun setSleepTimerEndOfTrack() {
+        sleepJob?.cancel(); sleepJob = null
+        sleepDeadlineElapsedMs = 0L
+        sleepVolumeFactor = 1f; applyVolume()
+        _state.value = _state.value.copy(
+            sleepMode = MusicSleepMode.END_OF_TRACK,
+            sleepMinutes = 0, sleepRemainMs = 0L)
+    }
+
+    /** 取消睡眠定时并恢复音量（渐弱中取消也立刻回满）。 */
+    fun cancelSleepTimer() = clearSleepTimer()
+
+    private fun clearSleepTimer() {
+        sleepJob?.cancel(); sleepJob = null
+        sleepDeadlineElapsedMs = 0L
+        sleepVolumeFactor = 1f; applyVolume()
+        val cur = _state.value
+        if (cur.sleepMode != MusicSleepMode.OFF || cur.sleepRemainMs != 0L) {
+            _state.value = cur.copy(
+                sleepMode = MusicSleepMode.OFF,
+                sleepMinutes = 0, sleepRemainMs = 0L)
+        }
+    }
+
     fun stop() {
+        clearSleepTimer()
         playGeneration++
         resolveJob?.cancel(); ticker?.cancel()
         streamRetries = 0; failedUrls.clear(); lastMediaUrl = ""
-        player.stop(); player.clearMediaItems()
-        _state.value = MusicPlayerState(repeatMode = _state.value.repeatMode)
+        playerOrNull?.let { it.stop(); it.clearMediaItems() }
+        // 均衡器/倍速是用户偏好不是队列状态，stop 不清（均衡器仍挂着，
+        // 前级余量继续合成，音量不跳变）。
+        _state.value = MusicPlayerState(
+            repeatMode = _state.value.repeatMode,
+            equalizerPreset = _state.value.equalizerPreset,
+            equalizerFailed = _state.value.equalizerFailed,
+            playbackSpeed = _state.value.playbackSpeed)
     }
 
     private fun startTicker() {
         ticker?.cancel()
+        // ticker 只在播放器已建后启动（首播备好/出声回调），
+        // 未建时直接返回，不为记进度建播放器。
+        val player = playerOrNull ?: return
         ticker = scope.launch {
             while (isActive) {
                 val position = player.currentPosition.coerceAtLeast(0)
@@ -456,6 +688,16 @@ class MusicPlayer(
                 val lyricIndex = LrcParser.indexAt(
                     _state.value.lyricLines,
                     position + repository.library.lyricSettings.offsetMs)
+                // 播完本曲渐弱：距曲终 30 秒内按同一曲线降音量；
+                // 时长未知不渐弱，只在曲终停（onEnded）。
+                if (_state.value.sleepMode == MusicSleepMode.END_OF_TRACK) {
+                    MusicSleepTimerRules.endOfTrackRemainMs(position, duration)
+                        ?.let {
+                            sleepVolumeFactor =
+                                MusicDetailRules.sleepVolumeFactor(it)
+                            applyVolume()
+                        }
+                }
                 val cur = _state.value
                 // 暂停且位置未变时不写新状态：旧版每 250ms 无条件 copy，
                 // 所有收集者（详情/圆钮/迷你条）整夜重组耗电。
@@ -472,10 +714,17 @@ class MusicPlayer(
     }
 
     fun release() {
+        clearSleepTimer()
         playGeneration++
         ticker?.cancel(); resolveJob?.cancel()
-        player.release()
-        httpClient.dispatcher.cancelAll()
+        // 先释放均衡器再释放播放器：会话随播放器销毁，顺序反了
+        // 部分机型 release 抛错/泄漏音频效果句柄。
+        runCatching { equalizer?.release() }
+        equalizer = null; equalizerSessionId = 0; preampDb = 0.0
+        equalizerFailedSessionId = 0
+        playerOrNull?.release()
+        playerOrNull = null
+        if (httpClientDelegate.isInitialized()) httpClient.dispatcher.cancelAll()
     }
 
     private companion object {

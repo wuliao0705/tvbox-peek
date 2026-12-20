@@ -134,6 +134,48 @@ object LiveRules {
             .substringAfterLast('@').take(40).ifBlank { "未知地址" }
     }
 
+    /** 节目单条目状态：决定可点与明示文案（回看口径与 LiveCatchupResolver 一致）。 */
+    enum class ProgrammeState {
+        /** 已播且在回看窗口内：可点回看。 */
+        PAST_CATCHUP,
+        /** 已播但频道不支持回看：不可点，明示。 */
+        PAST_NO_CATCHUP,
+        /** 已播但开始时刻早于回看窗口：不可点，明示已超出天数。 */
+        PAST_EXPIRED,
+        /** 已播但回看能力未确认（加载中/确认失败/无所属源）：不可点，不冒充不支持。 */
+        PAST_UNKNOWN,
+        /** 正在播：可点进直播。 */
+        LIVE,
+        /** 未播出：不可点。 */
+        FUTURE,
+    }
+
+    /**
+     * 节目状态判定。catchupDays：null=未确认，<0=确认失败，0=不支持，>0=有效回看天数。
+     * 过期边界与解析器同口径：开始时刻 < now-天数 即超窗（结束在窗内也不算）。
+     */
+    fun programmeState(startMs: Long, stopMs: Long, nowMs: Long,
+        catchupDays: Int?): ProgrammeState = when {
+        startMs > nowMs -> ProgrammeState.FUTURE
+        stopMs > nowMs -> ProgrammeState.LIVE
+        catchupDays == null || catchupDays < 0 -> ProgrammeState.PAST_UNKNOWN
+        catchupDays == 0 -> ProgrammeState.PAST_NO_CATCHUP
+        startMs < nowMs - catchupDays.toLong() * 86_400_000L -> ProgrammeState.PAST_EXPIRED
+        else -> ProgrammeState.PAST_CATCHUP
+    }
+
+    /**
+     * 节目单可见窗口起点（按结束时刻过滤）：支持回看放宽到回看天数，
+     * 不支持/未确认只留近 1 小时已播（明示不可点）+ 正在播与未播。
+     */
+    fun programmeWindowStartMs(nowMs: Long, catchupDays: Int?): Long =
+        if (catchupDays != null && catchupDays > 0)
+            nowMs - catchupDays.toLong() * 86_400_000L
+        else nowMs - 3_600_000L
+
+    /** 节目单可见窗口终点：未播节目最多排到未来 48 小时，避免整份 EPG 全塞进弹窗。 */
+    fun programmeWindowEndMs(nowMs: Long): Long = nowMs + 48L * 3_600_000L
+
     /** 频道搜索匹配：名称/分组/tvg-id 任一命中，忽略空格与大小写（搜「cctv 1」能中 CCTV-1）。 */
     fun matchesQuery(name: String, group: String, tvgId: String, query: String): Boolean {
         val q = normalizeName(query)

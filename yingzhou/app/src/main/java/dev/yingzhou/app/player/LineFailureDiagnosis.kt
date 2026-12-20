@@ -11,7 +11,7 @@ package dev.yingzhou.app.player
 object LineFailureDiagnosis {
 
 enum class Kind {
-EMPTY_URL, PAN_LOGIN, FORBIDDEN, NOT_FOUND, RATE_LIMIT, SERVER_ERROR,
+EMPTY_URL, PAN_LOGIN, LOGIN_REQUIRED, FORBIDDEN, NOT_FOUND, RATE_LIMIT, SERVER_ERROR,
 TIMEOUT, NETWORK, DNS, PARSE_FAILED, CONTAINER, DECODER, HOST_UNSUPPORTED, UNKNOWN
 }
 
@@ -38,21 +38,33 @@ d.kind == Kind.EMPTY_URL -> "E1 单次空url（该线证据，非整站）"
 else -> "E1 单次失败证据（非整站）"
 }
 
-/** 由失败文案（message+detail 拼）分类；httpCode>0 时优先按状态码。 */
+/** 由失败文案（message+detail 拼）分类；登录/超时先判，其余 httpCode>0 优先按状态码。 */
 fun classify(text: String, httpCode: Int = 0): Diagnosis {
 val t = text.trim()
 val code = if (httpCode > 0) httpCode else httpCodeOf(t)
 return when {
+// 顺序即口径（学 xiugou-tv 思路自研）：登录/超时先于空地址判。
+// 源站常把「未登录，所以没给地址」「请求超时，未返回地址」写成一句，
+// 若先命中空 url 字样，会把需登录/网络未定性误记成空线坏证据，
+// 换线汇总与源站定性全被带偏；只有排除这两类后空地址才算空线。
 "网盘" in t && ("登录" in t || "未返回" in t || "配置" in t) -> Diagnosis(
 Kind.PAN_LOGIN, "网盘线没拿到地址：先在网盘配置登录对应网盘，或换非网盘线路",
 "需登录（非源站坏）", sourceBad = false, retrySameLine = false)
+"需要登录" in t || "请登录" in t || "未登录" in t || "登录后" in t ||
+"登录失效" in t || "登录过期" in t || "登录状态" in t ||
+"unauthorized" in t.lowercase() -> Diagnosis(
+Kind.LOGIN_REQUIRED, "这条线要求登录账号后才能播：先登录对应账号，或换一条免登录线路",
+"需登录（非源站坏）", sourceBad = false, retrySameLine = false)
+code == 401 -> Diagnosis(
+Kind.LOGIN_REQUIRED, "源站要求登录（HTTP 401）：先登录对应账号/网盘，或换线",
+"需登录（非源站坏）", sourceBad = false, retrySameLine = false)
+code == 0 && ("超时" in t || "timeout" in t.lowercase()) -> Diagnosis(
+Kind.TIMEOUT, "连接超时：源站慢/挂了或本机网络差，未定性；已自动换线仍不行就查网络",
+"未定性：超时（不算源站坏证据）", sourceBad = false, retrySameLine = true)
 "播放地址为空" in t || "url 为空" in t || "没有播放地址" in t ||
 "未返回地址" in t || "空 url" in t -> Diagnosis(
 Kind.EMPTY_URL, "源站没返回播放地址（playerContent 的 url 为空）：这条线大概率已失效，换线",
 "源站坏证据：空 url", sourceBad = true, retrySameLine = false)
-code == 401 -> Diagnosis(
-Kind.FORBIDDEN, "源站要求登录（HTTP 401）：先登录对应账号/网盘，或换线",
-"需登录（非源站坏）", sourceBad = false, retrySameLine = false)
 code == 403 -> Diagnosis(
 Kind.FORBIDDEN, "源站拒绝访问（HTTP 403）：防盗链、签名过期或地区限制；重新取址或换线",
 "源站坏证据：HTTP 403（单次E1）", sourceBad = true, retrySameLine = true)
@@ -74,9 +86,6 @@ Kind.DNS, "域名解析失败：本机网络/DNS 问题或源站域名已失效�
 "解析线还原失败" in t || "未返回直链" in t || "解析" in t && "失败" in t -> Diagnosis(
 Kind.PARSE_FAILED, "解析服务没还原出直链：订阅的解析已失效或不支持这条线，换直链线路",
 "源站坏证据：解析未返回直链", sourceBad = true, retrySameLine = false)
-"超时" in t || "timeout" in t.lowercase() -> Diagnosis(
-Kind.TIMEOUT, "连接超时：源站慢/挂了或本机网络差，未定性；已自动换线仍不行就查网络",
-"未定性：超时（不算源站坏证据）", sourceBad = false, retrySameLine = true)
 "连不上" in t || "连接被断" in t || "Connection" in t || "NETWORK" in t -> Diagnosis(
 Kind.NETWORK, "连不上源站：本机网络或源站已失效，未定性；换线或查网络",
 "未定性：连接失败（不算源站坏证据）", sourceBad = false, retrySameLine = true)

@@ -761,7 +761,87 @@ def m_book(args):
     except Exception:
         raise BridgeError('network', '书源请求未完成，请检查网络或切换书源') from None
 
+
+# ---------- Python 插件（学 ant-video 2.0.6 小程序 Python 支持） ----------
+# 契约与 JS 插件一致：顶层 def <capability>(args_json) -> JSON 字符串（或 dict/list）。
+# 注入 yz：storage(dict，改动回写宿主 KV)、settings(dict)、log、http_get。
+# http_get 只放公网 http/https、拒私网/环回/链路本地、限 2MiB，与 JS 沙箱同口径；
+# DNS 重绑定 TOCTOU 与 TVBox py 源同为已知残余风险，不冒充强沙箱。
+
+def _plugin_http_get(url, headers_json=""):
+    import ipaddress
+    import socket
+    import urllib.request
+    from urllib.parse import urlparse
+    parsed = urlparse(str(url))
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise BridgeError("bad_request", "插件只能访问公网 http/https 地址")
+    host = parsed.hostname.lower()
+    if host == "localhost" or host.endswith(".local"):
+        raise BridgeError("bad_request", "插件只能访问公网 http/https 地址")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except OSError as e:
+        raise BridgeError("network", "插件请求域名解析失败") from e
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
+            raise BridgeError("bad_request", "插件只能访问公网 http/https 地址")
+    headers = {"User-Agent": "Mozilla/5.0 (Linux; Android) Yingzhou"}
+    if headers_json:
+        try:
+            extra = json.loads(headers_json) if isinstance(headers_json, str) else dict(headers_json)
+        except Exception:
+            extra = {}
+        for k, v in (extra or {}).items():
+            if str(k).lower() not in ("host", "cookie", "authorization", "content-length"):
+                headers[str(k)] = str(v)[:512]
+    req = urllib.request.Request(str(url), headers=headers)
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        body = resp.read(2 * 1024 * 1024 + 1)
+    if len(body) > 2 * 1024 * 1024:
+        raise BridgeError("bad_request", "插件响应超过 2 MiB")
+    return body.decode("utf-8", "replace")
+
+
+def m_plugin_call(args):
+    import types
+    script = require_str(args, "script")
+    capability = require_str(args, "capability")
+    if not capability.isidentifier() or capability.startswith("_"):
+        raise BridgeError("bad_request", "能力名无效")
+    storage = dict(args.get("kv") or {})
+    yz = types.SimpleNamespace(
+        storage=storage,
+        settings=dict(args.get("settings") or {}),
+        log=lambda *a: None,
+        http_get=_plugin_http_get,
+    )
+    namespace = {"__name__": "yz_plugin", "yz": yz}
+    try:
+        exec(compile(script, "<yz-plugin>", "exec"), namespace)
+    except BridgeError:
+        raise
+    except Exception as e:
+        raise BridgeError("plugin_error", "Python 插件加载失败：%s" % e) from e
+    fn = namespace.get(capability)
+    if not callable(fn):
+        raise BridgeError("plugin_error", "插件未实现函数 %s" % capability)
+    try:
+        result = fn(str(args.get("argsJson") or "{}"))
+    except BridgeError:
+        raise
+    except Exception as e:
+        raise BridgeError("plugin_error", "Python 插件执行失败：%s" % e) from e
+    if not isinstance(result, str):
+        result = json.dumps(result, ensure_ascii=False)
+    kv = {str(k)[:64]: str(v)[:4096] for k, v in list(storage.items())[:64]}
+    return {"result": result, "kv": kv}
+
+
 _METHODS = {
+    "plugin.call": m_plugin_call,
     "reading.book": m_book,
     "ping": m_ping,
     "source.validate": m_source_validate,

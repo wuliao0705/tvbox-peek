@@ -35,6 +35,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import io.legado.app.utils.fromJsonSafe
 
 /** Isolated public-data client. No account cookies, no imported source headers, no redirects. */
 class DiscoverRepository internal constructor(
@@ -561,13 +562,16 @@ class DiscoverRepository internal constructor(
                 }
 
                 currentCoroutineContext().ensureActive()
-                val saved = gson.fromJson(file.readText(), DiscoverShelf::class.java)
-                    ?: return@withContext null
-
-                if (saved.key != feed.key) return@withContext null
+                // 旧版缓存字段类型不兼容时安全解析返回 null 并删文件重建，不强转崩
+                val saved = gson.fromJsonSafe(file.readText(), DiscoverShelf::class.java)
+                if (saved == null || saved.key != feed.key) {
+                    file.delete()
+                    return@withContext null
+                }
 
                 val now = System.currentTimeMillis()
                 if (saved.updatedAt !in (now - STALE_CACHE_MS)..now) {
+                    file.delete()
                     return@withContext null
                 }
 
@@ -591,6 +595,7 @@ class DiscoverRepository internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                runCatching { cacheFile(feed.key).delete() }
                 null
             }
         }
@@ -789,6 +794,13 @@ class DiscoverRepository internal constructor(
         internal fun httpsImage(url: String): String =
             if (url.startsWith("http://", ignoreCase = true)) "https://" + url.substring(7) else url
 
+        /** ChiTV 经验：Bangumi 封面经 weserv 中转，国内无梯子也能显示；非 bgm 域名不动。 */
+        internal fun weservBangumiCover(url: String): String {
+            val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return url
+            if (!host.endsWith("bgm.tv")) return url
+            return "https://images.weserv.nl/?url=ssl:" + url.removePrefix("https://").removePrefix("http://")
+        }
+
         internal fun parseDoubanSearch(text: String): Pair<List<DiscoverTitle>, Boolean> =
             parseDoubanPage(text, 0)
 
@@ -874,7 +886,7 @@ class DiscoverRepository internal constructor(
 
                     DiscoverTitle("bangumi:$id", "bangumi", id, displayTitle,
                         originalTitle = o.text("name"), year = yearOf(airDate),
-                        poster = httpsImage(o.objectOrNull("images")?.text("large").orEmpty()), overview = o.text("summary"),
+                        poster = weservBangumiCover(httpsImage(o.objectOrNull("images")?.text("large").orEmpty())), overview = o.text("summary"),
                         rating = rating(o.objectOrNull("rating")?.text("score")?.toDoubleOrNull()), kind = DiscoverKind.ANIMATION,
                         sourceUrl = "https://bgm.tv/subject/$id", extra = extra,
                         date = airDate, calendarDay = weekday?.number("id") ?: 0)

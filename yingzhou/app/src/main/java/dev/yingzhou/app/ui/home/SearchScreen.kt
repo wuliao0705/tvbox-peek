@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.data.Vod
+import kotlinx.coroutines.launch
 import dev.yingzhou.app.ui.player.SourceSearchResult
 import dev.yingzhou.app.ui.player.PlayerSearchScope
 import dev.yingzhou.app.ui.search.searchPageColor
@@ -106,6 +107,8 @@ fun SearchScreen(
     }
 
     val dismissInput = rememberDismissSearchInput()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val undoScope = rememberCoroutineScope()
     val ready = !catalogLoading && catalogError == null
     val needsSelection = form.scope == PlayerSearchScope.SELECTED && form.selected.isEmpty()
     val historyEnabled = ready && !needsSelection
@@ -144,7 +147,8 @@ fun SearchScreen(
         null
     }
 
-    Scaffold(containerColor = Color.Transparent, topBar = { MediaTopBar("", back) }) { padding ->
+    val searchOffline = dev.yingzhou.app.ui.rememberIsOffline()
+    Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("", back) }) { padding ->
         LazyColumn(Modifier.fillMaxSize()
             .padding(padding)
             .consumeWindowInsets(padding)
@@ -153,6 +157,11 @@ fun SearchScreen(
             .imePadding(),
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (searchOffline) {
+                item(key = "search-offline", contentType = "offline-banner") {
+                    dev.yingzhou.app.ui.YzOfflineBanner()
+                }
+            }
             item(key = "search-form", contentType = "search-form-panel") {
                 // 搜索区收进一张面板：关键词/范围/快速开关同组，不再整宽平铺。
                 Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 8.dp)) {
@@ -290,11 +299,11 @@ fun SearchScreen(
                         }
                     }
                 }
-                if (!discoverState.loading && shelves.isEmpty() &&
-                    discoverState.error.isNotBlank()) {
+                if (!discoverState.loading && shelves.isEmpty()) {
                     item(key = "search-shelves-error", contentType = "search-shelf") {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("榜单暂时加载失败", Modifier.weight(1f),
+                            Text(if (discoverState.error.isNotBlank()) "榜单暂时加载失败"
+                                else "榜单暂时没有内容", Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(onClick = { discoverVm.load(true) },
@@ -456,8 +465,15 @@ fun SearchScreen(
         confirmButton = {
             TextButton(
                 onClick = {
+                    val snapshot = recent
                     vm.history.clear()
                     clearConfirm = false
+                    undoScope.launch {
+                        val result = snackbarHostState.showSnackbar(
+                            message = "搜索历史已清空", actionLabel = "撤销",
+                            duration = SnackbarDuration.Short)
+                        if (result == SnackbarResult.ActionPerformed) vm.history.restore(snapshot)
+                    }
                 },
                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 colors = ButtonDefaults.textButtonColors(

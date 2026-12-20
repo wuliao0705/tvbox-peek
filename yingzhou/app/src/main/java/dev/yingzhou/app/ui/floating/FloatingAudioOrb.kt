@@ -29,7 +29,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +43,7 @@ import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.YzMotion
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlin.math.roundToInt
+import dev.yingzhou.app.data.getFloatSafe
 
 // 作者：无聊
 // 听书/听歌退出专区后的悬浮小圆框：可拖拽贴边、位置持久化、进度环、
@@ -84,10 +89,10 @@ fun FloatingAudioOrb(
         context.getSharedPreferences("yingzhou_audio_orb", Context.MODE_PRIVATE)
     }
     var fx by remember(content.kind) {
-        mutableFloatStateOf(prefs.getFloat("${content.kind.name}_fx", 1f).coerceIn(0f, 1f))
+        mutableFloatStateOf(prefs.getFloatSafe("${content.kind.name}_fx", 1f).coerceIn(0f, 1f))
     }
     var fy by remember(content.kind) {
-        mutableFloatStateOf(prefs.getFloat("${content.kind.name}_fy", 0.72f).coerceIn(0f, 1f))
+        mutableFloatStateOf(prefs.getFloatSafe("${content.kind.name}_fy", 0.72f).coerceIn(0f, 1f))
     }
     var expanded by remember(content.kind) { mutableStateOf(false) }
     // 内容消失/换曲时收起面板，避免面板指向旧内容。
@@ -158,6 +163,10 @@ fun FloatingAudioOrb(
                     contentDescription = "${content.kind.zoneLabel}小圆框：${content.title}，" +
                         if (content.playing) "播放中，单击暂停，长按打开面板切歌、回专区或关闭"
                         else "已暂停，单击继续播放，长按打开面板切歌、回专区或关闭"
+                    // 手势 detector 不产生读屏动作：显式给 onClick/onLongClick，TalkBack 才能激活。
+                    role = Role.Button
+                    onClick(label = if (content.playing) "暂停" else "继续播放") { onToggle(); true }
+                    onLongClick(label = "打开面板") { expanded = !expanded; true }
                 }
                 // 单击/长按与拖拽分开两个 detector：旧实现只挂
                 // detectDragGestures 并在 onDragEnd 里判「小位移=点击」，

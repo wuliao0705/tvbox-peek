@@ -1,6 +1,11 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzSlider
+
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +38,7 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
         Column {
             Row(Modifier.padding(end = 2.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回") }
-                Text(title, Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = directory)
+                Text(title, Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "打开目录", onClick = directory)
                     .padding(vertical = 12.dp),
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
@@ -95,7 +100,10 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (sourceName.isNotBlank()) Surface(shape = RoundedCornerShape(50),
                     color = colors.primaryContainer.copy(alpha = .65f),
-                    modifier = Modifier.clickable(enabled = account != null) { account?.invoke() }) {
+                    modifier = Modifier
+                        .then(if (account != null) Modifier.heightIn(min = 48.dp) else Modifier)
+                        .clickable(enabled = account != null, role = Role.Button,
+                            onClickLabel = "书源账号与登录") { account?.invoke() }) {
                     Text(sourceName, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -109,7 +117,9 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
 private fun RowScope.InkTool(icon: ImageVector, label: String, action: () -> Unit, active: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val tint = if (active) colors.primary else colors.onSurface
-    Column(Modifier.weight(1f).clickable(onClick = action).padding(vertical = 7.dp),
+    Column(Modifier.weight(1f).heightIn(min = 48.dp)
+        .semantics { this.selected = active }
+        .clickable(role = Role.Button, onClick = action).padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(22.dp), tint = tint)
         Text(label, Modifier.padding(top = 3.dp), color = tint, style = MaterialTheme.typography.labelMedium,
@@ -135,7 +145,7 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
                 IconButton(onClick = previous, enabled = index > 0) {
                     Icon(dev.yingzhou.app.ui.appGlyph("previous"), if (images) "上一话" else "上一章")
                 }
-                if (count > 1) Slider(chapter, { chapter = it }, Modifier.weight(1f),
+                if (count > 1) YzSlider(chapter, { chapter = it }, Modifier.weight(1f),
                     valueRange = 0f..(count - 1).toFloat(), onValueChangeFinished = {
                         val target = chapter.roundToInt()
                         chapter = index.toFloat()
@@ -152,7 +162,7 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (images) "本话" else "本章", style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant)
-                Slider(drag ?: progress, { drag = it }, Modifier.padding(horizontal = 8.dp).weight(1f),
+                YzSlider(drag ?: progress, { drag = it }, Modifier.padding(horizontal = 8.dp).weight(1f),
                     enabled = pages > 1, onValueChangeFinished = { drag?.let(seek); drag = null })
                 val preview = drag?.let { "${(it * 100).roundToInt()}%" } ?: "$page / $pages"
                 Text(preview, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
@@ -167,8 +177,10 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
                     listOf("上下滚动" to !paged, "左右翻页" to paged).forEach { (label, selected) ->
                         Surface(shape = RoundedCornerShape(50),
                             color = if (selected) colors.primaryContainer else colors.surfaceVariant,
-                            modifier = Modifier.weight(1f).clickable(enabled = !selected) { switchMode() }) {
-                            Text(label, Modifier.padding(vertical = 12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                .semantics { this.selected = selected }
+                                .clickable(enabled = !selected, role = Role.Button) { switchMode() }) {
+                            Text(label, Modifier.padding(vertical = 14.dp),
                                 color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelLarge,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)

@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzSlider
+
 import android.content.Context
 import android.os.Bundle
 import android.os.Handler
@@ -227,7 +229,7 @@ internal fun ReaderListenTool(text: String, offset: Int, chapterKey: String, onO
                 playing -> "正在朗读 · ${position.coerceAtMost(text.length)} / ${text.length}"
                 else -> "从当前阅读位置开始朗读"
             })
-            Slider(value = position.coerceIn(0, text.length).toFloat(), onValueChange = { controller?.seek(it.toInt()); onOffset(it.toInt()) }, valueRange = 0f..text.length.coerceAtLeast(1).toFloat())
+            YzSlider(value = position.coerceIn(0, text.length).toFloat(), onValueChange = { controller?.seek(it.toInt()); onOffset(it.toInt()) }, valueRange = 0f..text.length.coerceAtLeast(1).toFloat())
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton(onClick = {
                     val start = if (position == 0 && offset > 0) offset else position

@@ -80,6 +80,36 @@ class LiveRulesTest {
         assertEquals(1, merged.size); assertEquals(2, merged[0].lines)
     }
 
+    @Test fun programmeStateAndWindow() {
+        val now = 1_700_000_000_000L
+        val hour = 3_600_000L
+        // 正在播/未播出与回看能力无关
+        assertEquals(LiveRules.ProgrammeState.LIVE,
+            LiveRules.programmeState(now - hour, now + hour, now, 0))
+        assertEquals(LiveRules.ProgrammeState.FUTURE,
+            LiveRules.programmeState(now + hour, now + 2 * hour, now, 7))
+        // 已播：窗口内可回看、不支持明示、未确认不冒充不支持
+        assertEquals(LiveRules.ProgrammeState.PAST_CATCHUP,
+            LiveRules.programmeState(now - 2 * hour, now - hour, now, 3))
+        assertEquals(LiveRules.ProgrammeState.PAST_NO_CATCHUP,
+            LiveRules.programmeState(now - 2 * hour, now - hour, now, 0))
+        assertEquals(LiveRules.ProgrammeState.PAST_UNKNOWN,
+            LiveRules.programmeState(now - 2 * hour, now - hour, now, null))
+        assertEquals(LiveRules.ProgrammeState.PAST_UNKNOWN,
+            LiveRules.programmeState(now - 2 * hour, now - hour, now, -1))
+        // 超窗边界与解析器同口径：开始时刻 < now-天数 即过期，恰在边界可回看
+        val edge = now - 3L * 86_400_000L
+        assertEquals(LiveRules.ProgrammeState.PAST_CATCHUP,
+            LiveRules.programmeState(edge, edge + hour, now, 3))
+        assertEquals(LiveRules.ProgrammeState.PAST_EXPIRED,
+            LiveRules.programmeState(edge - 1, edge + hour, now, 3))
+        // 窗口起点：支持回开放宽到天数，不支持/未确认只留近 1 小时
+        assertEquals(now - 3L * 86_400_000L, LiveRules.programmeWindowStartMs(now, 3))
+        assertEquals(now - hour, LiveRules.programmeWindowStartMs(now, 0))
+        assertEquals(now - hour, LiveRules.programmeWindowStartMs(now, null))
+        assertEquals(now + 48 * hour, LiveRules.programmeWindowEndMs(now))
+    }
+
     @Test fun matchesQueryAcrossFields() {
         assertTrue(LiveRules.matchesQuery("CCTV-1 综合", "央视", "cctv1", "cctv 1"))
         assertTrue(LiveRules.matchesQuery("湖南卫视", "卫视", "", "卫视"))

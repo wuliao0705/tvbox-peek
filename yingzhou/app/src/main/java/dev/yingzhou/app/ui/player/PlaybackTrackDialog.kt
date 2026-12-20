@@ -16,10 +16,13 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import dev.yingzhou.app.player.advanced.PlaybackTrackSelection
+import dev.yingzhou.app.player.advanced.SavedTrackChoice
+import dev.yingzhou.app.player.advanced.TrackMemoryMode
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit) {
+fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit,
+    onChoiceSaved: (SavedTrackChoice) -> Unit = {}) {
     var revision by remember(player) { mutableIntStateOf(0) }
     var message by remember(player, type) { mutableStateOf<String?>(null) }
     DisposableEffect(player) {
@@ -43,7 +46,7 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit) {
             player.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)
         }.getOrDefault(false)
     }
-    fun apply(change: () -> TrackSelectionParameters?) {
+    fun apply(saved: SavedTrackChoice? = null, change: () -> TrackSelectionParameters?) {
         if (!canSet) { message = "播放器当前不允许切换轨道"; return }
         val changed = runCatching {
             if (!player.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) return@runCatching false
@@ -51,6 +54,8 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit) {
             player.trackSelectionParameters = next
             true
         }.getOrDefault(false)
+        // per-show 记忆只在真应用成功后落盘，失效轨点选不覆盖旧记忆。
+        if (changed && saved != null) runCatching { onChoiceSaved(saved) }
         message = if (changed) "已应用，实际选中轨道由播放器状态更新" else "轨道已变化或暂不可用，请从刷新后的列表重新选择"
         revision++
     }
@@ -60,11 +65,11 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit) {
             if (!canSet) Text("播放器当前不允许切换轨道", style = MaterialTheme.typography.bodySmall)
             TrackSelectionRow("自动（保留其他类型的轨道设置）",
                 parameters?.let { PlaybackTrackSelection.isAutomatic(it, type) } == true, canSet) {
-                apply { PlaybackTrackSelection.automatic(player.trackSelectionParameters, type) }
+                apply(SavedTrackChoice(TrackMemoryMode.AUTO)) { PlaybackTrackSelection.automatic(player.trackSelectionParameters, type) }
             }
             if (type == C.TRACK_TYPE_TEXT) TrackSelectionRow("关闭字幕",
                 parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true, canSet) {
-                apply { PlaybackTrackSelection.subtitlesOff(player.trackSelectionParameters) }
+                apply(SavedTrackChoice(TrackMemoryMode.OFF)) { PlaybackTrackSelection.subtitlesOff(player.trackSelectionParameters) }
             }
             if (choices.isEmpty()) Text("当前媒体尚无可用${PlaybackTrackSelection.title(type)}；准备完成或切换媒体后会自动刷新。",
                 style = MaterialTheme.typography.bodySmall)
@@ -78,7 +83,7 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit) {
                     if (pinned && !disabled) append(" · 已固定")
                 }
                 TrackSelectionRow(label, pinned && !disabled, canSet && choice.supported) {
-                    apply {
+                    apply(SavedTrackChoice(TrackMemoryMode.PINNED, choice.descriptor)) {
                         PlaybackTrackSelection.select(player.trackSelectionParameters, player.currentTracks,
                             type, choice.group, choice.index)
                     }

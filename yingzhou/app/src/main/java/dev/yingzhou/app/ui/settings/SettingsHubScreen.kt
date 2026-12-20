@@ -60,7 +60,7 @@ internal fun NightWaterLines(modifier: Modifier = Modifier, color: Color) {
 }
 
 /**
- * 设置首屏（32 条重做，按 preview5）：分组列表摊开 11 项，分类只作分组标题，
+ * 设置首屏（32 条重做，按 preview5）：分组列表摊开 12 项，分类只作分组标题，
  * 无常用置顶、无大卡猜功能；搜索真过滤。直播/网盘/TG/音乐/更多区块入口不在
  * 设置露出——直播/音乐走底栏，TG/网盘走外观页区块行「打开」，音乐音源走音乐专区。
  */
@@ -72,6 +72,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     onQuickImportInterfaces: (String) -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
+    val incognito by dev.yingzhou.app.data.IncognitoMode.enabled.collectAsState()
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var inline by rememberSaveable { mutableStateOf<String?>(null) }
@@ -87,6 +88,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
         "appearance" -> if (hiddenZones == 0) "全部区块显示中" else "已隐藏 $hiddenZones 个区块"
         "update" -> "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME
         "logs" -> if (recording) "记录中" else "已关闭"
+        "incognito" -> if (incognito) "已开启 · 不记历史与进度" else "已关闭"
         else -> null
     }
     fun openEntry(key: String) {
@@ -117,6 +119,15 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (inlineEntry == null) {
+                if (incognito) item(key = "incognito-banner") {
+                    SettingsSection("无痕模式已开启",
+                        description = "不记历史与进度：视频、阅读、音乐都不会留下记录；关闭后恢复记录，已有历史不会被清除。App 重启后自动关闭。") {
+                        SettingsSwitchRow("无痕模式", "已开启 · 不记历史与进度",
+                            checked = true,
+                            onCheckedChange = { dev.yingzhou.app.data.IncognitoMode.setEnabled(it) },
+                            icon = "eye-off")
+                    }
+                }
                 item(key = "search") {
                     SettingsSearchField(query) { query = it }
                 }
@@ -185,6 +196,16 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 }
                 "quickimport" -> item(key = "in-quick") {
                     QuickImportSection(onQuickImportInterfaces)
+                }
+                "incognito" -> item(key = "in-incognito") {
+                    SettingsSection("无痕模式",
+                        description = "开启后不记历史与进度：视频观看历史与播放进度、阅读进度、音乐最近播放都不会写入。关闭后恢复记录，不会清除已有历史；收藏等你主动的操作不受影响。只在本次打开 App 期间有效，重启后自动关闭。") {
+                        SettingsSwitchRow("无痕模式",
+                            if (incognito) "已开启 · 不记历史与进度" else "已关闭 · 正常记录历史与进度",
+                            checked = incognito,
+                            onCheckedChange = { dev.yingzhou.app.data.IncognitoMode.setEnabled(it) },
+                            icon = "eye-off")
+                    }
                 }
                 "cache" -> item(key = "in-cache") { AppCacheSection() }
                 "backup" -> item(key = "in-backup") { BackupSection() }

@@ -39,13 +39,20 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
     var directoryPresented by remember(vodId) { mutableStateOf(false) }
     val owner = remember { ReaderLeaseOwner() }
     var error by remember { mutableStateOf<String?>(null) }
+    // 起播串行等待修复：旧版取链完成才 bind，服务 onCreate 建
+    // ExoPlayer/MediaSession 全串行压在 prepare 前。进页即绑定，
+    // 创建与详情/取链网络等待重叠。所有权口径不变：本页真正
+    // accept 过视频才 stopAndClose；未 accept 就退出/转阅读只
+    // 解绑，不停后台正在播的上一集（与旧版未绑定时一致）。
+    val acceptedVideo = remember { booleanArrayOf(false) }
     DisposableEffect(vm, connection) {
         onDispose {
             vm.closePage()
-            connection.stopAndClose()
+            if (acceptedVideo[0]) connection.stopAndClose() else connection.close()
             owner.close()
         }
     }
+    LaunchedEffect(connection) { runCatching { connection.bind() } }
     LaunchedEffect(vodId, groupIndex, episodeIndex) {
         opened = false; error = null
         vm.open(vodId, groupIndex, episodeIndex)
@@ -65,7 +72,7 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
         }
         directoryPresented = false
         if (ReaderProtocol.kind(item) != ContentKind.VIDEO) {
-            connection.stopAndClose()
+            if (acceptedVideo[0]) connection.stopAndClose() else connection.close()
             vm.markPrepared(result)
             owner.accept(item.sourceKey)
             presented = item
@@ -78,6 +85,7 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
             }
             try {
                 playback!!.accept(item, force = result.force && !vm.isPrepared(result))
+                acceptedVideo[0] = true
                 vm.markPrepared(result)
                 presented = playback!!.activeItem() ?: item
                 error = null
@@ -88,7 +96,9 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
         }
     }
     val exit: () -> Unit = {
-        vm.closePage(); connection.stopAndClose(); owner.close(); onBack()
+        vm.closePage()
+        if (acceptedVideo[0]) connection.stopAndClose() else connection.close()
+        owner.close(); onBack()
     }
     val visibleItem = presented
     if (visibleItem != null && ReaderProtocol.kind(visibleItem) != ContentKind.VIDEO) {

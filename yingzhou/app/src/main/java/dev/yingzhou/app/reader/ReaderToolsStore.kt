@@ -3,6 +3,10 @@ package dev.yingzhou.app.reader
 import android.content.Context
 import dev.yingzhou.app.player.PlaybackItem
 import java.security.MessageDigest
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getFloatSafe
+import dev.yingzhou.app.data.getIntSafe
+import dev.yingzhou.app.data.getStringSafe
 
 /**
  * 阅读工具存储：书签（按书）、替换净化规则（全局）、舒适设置（全局）。
@@ -19,22 +23,27 @@ class ReaderToolsStore(context: Context) {
     }
 
     fun bookmarks(item: PlaybackItem): List<ReaderBookmark> =
-        BookmarkRules.decode(prefs.getString(bookKey(item), null))
+        BookmarkRules.decode(prefs.getStringSafe(bookKey(item), null))
 
     fun saveBookmarks(item: PlaybackItem, list: List<ReaderBookmark>) {
         prefs.edit().putString(bookKey(item), BookmarkRules.encode(BookmarkRules.sorted(list))).apply()
     }
 
     var replaceRules: List<ReplaceRule>
-        get() = ReplaceRules.decode(prefs.getString("replace_rules", null))
+        get() = ReplaceRules.decode(prefs.getStringSafe("replace_rules", null))
         set(value) { prefs.edit().putString("replace_rules", ReplaceRules.encode(value)).apply() }
 
     var comfort: ReaderComfortSettings
         get() = ReaderComfortSettings(
-            followSystemBrightness = prefs.getBoolean("comfort_follow_brightness", true),
-            brightness = prefs.getFloat("comfort_brightness", 0.7f),
-            autoFlipEnabled = prefs.getBoolean("comfort_auto_flip", false),
-            autoFlipSeconds = prefs.getInt("comfort_auto_flip_seconds", 20),
+            followSystemBrightness = prefs.getBooleanSafe("comfort_follow_brightness", true),
+            brightness = prefs.getFloatSafe("comfort_brightness", 0.7f),
+            autoFlipEnabled = prefs.getBooleanSafe("comfort_auto_flip", false),
+            autoFlipSeconds = prefs.getIntSafe("comfort_auto_flip_seconds", 20),
+            rulerEnabled = prefs.getBooleanSafe("comfort_ruler_enabled", false),
+            rulerPosition = prefs.getFloatSafe(
+                "comfort_ruler_position", ReadingRulerRules.DEFAULT_POSITION),
+            rulerHeightDp = prefs.getIntSafe(
+                "comfort_ruler_height_dp", ReadingRulerRules.DEFAULT_HEIGHT_DP),
         ).normalized()
         set(value) {
             val clean = value.normalized()
@@ -43,6 +52,9 @@ class ReaderToolsStore(context: Context) {
                 .putFloat("comfort_brightness", clean.brightness)
                 .putBoolean("comfort_auto_flip", clean.autoFlipEnabled)
                 .putInt("comfort_auto_flip_seconds", clean.autoFlipSeconds)
+                .putBoolean("comfort_ruler_enabled", clean.rulerEnabled)
+                .putFloat("comfort_ruler_position", clean.rulerPosition)
+                .putInt("comfort_ruler_height_dp", clean.rulerHeightDp)
                 .apply()
         }
 }

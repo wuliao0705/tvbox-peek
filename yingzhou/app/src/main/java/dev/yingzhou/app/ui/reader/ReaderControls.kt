@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzSlider
+
+import dev.yingzhou.app.ui.YzSwitch
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -68,7 +72,7 @@ internal fun ReaderFontSlider(size: Float, onSize: (Float) -> Unit) {
     var preview by remember(size) { mutableFloatStateOf(size) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("字号", style = MaterialTheme.typography.labelMedium)
-        Slider(preview, { preview = it }, Modifier.weight(1f).padding(horizontal = 8.dp),
+        YzSlider(preview, { preview = it }, Modifier.weight(1f).padding(horizontal = 8.dp),
             valueRange = 14f..40f, steps = 25, onValueChangeFinished = { onSize(preview) })
         Text(preview.roundToInt().toString(), style = MaterialTheme.typography.labelMedium)
     }
@@ -80,7 +84,7 @@ private fun ValueSlider(label: String, value: Float, range: ClosedFloatingPointR
     var preview by remember(value) { mutableFloatStateOf(value) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(64.dp), style = MaterialTheme.typography.bodyLarge)
-        Slider(preview, { preview = it }, Modifier.weight(1f).padding(horizontal = 6.dp),
+        YzSlider(preview, { preview = it }, Modifier.weight(1f).padding(horizontal = 6.dp),
             valueRange = range, onValueChangeFinished = { onDone(preview) })
         Text(format(preview), Modifier.width(52.dp), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
@@ -166,7 +170,7 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
                 Text(if (settings.sharedLayout) "所有书共用这套排版" else "只对当前这本书生效",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
-            Switch(checked = settings.sharedLayout, onCheckedChange = null)
+            YzSwitch(checked = settings.sharedLayout, onCheckedChange = null)
         }
         Spacer(Modifier.height(10.dp))
         Text("主题", style = MaterialTheme.typography.titleSmall)

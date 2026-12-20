@@ -3,6 +3,7 @@ package dev.yingzhou.app.diagnostics
 import com.google.gson.Gson
 import java.io.File
 import java.io.FileOutputStream
+import io.legado.app.utils.fromJsonSafe
 
 
 /** A tiny independent write path. Never waits for the events queue or takes its monitor. */
@@ -21,9 +22,14 @@ internal class SessionJournal(private val dir: File) {
 
     private val previousFile = File(dir, "previous.json")
     private fun read(target: File): SessionMark? = runCatching {
-        if (target.length() !in 1..32768L) null else gson.fromJson(target.readText(), SessionMark::class.java)
-            ?.takeIf { it.pid > 0 && it.started > 0 && it.updated >= it.started &&
-                it.version.length <= 40 && it.state.length <= 32 && it.stage.length <= 240 && it.crash.length <= 9000 }
+        if (target.length() !in 1..32768L) null
+        else gson.fromJsonSafe(target.readText(), SessionMark::class.java)
+            ?.takeIf {
+                it.pid > 0 && it.started > 0 && it.updated >= it.started &&
+                    it.version != null && it.state != null && it.stage != null && it.crash != null &&
+                    it.version.length <= 40 && it.state.length <= 32 &&
+                    it.stage.length <= 240 && it.crash.length <= 9000
+            }
     }.getOrNull()
 
     @Synchronized fun begin(mark: SessionMark): SessionMark? {

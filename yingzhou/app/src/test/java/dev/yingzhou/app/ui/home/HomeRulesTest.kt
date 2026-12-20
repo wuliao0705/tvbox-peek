@@ -5,6 +5,7 @@ import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.NavTabs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -93,5 +94,63 @@ class HomeRulesTest {
         assertTrue(HomeThemeOptions.heroes.any { it.value == "cinema" })
         // 已有用户选择保留
         assertEquals("portrait", HomeLayoutSpec(heroStyle = "portrait").normalized().heroStyle)
+    }
+
+    private fun vod(id: String, name: String, remarks: String = "") =
+        Vod(vodId = id, vodName = name, vodRemarks = remarks)
+
+    @Test
+    fun `分类分页空页连续两次收住且有新增清零`() {
+        val first = listOf(vod("1", "甲"), vod("2", "乙"))
+        var guard = CategoryPaging.firstPageGuard(first)
+        // 第一页空页（源恒报有下一页）：留一页余地。
+        var out = CategoryPaging.append(first, emptyList(), declaredHasNext = true, guard)
+        assertTrue(out.additions.isEmpty()); assertTrue(out.hasMore)
+        guard = out.guard
+        // 第二页仍空：收住，不再空转。
+        out = CategoryPaging.append(first, emptyList(), declaredHasNext = true, guard)
+        assertFalse(out.hasMore)
+        // 停滞后真有新增：清零并恢复翻页。
+        out = CategoryPaging.append(first, listOf(vod("3", "丙")),
+            declaredHasNext = true, out.guard)
+        assertEquals(listOf("3"), out.additions.map { it.vodId })
+        assertTrue(out.hasMore); assertEquals(0, out.guard.stallStreak)
+        // 源声明无下一页：无条件停。
+        out = CategoryPaging.append(first, listOf(vod("4", "丁")),
+            declaredHasNext = false, out.guard)
+        assertFalse(out.hasMore)
+    }
+
+    @Test
+    fun `分类分页重复页收住含id换新`() {
+        val first = listOf(vod("1", "甲", "更新至3集"), vod("2", "乙"))
+        var guard = CategoryPaging.firstPageGuard(first)
+        // id 相同整页重复：无新增。
+        var out = CategoryPaging.append(first, first, declaredHasNext = true, guard)
+        assertTrue(out.additions.isEmpty()); assertTrue(out.hasMore)
+        guard = out.guard
+        // id 被站点换新但标题/备注/年份同序：仍判重复页，条目不入列且收住。
+        val renamed = listOf(vod("x1", "甲", "更新至3集"), vod("x2", "乙"))
+        out = CategoryPaging.append(first, renamed, declaredHasNext = true, guard)
+        assertTrue(out.additions.isEmpty()); assertFalse(out.hasMore)
+        // 同名但备注不同（不同更新状态）不误判重复。
+        val fresh = listOf(vod("9", "甲", "更新至9集"), vod("10", "乙"))
+        out = CategoryPaging.append(first, fresh, declaredHasNext = true,
+            CategoryPaging.firstPageGuard(first))
+        assertEquals(listOf("9", "10"), out.additions.map { it.vodId })
+        assertTrue(out.hasMore)
+    }
+
+    @Test
+    fun `分类首屏空页计一次停滞`() {
+        val guard = CategoryPaging.firstPageGuard(emptyList())
+        assertEquals(1, guard.stallStreak)
+        val out = CategoryPaging.append(emptyList(), emptyList(),
+            declaredHasNext = true, guard)
+        assertFalse(out.hasMore)
+        // 首屏空、第二页有内容：正常恢复。
+        val recovered = CategoryPaging.append(emptyList(), listOf(vod("1", "甲")),
+            declaredHasNext = true, guard)
+        assertTrue(recovered.hasMore); assertEquals(0, recovered.guard.stallStreak)
     }
 }

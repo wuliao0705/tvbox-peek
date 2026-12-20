@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.YzSlider
+
 import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +21,7 @@ import dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions
 import dev.yingzhou.app.player.advanced.PlaybackBehaviorRules
 import dev.yingzhou.app.player.advanced.PlaybackOrder
 import dev.yingzhou.app.player.advanced.SkipSegments
+import dev.yingzhou.app.player.advanced.SubtitleSizeTiers
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -92,11 +95,31 @@ fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdva
                 Text("字幕效果预览", color = Color(draft.subtitleColor), fontSize = draft.subtitleSizeSp.sp,
                     modifier = Modifier.background(Color(draft.subtitleBackground)).padding(horizontal = 6.dp, vertical = 2.dp))
             }
-            Text("字号：${draft.subtitleSizeSp.roundToInt()} sp")
-            Slider(value = draft.subtitleSizeSp, onValueChange = { draft = draft.copy(subtitleSizeSp = it.roundToInt().toFloat()) },
-                valueRange = 10f..48f, steps = 37)
-            Text("距底部：${(draft.subtitleBottomPadding * 100f).roundToInt()}%")
-            Slider(value = draft.subtitleBottomPadding, onValueChange = { draft = draft.copy(subtitleBottomPadding = it) },
+            Text("字号档位：${SubtitleSizeTiers.label(draft.subtitleSizeSp)}" +
+                "（${SubtitleSizeTiers.spText(draft.subtitleSizeSp)} sp，默认 100%）")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SubtitleSizeTiers.percents.forEach { percent ->
+                    FilterChip(
+                        selected = SubtitleSizeTiers.percentFor(draft.subtitleSizeSp) == percent,
+                        onClick = { draft = draft.copy(subtitleSizeSp = SubtitleSizeTiers.spFor(percent)) },
+                        label = { Text("$percent%") })
+                }
+            }
+            // 滑杆细调保留（0.5sp 步进，75%/125% 半档值不被取整吃掉）。
+            YzSlider(value = draft.subtitleSizeSp,
+                onValueChange = { draft = draft.copy(subtitleSizeSp = (it * 2f).roundToInt() / 2f) },
+                valueRange = 10f..48f, steps = 75)
+            Text("字幕位置（距底部 ${(draft.subtitleBottomPadding * 100f).roundToInt()}%）")
+            // 学 OneFilm 字幕位置预设：底部 / 抬高 / 居中一键到位，滑杆微调保留。
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("底部" to .08f, "抬高" to .20f, "居中" to .45f).forEach { (name, padding) ->
+                    FilterChip(
+                        selected = kotlin.math.abs(draft.subtitleBottomPadding - padding) < .005f,
+                        onClick = { draft = draft.copy(subtitleBottomPadding = padding) },
+                        label = { Text(name) })
+                }
+            }
+            YzSlider(value = draft.subtitleBottomPadding, onValueChange = { draft = draft.copy(subtitleBottomPadding = it) },
                 valueRange = 0f..0.5f)
             Text("文字颜色", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -112,8 +135,11 @@ fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdva
                 }
             }
             Text("应用后使用描边文字，并覆盖字幕内置的字号与颜色。位置对未指定位置的字幕生效。", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { draft = draft.copy(subtitleSizeSp = 18f, subtitleBottomPadding = .08f,
-                subtitleColor = -1, subtitleBackground = 0) }) { Text("恢复默认草稿") }
+            TextButton(onClick = { draft = draft.copy(
+                subtitleSizeSp = SubtitleSizeTiers.spFor(SubtitleSizeTiers.DEFAULT_PERCENT),
+                subtitleBottomPadding = .08f, subtitleColor = -1, subtitleBackground = 0) }) {
+                Text("恢复默认")
+            }
         }
     }, confirmButton = { TextButton(onClick = { onApply(draft.normalized()); onDismiss() }) { Text("应用") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
@@ -135,4 +161,35 @@ fun PlaybackOrderDialog(order: PlaybackOrder, onSelect: (PlaybackOrder) -> Unit,
         }
     }, confirmButton = { TextButton(onClick = { onSelect(draft); onDismiss() }) { Text("应用") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+}
+
+/** 视频书签（MisaTV「找回一个镜头」）：添加当前镜头、点条目跳回、删除。 */
+@Composable
+fun VideoBookmarksDialog(
+    bookmarks: List<dev.yingzhou.app.player.advanced.VideoBookmark>,
+    currentLabel: String,
+    onAdd: () -> Unit,
+    onJump: (dev.yingzhou.app.player.advanced.VideoBookmark) -> Unit,
+    onRemove: (dev.yingzhou.app.player.advanced.VideoBookmark) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("视频书签") }, text = {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("记住这一集的这个镜头，下次点书签直接跳回。", style = MaterialTheme.typography.bodySmall)
+            if (bookmarks.isEmpty()) Text("还没有书签，看到想留住的镜头点下方添加。")
+            bookmarks.forEach { bookmark ->
+                Row(Modifier.fillMaxWidth().clickable { onJump(bookmark) }
+                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(bookmark.episodeName.ifBlank { "第 ${bookmark.episodeIndex + 1} 集" })
+                        Text(dev.yingzhou.app.player.advanced.VideoBookmarks.timeLabel(bookmark.positionMs),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { onRemove(bookmark) }) { Text("删除") }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onAdd) { Text("添加当前镜头 $currentLabel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("返回") } })
 }

@@ -11,3 +11,14 @@ HSPLdev/yingzhou/app/MainActivity;->onStop()V
 HSPLdev/yingzhou/app/MainActivity;->onSaveInstanceState(Landroid/os/Bundle;)V
 HSPLdev/yingzhou/app/YingzhouApp;->onTrimMemory(I)V
 HSPLdev/yingzhou/app/YingzhouApp;->newImageLoader()Lcoil/ImageLoader;
+# 2026-12-20 启动/首帧批补：首帧必经的装配与主题/外观/更新门类
+# （类级规则，签名不符只会不命中、不影响运行；真机 Macrobenchmark
+# 生成全量 profile 后整文件替换）。
+HSPLdev/yingzhou/app/AppGraph;
+HSPLdev/yingzhou/app/themes/ThemeLibrary;
+HSPLdev/yingzhou/app/ui/appearance/AppearanceStore;
+HSPLdev/yingzhou/app/update/UpdateGate;
+HSPLdev/yingzhou/app/data/SettingsStore;
+HSPLdev/yingzhou/app/data/LibraryStore;
+HSPLdev/yingzhou/app/diagnostics/AppLog;
+HSPLdev/yingzhou/app/ui/ThemeStartupGateKt;

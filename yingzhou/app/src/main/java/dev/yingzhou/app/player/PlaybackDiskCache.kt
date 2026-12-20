@@ -134,6 +134,19 @@ object PlaybackDiskCache {
     private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val preloadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
+    /**
+     * 后台预开 SimpleCache：首次 get() 要扫缓存目录建索引，旧版
+     * 在 ExoKernel.prepare 里主线程同步付这笔账，压在首帧前。
+     * 内核创建时（服务绑定期，与取链重叠）先在 IO 开好；
+     * prepare 时 get() 直接命中。失败静默，prepare 走原路径。
+     * 不入 preloadJobs 表，cancelPreloads 不取消预开。
+     */
+    fun warm(context: Context) {
+        if (cache != null) return
+        val appContext = context.applicationContext
+        preloadScope.launch { runCatching { get(appContext) } }
+    }
+
     /** 预载可用空间（IO 线程调用，会打开缓存目录）；打开失败回 0=不预载。 */
     fun freeBytes(context: Context): Long {
         val simpleCache = get(context) ?: return 0L

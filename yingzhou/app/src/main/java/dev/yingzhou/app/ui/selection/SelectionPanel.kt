@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import dev.yingzhou.app.ui.medialist.mediaReadingColor
 import dev.yingzhou.app.ui.medialist.MediaQuery
@@ -342,8 +343,9 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
                 else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
             .border(1.dp, if (selected) yzSelectedEdgeBrush(colors.primary)
                 else yzEdgeBrush(dark, colors.primary, colors.outlineVariant), shape)
-            .then(if (enabled) Modifier.clickable(interactionSource = source,
-                indication = androidx.compose.material3.ripple(), onClick = onClick) else Modifier)
+            .clickable(interactionSource = source, enabled = enabled,
+                indication = androidx.compose.material3.ripple(),
+                role = Role.Button, onClick = onClick)
             .semantics {
                 this.selected = selected
                 contentDescription = name + if (selected) "，当前选择" else if (!enabled) "，暂无地址" else ""
@@ -395,7 +397,11 @@ internal fun SelectionIcon(icon: ImageVector, label: String, click: () -> Unit,
     val dark = LocalThemeDark.current
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(48.dp).padding(3.dp)
+        Modifier.size(48.dp)
+            // 触控全 48：clickable 须在 padding(3) 之前，否则热区只剩 42（座面视觉仍 42）。
+            .clickable(interactionSource = source, enabled = enabled,
+                indication = null, role = Role.Button, onClick = click)
+            .padding(3.dp)
             .alpha(if (enabled) 1f else .45f)
             .then(if (enabled) Modifier.yzPressScale(source, .92f) else Modifier)
             .then(if (selected && enabled) Modifier.shadow(YzElevation.selected,
@@ -409,9 +415,7 @@ internal fun SelectionIcon(icon: ImageVector, label: String, click: () -> Unit,
                 else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
             .border(1.dp, if (selected) yzSelectedEdgeBrush(colors.primary)
                 else yzEdgeBrush(dark, colors.primary, colors.outlineVariant), YzShape.prowControl)
-            .then(if (enabled) Modifier.clickable(interactionSource = source,
-                indication = androidx.compose.material3.ripple(), onClick = click) else Modifier)
-            .semantics { contentDescription = label },
+            .semantics { contentDescription = label; this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))

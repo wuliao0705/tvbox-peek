@@ -21,6 +21,10 @@ internal object SubscriptionFormats {
             return CatNodeSource.importDocument(origin, trimmed)
                 ?: throw SubscriptionFailure("格式", "CAT_NODEJS", "猫源 index.js.md5 正文不是32位MD5，请确认链接有效")
         if (trimmed.startsWith("<!doctype html", true) || trimmed.startsWith("<html", true)) {
+            // 验证码/人机挑战页（Cloudflare 等）：不是官网落地页，页内链接
+            // 多是挑战脚本，抽候选只会让用户白点；明示过盾路径，不假装候选。
+            if (isChallengePage(trimmed)) throw SubscriptionFailure("格式", "HTML_CHALLENGE",
+                "该地址返回的是验证码/人机验证页，站方拦截了本次请求；请换网络重试，或在浏览器打开该地址完成验证后换用真实接口直链导入")
             // 落地页（嗷呜/星河/饭太硬/菜妮丝/肥猫实测）：正文是官网页不是配置。
             // 页内若有真实配置候选（./jm/、IP/tv 等）抛线路选择让用户点选，
             // 不假装导入成功；没有候选给人话原因（白名单/特定路径/官网）。
@@ -294,7 +298,29 @@ internal object SubscriptionFormats {
     private fun arrayDocument(array: JSONArray): JSONObject {
         val cms = (0 until array.length()).any { array.optJSONObject(it)?.has("vod_id") == true } &&
             (0 until array.length()).none { array.optJSONObject(it)?.has("api") == true }
-        return JSONObject().put(if (cms) "list" else "sites", array)
+        // 多仓 data 包裹形态 {"data":[{"name":..,"url":..}]}：条目全是
+        // 线路（有 url、无 api、无 vod_id）时归一为 urls 走线路选择，
+        // 此前被当 sites 硬解析、全员缺 api 整仓报错。
+        val lines = array.length() in 1..5000 &&
+            (0 until array.length()).all { i ->
+                val item = array.optJSONObject(i)
+                item != null && item.optString("url").isNotBlank() &&
+                    item.optString("api").isBlank() && !item.has("vod_id")
+            }
+        return JSONObject().put(when { cms -> "list"; lines -> "urls"; else -> "sites" }, array)
+    }
+
+    /**
+     * 验证码/人机挑战页强标记。只认挑战页独有串（Cloudflare 挑战脚本、
+     * Just a moment、明确的验证文案），普通官网带登录验证码字样不误判，
+     * 避免把真落地页的配置候选吞掉。
+     */
+    internal fun isChallengePage(html: String): Boolean {
+        val head = html.take(16384).lowercase()
+        return listOf("cf-challenge", "challenge-platform", "__cf_chl",
+            "just a moment", "attention required", "checking your browser",
+            "verify you are human", "人机验证", "滑动完成验证", "请完成安全验证",
+            "请输入验证码").any { it in head }
     }
 
     /**
@@ -308,8 +334,8 @@ internal object SubscriptionFormats {
             "googletagmanager.com", "google-analytics.com", "gstatic.com", "googleapis.com",
             "qlogo.cn", "xiaomark.com", "github.com")
         val excludedExt = listOf(".apk", ".css", ".js", ".gif", ".svg", ".ico",
-            ".woff", ".woff2", ".mp4", ".zip", ".webp", ".jpeg")
-        val configExt = listOf(".json", ".txt", ".jpg", ".png", ".m3u")
+            ".woff", ".woff2", ".mp4", ".webp", ".jpeg")
+        val configExt = listOf(".json", ".txt", ".jpg", ".png", ".m3u", ".zip")
         val configPaths = setOf("tv", "stv", "jm", "api", "config", "tvbox", "jk")
         val found = LinkedHashMap<String, SubscriptionLine>()
         fun consider(raw: String) {
@@ -319,8 +345,12 @@ internal object SubscriptionFormats {
             val uri = runCatching { URI(url) }.getOrNull() ?: return
             if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
             val host = uri.host.lowercase()
-            if (excludedHosts.any { host == it || host.endsWith(".$it") }) return
             val path = uri.path.orEmpty().lowercase()
+            // github.com 仓库页不是接口，但 /raw/ 直链与 .json/.txt 文件链
+            // 是常见配置托管形态，放行后仍须过下面的 configLike 判定。
+            val githubConfig = host == "github.com" &&
+                ("/raw/" in path || path.endsWith(".json") || path.endsWith(".txt"))
+            if (!githubConfig && excludedHosts.any { host == it || host.endsWith(".$it") }) return
             if (excludedExt.any { path.endsWith(it) }) return
             val ipHost = host.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))
             val lastSegment = path.trimEnd('/').substringAfterLast('/')

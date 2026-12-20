@@ -88,8 +88,9 @@ class MobiReader {
                         map[name] = arrayListOf<String>()
                     }
                     @Suppress("UNCHECKED_CAST")
-                    val array = map[name] as ArrayList<String>
-                    array.add(data as String)
+                    val array = map[name] as? ArrayList<String>
+                        ?: arrayListOf<String>().also { map[name] = it }
+                    array.add(data.toString())
                 } else {
                     map[name] = data
                 }

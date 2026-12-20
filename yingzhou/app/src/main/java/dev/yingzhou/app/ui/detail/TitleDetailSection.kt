@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,15 +31,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -259,6 +263,64 @@ internal fun rememberTitleDetail(vod: Vod, key: String): EnrichedTitleDetail {
     return detail
 }
 
+/**
+ * 头图顶部是否为亮图（AVBox 平板详情经验）：亮海报/剧照上固定白图标
+ * + 黑压暗渐变会发灰发脏，改按头图顶部实际亮度自适应——亮图走浅色
+ * 玻璃钮 + 深色图标，暗图/未知保持原白图标 + 黑渐变。overlay 内的
+ * HeaderButton 读此值；采样失败一律按暗图（原行为），不闪错色。
+ */
+internal val LocalDetailHeaderOnLight = compositionLocalOf { false }
+
+internal object DetailHeaderLuminance {
+    /** 相对亮度阈值：>0.55 才算亮图（中灰仍走白图标+黑渐变更稳）。 */
+    fun isLight(topLuminance: Double): Boolean = topLuminance > 0.55
+
+    /** 顶部 1/4 区域平均相对亮度（sRGB 线性化，图标所在行）。 */
+    fun averageTop(pixels: IntArray, width: Int, height: Int): Double {
+        if (width <= 0 || height <= 0 || pixels.isEmpty()) return 0.0
+        val rows = (height / 4).coerceAtLeast(1)
+        var sum = 0.0
+        var count = 0
+        for (y in 0 until rows) {
+            for (x in 0 until width) {
+                val p = pixels.getOrNull(y * width + x) ?: continue
+                if (((p ushr 24) and 0xFF) < 16) continue
+                sum += 0.2126 * linear((p shr 16) and 0xFF) +
+                    0.7152 * linear((p shr 8) and 0xFF) +
+                    0.0722 * linear(p and 0xFF)
+                count++
+            }
+        }
+        return if (count == 0) 0.0 else sum / count
+    }
+
+    private fun linear(channel: Int): Double {
+        val c = channel / 255.0
+        return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+    }
+}
+
+/** 采样头图（48px 小图，走 Coil 缓存与 CoverUrl 请求口径）判亮暗。 */
+@Composable
+private fun rememberDetailHeaderOnLight(url: String): Boolean {
+    val context = LocalContext.current.applicationContext
+    var onLight by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url) {
+        onLight = if (url.isBlank()) false else runCatching {
+            val result = coil.Coil.imageLoader(context).execute(
+                dev.yingzhou.app.ui.imaging.CoverUrl.request(context, url, targetPx = 48)
+                    .newBuilder().allowHardware(false).build())
+            val bitmap = (result.drawable as? android.graphics.drawable.BitmapDrawable)
+                ?.bitmap ?: return@runCatching false
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            DetailHeaderLuminance.isLight(
+                DetailHeaderLuminance.averageTop(pixels, bitmap.width, bitmap.height))
+        }.getOrDefault(false)
+    }
+    return onLight
+}
+
 /** 头图 + 海报 + 标题/元信息/评分。overlay 供独立详情页放返回/收藏按钮。 */
 @Composable
 internal fun TitleDetailHeader(
@@ -287,6 +349,9 @@ internal fun TitleDetailHeader(
             dev.yingzhou.app.recommendation.TmdbStyle.STYLE2
     }
     val badges = if (showExternal) detailRatingBadges(detail.ratings) else emptyList()
+    // 亮度自适应采样对象与头图实际显示同一张（backdrop 优先，无则海报）。
+    val headerOnLight = rememberDetailHeaderOnLight(
+        detail.backdrop.ifBlank { detail.poster.ifBlank { vod.vodPic } })
     var showPoster by remember(vod.vodId) { mutableStateOf(false) }
     if (showPoster) dev.yingzhou.app.ui.player.PosterViewerDialog(
         vod.copy(vodPic = detail.poster.ifBlank { vod.vodPic })) { showPoster = false }
@@ -320,9 +385,13 @@ internal fun TitleDetailHeader(
                         // 电影式多段渐变：顶压暗托返回钮，中段透出剧照，
                         // 底部完全溶入页面底色（与 TMDB 页同口径），
                         // 标题压在渐变下沿时日间/夜间都可读，不悬在亮图上。
+                        // 亮图时顶部改浅色雾面托深色图标（见
+                        // LocalDetailHeaderOnLight），不再把亮海报压灰。
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = .48f),
-                            .26f to Color.Black.copy(alpha = .14f),
+                            0f to if (headerOnLight) Color.White.copy(alpha = .42f)
+                                else Color.Black.copy(alpha = .48f),
+                            .26f to if (headerOnLight) Color.White.copy(alpha = .12f)
+                                else Color.Black.copy(alpha = .14f),
                             .52f to Color.Transparent,
                             .78f to surface.copy(alpha = .52f),
                             .92f to surface.copy(alpha = .86f),
@@ -342,7 +411,9 @@ internal fun TitleDetailHeader(
                     Color.White,
                     Modifier.align(Alignment.BottomEnd).size(width = 150.dp, height = 92.dp)
                         .padding(end = 6.dp, bottom = 54.dp))
-                overlay()
+                CompositionLocalProvider(LocalDetailHeaderOnLight provides headerOnLight) {
+                    overlay()
+                }
             }
             Spacer(Modifier.height(if (compact) 10.dp else 44.dp))
         }
@@ -605,8 +676,9 @@ internal fun DetailSectionTitle(
     title: String, glyph: String? = null, compact: Boolean = false,
     actionLabel: String? = null, onAction: (() -> Unit)? = null,
 ) {
-    // 夜航分区头：等宽舱位编号 + 大字标题 + 向右渐隐的水痕线，
-    // 滚动中靠编号定位，不再是竖条+小标题的平常排版。
+    // 夜航分区头：大字标题 + 一道向右渐隐的干净横线。
+    // 真机截图：旧三道交叉斜水痕在浅色底上像划痕、尾部装饰小图标
+    // 点不动还抢眼，全部撤掉；只有带动作时才留真按钮（48dp 触控）。
     val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(
@@ -614,7 +686,7 @@ internal fun DetailSectionTitle(
             top = if (compact) 10.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
             bottom = if (compact) 4.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             title,
@@ -623,17 +695,19 @@ internal fun DetailSectionTitle(
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Box(Modifier.weight(1f).height(10.dp)) {
-            DetailWaterlines(c.primary, Modifier.fillMaxSize())
-        }
+        Box(
+            Modifier.weight(1f).height(1.dp).background(
+                Brush.horizontalGradient(listOf(
+                    c.primary.copy(alpha = .45f),
+                    c.primary.copy(alpha = .06f),
+                )))
+        )
         if (glyph != null && onAction != null) {
-            // 34：带动作的分区图标必须是真按钮（48dp 触控），不留点不动的假键。
             IconButton(onClick = onAction, modifier = Modifier.size(48.dp)) {
                 Icon(appGlyph(glyph), contentDescription = actionLabel,
                     modifier = Modifier.size(20.dp), tint = c.primary)
             }
-        } else if (glyph != null) Icon(appGlyph(glyph), contentDescription = null,
-            modifier = Modifier.size(17.dp), tint = c.onSurfaceVariant.copy(alpha = .7f))
+        }
     }
 }
 
@@ -1147,20 +1221,36 @@ internal fun DetailCommentsSection(
         val starCounts = remember(comments) {
             (5 downTo 1).map { star -> star to comments.count { it.stars == star } } }
         val starTotal = starCounts.sumOf { it.second }.coerceAtLeast(1)
+        // 真机截图：旧条长按样本总数算（13/54≈24%）却和「共1.1万条」
+        // 并排，看着比例全错，进度条尾端圆点还像数据点。改按最大值
+        // 归一（最多的一档满格、其余按相对多少），右侧标条数+样本占比，
+        // 自绘轨道去掉尾端圆点；标签定宽让五条左右对齐。
+        val starMax = starCounts.maxOf { it.second }.coerceAtLeast(1)
         Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             starCounts.forEach { (star, count) ->
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$star 星", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LinearProgressIndicator(progress = { count.toFloat() / starTotal },
-                        modifier = Modifier.weight(1f).height(6.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                        color = Color(0xFF00B51D),
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant)
-                    Text("$count", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(34.dp))
+                    Box(
+                        Modifier.weight(1f).height(7.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        if (count > 0) Box(
+                            Modifier.fillMaxWidth(count.toFloat() / starMax)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF00B51D))
+                        )
+                    }
+                    Text("$count · ${count * 100 / starTotal}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.width(58.dp))
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1300,7 +1390,9 @@ private fun CommentRow(comment: CommentInfo) {
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f),
                 maxLines = if (expanded) Int.MAX_VALUE else 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { expanded = !expanded },
+                modifier = Modifier.minimumInteractiveComponentSize()
+                    .clickable(role = Role.Button,
+                        onClickLabel = if (expanded) "收起评论" else "展开评论") { expanded = !expanded },
             )
             if (comment.votes > 0) Text(
                 "${formatCount(comment.votes)} 人觉得有用",

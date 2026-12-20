@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzSlider
+
+import dev.yingzhou.app.ui.YzSwitch
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,7 +57,7 @@ private fun SwitchRow(label: String, hint: String, checked: Boolean, onChange: (
             if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        YzSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -159,7 +163,7 @@ internal fun ReaderReplacePanel(
                     }, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = rule.enabled, onCheckedChange = { enabled ->
+                YzSwitch(checked = rule.enabled, onCheckedChange = { enabled ->
                     onChange(rules.map { if (it.id == rule.id) it.copy(enabled = enabled) else it })
                 })
                 IconButton(onClick = { onChange(rules.filterNot { it.id == rule.id }) }) {
@@ -350,13 +354,13 @@ internal fun ReaderComfortPanel(
 ) {
     Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
         .padding(horizontal = 22.dp).navigationBarsPadding()) {
-        PanelTitle("亮度与翻页", "亮度只作用于阅读页，退出后恢复系统。", onClose)
+        PanelTitle("亮度、翻页与标尺", "亮度只作用于阅读页，退出后恢复系统。", onClose)
         SwitchRow("跟随系统亮度", "关掉后用下面的滑杆单独调阅读亮度",
             comfort.followSystemBrightness) { onComfort(comfort.copy(followSystemBrightness = it)) }
         var brightness by remember(comfort.brightness) { mutableFloatStateOf(comfort.brightness) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(dev.yingzhou.app.ui.appGlyph("sun"), null, Modifier.size(20.dp))
-            Slider(brightness, { brightness = it }, Modifier.weight(1f).padding(horizontal = 8.dp),
+            YzSlider(brightness, { brightness = it }, Modifier.weight(1f).padding(horizontal = 8.dp),
                 enabled = !comfort.followSystemBrightness,
                 valueRange = ReaderComfortSettings.MIN_BRIGHTNESS..1f,
                 onValueChangeFinished = { onComfort(comfort.copy(brightness = brightness)) })
@@ -369,10 +373,28 @@ internal fun ReaderComfortPanel(
         var seconds by remember(comfort.autoFlipSeconds) { mutableFloatStateOf(comfort.autoFlipSeconds.toFloat()) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("间隔", Modifier.width(64.dp), style = MaterialTheme.typography.bodyLarge)
-            Slider(seconds, { seconds = it }, Modifier.weight(1f).padding(horizontal = 6.dp),
+            YzSlider(seconds, { seconds = it }, Modifier.weight(1f).padding(horizontal = 6.dp),
                 enabled = comfort.autoFlipEnabled, valueRange = 5f..120f, steps = 22,
                 onValueChangeFinished = { onComfort(comfort.copy(autoFlipSeconds = seconds.roundToInt())) })
             Text("${seconds.roundToInt()} 秒", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.height(2.dp))
+        SwitchRow("专注标尺", "正文上半透明高亮带跟着视线走，在正文页上下拖动定位；默认关",
+            comfort.rulerEnabled) { onComfort(comfort.copy(rulerEnabled = it)) }
+        var rulerHeight by remember(comfort.rulerHeightDp) {
+            mutableFloatStateOf(comfort.rulerHeightDp.toFloat()) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("带高", Modifier.width(64.dp), style = MaterialTheme.typography.bodyLarge)
+            YzSlider(rulerHeight, { rulerHeight = it },
+                Modifier.weight(1f).padding(horizontal = 6.dp),
+                enabled = comfort.rulerEnabled,
+                valueRange = ReadingRulerRules.MIN_HEIGHT_DP.toFloat()..
+                    ReadingRulerRules.MAX_HEIGHT_DP.toFloat(),
+                onValueChangeFinished = {
+                    onComfort(comfort.copy(rulerHeightDp = rulerHeight.roundToInt())) })
+            Text("${rulerHeight.roundToInt()} dp",
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(2.dp))

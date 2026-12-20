@@ -223,7 +223,13 @@ class MusicRepository(context: Context) {
     private val appContext = context.applicationContext
     val store = MusicStore(appContext)
     val library = MusicLibraryStore(appContext)
-    private val engine = MusicJsEngine(appContext)
+    // 仓库活在根导航层、冷启动首帧构造：JS 引擎（含 OkHttpClient）
+    // 改为首次真正调音源脚本时才建，不进音乐专区不付费。
+    private val engineDelegate = lazy { MusicJsEngine(appContext) }
+    private val engine by engineDelegate
+    /** 个人 NAS 曲库（Subsonic/Emby）：懒建，不进「我的」不付费。 */
+    val nasStore by lazy { NasMusicStore(appContext, library) }
+    val nasClient by lazy { NasMusicClient(nasStore) }
 
     fun plugins(): List<ImportedPlugin> = store.list()
     fun enabledPlugins(): List<ImportedPlugin> = store.list().filter { it.enabled }
@@ -418,6 +424,8 @@ class MusicRepository(context: Context) {
         excludeUrls: Set<String> = emptySet(),
         crossPlatformTried: Boolean = false,
     ): MusicMedia {
+        // NAS 歌曲现拼 stream 地址直播，不走音源插件/洛雪换源链。
+        if (NasRules.isNasSong(song)) return nasClient.streamMedia(song)
         val chain = MusicQuality.downgradeChain(song.qualities, preferredQuality)
         val errors = ArrayList<String>()
         var attempts = 0
@@ -786,7 +794,9 @@ class MusicRepository(context: Context) {
         else -> "已导入的音源都被禁用，请在底栏「我的」页音源管理启用"
     }
 
-    fun destroy() = engine.destroy()
+    fun destroy() {
+        if (engineDelegate.isInitialized()) engine.destroy()
+    }
 
     private companion object {
         /** 单首歌取链尝试上限（换源+降档合计），防逐源超时晾住用户。 */

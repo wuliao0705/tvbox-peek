@@ -16,10 +16,10 @@ private val searchFormSaver = mapSaver<PlayerSearchFormState>(
     save = { mapOf("keyword" to it.keyword, "scope" to it.scope.name,
         "selected" to ArrayList(it.selected), "quick" to it.quick) },
     restore = { values -> PlayerSearchFormState(
-        keyword = values["keyword"] as String,
+        keyword = values["keyword"] as? String ?: "",
         scope = PlayerSearchScope.entries.firstOrNull { it.name == values["scope"] } ?: PlayerSearchScope.CURRENT,
-        selected = (values["selected"] as List<*>).filterIsInstance<String>().toSet(),
-        quick = values["quick"] as Boolean) },
+        selected = (values["selected"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet(),
+        quick = values["quick"] as? Boolean ?: false) },
 )
 
 /** The only search host in playback: form, source picker and results stay below the video. */

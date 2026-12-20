@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.YzSwitch
+
 // 作者：无聊
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -177,7 +179,7 @@ fun LogScreen(onBack: () -> Unit) {
                         }
                         Text(if (enabled) "记录中" else "已关闭", style = MaterialTheme.typography.labelMedium)
                         Spacer(Modifier.width(6.dp))
-                        Switch(enabled, AppLog::setEnabled)
+                        YzSwitch(enabled, AppLog::setEnabled)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {

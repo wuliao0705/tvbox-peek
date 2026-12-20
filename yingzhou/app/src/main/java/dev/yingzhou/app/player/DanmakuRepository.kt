@@ -28,10 +28,16 @@ object DanmakuRepository {
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true).build()
     private const val LIMIT = 4 * 1024 * 1024
-    suspend fun load(url: String, headers: Map<String, String>): List<DanmakuComment> =
+    suspend fun load(
+        url: String,
+        headers: Map<String, String>,
+        budgetMs: Long = DanmakuStabilityRules.SOURCE_BUDGET_MS,
+    ): List<DanmakuComment> =
         // 整链预算：慢源弹幕超时即放弃（返回空），绝不拖住/挡住播放。
-        // 父协程取消仍抛 CancellationException，不会被超时吞掉。
-        withTimeoutOrNull(DanmakuStabilityRules.SOURCE_BUDGET_MS) {
+        // 自动加载传 AUTO_BUDGET_MS（18s/轮，失败另有三轮重试）；
+        // 手动重载用默认全预算。父协程取消仍抛 CancellationException，
+        // 不会被超时吞掉——换集/页面销毁/新搜索靠它作废旧重试链。
+        withTimeoutOrNull(budgetMs) {
             parse(fetchText(url, headers))
         } ?: emptyList()
 
@@ -41,8 +47,24 @@ object DanmakuRepository {
      */
     data class ProbeResult(val ok: Boolean, val message: String, val latencyMs: Long = 0)
 
-    /** 直连探活（不走插件沙箱的拒内网通道，本机 127.0.0.1 必须能探）。 */
+    /** 直连探活（不走插件沙箱的拒内网通道，本机 127.0.0.1 必须能探）。
+     *  直链协议（xml/json 单集文件）直接拉取解析计数，不拿搜索接口探。 */
     suspend fun probe(base: String): ProbeResult {
+        val input = DanmuApi.normalizeServiceInput(base)
+        if (input.isNotBlank() && DanmuApi.detectProtocol(input) != DanmuApi.Protocol.DANMU_API) {
+            val start = System.currentTimeMillis()
+            return try {
+                val body = withTimeoutOrNull(8_000) { fetchText(input, emptyMap()) }
+                    ?: return ProbeResult(false, "连接超时：直链弹幕文件没拉到，检查地址")
+                val count = runCatching { parse(body).size }.getOrDefault(0)
+                if (count > 0) ProbeResult(true,
+                    "直链弹幕识别成功 · ${count} 条 · ${System.currentTimeMillis() - start}ms（单集文件，不按片名匹配）",
+                    System.currentTimeMillis() - start)
+                else ProbeResult(false, "连上了但没解析出弹幕，检查直链是否为 xml/json 弹幕文件")
+            } catch (e: Exception) {
+                ProbeResult(false, "直链拉取失败：${e.message.orEmpty().ifBlank { e.javaClass.simpleName }}")
+            }
+        }
         val url = DanmuApi.searchAnimeUrl(base, "test")
         if (url.isBlank()) return ProbeResult(false, "地址不合法")
         val start = System.currentTimeMillis()
@@ -65,20 +87,33 @@ object DanmakuRepository {
         }
     }
 
-    suspend fun loadFromService(base: String, title: String, episode: String): List<DanmakuComment> {
+    suspend fun loadFromService(
+        base: String,
+        title: String,
+        episode: String,
+        budgetMs: Long = DanmakuStabilityRules.SERVICE_BUDGET_MS,
+    ): List<DanmakuComment> {
+        // 直链协议：用户填的是单集弹幕文件/接口，原样拉取，不做片名匹配
+        // （换集仍是这份弹幕，探活文案已明示；解析 xml/json 自动识别）。
+        val input = DanmuApi.normalizeServiceInput(base)
+        if (input.isNotBlank() && DanmuApi.detectProtocol(input) != DanmuApi.Protocol.DANMU_API) {
+            return load(input, emptyMap(), budgetMs)
+        }
         val query = DanmuApi.fongmiUrl(base, DanmakuMatcher.cleanTitle(title).ifBlank { title }, episode)
         if (query.isBlank()) return emptyList()
         // 候选查询 + 最多 3 条候选拉取共享一个总预算：旧逻辑每条各自
         // connect10s+read15s 串行，最坏 ~100 秒状态卡在「加载中」。
+        // 自动加载传 AUTO_BUDGET_MS（18s/轮 + 3/8/20s 三轮重试，后轮
+        // 命中上游缓存）；手动重载用默认 45s 全预算。
         // 未匹配到/超时一律返回空表静默，状态只进功能面板，不弹窗挡播放。
-        return withTimeoutOrNull(DanmakuStabilityRules.SERVICE_BUDGET_MS) {
+        return withTimeoutOrNull(budgetMs) {
             val candidates = DanmuApi.parseCandidates(fetchText(query, emptyMap()), title, episode)
             for (candidate in candidates.take(3)) {
                 ensureActive()
                 val url = PlaybackChainRules.resolveCandidateUrl(base, candidate.url)
                 if (url.isBlank()) continue
                 val comments = try {
-                    load(url, emptyMap())
+                    load(url, emptyMap(), budgetMs)
                 } catch (e: CancellationException) {
                     // 旧 runCatching 会吞取消：切集/超时后仍继续试下一条候选，
                     // 迟到结果可能串到新一集。取消必须原样上抛。
@@ -89,22 +124,27 @@ object DanmakuRepository {
                 if (comments.isNotEmpty()) return@withTimeoutOrNull comments
             }
             // fongmi 无候选时走 dandan 链兜底：search -> bangumi -> comment。
-            runCatching {
+            // 不用 runCatching：它会吞 CancellationException，换集/新搜索
+            // 作废旧重试链时在途请求还会继续跑、迟到结果串台。
+            try {
                 val clean = DanmakuMatcher.cleanTitle(title).ifBlank { title }
                 val animes = DanmuApi.parseSearchAnime(
                     fetchText(DanmuApi.searchAnimeUrl(base, clean), emptyMap()))
-                val epNo = Regex("""(\d+)""").find(episode)?.groupValues?.get(1)?.toIntOrNull()
                 for ((animeId, _) in animes.take(3)) {
                     val eps = DanmuApi.parseBangumiEpisodes(
                         fetchText(DanmuApi.bangumiUrl(base, animeId), emptyMap()))
-                    val ep = eps.firstOrNull { epNo != null &&
-                        Regex("""(\d+)""").find(it.second)?.groupValues?.get(1)?.toIntOrNull() == epNo }
-                        ?: eps.getOrNull((epNo ?: 1) - 1) ?: eps.firstOrNull()
+                    // 只在正片组匹配：预告/花絮等非正片分集先剔除再按集号/
+                    // 正片组序号挑集，防同集号预告顶替、组首预告令序号错位。
+                    val ep = DanmakuMatcher.pickEpisode(eps, episode)
                     if (ep != null) {
-                        val comments = load(DanmuApi.commentUrl(base, ep.first), emptyMap())
+                        val comments = load(DanmuApi.commentUrl(base, ep.first), emptyMap(), budgetMs)
                         if (comments.isNotEmpty()) return@withTimeoutOrNull comments
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // dandan 兜底失败静默，状态只进功能面板。
             }
             emptyList()
         } ?: emptyList()

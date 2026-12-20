@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,8 +48,9 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
     val current = value ?: item.initial
     when (item.type) {
         "select" -> {
-            Row(Modifier.clip(RoundedCornerShape(8.dp))
-                .clickable(enabled = enabled && item.choices.isNotEmpty()) { open = true }
+            Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = enabled && item.choices.isNotEmpty(),
+                    role = Role.Button, onClickLabel = "选择${item.label}") { open = true }
                 .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${item.label}: $current", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)

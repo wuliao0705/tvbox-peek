@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.YzSlider
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -155,7 +157,7 @@ private fun ChannelSlider(label: String, color: Int, shift: Int, setColor: (Int)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        Slider(value = value.toFloat(), valueRange = 0f..255f,
+        YzSlider(value = value.toFloat(), valueRange = 0f..255f,
             modifier = Modifier.weight(1f).semantics { contentDescription = "${label}色通道" },
             onValueChange = {
                 val channel = it.roundToInt().coerceIn(0, 255)

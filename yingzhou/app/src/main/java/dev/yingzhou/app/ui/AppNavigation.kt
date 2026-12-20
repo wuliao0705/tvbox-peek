@@ -301,7 +301,9 @@ fun RefinedNavHost() {
                                     },
                                     searchTarget = current.target,
                                     onSearchTitle = { title ->
-                                        searchVm.beginSession()
+                                        // push(Search) 内已 beginSession 刷新目录；
+                                        // 此前先调一次再 push 又调一次，目录连抓两遍。
+                                        // beginSession 不动表单，关键词先写后进页不丢。
                                         searchVm.updateForm(searchVm.form.value.copy(keyword = title))
                                         push(UiRoute.Search)
                                     },

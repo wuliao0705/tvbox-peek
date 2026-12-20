@@ -60,10 +60,19 @@ class LibraryStore(context: Context) {
         }
     }
 
+    // 解析后内存缓存：旧版每次 history()/favorites() 都在调用线程
+    // 全量 JSON 解析（历史上限默认 500、收藏 1000 条），起播链路上
+    // accept/bindPane/resumeFor 连续多次命中、且多在主线程。
+    // 本类是 AppGraph 单例且所有读写 @Synchronized，缓存与落盘
+    // 同步更新；返回的是不可变副本，调用方改不动缓存本体。
+    private var historyCache: List<HistoryEntry>? = null
+    private var favoritesCache: List<FavoriteEntry>? = null
+
     // ---------- 历史 ----------
 
     @Synchronized
-    fun history(): List<HistoryEntry> = readList(KEY_HISTORY, ::parseHistory)
+    fun history(): List<HistoryEntry> =
+        historyCache ?: readList(KEY_HISTORY, ::parseHistory).toList().also { historyCache = it }
 
     @Synchronized
     fun upsertHistory(entry: HistoryEntry) {
@@ -91,14 +100,24 @@ class LibraryStore(context: Context) {
         incomingHistory: List<HistoryEntry>,
         incomingFavorites: List<FavoriteEntry>,
     ): Boolean {
-        val mergedHistory = dev.yingzhou.app.gapfix.LibraryMerge.mergeHistory(history(), incomingHistory)
+        // 合并上限跟随用户选的历史条数（200/300/500），不被备份默认上限盖过。
+        val mergedHistory = dev.yingzhou.app.gapfix.LibraryMerge.mergeHistory(history(), incomingHistory, historyCap())
         val mergedFavorites = dev.yingzhou.app.gapfix.LibraryMerge.mergeFavorites(favorites(), incomingFavorites)
         fun <T> json(list: List<T>, serialize: (T) -> JSONObject): String =
             JSONArray().apply { list.forEach { put(serialize(it)) } }.toString()
-        return prefs.edit()
+        val committed = prefs.edit()
             .putString(KEY_HISTORY, json(mergedHistory, ::serializeHistory))
             .putString(KEY_FAVORITES, json(mergedFavorites, ::serializeFavorite))
             .commit()
+        // 落盘成功才换缓存；失败清缓存，下次读以盘上原文为准。
+        if (committed) {
+            historyCache = mergedHistory.toList()
+            favoritesCache = mergedFavorites.toList()
+        } else {
+            historyCache = null
+            favoritesCache = null
+        }
+        return committed
     }
 
     fun updateProgress(sourceId: String, vodId: String, positionMs: Long, durationMs: Long) =
@@ -146,10 +165,31 @@ class LibraryStore(context: Context) {
         writeList(KEY_HISTORY, emptyList(), ::serializeHistory)
     }
 
+    /**
+     * 观看历史上限（GoodBoy 学习：100→500）：默认 500，设置可选 200/300/500。
+     * 存本库 prefs；改小当场裁掉最旧的（与写入裁剪同口径），改大不回补已裁记录。
+     */
+    @Synchronized
+    fun historyCap(): Int =
+        normalizeHistoryCap(runCatching { prefs.getIntSafe(KEY_HISTORY_CAP, DEFAULT_HISTORY_CAP) }
+            .getOrDefault(DEFAULT_HISTORY_CAP))
+
+    @Synchronized
+    fun setHistoryCap(cap: Int) {
+        val normalized = normalizeHistoryCap(cap)
+        prefs.edit().putInt(KEY_HISTORY_CAP, normalized).apply()
+        val list = history().toMutableList()
+        if (list.size > normalized) {
+            trimHistory(list)
+            writeList(KEY_HISTORY, list, ::serializeHistory)
+        }
+    }
+
     // ---------- 收藏 ----------
 
     @Synchronized
-    fun favorites(): List<FavoriteEntry> = readList(KEY_FAVORITES, ::parseFavorite)
+    fun favorites(): List<FavoriteEntry> =
+        favoritesCache ?: readList(KEY_FAVORITES, ::parseFavorite).toList().also { favoritesCache = it }
 
     @Synchronized
     fun isFavorite(sourceId: String, vodId: String): Boolean =
@@ -183,7 +223,8 @@ class LibraryStore(context: Context) {
     // ---------- 内部 ----------
 
     private fun trimHistory(list: MutableList<HistoryEntry>) {
-        while (list.size > HISTORY_CAP) list.removeAt(list.size - 1)
+        val cap = historyCap()
+        while (list.size > cap) list.removeAt(list.size - 1)
     }
 
     private fun trimFavorites(list: MutableList<FavoriteEntry>) {
@@ -191,7 +232,7 @@ class LibraryStore(context: Context) {
     }
 
     private fun <T> readList(key: String, parse: (JSONObject) -> T): List<T> {
-        val raw = runCatching { prefs.getString(key, null) }.getOrNull() ?: return emptyList()
+        val raw = runCatching { prefs.getStringSafe(key, null) }.getOrNull() ?: return emptyList()
         val arr = try {
             JSONArray(raw)
         } catch (e: Exception) {
@@ -215,7 +256,7 @@ class LibraryStore(context: Context) {
     /** 损坏原文隔离：每键只保留最近一份，避免无限增长；commit 防进程被杀丢失。 */
     private fun quarantineCorrupt(key: String, raw: String) {
         val corruptKey = "$key.corrupt"
-        if (runCatching { prefs.getString(corruptKey, null) }.getOrNull() != raw) {
+        if (runCatching { prefs.getStringSafe(corruptKey, null) }.getOrNull() != raw) {
             prefs.edit().putString(corruptKey, raw)
                 .putLong("$key.corruptAt", System.currentTimeMillis()).commit()
         }
@@ -230,6 +271,11 @@ class LibraryStore(context: Context) {
     ) {
         val arr = JSONArray()
         for (item in list) arr.put(serialize(item))
+        // apply() 内存值即时可见，缓存与 prefs 内存口径同步换新。
+        when (key) {
+            KEY_HISTORY -> @Suppress("UNCHECKED_CAST") historyCache = (list as List<HistoryEntry>).toList()
+            KEY_FAVORITES -> @Suppress("UNCHECKED_CAST") favoritesCache = (list as List<FavoriteEntry>).toList()
+        }
         val editor = prefs.edit().putString(key, arr.toString())
         // 常规进度写入走 apply 省电；备份恢复等一次性关键写入 commit 防进程被杀丢失。
         if (commit) editor.commit() else editor.apply()
@@ -294,7 +340,19 @@ class LibraryStore(context: Context) {
     companion object {
         private const val KEY_HISTORY = "history"
         private const val KEY_FAVORITES = "favorites"
-        private const val HISTORY_CAP = 300
+        private const val KEY_HISTORY_CAP = "history_cap"
         private const val FAVORITES_CAP = 1000
+
+        /** 历史上限可选项与默认值（设置页与单测共用，勿在 UI 另抄一份）。 */
+        val HISTORY_CAP_OPTIONS = listOf(200, 300, 500)
+        const val DEFAULT_HISTORY_CAP = 500
+
+        /** 非法/旧值一律落到最近的可选项下限档：宁可多留，不静默丢历史。 */
+        fun normalizeHistoryCap(cap: Int): Int = when {
+            cap >= 500 -> 500
+            cap >= 300 -> 300
+            cap >= 200 -> 200
+            else -> DEFAULT_HISTORY_CAP
+        }
     }
 }

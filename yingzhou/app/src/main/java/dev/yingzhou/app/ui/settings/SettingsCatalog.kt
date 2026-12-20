@@ -31,6 +31,7 @@ object SettingsCatalog {
         SettingsEntry("plugins", "tools", "插件", "安装启用更新 · 沙箱运行", "plug", "插件 plugin 安装"),
         SettingsEntry("quickimport", "tools", "快捷导入", "粘贴自动识别接口/直播/书源/音源/弹幕/备份", "touch", "快捷 导入 粘贴 剪贴板 识别 弹幕 音源 书源"),
         SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "download", "缓存 清理 存储 空间"),
+        SettingsEntry("incognito", "data", "无痕模式", "开启后不记历史与进度 · 重启自动关闭", "eye-off", "无痕 隐私 incognito private 历史 进度 最近播放"),
         SettingsEntry("backup", "data", "数据备份", "历史、收藏与追剧进度导出恢复", "download", "备份 恢复 导出 导入 历史 收藏"),
         SettingsEntry("update", "about", "更新与关于", "检查更新、版本与拉闸状态", "info", "更新 版本 关于 检查"),
         SettingsEntry("logs", "about", "日志", "记录开关与日志查看导出", "logs", "日志 诊断 排查 导出 错误"),

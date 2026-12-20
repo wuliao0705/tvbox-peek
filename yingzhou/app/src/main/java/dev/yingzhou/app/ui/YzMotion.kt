@@ -67,6 +67,12 @@ object YzMotion {
     /** 系统动画缩放为 0 即用户明确关动画，装饰动效停（纯函数便于单测）。 */
     fun isReducedMotion(animatorDurationScale: Float): Boolean =
         animatorDurationScale == 0f
+
+    /** 首页轮播自动推进门：系统减少动画时停自动轮播（手滑/点指示器仍可用，
+     *  用户主动操作不拦）；单张无可轮播同样不启动定时。思路学 xiugou-tv
+     *  （GPL，只学思路自研）：尊重系统动效偏好而非自设开关。 */
+    fun carouselAutoPlayAllowed(count: Int, reducedMotion: Boolean): Boolean =
+        count > 1 && !reducedMotion
 }
 
 /** 读系统「移除动画」状态；读不到按未关处理，不误杀动效。 */

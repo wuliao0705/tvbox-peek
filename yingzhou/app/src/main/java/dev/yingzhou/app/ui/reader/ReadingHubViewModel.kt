@@ -178,10 +178,10 @@ internal fun discoveryErrorRows(state: ReadingHubState): List<DiscoveryErrorRow>
     if (state.listError.isNotBlank()) add(DiscoveryErrorRow(DiscoveryErrorLayer.LIST, state.listError))
 }
 
-/** 书单请求起始状态：首屏/换分类/搜索失败也保留已加载书单，成功才整表替换。 */
+/** 书单请求起始状态：换分类/筛选/搜索立即清旧书单显加载，失败空态不留旧；追加保留。 */
 internal fun discoveryPageStart(state: ReadingHubState, append: Boolean): ReadingHubState =
     if (append) state.copy(loadingMore = true)
-    else state.copy(loading = true, loadingMore = false, hasMore = false, page = 0, stallPages = 0)
+    else state.copy(books = emptyList(), snapshotSavedAt = 0, loading = true, loadingMore = false, hasMore = false, page = 0, stallPages = 0)
 
 /** 书单成功落表：追加合并去重；首屏整表替换（不与保留的旧书单混排）。 */
 internal fun discoveryPageBooks(current: List<Vod>, page: List<Vod>, append: Boolean): List<Vod> {

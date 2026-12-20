@@ -6,8 +6,10 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import dev.yingzhou.app.player.kernel.KernelRegistry
 import dev.yingzhou.app.player.kernel.KernelOptionsStore
 import dev.yingzhou.app.player.advanced.*
@@ -18,6 +20,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.MainActivity
+import dev.yingzhou.app.data.IncognitoMode
 import dev.yingzhou.app.data.LibraryStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +58,12 @@ class PlaybackService : MediaSessionService() {
     private var failedNext: PlaybackItem? = null
     private var handlingEnd = false
     private var skipCache: SkipSegments? = null
+    // per-show 音轨/字幕记忆：已应用的「集身份+轨道集」签名，防重复应用打架手动选择。
+    private var trackMemorySignature: String? = null
+    // 章节感知跳过：当前集的章节标记（ChapterSkipRules 产物）与用户拖回抑制集。
+    private var chapterMarks: List<SegmentPlaybackPolicy.Mark> = emptyList()
+    private var chapterIdentity: PlaybackIdentity? = null
+    private val chapterSuppressedStarts = mutableSetOf<Long>()
     private var savedPosition = -1L
     private var savedDuration = -1L
 
@@ -116,6 +125,70 @@ class PlaybackService : MediaSessionService() {
     private fun skipFor(item: PlaybackItem): SkipSegments = skipCache ?:
         PlaybackBehaviorPreferences(this).skip(item.sourceId, item.vodId).also { skipCache = it }
 
+    /**
+     * 章节元数据入口：上层（容器/服务端标记解析）拿到当前集 chapters 后喂入，
+     * 规则与判定复用 ChapterSkipRules + SegmentPlaybackPolicy，不另造跳过逻辑。
+     * 换集时 accept() 会清空，迟到的上一集章节不会串台（身份绑定）。
+     */
+    fun updateChapters(chapters: List<MediaChapter>) {
+        val item = current ?: return
+        chapterIdentity = item.identity
+        chapterMarks = ChapterSkipRules.marks(chapters, kernel.durationMs)
+        chapterSuppressedStarts.clear()
+    }
+
+    /**
+     * per-show 音轨/字幕恢复（Stremio/Plex/Jellyfin 口径）：轨道集变化时按剧记忆
+     * 重新选轨；无记忆/失效轨回退自动，同时清掉上一部剧残留的固定轨。
+     * IJK/MPV 适配层不暴露轨道命令，直接跳过（不假装生效）。
+     * 签名含集身份+音/字幕描述符集：同集手动改选后签名不变，不会被恢复覆盖；
+     * 新轨道迟到出现时签名变化，按已更新的记忆再应用一次。
+     */
+    private fun applyPerShowTracks(tracks: Tracks) {
+        val item = current ?: return
+        val player = kernel.exoPlayer()
+        if (!player.isCommandAvailable(Player.COMMAND_GET_TRACKS) ||
+            !player.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) return
+        val choicesByType = listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT)
+            .associateWith { PlaybackTrackSelection.choices(tracks, it) }
+        if (choicesByType.values.all { it.isEmpty() }) return
+        val signature = buildString {
+            append(item.identity)
+            choicesByType.forEach { (type, choices) ->
+                append('|').append(type)
+                choices.forEach { append('|').append(it.descriptor).append(it.supported) }
+            }
+        }
+        if (signature == trackMemorySignature) return
+        trackMemorySignature = signature
+        val prefs = PlaybackBehaviorPreferences(this)
+        val subtitlesShown = PlaybackDisplayPreferences(this).read().showSubtitles
+        var params = player.trackSelectionParameters
+        for ((type, choices) in choicesByType) {
+            val saved = prefs.trackChoice(item.sourceId, item.vodId, type == C.TRACK_TYPE_TEXT)
+            val savedDescriptor = saved?.descriptor
+            params = when {
+                type == C.TRACK_TYPE_TEXT && !subtitlesShown ->
+                    PlaybackTrackSelection.subtitlesOff(params)
+                saved == null || saved.mode == TrackMemoryMode.AUTO ->
+                    PlaybackTrackSelection.automatic(params, type)
+                saved.mode == TrackMemoryMode.OFF && type == C.TRACK_TYPE_TEXT ->
+                    PlaybackTrackSelection.subtitlesOff(params)
+                saved.mode == TrackMemoryMode.PINNED && savedDescriptor != null -> {
+                    val index = PerShowTrackMemory.match(savedDescriptor,
+                        choices.map { PerShowTrackMemory.Candidate(it.descriptor, it.supported) })
+                    val choice = index?.let { choices.getOrNull(it) }
+                    // 失效轨（语言/标签都对不上）回退自动，不硬套旧 override、不崩。
+                    choice?.let {
+                        PlaybackTrackSelection.select(params, tracks, type, it.group, it.index)
+                    } ?: PlaybackTrackSelection.automatic(params, type)
+                }
+                else -> PlaybackTrackSelection.automatic(params, type)
+            }
+        }
+        if (params != player.trackSelectionParameters) player.trackSelectionParameters = params
+    }
+
     private fun expireSleep() {
         if (sleepDeadline <= 0L || SystemClock.elapsedRealtime() < sleepDeadline) return
         sleepDeadline = 0L
@@ -165,6 +238,16 @@ class PlaybackService : MediaSessionService() {
     private data class Rollback(val old: VideoKernel, val item: PlaybackItem, val position: Long,
         val speed: Float, val playing: Boolean)
     private var rollback: Rollback? = null
+    // 当前内核实例构造时的直播档（缓冲参数构造期定型）：条目直播性与之
+    // 不一致时 accept 重建同 id 内核；创建失败记键防每集重试刷屏。
+    private var kernelLiveProfile = false
+    private var liveProfileFailedKey: String? = null
+    // 杜比自动切 IJK 只切一次：按条目身份闩锁，IJK 失败回滚回 Exo 后
+    // 不再来回循环；用户手动切回 Exo 同集也不再自动切（尊重手动选择）。
+    private var dolbySwitchedIdentity: PlaybackIdentity? = null
+    // 当前 IJK 是杜比自动切的（非用户手动）：下一集先回首选内核再判定，
+    // 不让一集杜比把整季粘在 IJK 上丢 Exo 起播优势。手动换核清此标。
+    private var dolbyAutoSwitched = false
 
     inner class LocalBinder : Binder() { val service: PlaybackService get() = this@PlaybackService }
 
@@ -265,6 +348,10 @@ class PlaybackService : MediaSessionService() {
         finishSwitch()
         if (nextJob != null) cancelNext()
         saveProgress()
+        // 直播/点播缓冲档在内核构造期定型：直播性变了先重建内核
+        // （直播约 500ms 起播/15s 上限/边缘起播，点播回用户预设 QUICK 等）；
+        // 上一集杜比自动切的 IJK 也在这里回首选内核。
+        ensureKernelProfile(item)
         val old = current
         val request = pendingTrace.takeIf { it > 0 } ?: dev.yingzhou.app.diagnostics.SessionDiagnostics.request()
         trace("准备播放器", request, "第 ${item.episodeIndex + 1} 集 · ${item.sourceKind}")
@@ -282,16 +369,21 @@ class PlaybackService : MediaSessionService() {
         manualSelection = false
         if (old?.sourceId != item.sourceId || old.vodId != item.vodId) skipCache = null
         introApplied = null; outroApplied = null
+        trackMemorySignature = null
+        chapterMarks = emptyList(); chapterIdentity = null; chapterSuppressedStarts.clear()
         savedPosition = -1L; savedDuration = -1L
         releaseSource(old?.sourceKey.orEmpty())
         trace("播放交接完成", text = "第 ${item.episodeIndex + 1} 集")
-        guarded("写入播放历史失败") { commitHistory(item) }
         // Only promote the initial binding. Auto-next is already running in this service.
         if (old == null) guarded("系统限制启动播放服务") {
             startService(Intent(this, PlaybackService::class.java))
         }
         try { if (sleepExpired) kernel.pause() else kernel.play() }
         catch (_: Throwable) { switchError = "播放器启动失败，请重新加载" }
+        // 历史写入（全量序列化+落盘排队）移到 play() 之后：
+        // 旧版压在 prepare 与 play 之间，主线程同步做完才开播。
+        // positionMs 读数不受 play 调用影响（仍为续播位）。
+        guarded("写入播放历史失败") { commitHistory(item) }
         publish()
         return true
     }
@@ -313,9 +405,19 @@ class PlaybackService : MediaSessionService() {
                     if (!player.playWhenReady || SystemClock.elapsedRealtime() - lastSaveMs >= 1000L) saveProgress()
                 }
             }
+            override fun onTracksChanged(tracks: Tracks) {
+                if (kernel !== target || destroyed || transitioning) return
+                guarded("恢复按剧轨道记忆失败") { applyPerShowTracks(tracks) }
+                // 按剧记忆先选轨（可能选到受支持备选音轨），再判杜比无声切核。
+                maybeSwitchForDolby(target, tracks)
+            }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (kernel !== target || destroyed || transitioning || manualSelection || reason != Player.DISCONTINUITY_REASON_SEEK) return
                 val item = current ?: return
+                // 用户手动拖回章节跳过段内：抑制自动跳，离开该段后由 ticker 清除。
+                if (chapterIdentity == item.identity) chapterMarks
+                    .filter { newPosition.positionMs >= it.startMs && newPosition.positionMs < it.endMs }
+                    .forEach { chapterSuppressedStarts += it.startMs }
                 if (nextJob == null && failedNext == null && outroApplied != item.identity) return
                 val duration = kernel.durationMs
                 if (duration > 0L && !PlaybackBehaviorRules.outroReached(newPosition.positionMs, duration, skipFor(item))) {
@@ -369,6 +471,9 @@ class PlaybackService : MediaSessionService() {
                         "playback-start", perfPlayToken, "播放器就绪",
                         "第 ${(current?.episodeIndex ?: 0) + 1} 集")
                     endStallWatch(recordRecovery = true)
+                    // 片头跳过在 READY 当场判定：旧版等 500ms ticker，
+                    // 首帧先闪一段片头再跳；introApplied 防重复。
+                    guarded("应用跳过设置失败") { applySkipSegments() }
                 }
                 if (state == Player.STATE_BUFFERING && bufferingSinceMs == 0L) {
                     bufferingSinceMs = SystemClock.elapsedRealtime()
@@ -399,21 +504,121 @@ class PlaybackService : MediaSessionService() {
     private fun rebind(target: VideoKernel) {
         serviceListener?.let { kernel.exoPlayer().removeListener(it) }
         kernel = target
+        // 新内核播放器轨道参数是默认值，按剧记忆须重新应用。
+        trackMemorySignature = null
         rendererRevision++
         session.setPlayer(target.exoPlayer())
         bindListener(target)
     }
 
-    /** Starts prepare synchronously. Async failure/timeout restores the exact original item. */
-    fun applyPlaybackOptions(): Result<Unit> = switchKernel("exo", true)
+    /**
+     * 内核档对齐：直播性变了按新档重建；上一集杜比自动切的 IJK 在新集
+     * 回首选内核（旧核直接释放，不走 switchKernel 的回滚准备——新条目
+     * 马上由 accept 在新核上 prepare，重备旧条目纯浪费）。
+     * 创建失败保留旧核继续播（档不对只是缓冲不最优，不该让播放失败），
+     * 同键失败只试一次，下次换核/换档再试。
+     */
+    private fun ensureKernelProfile(item: PlaybackItem) {
+        if (rollback != null || destroyed) return
+        val live = LiveDolbyRules.isLiveSourceKind(item.sourceKind)
+        val preferred = KernelOptionsStore(this).read().preferredKernel
+        val restorePreferred = dolbyAutoSwitched &&
+            dolbySwitchedIdentity != item.identity && kernel.id != preferred
+        val targetId = if (restorePreferred) preferred else kernel.id
+        if (live == kernelLiveProfile && targetId == kernel.id) return
+        val key = "$targetId:$live"
+        if (liveProfileFailedKey == key) return
+        val old = kernel
+        transitioning = true
+        try {
+            val option = KernelOptionsStore(this).read().copy(live = live)
+            val next = KernelRegistry.create(this, targetId, option)
+            old.pause(); old.stop()
+            rebind(next)
+            old.release()
+            kernelLiveProfile = live
+            liveProfileFailedKey = null
+            if (restorePreferred) dolbyAutoSwitched = false
+            trace(if (live) "直播缓冲档" else "点播缓冲档", text = targetId)
+        } catch (_: Throwable) {
+            if (kernel !== old) rebind(old)
+            liveProfileFailedKey = key
+            warn("内核档重建失败，沿用原内核")
+        } finally { transitioning = false }
+    }
 
-    fun switchKernel(id: String, recreate: Boolean = false): Result<Unit> = runCatching {
+    /**
+     * Exo 杜比无声自动切 IJK（GoodBoy 学习）：音轨全是 AC3/EAC3 且本机
+     * 无解码出声时切一次。闩锁按条目身份，IJK 失败经 switchKernel 回滚
+     * 回 Exo 后不再重试，防来回循环。提示走 Toast+日志，不进
+     * PlaybackState.error（那条线会触发播放页自动重试/换线误判）。
+     */
+    private fun maybeSwitchForDolby(target: VideoKernel, tracks: androidx.media3.common.Tracks) {
+        if (kernel !== target || destroyed || transitioning || rollback != null) return
+        if (target.id != "exo") return
+        val item = current ?: return
+        if (dolbySwitchedIdentity == item.identity) return
+        val audio = tracks.groups
+            .filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+            .flatMap { group ->
+                (0 until group.length).map { index ->
+                    val format = group.getTrackFormat(index)
+                    LiveDolbyRules.AudioTrackInfo(
+                        format.sampleMimeType, format.codecs,
+                        group.isTrackSupported(index), group.isTrackSelected(index))
+                }
+            }
+        val audioDisabled = androidx.media3.common.C.TRACK_TYPE_AUDIO in
+            target.exoPlayer().trackSelectionParameters.disabledTrackTypes
+        if (!LiveDolbyRules.shouldSwitchToIjkForDolby(audio, audioDisabled)) return
+        // 先闩锁再切：onTracksChanged 连发/回滚后重发都不再触发第二次。
+        dolbySwitchedIdentity = item.identity
+        val ijkAvailable = KernelRegistry.capabilities(this)
+            .firstOrNull { it.id == "ijk" }?.available == true
+        if (!ijkAvailable) {
+            trace("杜比音轨无解码且 IJK 不可用", text = item.episodeName, level = "WARN")
+            guarded("杜比提示失败") {
+                android.widget.Toast.makeText(this,
+                    "杜比音轨（AC3/EAC3）本机无解码，IJK 内核不可用，可能无声",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        trace("杜比音轨自动切 IJK", text = item.episodeName)
+        switchKernel("ijk", fromDolbyAuto = true).onSuccess {
+            dolbyAutoSwitched = true
+            guarded("杜比提示失败") {
+                android.widget.Toast.makeText(this,
+                    "检测到杜比音轨（AC3/EAC3）无声，已自动切换 IJK 内核",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.onFailure {
+            // switchKernel 失败已自恢复原核；闩锁保留，不循环重试。
+            trace("杜比自动切 IJK 失败", text = it.javaClass.simpleName, level = "WARN")
+        }
+    }
+
+    /** Starts prepare synchronously. Async failure/timeout restores the exact original item. */
+    fun applyPlaybackOptions(): Result<Unit> =
+        switchKernel(KernelOptionsStore(this).read().preferredKernel, true)
+            .recoverCatching {
+                // 所选内核不可用/创建失败：回退 Exo 并把偏好改回默认，不卡死播放。
+                KernelOptionsStore(this).write(
+                    KernelOptionsStore(this).read().copy(preferredKernel = "exo"))
+                switchKernel("exo", true).getOrThrow()
+            }
+
+    fun switchKernel(id: String, recreate: Boolean = false,
+        fromDolbyAuto: Boolean = false): Result<Unit> = runCatching {
         check(!destroyed) { "播放服务已停止" }
         check(android.os.Looper.myLooper() == mainLooper) { "请在主线程切换内核" }
         val targetId = if (id == "exo-media3") "exo" else id
+        // 手动/设置换核清杜比自动标：之后不自动回首选，尊重用户当下选择。
+        if (!fromDolbyAuto) dolbyAutoSwitched = false
         if (kernel.id == targetId && !recreate) return@runCatching
         check(rollback == null) { "内核正在准备，请稍后重试" }
-        val option = KernelOptionsStore(this).read()
+        // 换核不丢直播档：直播中手动/自动切 IJK/MPV 仍走直播小缓冲。
+        val option = KernelOptionsStore(this).read().copy(live = kernelLiveProfile)
         val capability = KernelRegistry.capabilities(this).firstOrNull { it.id == targetId }
         require(capability?.available == true) { "内核库未就绪或无法加载" }
         cancelNext()
@@ -482,6 +687,8 @@ class PlaybackService : MediaSessionService() {
     fun activeItem(): PlaybackItem? = current
 
     private fun commitHistory(item: PlaybackItem) {
+        // 无痕模式：不记历史与进度（含下方 lastPlayLine 上次线路）。
+        if (IncognitoMode.isEnabled) return
         val library = AppGraph.library
         synchronized(library) {
             val old = library.findHistory(item.sourceId, item.vodId)
@@ -496,7 +703,7 @@ class PlaybackService : MediaSessionService() {
 
     private var lastSaveMs = -1000L
     fun saveProgress() {
-        if (destroyed || transitioning) return
+        if (destroyed || transitioning || IncognitoMode.isEnabled) return
         val item = current ?: return
         guarded("保存播放进度失败") {
             val pos = kernel.positionMs.coerceAtLeast(0)
@@ -524,7 +731,33 @@ class PlaybackService : MediaSessionService() {
         }
         if (kernel.isPlaying && outroApplied != item.identity && PlaybackBehaviorRules.outroReached(kernel.positionMs, duration, skip)) {
             outroApplied = item.identity; advanceAtEnd()
+            return
         }
+        applyChapterSkip(item, duration)
+    }
+
+    /**
+     * 章节感知跳过判定：复用 SegmentPlaybackPolicy.decide。
+     * 章节标记是显式元数据且已经过位置把关，片头/回顾/片尾自动跳；
+     * 预告保持 MANUAL（服务层无提示 UI，不自动跳）。手动片头/片尾已在上层先行。
+     */
+    private fun applyChapterSkip(item: PlaybackItem, duration: Long) {
+        if (chapterMarks.isEmpty() || chapterIdentity != item.identity || duration <= 0L) return
+        val position = kernel.positionMs
+        chapterSuppressedStarts.retainAll { start ->
+            chapterMarks.any { it.startMs == start && position >= it.startMs && position < it.endMs }
+        }
+        val modes = SegmentPlaybackPolicy.defaultModes +
+            (SegmentPlaybackPolicy.Category.RECAP to SegmentPlaybackPolicy.Mode.AUTO)
+        val action = SegmentPlaybackPolicy.decide(
+            chapterMarks, position, modes, suppressedStarts = chapterSuppressedStarts)
+        if (action !is SegmentPlaybackPolicy.Action.Seek) return
+        if (action.category == SegmentPlaybackPolicy.Category.OUTRO &&
+            action.toMs >= duration - 500L) {
+            if (kernel.isPlaying && outroApplied != item.identity) {
+                outroApplied = item.identity; advanceAtEnd()
+            }
+        } else kernel.seekTo(action.toMs)
     }
     private fun advanceAtEnd() {
         expireSleep()

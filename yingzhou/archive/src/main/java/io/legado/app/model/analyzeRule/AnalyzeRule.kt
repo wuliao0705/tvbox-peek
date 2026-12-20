@@ -434,10 +434,13 @@ class AnalyzeRule(
                 }
             }
         }
-        result?.let {
-            return it as List<Any>
+        // JS/JsonPath 等规则结果不保证是 List，强转会崩；非列表按单元素/空处理
+        return when (val value = result) {
+            null -> ArrayList()
+            is List<*> -> value.filterNotNull()
+            is Array<*> -> value.filterNotNull()
+            else -> listOf(value)
         }
-        return ArrayList()
     }
 
     /**

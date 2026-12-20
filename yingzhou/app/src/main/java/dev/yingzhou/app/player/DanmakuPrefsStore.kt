@@ -1,6 +1,11 @@
 package dev.yingzhou.app.player
 
 import android.content.Context
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getFloatSafe
+import dev.yingzhou.app.data.getIntSafe
+import dev.yingzhou.app.data.getLongSafe
+import dev.yingzhou.app.data.getStringSafe
 
 // 作者：无聊
 // 弹幕聚合偏好与 danmu_api 服务地址持久化。
@@ -10,25 +15,25 @@ class DanmakuPrefsStore(context: Context) {
         .getSharedPreferences("yingzhou_danmaku", Context.MODE_PRIVATE)
 
     fun read(): DanmakuPrefs = DanmakuPrefs(
-        enabled = prefs.getBoolean("enabled", true),
-        density = prefs.getFloat("density", 1f),
-        speed = prefs.getFloat("speed", 1f),
-        opacity = prefs.getFloat("opacity", 1f),
-        fontScale = prefs.getFloat("fontScale", 1f),
-        offsetSec = prefs.getInt("offsetSec", 0),
+        enabled = prefs.getBooleanSafe("enabled", true),
+        density = prefs.getFloatSafe("density", 1f),
+        speed = prefs.getFloatSafe("speed", 1f),
+        opacity = prefs.getFloatSafe("opacity", 1f),
+        fontScale = prefs.getFloatSafe("fontScale", 1f),
+        offsetSec = prefs.getIntSafe("offsetSec", 0),
         filter = DanmakuFilterRules.Rules(
             blockedKeywords = lines("filterBlocked"),
             blockedPatterns = lines("filterPatterns"),
             allowedKeywords = lines("filterAllowed"),
-            blockedModes = prefs.getString("filterModes", "").orEmpty()
+            blockedModes = prefs.getStringSafe("filterModes", "").orEmpty()
                 .split(',').mapNotNull { it.trim().toIntOrNull() }.toSet(),
-            maxLength = prefs.getInt("filterMaxLength", 0),
-            dedupeWindowMs = prefs.getLong("filterDedupeMs", 0L),
+            maxLength = prefs.getIntSafe("filterMaxLength", 0),
+            dedupeWindowMs = prefs.getLongSafe("filterDedupeMs", 0L),
         ),
     ).normalized()
 
     private fun lines(key: String): List<String> =
-        prefs.getString(key, "").orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        prefs.getStringSafe(key, "").orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
 
     fun write(value: DanmakuPrefs) {
         val p = value.normalized()
@@ -44,6 +49,6 @@ class DanmakuPrefsStore(context: Context) {
     }
 
     var serviceBase: String
-        get() = prefs.getString("serviceBase", "").orEmpty()
-        set(value) = prefs.edit().putString("serviceBase", DanmuApi.normalizeBase(value)).apply()
+        get() = prefs.getStringSafe("serviceBase", "").orEmpty()
+        set(value) = prefs.edit().putString("serviceBase", DanmuApi.normalizeServiceInput(value)).apply()
 }

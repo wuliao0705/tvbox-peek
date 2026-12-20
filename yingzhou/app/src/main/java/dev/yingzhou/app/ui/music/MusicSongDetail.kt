@@ -1,6 +1,13 @@
 package dev.yingzhou.app.ui.music
 
+import dev.yingzhou.app.ui.YzSlider
+
+import dev.yingzhou.app.ui.YzSwitch
+
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -39,6 +48,11 @@ import dev.yingzhou.app.music.MusicCoverColor
 import dev.yingzhou.app.music.LyricSettings
 import dev.yingzhou.app.music.MusicPlayer
 import dev.yingzhou.app.music.MusicRepeatMode
+import dev.yingzhou.app.music.MusicSleepMode
+import dev.yingzhou.app.music.MusicSleepTimerRules
+import dev.yingzhou.app.music.EqualizerPresetPolicy
+import dev.yingzhou.app.music.MusicSpeedRules
+import dev.yingzhou.app.ui.YzChip
 import dev.yingzhou.app.music.MusicRepository
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.SvgIcon
@@ -73,6 +87,7 @@ fun MusicSongDetailScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showLyricSettings by remember { mutableStateOf(false) }
     var showQuality by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
     var lyricSettings by remember {
         mutableStateOf(repository.library.lyricSettings)
     }
@@ -101,6 +116,7 @@ fun MusicSongDetailScreen(
     }
     BackHandler {
         when {
+            showSleepTimer -> showSleepTimer = false
             showLyricSettings -> showLyricSettings = false
             showQueue -> showQueue = false
             showLyrics -> showLyrics = false
@@ -146,6 +162,45 @@ fun MusicSongDetailScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showQuality = false }) { Text("取消") }
+            },
+        )
+    }
+    if (showSleepTimer) {
+        // 睡眠定时（Spotify 式）：预设分钟 / 播完本曲 / 关闭，
+        // 到期前 30 秒渐弱后暂停，队列进度保留。
+        AlertDialog(
+            onDismissRequest = { showSleepTimer = false },
+            title = { Text("睡眠定时") },
+            text = {
+                Column {
+                    Text(
+                        MusicSleepTimerRules.label(state.sleepMode, state.sleepRemainMs)
+                            .ifBlank { "到时渐弱音量后暂停" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SleepRow("关闭", state.sleepMode == MusicSleepMode.OFF) {
+                        showSleepTimer = false
+                        player.cancelSleepTimer(); onMessage("睡眠定时已关闭")
+                    }
+                    MusicSleepTimerRules.PRESET_MINUTES.forEach { minutes ->
+                        SleepRow("$minutes 分钟",
+                            state.sleepMode == MusicSleepMode.MINUTES &&
+                                state.sleepMinutes == minutes) {
+                            showSleepTimer = false
+                            if (player.setSleepTimerMinutes(minutes))
+                                onMessage("$minutes 分钟后暂停播放")
+                        }
+                    }
+                    SleepRow("播完本曲",
+                        state.sleepMode == MusicSleepMode.END_OF_TRACK) {
+                        showSleepTimer = false
+                        player.setSleepTimerEndOfTrack()
+                        onMessage("播完本曲后暂停")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSleepTimer = false }) { Text("取消") }
             },
         )
     }
@@ -208,14 +263,15 @@ fun MusicSongDetailScreen(
                             color = if (selected)
                                 MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                                .semantics { this.selected = selected }
                                 .clip(MusicBowControl)
                                 .background(if (selected)
                                     dev.yingzhou.app.ui.yzSelectedBrush(
                                         MaterialTheme.colorScheme.primary)
                                     else Brush.linearGradient(listOf(
                                         Color.Transparent, Color.Transparent)))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     showQueue = false; showLyrics = lyrics
                                 }
                                 .heightIn(min = 40.dp)
@@ -439,6 +495,57 @@ fun MusicSongDetailScreen(
                 ) { showQueue = false; showLyrics = !showLyrics }
             }
 
+            // ---- 均衡器预设 + 倍速 chips（真接线：预设下发系统
+            // Equalizer、倍速变速不变调，均持久化；本机不支持均衡器
+            // 时如实提示已降级原声，不假装生效） ----
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("均衡", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        Modifier.weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        EqualizerPresetPolicy.PRESETS.forEach { preset ->
+                            YzChip(preset.name,
+                                selected = state.equalizerPreset == preset.name,
+                                onClick = {
+                                    if (player.setEqualizerPreset(preset.name)) {
+                                        onMessage(
+                                            if (player.state.value.equalizerFailed)
+                                                "本机不支持均衡器，已保持原声"
+                                            else "均衡器：${preset.name}")
+                                    }
+                                })
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("倍速", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        Modifier.weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MusicSpeedRules.SPEEDS.forEach { speed ->
+                            YzChip(MusicSpeedRules.label(speed),
+                                selected = state.playbackSpeed == speed,
+                                onClick = {
+                                    player.setPlaybackSpeed(speed)
+                                    onMessage("倍速 ${MusicSpeedRules.label(speed)}")
+                                })
+                        }
+                    }
+                }
+            }
+
             if (state.error.isNotBlank()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
@@ -485,7 +592,7 @@ fun MusicSongDetailScreen(
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(44.dp),
                     )
-                    Slider(
+                    YzSlider(
                         value = sliderValue,
                         onValueChange = { scrubbing = true; sliderValue = it },
                         onValueChangeFinished = {
@@ -512,7 +619,9 @@ fun MusicSongDetailScreen(
                             MusicRepeatMode.SEQUENCE -> "顺序播放"
                             MusicRepeatMode.SHUFFLE -> "随机播放"
                             MusicRepeatMode.ONE -> "单曲循环"
-                        },
+                        } + MusicSleepTimerRules.label(
+                            state.sleepMode, state.sleepRemainMs)
+                            .let { if (it.isBlank()) "" else " · $it" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -563,16 +672,32 @@ fun MusicSongDetailScreen(
                         modifier = Modifier.size(56.dp), shape = CircleShape) {
                         SvgIcon("next", "下一首", Modifier.size(32.dp))
                     }
-                    IconButton(onClick = { showQueue = !showQueue },
+                    // 原此处与功能行重复的队列钮换睡眠定时（队列入口功能行已有）。
+                    IconButton(onClick = { showSleepTimer = true },
                         modifier = Modifier.size(48.dp)) {
-                        SvgIcon("list", "播放队列", Modifier.size(24.dp),
-                            tint = if (showQueue)
+                        SvgIcon("moon", "睡眠定时", Modifier.size(24.dp),
+                            tint = if (state.sleepMode != MusicSleepMode.OFF)
                                 MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
+    }
+}
+
+/** 睡眠定时对话框单行（单选）。 */
+@Composable
+private fun SleepRow(label: String, selected: Boolean, onPick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable { onPick() }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -790,7 +915,7 @@ private fun LyricSettingsPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("字号", style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.width(64.dp))
-                Slider(
+                YzSlider(
                     value = settings.fontSizeSp,
                     onValueChange = { onChange(settings.copy(fontSizeSp = it)) },
                     valueRange = LyricSettings.MIN_FONT_SP..
@@ -807,7 +932,7 @@ private fun LyricSettingsPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("行距", style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.width(64.dp))
-                Slider(
+                YzSlider(
                     value = settings.lineSpacing,
                     onValueChange = {
                         onChange(settings.copy(lineSpacing = it))
@@ -828,7 +953,7 @@ private fun LyricSettingsPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(
+                YzSwitch(
                     checked = settings.autoScroll,
                     onCheckedChange = {
                         onChange(settings.copy(autoScroll = it))
@@ -844,7 +969,7 @@ private fun LyricSettingsPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(
+                YzSwitch(
                     checked = settings.showTranslation && hasTranslation,
                     onCheckedChange = {
                         onChange(settings.copy(showTranslation = it))
@@ -954,13 +1079,17 @@ private fun LyricPage(
                     distance == 2 -> 0.52f; else -> 0.38f
                 }
                 if (line.text.isBlank()) {
-                    SvgIcon("music-note", "间奏", Modifier.size(18.dp)
-                        .clickable { player.seekTo((line.timeMs - settings.offsetMs).coerceAtLeast(0)) },
+                    SvgIcon("music-note", "间奏",
+                        Modifier.minimumInteractiveComponentSize()
+                            .clickable(role = Role.Button, onClickLabel = "跳到间奏") {
+                                player.seekTo((line.timeMs - settings.offsetMs).coerceAtLeast(0))
+                            },
+                        size = 18.dp,
                         tint = if (active) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Column(
-                        Modifier.fillMaxWidth().alpha(lineAlpha)
+                        Modifier.fillMaxWidth().minimumInteractiveComponentSize().alpha(lineAlpha)
                             .clip(MusicBowSmall)
                             .background(if (active) Brush.linearGradient(listOf(
                                     MaterialTheme.colorScheme.primaryContainer
@@ -972,7 +1101,9 @@ private fun LyricPage(
                             .then(if (active) Modifier
                                 .musicGradientBorder(MusicBowSmall)
                                 else Modifier)
-                            .clickable { player.seekTo((line.timeMs - settings.offsetMs).coerceAtLeast(0)) }
+                            .clickable(role = Role.Button, onClickLabel = "跳到这句歌词") {
+                                player.seekTo((line.timeMs - settings.offsetMs).coerceAtLeast(0))
+                            }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

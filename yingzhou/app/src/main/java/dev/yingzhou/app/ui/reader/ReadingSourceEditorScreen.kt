@@ -1,6 +1,10 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzSwitch
+
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -162,12 +166,13 @@ internal fun ReadingSourceEditorScreen(
                         SourceEditModel.tabs.forEachIndexed { index, title ->
                             val selected = tab == index
                             Surface(onClick = { tab = index },
+                                modifier = Modifier.semantics { this.selected = selected },
                                 shape = RoundedCornerShape(50),
                                 color = if (selected) colors.primaryContainer
                                     else colors.surfaceVariant.copy(.45f),
                                 contentColor = if (selected) colors.onPrimaryContainer
                                     else colors.onSurfaceVariant) {
-                                Text(title, Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                Text(title, Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.SemiBold
                                         else FontWeight.Normal)
@@ -223,7 +228,7 @@ internal fun ReadingSourceEditorScreen(
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = colors.onSurfaceVariant)
                                                     }
-                                                    Switch(value.equals("true", true), { on ->
+                                                    YzSwitch(value.equals("true", true), { on ->
                                                         values = values + (spec.path to on.toString())
                                                     })
                                                 }

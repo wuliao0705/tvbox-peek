@@ -22,6 +22,8 @@ data class SubscriptionState(
     val selectedConfigId: String = "local",
     val selectedSiteId: String = "",
     val lastChildren: Map<String, String> = emptyMap(),
+    /** 配置 id -> 最近使用戳，切换列表按此倒序（见 ConfigRecentUseRules）。 */
+    val lastUsedAt: Map<String, Long> = emptyMap(),
     val errors: Map<String, String> = emptyMap(),
     val revision: Long = 0,
     val loaded: Boolean = false,
@@ -67,7 +69,9 @@ class SubscriptionRepository(private val context: Context, private val settings:
             child.unsupportedReason.ifBlank { "此站点已识别，运行适配尚未支持" })
         val s = _state.value
         publish(s.copy(selectedConfigId = child.groupId, selectedSiteId = id,
-            lastChildren = s.lastChildren + (child.groupId to id), revision = s.revision + 1))
+            lastChildren = s.lastChildren + (child.groupId to id),
+            lastUsedAt = ConfigRecentUseRules.touched(s.lastUsedAt, child.groupId, System.currentTimeMillis()),
+            revision = s.revision + 1))
         persistAsync()
     }
     fun selectConfig(id: String) = synchronized(guard) {
@@ -76,7 +80,9 @@ class SubscriptionRepository(private val context: Context, private val settings:
         val c = s.configs.firstOrNull { it.id == id } ?: throw YingzhouException("接口已不存在")
         val child = preferred(c, s.lastChildren[id])
         publish(s.copy(selectedConfigId = id, selectedSiteId = child?.id.orEmpty(),
-            lastChildren = if (child == null) s.lastChildren else s.lastChildren + (id to child.id), revision = s.revision + 1))
+            lastChildren = if (child == null) s.lastChildren else s.lastChildren + (id to child.id),
+            lastUsedAt = ConfigRecentUseRules.touched(s.lastUsedAt, id, System.currentTimeMillis()),
+            revision = s.revision + 1))
         persistAsync()
     }
     fun deactivate() = synchronized(guard) {
@@ -234,6 +240,11 @@ class SubscriptionRepository(private val context: Context, private val settings:
                     val changed = s.copy(configs = updated,
                         selectedSiteId = if (s.selectedConfigId == stable) child?.id.orEmpty() else s.selectedSiteId,
                         lastChildren = if (child == null) s.lastChildren else s.lastChildren + (stable to child.id),
+                        // 新导入视为刚要用、排最前好找；更新已有配置只在它正是当前配置时续戳，
+                        // 免得后台刷新一个没在用的接口把它顶到当前配置前面。
+                        lastUsedAt = if (id.isBlank() || s.selectedConfigId == stable)
+                            ConfigRecentUseRules.touched(s.lastUsedAt, stable, System.currentTimeMillis())
+                            else s.lastUsedAt,
                         errors = s.errors - stable, revision = s.revision + 1)
                     val oldPayloads = payloads
                     payloads = payloads + (stable to payload)
@@ -270,6 +281,11 @@ class SubscriptionRepository(private val context: Context, private val settings:
                     selectedConfigId = if (affected) fallback?.id ?: "local" else s.selectedConfigId,
                     selectedSiteId = if (affected) child?.id.orEmpty() else s.selectedSiteId,
                     lastChildren = (s.lastChildren - id).let { if (child == null) it else it + (child.groupId to child.id) },
+                    // 删掉的配置戳一并清掉；自动顶上的回退配置成为当前配置，续戳排最前。
+                    lastUsedAt = ConfigRecentUseRules.pruned(
+                        if (child == null) s.lastUsedAt
+                        else ConfigRecentUseRules.touched(s.lastUsedAt, child.groupId, System.currentTimeMillis()),
+                        remaining.map { it.id }.toSet()),
                     errors = s.errors - id, revision = s.revision + 1)
                 writeIndex(changed); publish(changed)
                 // Keep immutable payloads/resource cache for existing playback snapshots.
@@ -287,7 +303,9 @@ class SubscriptionRepository(private val context: Context, private val settings:
             .put("payload", payloads[c.id] ?: "${c.id}.payload").put("importedFromFile", c.importedFromFile)) }
         val json = JSONObject().put("version", 2).put("configs", entries)
             .put("selectedConfigId", s.selectedConfigId).put("selectedSiteId", s.selectedSiteId)
-            .put("lastChildren", JSONObject(s.lastChildren)).put("errors", JSONObject(s.errors)).put("revision", s.revision)
+            .put("lastChildren", JSONObject(s.lastChildren))
+            .put("lastUsedAt", JSONObject(ConfigRecentUseRules.pruned(s.lastUsedAt, s.configs.map { it.id }.toSet())))
+            .put("errors", JSONObject(s.errors)).put("revision", s.revision)
             .put("safeDiagnostics", 1)
         atomic(index, json.toString().toByteArray())
     }
@@ -329,7 +347,14 @@ class SubscriptionRepository(private val context: Context, private val settings:
                     !saved.contains(Regex("https?://|token[=:]|authorization[=:]", RegexOption.IGNORE_CASE))) saved
                 else "更新失败，原配置已保留；历史错误无诊断号，请重新更新获取详细阶段"
             } }.orEmpty()
-            SubscriptionState(configs, group, child?.id.orEmpty(), last, errors,
+            // 最近使用戳：旧索引没有此字段时，当前正在用的配置补一个戳排最前，
+            // 其余保持导入顺序；已有戳的原样恢复并清掉已删配置的孤儿条目。
+            val savedUsed = root.optJSONObject("lastUsedAt")?.let { o ->
+                o.keys().asSequence().associateWith { o.optLong(it) } }.orEmpty()
+            var lastUsed = ConfigRecentUseRules.pruned(savedUsed, configs.map { it.id }.toSet())
+            if (group != ConfigRecentUseRules.LOCAL_ID && group !in lastUsed)
+                lastUsed = ConfigRecentUseRules.touched(lastUsed, group, System.currentTimeMillis())
+            SubscriptionState(configs, group, child?.id.orEmpty(), last, lastUsed, errors,
                 maxOf(root.optLong("revision"), settings.subscriptionRevision), true)
         } catch (_: Exception) {
             indexDamaged = true

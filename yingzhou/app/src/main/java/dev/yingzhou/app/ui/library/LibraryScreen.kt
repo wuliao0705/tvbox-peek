@@ -34,6 +34,7 @@ import dev.yingzhou.app.ui.LocalBottomBarClearance
 import dev.yingzhou.app.ui.YzIconButton
 import dev.yingzhou.app.ui.YzRadius
 import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzWakeMark
 import dev.yingzhou.app.ui.appearance.ZoneEmptyState
 import dev.yingzhou.app.ui.appearance.ZoneSubHeader
 import dev.yingzhou.app.ui.medialist.*
@@ -204,11 +205,36 @@ private fun HistoryList(
         return
     }
     if (layout.columns == 1) {
+        // 历史按日期分组（学 xiugou-tv 历史页，只学思路）：500 条平铺找不到
+        // 「昨晚看的那部」，分组头给时间锚点；网格形态保持海报墙不插头。
+        val now = System.currentTimeMillis()
+        val grouped = history.groupBy { historyDateGroup(it.updatedAt, now) }
         LazyColumn(Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current)) {
-            itemsIndexed(history, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, e ->
-                Box(Modifier.animateItem()) { HistoryRow(e, index, onOpenDetail, onResumePlay, onRemove) }
+            var runningIndex = 0
+            for ((group, entries) in grouped) {
+                item(key = "history-group:$group", contentType = "history-group") {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)) {
+                        YzWakeMark(height = 14.dp)
+                        Text(group, style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${entries.size} 部",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                .copy(alpha = .75f))
+                    }
+                }
+                val base = runningIndex
+                itemsIndexed(entries, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, e ->
+                    Box(Modifier.animateItem()) {
+                        HistoryRow(e, base + index, onOpenDetail, onResumePlay, onRemove)
+                    }
+                }
+                runningIndex += entries.size
             }
         }
     } else {
@@ -473,5 +499,31 @@ private fun LibProgress(fraction: Float) {
             Modifier.fillMaxWidth(fraction).height(5.dp)
                 .clip(RoundedCornerShape(YzRadius.chip))
                 .background(Brush.horizontalGradient(listOf(c.primary, c.tertiary))))
+    }
+}
+
+
+/**
+ * 历史日期分组（纯函数便于单测）：按本地自然日差分今天/昨天/本周/本月/更早。
+ * updatedAt 缺失（旧数据 0）或未来时间归「更早」不编造日期。
+ */
+internal fun historyDateGroup(updatedAt: Long, now: Long): String {
+    if (updatedAt <= 0L || updatedAt > now) return "更早"
+    fun dayStart(ms: Long): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = ms
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+    val days = ((dayStart(now) - dayStart(updatedAt) + 43_200_000L) / 86_400_000L).toInt()
+    return when {
+        days <= 0 -> "今天"
+        days == 1 -> "昨天"
+        days < 7 -> "本周"
+        days < 30 -> "本月"
+        else -> "更早"
     }
 }

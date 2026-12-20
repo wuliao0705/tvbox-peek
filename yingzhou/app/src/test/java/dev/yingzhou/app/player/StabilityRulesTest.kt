@@ -81,6 +81,21 @@ class StabilityRulesTest {
     @Test fun danmakuBudgetsAreBounded() {
         assertTrue(DanmakuStabilityRules.SOURCE_BUDGET_MS in 1..30_000L)
         assertTrue(DanmakuStabilityRules.SERVICE_BUDGET_MS in 1..60_000L)
+        assertEquals(18_000L, DanmakuStabilityRules.AUTO_BUDGET_MS)
+    }
+
+    @Test fun danmakuAutoRetryScheduleAndEligibility() {
+        assertEquals(listOf(3_000L, 8_000L, 20_000L), DanmakuStabilityRules.AUTO_RETRY_DELAYS_MS)
+        assertEquals(3_000L, DanmakuStabilityRules.autoRetryDelayMs(0))
+        assertEquals(20_000L, DanmakuStabilityRules.autoRetryDelayMs(2))
+        assertEquals(null, DanmakuStabilityRules.autoRetryDelayMs(3))
+        // 有服务可重试；已加载到不重试；无来源且未配置不重试；三轮后停。
+        assertTrue(DanmakuStabilityRules.shouldAutoRetry(0, true, false, true, true))
+        assertTrue(DanmakuStabilityRules.shouldAutoRetry(0, true, true, false, false))
+        assertTrue(!DanmakuStabilityRules.shouldAutoRetry(0, false, false, true, true))
+        assertTrue(!DanmakuStabilityRules.shouldAutoRetry(0, true, false, true, false))
+        assertTrue(!DanmakuStabilityRules.shouldAutoRetry(0, true, false, false, true))
+        assertTrue(!DanmakuStabilityRules.shouldAutoRetry(3, true, false, true, true))
     }
 
     @Test fun dirtyDanmakuTimesAreRejected() {
@@ -88,9 +103,14 @@ class StabilityRulesTest {
         assertEquals(0L, DanmakuStabilityRules.validTimeMs(0.0))
         assertNull(DanmakuStabilityRules.validTimeMs(Double.NaN))
         assertNull(DanmakuStabilityRules.validTimeMs(Double.POSITIVE_INFINITY))
-        assertNull(DanmakuStabilityRules.validTimeMs(-1.0))
+        // 起点 2 秒宽容：[-2s,0) 钳到 0，更早仍拒绝。
+        assertEquals(0L, DanmakuStabilityRules.validTimeMs(-1.0))
+        assertEquals(0L, DanmakuStabilityRules.validTimeMs(-2.0))
+        assertNull(DanmakuStabilityRules.validTimeMs(-2.1))
         assertNull(DanmakuStabilityRules.validTimeMs(1e18))
-        assertNull(DanmakuStabilityRules.validTimeMsValue(-1L))
+        assertEquals(0L, DanmakuStabilityRules.validTimeMsValue(-1L))
+        assertEquals(0L, DanmakuStabilityRules.validTimeMsValue(-2_000L))
+        assertNull(DanmakuStabilityRules.validTimeMsValue(-2_001L))
         assertNull(DanmakuStabilityRules.validTimeMsValue(Long.MAX_VALUE))
         assertEquals(60_000L, DanmakuStabilityRules.validTimeMsValue(60_000L))
     }

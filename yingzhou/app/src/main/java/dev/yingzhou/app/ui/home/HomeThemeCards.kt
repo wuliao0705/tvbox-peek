@@ -119,13 +119,17 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
 @Composable
 private fun HomeCardImage(vod: Vod, modifier: Modifier) {
     val poster = vod.vodPic.trim()
-    if (poster.isBlank()) PosterPlaceholder(modifier, vod.vodName.trim().take(4).ifBlank { "影片" })
-    else AsyncImage(
-        model = poster,
-        contentDescription = vod.vodName.trim().ifBlank { "影片海报" },
-        contentScale = ContentScale.Crop,
-        modifier = modifier,
-    )
+    // 占位垫底：加载中/失败不再是透明空洞（审计缺口），真图到后覆盖占位。
+    Box(modifier) {
+        PosterPlaceholder(Modifier.fillMaxSize(),
+            vod.vodName.trim().take(4).ifBlank { "影片" })
+        if (poster.isNotBlank()) AsyncImage(
+            model = poster,
+            contentDescription = vod.vodName.trim().ifBlank { "影片海报" },
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
 
 /** Legacy style values remain importable; the app renders one coherent chooser. */

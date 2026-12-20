@@ -13,6 +13,10 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
+    <!-- libmpv AAR 声明 minSdk 26，本 App minSdk 24：低版本运行时 Registry
+         判 MPV 不可用回退 Exo，故允许合并。 -->
+    <uses-sdk tools:overrideLibrary="dev.jdtech.mpv" />
+
     <application
         android:name=".YingzhouApp"
         android:allowBackup="false"

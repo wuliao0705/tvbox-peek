@@ -58,7 +58,7 @@ object PreloadCoordinator {
         val key = "ep|$sourceId|$kind|$flag|$token"
         if (!inFlight.add(key)) return null
         val appContext = context.applicationContext
-        return scope.launch {
+        val job = scope.launch {
             try {
                 permits.withPermit {
                     val data = withTimeoutOrNull(20_000L) {
@@ -79,6 +79,12 @@ object PreloadCoordinator {
                 inFlight.remove(key)
             }
         }
+        // 登记内层任务：旧版只登记外层 wrapper，cancelBackground
+        // 取消 wrapper 后内层取链/头部下载仍在独立 scope 里跑，
+        // 与首帧抢带宽（头部下载靠 prepare 的 cancelPreloads 兜底，
+        // 取链阶段无人取消）。登记后点播/切集让路真实生效。
+        backgroundJobs = backgroundJobs.filter { it.isActive } + job
+        return job
     }
 
     /**
@@ -159,10 +165,13 @@ object PreloadCoordinator {
             // Coil 单例队列：与 AsyncImage 同缓存，预热后上屏直接命中。
             runCatching {
                 val loader = coil.Coil.imageLoader(appContext)
+                // 预热上限 12 张：24 张海报同时入队会与当前页可见图
+                // 抢图床并发（每主机 12）与解码，预热反拖首屏。
                 posterUrls.filter { it.startsWith("http", true) }.distinct()
-                    .take(24).forEach { url ->
+                    .take(12).forEach { url ->
                         loader.enqueue(
-                            coil.request.ImageRequest.Builder(appContext).data(url).size(360, 540).build(),
+                            coil.request.ImageRequest.Builder(appContext).data(url)
+                                .size(360, 540).crossfade(false).build(),
                         )
                     }
             }

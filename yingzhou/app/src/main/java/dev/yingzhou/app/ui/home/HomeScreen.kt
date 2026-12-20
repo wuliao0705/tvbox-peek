@@ -433,7 +433,7 @@ fun LegacyHomeScreen(
                     onLoadMore = vm::searchMore,
                     onRetry = {
                         focusManager.clearFocus()
-                        vm.search()
+                        vm.search(force = true)
                     },
                 )
             }
@@ -596,7 +596,8 @@ private fun CategoryBody(
             val pageSize = state.data.list.size
             val posterKeys = remember(state.data.list) { legacyPosterKeys(state.data.list) }
             val gate = remember(gridState, pageSize, selectedFilters) { LegacyPageGate() }
-            // 滚动到底部自动触发加载更多
+            // 距底约 12 条（约 4 行）提前预取下一页：旧版距底 4 条才触发，
+            // 快滑到底必然等请求；gate 仍防重复触发。
             val shouldLoadMore by remember(gridState, pageSize) {
                 derivedStateOf {
                     val layout = gridState.layoutInfo
@@ -604,7 +605,7 @@ private fun CategoryBody(
                         ?: return@derivedStateOf false
                     pageSize > 0 &&
                         layout.totalItemsCount >= pageSize &&
-                        last >= (pageSize - 4).coerceAtLeast(0)
+                        last >= (pageSize - 12).coerceAtLeast(0)
                 }
             }
             LaunchedEffect(shouldLoadMore, hasMore, loadingMore, gate) {
@@ -629,7 +630,8 @@ private fun CategoryBody(
                     ) {
                         EmptyBlock("该分类暂时没有内容", state.data.diagnostic.ifBlank {
                             "上方二级筛选仍可切换，也可清除筛选后重试。"
-                        })
+                        }, actionLabel = if (selectedFilters.isNotEmpty()) "清除筛选" else "刷新重试",
+                            onAction = if (selectedFilters.isNotEmpty()) onClearFilters else onRetry)
                     }
                 }
                 itemsIndexed(state.data.list, key = { i, _ -> posterKeys[i] }, contentType = { _, _ -> "poster" }) { _, vod ->
@@ -691,7 +693,8 @@ private fun SearchBody(
         is LoadState.Failure -> ErrorBlock(state.message, state.detail, onRetry)
         is LoadState.Success<dev.yingzhou.app.data.PageData> -> {
             if (state.data.list.isEmpty()) {
-                EmptyBlock("没有找到内容", "换个关键词再试。")
+                EmptyBlock("没有找到内容", "换个关键词再试，或原样重新搜索。",
+                    actionLabel = "重新搜索", onAction = onRetry)
                 return
             }
             val gridState = rememberLazyGridState()
@@ -705,7 +708,7 @@ private fun SearchBody(
                         ?: return@derivedStateOf false
                     pageSize > 0 &&
                         layout.totalItemsCount >= pageSize &&
-                        last >= (pageSize - 4).coerceAtLeast(0)
+                        last >= (pageSize - 12).coerceAtLeast(0)
                 }
             }
             LaunchedEffect(shouldLoadMore, hasMore, loadingMore, gate) {

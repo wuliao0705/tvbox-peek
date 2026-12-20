@@ -89,7 +89,7 @@ object CacheManager {
                 val valueStr = value.toString()
                 putMemory(key, valueStr)
                 val cache = Cache(key, valueStr, deadline)
-                appDb.cacheDao.insert(cache)
+                runCatching { appDb.cacheDao.insert(cache) }
             }
         }
     }
@@ -110,12 +110,19 @@ object CacheManager {
     fun get(key: String): String? {
         getFromMemory(key)?.let {
             if (it is String) return it
+            // 内存里是数字/布尔等标量时按字符串读，不因类型错位丢缓存
+            if (it is Number || it is Boolean) return it.toString()
         }
-        val cache = appDb.cacheDao.get(key)
+        // 缓存只是优化：DB 行损坏/过大等任何异常都降级为未命中，绝不崩
+        val cache = runCatching { appDb.cacheDao.get(key) }.getOrNull()
         if (cache != null && (cache.deadline == 0L || cache.deadline > System.currentTimeMillis())) {
             return cache.value?.also {
                 putMemory(key, it)
             }
+        }
+        if (cache != null) {
+            // 已过期条目顺手清掉，避免每次读都命中死行
+            runCatching { appDb.cacheDao.delete(key) }
         }
         return null
     }
@@ -124,9 +131,12 @@ object CacheManager {
         if (!onlyDisk) {
             return get(key)
         }
-        val cache = appDb.cacheDao.get(key)
+        val cache = runCatching { appDb.cacheDao.get(key) }.getOrNull()
         if (cache != null && (cache.deadline == 0L || cache.deadline > System.currentTimeMillis())) {
             return cache.value
+        }
+        if (cache != null) {
+            runCatching { appDb.cacheDao.delete(key) }
         }
         return null
     }
@@ -134,6 +144,8 @@ object CacheManager {
     fun getInt(key: String): Int? {
         getFromMemory(key)?.let {
             if (it is Int) return it
+            if (it is Number) return it.toInt()
+            if (it is String) return it.toIntOrNull()
         }
         return get(key, true)?.toIntOrNull()
     }
@@ -141,6 +153,8 @@ object CacheManager {
     fun getLong(key: String): Long? {
         getFromMemory(key)?.let {
             if (it is Long) return it
+            if (it is Number) return it.toLong()
+            if (it is String) return it.toLongOrNull()
         }
         return get(key, true)?.toLongOrNull()
     }
@@ -148,6 +162,8 @@ object CacheManager {
     fun getDouble(key: String): Double? {
         getFromMemory(key)?.let {
             if (it is Double) return it
+            if (it is Number) return it.toDouble()
+            if (it is String) return it.toDoubleOrNull()
         }
         return get(key, true)?.toDoubleOrNull()
     }
@@ -155,6 +171,8 @@ object CacheManager {
     fun getFloat(key: String): Float? {
         getFromMemory(key)?.let {
             if (it is Float) return it
+            if (it is Number) return it.toFloat()
+            if (it is String) return it.toFloatOrNull()
         }
         return get(key, true)?.toFloatOrNull()
     }
@@ -172,9 +190,9 @@ object CacheManager {
     }
 
     fun delete(key: String) {
-        appDb.cacheDao.delete(key)
+        runCatching { appDb.cacheDao.delete(key) }
         deleteMemory(key)
-        ACache.get().remove(key)
+        runCatching { ACache.get().remove(key) }
     }
 }
 

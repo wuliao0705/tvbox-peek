@@ -18,6 +18,8 @@ data class PlaybackTrackChoice(
     val label: String,
     val supported: Boolean,
     val selected: Boolean,
+    /** per-show 记忆用的稳定描述符（语言/标签/编码），不含易失效的 group/index。 */
+    val descriptor: TrackDescriptor = TrackDescriptor(),
 )
 
 /** Read/mutate Player only on its application looper. Never rebuild parameters from defaults:
@@ -38,9 +40,18 @@ object PlaybackTrackSelection {
             (0 until group.length).map { index ->
                 PlaybackTrackChoice(group.mediaTrackGroup, index,
                     "${formatLabel(group.getTrackFormat(index))} · 轨道 ${index + 1}",
-                    group.isSupported && group.isTrackSupported(index), group.isTrackSelected(index))
+                    group.isSupported && group.isTrackSupported(index), group.isTrackSelected(index),
+                    descriptor(group.getTrackFormat(index)))
             }
         }
+
+    /** Format -> 稳定描述符。label/id 是不可信元数据，先脱敏再落盘。 */
+    fun descriptor(format: Format): TrackDescriptor = TrackDescriptor(
+        language = safeText(format.language), label = safeText(format.label),
+        id = safeText(format.id), mimeType = safeText(format.sampleMimeType),
+        codecs = safeText(format.codecs), channelCount = format.channelCount,
+        roleFlags = format.roleFlags,
+    ).normalized()
 
     fun isAutomatic(parameters: TrackSelectionParameters, type: Int): Boolean =
         type !in parameters.disabledTrackTypes && parameters.overrides.values.none { it.type == type }
@@ -67,10 +78,50 @@ object PlaybackTrackSelection {
     fun audioMode(parameters: TrackSelectionParameters, enabled: Boolean): TrackSelectionParameters =
         parameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, enabled).build()
 
+    /**
+     * 语言码 -> 中文名。容器里常见 ISO 639-2 三字母码（chi/eng/jpn…），
+     * Locale.forLanguageTag 只认 BCP47，对 chi 会原样返回，面板里就是一串码。
+     * 先查三字母映射（含书目/术语两套 chi/zho 这类），再走 Locale，最后回退原码。
+     * 学 OneFilm 0.1.60「音轨语言码显示中文名（chi → 中文）」。
+     */
+    fun languageDisplayName(raw: String?): String? {
+        val code = safeText(raw).trim().lowercase(Locale.ROOT)
+            .takeIf { it.isNotBlank() && it != "und" && it != "unknown" } ?: return null
+        ISO639_2_NAMES[code]?.let { return it }
+        val primary = code.substringBefore('-').substringBefore('_')
+        ISO639_2_NAMES[primary]?.let { return it }
+        val display = runCatching {
+            Locale.forLanguageTag(code.replace('_', '-'))
+                .getDisplayName(Locale.SIMPLIFIED_CHINESE)
+        }.getOrDefault("")
+        return display.takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) } ?: code
+    }
+
+    private val ISO639_2_NAMES = mapOf(
+        "zh" to "中文", "en" to "英语", "ja" to "日语", "ko" to "韩语",
+        "chi" to "中文", "zho" to "中文", "cmn" to "普通话", "yue" to "粤语",
+        "eng" to "英语", "jpn" to "日语", "kor" to "韩语", "fra" to "法语", "fre" to "法语",
+        "deu" to "德语", "ger" to "德语", "spa" to "西班牙语", "rus" to "俄语",
+        "ita" to "意大利语", "por" to "葡萄牙语", "ara" to "阿拉伯语", "hin" to "印地语",
+        "tha" to "泰语", "vie" to "越南语", "ind" to "印尼语", "msa" to "马来语", "may" to "马来语",
+        "fil" to "菲律宾语", "tgl" to "他加禄语", "ben" to "孟加拉语", "tam" to "泰米尔语",
+        "tel" to "泰卢固语", "urd" to "乌尔都语", "fas" to "波斯语", "per" to "波斯语",
+        "tur" to "土耳其语", "nld" to "荷兰语", "dut" to "荷兰语", "pol" to "波兰语",
+        "ukr" to "乌克兰语", "ces" to "捷克语", "cze" to "捷克语", "swe" to "瑞典语",
+        "dan" to "丹麦语", "nor" to "挪威语", "fin" to "芬兰语", "ell" to "希腊语", "gre" to "希腊语",
+        "heb" to "希伯来语", "mya" to "缅甸语", "bur" to "缅甸语", "khm" to "高棉语",
+        "lao" to "老挝语", "mon" to "蒙古语", "uig" to "维吾尔语", "kaz" to "哈萨克语",
+        "uzb" to "乌兹别克语", "kir" to "吉尔吉斯语", "tgk" to "塔吉克语",
+    )
+
     fun formatLabel(format: Format): String = buildList {
-        val language = safeText(format.language).takeIf { it.isNotBlank() && it != "und" }
-        if (language != null) add(runCatching { Locale.forLanguageTag(language).getDisplayName(Locale.SIMPLIFIED_CHINESE) }
-            .getOrDefault(language).ifBlank { language })
+        val languageName = languageDisplayName(format.language)
+        if (languageName != null) add(languageName)
+        // 轨道自带标签（如「中文 SDH」「Commentary」）此前被丢弃，面板里分不清同语言多轨。
+        safeText(format.label).trim().takeIf {
+            it.isNotBlank() && !it.equals(languageName, ignoreCase = true) &&
+                !it.equals(safeText(format.language).trim(), ignoreCase = true)
+        }?.let(::add)
         safeText(format.sampleMimeType).takeIf { it.isNotBlank() }?.let(::add)
         safeText(format.codecs).takeIf { it.isNotBlank() }?.let(::add)
         if (format.width > 0 && format.height > 0) add("${format.width} × ${format.height}")

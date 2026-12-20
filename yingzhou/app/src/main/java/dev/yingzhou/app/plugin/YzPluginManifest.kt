@@ -11,6 +11,8 @@ data class YzPluginManifest(
     val id: String = "",
     val name: String = "",
     val version: String = "",
+    /** 升级判定优先看 versionCode（学 ant-video 小程序）；0=未声明，回落 semver。 */
+    val versionCode: Int = 0,
     val author: String = "",
     val type: YzPluginType? = null,
     val minAppVersion: String = "",
@@ -49,6 +51,11 @@ object YzPluginManifestRules {
         if (m.entry.isBlank() || '/' in m.entry || '\\' in m.entry ||
             m.entry == "." || m.entry == ".." || m.entry.startsWith("."))
             errors += "entry 须为单文件名"
+        // ant-video 2.0.6 小程序加 Python：入口语言由扩展名定，.js 走 Rhino 沙箱、
+        // .py 走 Chaquopy 桥；其它扩展名以前能装却必在试运行时炸，现装时明拒。
+        if (!m.entry.endsWith(".js") && !m.entry.endsWith(".py"))
+            errors += "entry 须为 .js 或 .py 脚本"
+        if (m.versionCode < 0) errors += "versionCode 须为非负整数"
         if (m.name.length > 40) errors += "name 太长（最多 40 字）"
         if (m.minAppVersion.isNotBlank() && !VERSION_RE.matches(m.minAppVersion))
             errors += "minAppVersion 须为 x.y.z"
@@ -83,6 +90,13 @@ object YzPluginManifestRules {
         return 0
     }
 
-    fun isUpgrade(old: YzPluginManifest, new: YzPluginManifest): Boolean =
-        old.id == new.id && compareVersion(new.version, old.version) > 0
+    val YzPluginManifest.isPythonEntry: Boolean get() = entry.endsWith(".py")
+
+    fun isUpgrade(old: YzPluginManifest, new: YzPluginManifest): Boolean {
+        if (old.id != new.id) return false
+        // 两边都声明 versionCode 时只看它（展示 version 可任意），否则 semver。
+        if (old.versionCode > 0 && new.versionCode > 0)
+            return new.versionCode > old.versionCode
+        return compareVersion(new.version, old.version) > 0
+    }
 }

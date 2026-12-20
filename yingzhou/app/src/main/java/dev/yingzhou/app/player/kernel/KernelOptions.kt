@@ -1,6 +1,8 @@
 package dev.yingzhou.app.player.kernel
 
 import android.content.Context
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getStringSafe
 
 enum class BufferPreset(
     val title: String, val minMs: Int, val maxMs: Int,
@@ -9,7 +11,7 @@ enum class BufferPreset(
     /** 卡顿恢复门槛：与首帧分开，恢复时多攒一点防反复卡。 */
     val rebufferMs: Int,
 ) {
-    QUICK("快速起播", 5000, 20000, 300, 800),
+    QUICK("快速起播", 5000, 20000, 300, 800), // 默认档：流式边下边播，攒300ms出画面，不等整集/大缓冲
     BALANCED("均衡", 10000, 50000, 700, 1500),
     STABLE("弱网优先", 20000, 90000, 1500, 3000)
 }
@@ -18,27 +20,76 @@ enum class DecoderMode(val title: String, val detail: String) {
     HARDWARE("硬解优先", "优先硬件解码，保留系统软件解码作为后备"),
     SOFTWARE("软解优先", "优先系统软件解码，缺少对应软解时使用硬件解码")
 }
+/** 响度均衡档（学 MyDouyin 跨流响度均衡）：只在 Exo 内核用系统 LoudnessEnhancer
+ *  抬小声源的增益，带限幅防爆音；默认关，不改原声。IJK/MPV 暂不套用，设置页明示。 */
+enum class LoudnessLevel(val title: String, val detail: String, val gainMb: Int) {
+    OFF("关闭", "原声播放，不做增益", 0),
+    MILD("轻度", "小声片源抬约 +3.5dB，适合对白偏小的源", 350),
+    STRONG("强力", "抬约 +7dB 并限幅，适合整体音量很小的源", 700);
+    companion object {
+        fun fromName(name: String?): LoudnessLevel =
+            entries.firstOrNull { it.name == name } ?: OFF
+    }
+}
 data class KernelOptions(val preferredKernel: String = "exo", val hardwareDecoding: Boolean = true,
     val audioFocus: Boolean = true, val buffer: BufferPreset = BufferPreset.QUICK,
-    val decoderMode: DecoderMode = if (hardwareDecoding) DecoderMode.AUTO else DecoderMode.SOFTWARE)
+    val decoderMode: DecoderMode = if (hardwareDecoding) DecoderMode.AUTO else DecoderMode.SOFTWARE,
+    /**
+     * 本次内核实例的直播档开关（不落盘、非用户设置）：PlaybackService 按
+     * 当前条目是否直播决定，直播走 LiveDolbyRules.LIVE_BUFFER 小缓冲+
+     * 直播边缘起播，点播走上面的 buffer 预设（默认 QUICK 不受影响）。
+     * 缓冲参数在内核构造期定型，直播/点播切换时 Service 重建同 id 内核。
+     */
+    val live: Boolean = false,
+    val loudness: LoudnessLevel = LoudnessLevel.OFF)
 class KernelOptionsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("kernel-options", Context.MODE_PRIVATE)
     fun read(): KernelOptions {
-        val mode = runCatching { DecoderMode.valueOf(prefs.getString("decoder-mode", "").orEmpty()) }
-            .getOrDefault(if (prefs.getBoolean("hw", true)) DecoderMode.AUTO else DecoderMode.SOFTWARE)
-        return KernelOptions("exo", mode != DecoderMode.SOFTWARE, prefs.getBoolean("focus", true),
-            runCatching { BufferPreset.valueOf(prefs.getString("buffer", "QUICK").orEmpty()) }.getOrDefault(BufferPreset.QUICK), mode)
+        val mode = runCatching { DecoderMode.valueOf(prefs.getStringSafe("decoder-mode", "").orEmpty()) }
+            .getOrDefault(if (prefs.getBooleanSafe("hw", true)) DecoderMode.AUTO else DecoderMode.SOFTWARE)
+        return KernelOptions(KernelRegistry.normalize(prefs.getStringSafe("kernel", "exo")),
+            mode != DecoderMode.SOFTWARE, prefs.getBooleanSafe("focus", true),
+            runCatching { BufferPreset.valueOf(prefs.getStringSafe("buffer", "QUICK").orEmpty()) }.getOrDefault(BufferPreset.QUICK), mode,
+            loudness = LoudnessLevel.fromName(prefs.getStringSafe("loudness", "")))
     }
-    fun write(value: KernelOptions) { prefs.edit().putString("kernel", "exo")
+    fun write(value: KernelOptions) { prefs.edit()
+        .putString("kernel", KernelRegistry.normalize(value.preferredKernel))
         .putBoolean("hw", value.decoderMode != DecoderMode.SOFTWARE).putString("decoder-mode", value.decoderMode.name)
-        .putBoolean("focus", value.audioFocus).putString("buffer", value.buffer.name).apply() }
+        .putBoolean("focus", value.audioFocus).putString("buffer", value.buffer.name)
+        .putString("loudness", value.loudness.name).apply() }
 }
 data class KernelCapability(val id: String, val title: String, val available: Boolean, val detail: String)
 object KernelRegistry {
-    fun capabilities(context: Context): List<KernelCapability> =
-        listOf(KernelCapability("exo", "Exo / Media3", true, "系统硬件 / 软件解码 · HLS / DASH / 字幕"))
-    fun create(context: Context, id: String, options: KernelOptions): dev.yingzhou.app.player.VideoKernel {
-        require(id == "exo" || id == "exo-media3") { "当前版本使用 Exo 播放器" }
-        return dev.yingzhou.app.player.ExoKernel(context, options)
+    /** 三内核：Exo 默认，IJK / MPV 设置可选，失败由 Service 回滚/回退 Exo。 */
+    fun normalize(id: String?): String = when (id?.trim()?.lowercase()) {
+        "ijk" -> "ijk"
+        "mpv" -> "mpv"
+        else -> "exo"
     }
+
+    private fun classPresent(name: String): Boolean =
+        runCatching { Class.forName(name, false, KernelRegistry::class.java.classLoader) }
+            .isSuccess
+
+    fun capabilities(context: Context): List<KernelCapability> = listOf(
+        KernelCapability("exo", "Exo / Media3（默认）", true,
+            "系统硬件 / 软件解码 · HLS / DASH / 字幕 · 起播最快"),
+        KernelCapability("ijk", "IJKPlayer",
+            classPresent("tv.danmaku.ijk.media.player.IjkMediaPlayer"),
+            "FFmpeg 软解 + MediaCodec · 直播/老格式兼容 · 失败自动回退"),
+        KernelCapability("mpv", "MPV",
+            android.os.Build.VERSION.SDK_INT >= 26 &&
+                classPresent("dev.jdtech.mpv.MPVLib"),
+            "libmpv + FFmpeg · gpu-next 修杜比视界/HDR 偏色 · MKV/ASS/多音轨最强 · 需 Android 8.0+ · 失败自动回退"),
+    )
+
+    fun create(context: Context, id: String, options: KernelOptions): dev.yingzhou.app.player.VideoKernel =
+        when (normalize(id)) {
+            "ijk" -> dev.yingzhou.app.player.IjkKernel(context, options)
+            "mpv" -> {
+                require(android.os.Build.VERSION.SDK_INT >= 26) { "MPV 内核需 Android 8.0+" }
+                dev.yingzhou.app.player.MpvKernel(context, options)
+            }
+            else -> dev.yingzhou.app.player.ExoKernel(context, options)
+        }
 }

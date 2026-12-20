@@ -3,6 +3,7 @@ package dev.yingzhou.app.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.yingzhou.app.AppGraph
+import dev.yingzhou.app.data.IncognitoMode
 import dev.yingzhou.app.data.LibraryStore
 import dev.yingzhou.app.data.LoadState
 import dev.yingzhou.app.data.PlayGroup
@@ -415,7 +416,7 @@ class DetailViewModel : ViewModel() {
         _selectedGroup.value = index
         refreshResume()
 
-        if (hasPlayableEpisode(group)) {
+        if (hasPlayableEpisode(group) && IncognitoMode.shouldRecord) {
             AppGraph.settings.lastPlayLine = group.name
         }
         // 换线后预载目标跟着换：新线路选中集取链+头部后台先备好。
@@ -492,6 +493,8 @@ class DetailViewModel : ViewModel() {
 
     /** 更新影片资料，保留播放器准确保存的集号与进度。 */
     private fun recordHistory(vod: Vod, sourceId: String) {
+        // 无痕模式：详情打开不记历史（已有历史原样保留）。
+        if (IncognitoMode.isEnabled) return
         synchronized(library) {
             val old = library.findHistory(sourceId, vod.vodId)
             library.upsertHistory(

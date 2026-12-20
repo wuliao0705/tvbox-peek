@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.search
 
 import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.gapfix.SearchRank
 import dev.yingzhou.app.ui.player.SearchSource
 import dev.yingzhou.app.ui.player.SourceSearchGroup
 import dev.yingzhou.app.ui.player.SourceSearchResult
@@ -32,7 +33,7 @@ internal fun searchMetaLine(vod: Vod): String = listOf(
     vod.vodYear.trim(),
     vod.vodArea.trim(),
     vod.typeName.trim(),
-    vod.vodRemarks.trim().take(24),
+    normalizeSearchRemarks(vod.vodRemarks),
 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
 
 /** 卡片来源标注：接口名 · 站源名，同名去重；全空返回空串由 UI 隐藏。 */
@@ -126,4 +127,61 @@ internal fun defaultSearchSourceId(
 ): String? {
     if (manualId != null && groups.any { it.source.id == manualId }) return manualId
     return (groups.firstOrNull { it.items.isNotEmpty() } ?: groups.firstOrNull())?.source?.id
+}
+
+/**
+ * 标题与关键词贴近程度：0 精确、1 前缀、2 包含、3 其他。
+ * 比较前走 SearchRank 归一（全半角/标点/季与年份后缀），所以
+ * 「庆余年第二季」对关键词「庆余年」算精确、「庆余年：外传」算前缀；
+ * 归一后关键词为空（如只搜年份/标点）时退回原文小写比较，不误判全同级。
+ */
+internal fun searchTitleRank(keyword: String, title: String): Int {
+    val normalizedQuery = SearchRank.normalizeKey(keyword)
+    val query: String
+    val name: String
+    if (normalizedQuery.isNotEmpty()) {
+        query = normalizedQuery
+        name = SearchRank.normalizeKey(title)
+    } else {
+        query = keyword.trim().lowercase()
+        name = title.trim().lowercase()
+    }
+    if (query.isEmpty() || name.isEmpty()) return 3
+    return when {
+        name == query -> 0
+        name.startsWith(query) -> 1
+        name.contains(query) -> 2
+        else -> 3
+    }
+}
+
+/**
+ * 全局搜索单个来源组内排序：标题越贴近关键词越靠前
+ * （精确 > 前缀 > 包含 > 其他），同级严格保持站点原序，
+ * 「其他」只沉底不剔除（源站相关推荐仍可达）。组与组之间
+ * 不重排，左栏来源顺序与自动选中不因排序跳版。
+ */
+internal fun sortSearchResultsByTitle(
+    keyword: String,
+    items: List<SourceSearchResult>,
+): List<SourceSearchResult> {
+    if (keyword.isBlank() || items.size < 2) return items
+    return items.withIndex()
+        .sortedWith(compareBy(
+            { searchTitleRank(keyword, it.value.vod.vodName) },
+            { it.index },
+        ))
+        .map { it.value }
+}
+
+
+/** ChiTV 经验：备注归一化，全N集/完结/更新至N集统一说法，其余原样截断。 */
+internal fun normalizeSearchRemarks(raw: String): String {
+    val s = raw.trim().replace(Regex("\\s+"), "")
+    if (s.isBlank()) return ""
+    Regex("更新至第?(\\d+)集").find(s)?.let { return "更新至${it.groupValues[1]}集" }
+    Regex("全(\\d+)集").find(s)?.let { return "全${it.groupValues[1]}集" }
+    if (s.contains("已完结") || s == "完结" || s.contains("全集完")) return "已完结"
+    Regex("第(\\d+)集").find(s)?.let { return "更新至${it.groupValues[1]}集" }
+    return raw.trim().take(24)
 }

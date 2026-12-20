@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.YzSlider
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -95,7 +97,7 @@ internal fun PreciseRange(label: String, value: Float, low: Double, high: Double
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ change(snap((v - step).toFloat()), true) }, enabled = v > low.toFloat()) { Icon(appGlyph("line"), "减小$label", Modifier.size(20.dp)) }
-            Slider(v, { x -> pending = snap(x); liveChange(requireNotNull(pending), false) },
+            YzSlider(v, { x -> pending = snap(x); liveChange(requireNotNull(pending), false) },
                 Modifier.weight(1f).semantics { contentDescription = label; stateDescription = display },
                 valueRange = low.toFloat()..high.toFloat(), onValueChangeFinished = {
                     pending?.let { liveChange(it, true) }; pending = null
@@ -125,7 +127,7 @@ private fun ColorField(label: String, text: String, custom: Boolean, onColor: (S
         if (open) {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 listOf("FFFFFF", "152335", "118172", "FF965C", "4563C2", "A797FF", "EF6282", "FFDC89").forEach { hex ->
-                    Box(Modifier.size(48.dp).clickable(onClickLabel = "使用 #$hex") { onColor("#$hex") }.padding(6.dp)
+                    Box(Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "使用 #$hex") { onColor("#$hex") }.padding(6.dp)
                         .background(Color(android.graphics.Color.parseColor("#$hex")), CircleShape).border(
                             if (text.equals("#$hex", true)) 3.dp else 1.dp, if (text.equals("#$hex", true)) c.primary else c.outlineVariant, CircleShape))
                 }

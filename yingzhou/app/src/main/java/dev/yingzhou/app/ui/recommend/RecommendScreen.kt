@@ -1,5 +1,4 @@
 package dev.yingzhou.app.ui.recommend
-import dev.yingzhou.app.ui.background
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -1813,15 +1812,8 @@ private fun DetailInfoSkeleton() {
 
 @Composable
 private fun DiscoverSkeletonBar(modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier
-            .clip(YzShape.prowBadge)
-            .background(Brush.linearGradient(listOf(
-                colors.surfaceContainerHigh.copy(alpha = .9f),
-                colors.surfaceVariant.copy(alpha = .55f),
-                colors.surfaceContainerHigh.copy(alpha = .75f)))),
-    )
+    // 走全 App 共享骨架（航迹光带扫过、减少动画静止），不再本页静态渐变。
+    dev.yingzhou.app.ui.YzSkeletonBar(modifier)
 }
 
 private fun shelfStableKey(shelf: DiscoverShelf): String {

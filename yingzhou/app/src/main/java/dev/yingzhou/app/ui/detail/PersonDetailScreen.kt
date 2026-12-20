@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -234,7 +235,7 @@ private fun PersonHero(
                     .clip(personBowChip)
                     .background(Color.Black.copy(alpha = .34f))
                     .border(1.dp, Color.White.copy(alpha = .28f), personBowChip)
-                    .clickable(onClick = onBack)
+                    .clickable(role = Role.Button, onClick = onBack)
                     .semantics { contentDescription = "返回" },
                 contentAlignment = Alignment.Center,
             ) {

@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.YzSlider
+
 import dev.yingzhou.app.ui.appearance.yzGlassCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -40,7 +42,7 @@ internal fun StudioSlider(
             Text(display, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium)
         }
-        Slider(value, onValueChange = change, valueRange = range, onValueChangeFinished = finish,
+        YzSlider(value, onValueChange = change, valueRange = range, onValueChangeFinished = finish,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label; stateDescription = display })
     }
 }

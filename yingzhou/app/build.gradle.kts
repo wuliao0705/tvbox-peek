@@ -28,8 +28,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 69
-        versionName = "0.16.35"
+        versionCode = 70
+        versionName = "0.16.36"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         androidResources {
@@ -226,6 +226,12 @@ dependencies {
     implementation("androidx.media3:media3-datasource:1.8.1")
     implementation("androidx.media3:media3-database:1.8.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.8.1")
+    // 三内核：Exo 默认；IJK（arm64 .so 约 4.4MB）/ MPV（arm64 .so 约 26.9MB，
+    // 压缩进 APK 约 +13.7MB）设置可选、失败回退 Exo。abiFilters 只留 arm64，
+    // MPV 的其他 ABI .so 不进包。
+    implementation("tv.danmaku.ijk.media:ijkplayer-java:0.8.8")
+    implementation("tv.danmaku.ijk.media:ijkplayer-arm64:0.8.8")
+    implementation("io.github.midasvo:libmpv:1.5.1")
 
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("com.google.code.gson:gson:2.13.2")

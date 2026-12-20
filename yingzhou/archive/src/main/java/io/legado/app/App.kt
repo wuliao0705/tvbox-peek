@@ -112,15 +112,12 @@ open class App : Application() {
             LogUtils.init(this@App)
             LogUtils.d("App", "onCreate")
             LogUtils.logDeviceInfo()
-            //预下载Cronet so
-            Cronet.preDownload()
             createNotificationChannels()
             LiveEventBus.config()
                 .lifecycleObserverAlwaysActive(true)
                 .autoClear(false)
                 .enableLogger(AppConfig.recordLog)
                 .setLogger(EventLogger())
-            DefaultData.upVersion()
             AppFreezeMonitor.init(this@App)
             DispatchersMonitor.init()
             URL.setURLStreamHandlerFactory(ObsoleteUrlFactory(okHttpClient))
@@ -128,6 +125,15 @@ open class App : Application() {
             initRhino()
             //初始化封面
             BookCover.toString()
+            // 映舟性能补丁：以下非急项延后到首帧之后再跑，不与冷启动
+            // 首屏数据/海报抢 IO 与 CPU。Cronet 预下载（联网+落盘）、
+            // 默认数据升级导入、过期缓存清理、简繁词典预载、书源排序
+            // 调整、阅读进度云同步、定时任务恢复——晚几秒无功能差别，
+            // 各自首用路径本就有懒加载/兜底（原实现同为异步竞态）。
+            kotlinx.coroutines.delay(4_000L)
+            //预下载Cronet so
+            Cronet.preDownload()
+            DefaultData.upVersion()
             //清除过期数据
             appDb.cacheDao.clearDeadline(System.currentTimeMillis())
             if (getPrefBoolean(PreferKey.autoClearExpired, true)) {

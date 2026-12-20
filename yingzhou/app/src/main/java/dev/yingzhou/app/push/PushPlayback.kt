@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import dev.yingzhou.app.data.getStringSafe
 
 /** Push owns source identity and transient leases; PlaybackService remains the only player owner. */
 object PushPlayback {
@@ -79,10 +80,19 @@ object PushPlayback {
         check(restoring.add(sourceId)) { "正在恢复这条推送记录，请稍候" }
         try {
         val obj = withContext(Dispatchers.IO) {
-            val text = prefs(context).getString(sourceId, null) ?: error("推送记录已不存在，请重新推送")
-            JSONObject(text)
+            val text = prefs(context).getStringSafe(sourceId, null) ?: error("推送记录已不存在，请重新推送")
+            runCatching { JSONObject(text) }.getOrElse {
+                // 损坏的推送历史记录清掉，避免每次点开都崩/报错
+                prefs(context).edit().remove(sourceId).apply()
+                error("推送记录已损坏并清理，请重新推送")
+            }
         }
-        val mode = PushMode.valueOf(obj.getString("mode")); val token = obj.getString("token")
+        val mode = runCatching { PushMode.valueOf(obj.optString("mode")) }.getOrElse {
+            withContext(Dispatchers.IO) { prefs(context).edit().remove(sourceId).apply() }
+            error("推送记录已损坏并清理，请重新推送")
+        }
+        val token = obj.optString("token").takeIf { it.isNotBlank() }
+            ?: error("推送记录已损坏并清理，请重新推送")
         var lease: TorrentLease? = null
         try {
             val file: TorrentMedia?
@@ -127,7 +137,7 @@ object PushPlayback {
                     payload = payload.copy(subtitle = obj.optString("subtitle"))
             } else {
                 file = null
-                payload = PushPayloadCodec.decode(JSONObject().put("url", obj.getString("url")).put("title", obj.optString("title"))
+                payload = PushPayloadCodec.decode(JSONObject().put("url", obj.optString("url")).put("title", obj.optString("title"))
                     .put("format", obj.optString("format")).put("headers", obj.optJSONObject("headers") ?: JSONObject()).toString())
                     .copy(subtitle = obj.optString("subtitle"))
                 if (payload.url.startsWith("content:")) {
@@ -140,7 +150,7 @@ object PushPlayback {
                 }
             }
             val owned = lease; lease = null // play owns cleanup even when binding is cancelled
-            return play(context, payload, token, mode, owned, file, obj.getString("id"), resumeMs)
+            return play(context, payload, token, mode, owned, file, obj.optString("id").ifBlank { sourceId }, resumeMs)
         } catch (e: Throwable) { withContext(NonCancellable + Dispatchers.IO) { lease?.close() }; throw e }
         } finally { restoring.remove(sourceId) }
     }

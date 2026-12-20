@@ -54,7 +54,10 @@ open class GlobalSearchViewModel : ViewModel() {
     private var perfSearchToken = 0L
 
     init {
-        refreshSources()
+        // 不在构造时抓来源目录：本 VM 活在根导航层、冷启动首帧构造，
+        // 此前每次冷启动都白抓一遍目录（awaitReady+目录捕获与首页
+        // 数据加载抢 IO）。进搜索页时 push 已调 beginSession 刷新，
+        // 目录身份也以进页时刻为准（旧抓取结果进页即被作废重抓）。
         // 15 打点：提交→首个有结果的源返回。
         viewModelScope.launch {
             engine.search.collect { state ->

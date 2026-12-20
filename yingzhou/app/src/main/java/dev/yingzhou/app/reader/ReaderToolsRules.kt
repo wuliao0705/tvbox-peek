@@ -244,7 +244,7 @@ object ReaderSearchRules {
 
 // ---------------------------------------------------------------- 亮度 / 自动翻页 / 点击区
 
-/** 阅读舒适设置：亮度（跟随系统或手动）、自动翻页间隔。点击区沿用 InkAction 9 宫格。 */
+/** 阅读舒适设置：亮度（跟随系统或手动）、自动翻页间隔、专注标尺。点击区沿用 InkAction 9 宫格。 */
 data class ReaderComfortSettings(
     val followSystemBrightness: Boolean = true,
     /** 手动亮度 0.05..1.0，仅 followSystemBrightness=false 时生效。 */
@@ -252,10 +252,18 @@ data class ReaderComfortSettings(
     val autoFlipEnabled: Boolean = false,
     /** 自动翻页间隔秒，5..120。仅左右翻页模式生效；上下滚动用自动滚屏。 */
     val autoFlipSeconds: Int = 20,
+    /** 专注标尺（Moon+ 式高亮带），默认关不扰人。 */
+    val rulerEnabled: Boolean = false,
+    /** 标尺带中心位置（视口高度比例），拖动定位后持久化。 */
+    val rulerPosition: Float = ReadingRulerRules.DEFAULT_POSITION,
+    /** 标尺带高（dp）。 */
+    val rulerHeightDp: Int = ReadingRulerRules.DEFAULT_HEIGHT_DP,
 ) {
     fun normalized(): ReaderComfortSettings = copy(
         brightness = if (brightness.isFinite()) brightness.coerceIn(MIN_BRIGHTNESS, 1f) else 0.7f,
         autoFlipSeconds = autoFlipSeconds.coerceIn(5, 120),
+        rulerPosition = ReadingRulerRules.clampPosition(rulerPosition),
+        rulerHeightDp = ReadingRulerRules.clampHeightDp(rulerHeightDp),
     )
 
     companion object { const val MIN_BRIGHTNESS = 0.05f }

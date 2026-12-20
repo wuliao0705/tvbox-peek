@@ -84,6 +84,36 @@ object PluginRuntime {
      * 调用插件函数：script 顶层定义 function <capability>(argsJson) 返回 JSON 字符串。
      * capability 必须在清单声明内。kv 读写经回调落 PluginStore。
      */
+    /**
+     * 按入口语言分发：.py 走 Chaquopy 桥 plugin.call（契约与 JS 一致：
+     * 顶层 def <capability>(args_json) 返回 JSON 字符串，yz.storage/settings/log/http_get），
+     * .js 走下方 Rhino 沙箱。试运行与后续能力调用统一走这里，别再直调 call 误跑 Python。
+     */
+    suspend fun callAny(
+        plugin: InstalledPlugin,
+        script: String,
+        capability: String,
+        argsJson: String,
+        kv: MutableMap<String, String>,
+        onKvChanged: (Map<String, String>) -> Unit,
+        settings: Map<String, String> = emptyMap(),
+    ): String {
+        require(plugin.enabled) { "插件已禁用" }
+        require(capability in plugin.manifest.capabilities) { "插件未声明能力 $capability" }
+        if (!plugin.manifest.entry.endsWith(".py"))
+            return call(plugin, script, capability, argsJson, kv, onKvChanged, settings)
+        val data = dev.yingzhou.app.AppGraph.pythonBridge.call("plugin.call", mapOf(
+            "script" to script, "capability" to capability, "argsJson" to argsJson,
+            "kv" to kv.toMap(), "settings" to settings,
+        ))
+        data.optJSONObject("kv")?.let { obj ->
+            kv.clear()
+            obj.keys().forEach { k -> kv[k.take(64)] = obj.optString(k).take(4096) }
+            onKvChanged(kv)
+        }
+        return data.optString("result")
+    }
+
     fun call(
         plugin: InstalledPlugin,
         script: String,

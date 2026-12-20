@@ -31,7 +31,9 @@ class SettingsCatalogTest {
         assertTrue(SettingsCatalog.search("壁纸").isEmpty())
         assertTrue(SettingsCatalog.search("").isEmpty())
         assertTrue(SettingsCatalog.search("不存在的功能xyz").isEmpty())
-        assertEquals(11, SettingsCatalog.ENTRIES.size)
+        assertEquals(12, SettingsCatalog.ENTRIES.size)
+        assertEquals(listOf("incognito"),
+            SettingsCatalog.search("无痕").map { it.key })
         assertTrue(SettingsCatalog.ENTRIES.none {
             it.key in setOf("live", "cloudpan", "telegram", "music", "blocks") })
     }

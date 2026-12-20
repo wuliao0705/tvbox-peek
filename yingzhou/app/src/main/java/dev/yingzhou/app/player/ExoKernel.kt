@@ -31,7 +31,8 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
 
     private val httpClient: OkHttpClient = dev.yingzhou.app.net.SharedHttp.builder()
         .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("播放"))
-        .connectTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .readTimeout(20, TimeUnit.SECONDS)
         // 连接池复用：同 CDN 主机切集/换线免重复 TLS 握手。
         .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
@@ -57,14 +58,25 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(options.buffer.minMs, options.buffer.maxMs,
-                options.buffer.startMs, options.buffer.rebufferMs)
+            .apply {
+                if (options.live) {
+                    // 直播档（GoodBoy 学习）：起播约 500ms、重缓冲约 1000ms、
+                    // 最大缓冲约 15s。直播攒大缓冲只会离边缘越来越远；
+                    // 点播不走这里，仍是用户预设（默认 QUICK）。
+                    val live = LiveDolbyRules.LIVE_BUFFER
+                    setBufferDurationsMs(live.minMs, live.maxMs, live.startMs, live.rebufferMs)
+                } else {
+                    setBufferDurationsMs(options.buffer.minMs, options.buffer.maxMs,
+                        options.buffer.startMs, options.buffer.rebufferMs)
+                }
+            }
             // 按时长而非字节数判缓冲：高码率源旧口径要攒满大字节才开播。
             .setPrioritizeTimeOverSizeThresholds(true)
             // 回退缓冲 10 秒（与双击/媒体键快退增量同值）：Media3 默认 0，
             // 快退一步就要重新取片等缓冲；保留已播 10 秒并从关键帧起留，
             // 快退落点直接命中内存缓冲（39 深研·播放器批，官方 setBackBuffer）。
-            .setBackBuffer(10_000, true)
+            // 直播不留回退缓冲：已播分片对追边缘无用，只占内存。
+            .setBackBuffer(if (options.live) 0 else 10_000, !options.live)
             .build())
         .build().apply {
         setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
@@ -74,6 +86,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
     }
     private var released = false
+    // 响度均衡（学 MyDouyin）：系统 LoudnessEnhancer 挂本播放器音频会话，
+    // 只抬增益带限幅；设备不支持/会话无效时静默跳过，绝不因音效建不起来挡播放。
+    private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
 
     init {
         // 起播计时首帧打点（内部监听，与上层 listener 并存不互斥）。
@@ -82,6 +97,17 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                 StartupTimer.markFirstFrameAndLog()
             }
         })
+        // 磁盘缓存后台预开：SimpleCache 首次打开扫目录建索引，
+        // 不让 prepare 在主线程同步等（与取链等待重叠完成）。
+        PlaybackDiskCache.warm(appContext)
+        if (options.loudness.gainMb > 0) {
+            loudnessEnhancer = runCatching {
+                android.media.audiofx.LoudnessEnhancer(player.audioSessionId).apply {
+                    setTargetGain(options.loudness.gainMb)
+                    enabled = true
+                }
+            }.getOrNull()
+        }
     }
 
     override var listener: Player.Listener? = null
@@ -116,6 +142,18 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         val mediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
             .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                 .setTitle(title).setSubtitle(episode).setArtist(episode).setDisplayTitle("$title · $episode").build())
+        if (options.live) {
+            // 直播边缘起播：目标偏移约 3s（1~10s 窗口内微调倍速追赶/等待），
+            // 不套点播的续播位置（下方 TIME_UNSET 走默认位置=直播边缘附近）。
+            val live = LiveDolbyRules.LIVE_BUFFER
+            mediaItem.setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
+                .setTargetOffsetMs(live.targetOffsetMs)
+                .setMinOffsetMs(live.minOffsetMs)
+                .setMaxOffsetMs(live.maxOffsetMs)
+                .setMinPlaybackSpeed(0.97f)
+                .setMaxPlaybackSpeed(1.03f)
+                .build())
+        }
         // 无扩展名 HLS 端点（/hls/…、?type=m3u8）靠推断定 mime，否则被当渐进文件必失败。
         when (PlaybackChainRules.inferFormat(data.url, data.format)) {
             "m3u8", "hls", "application/vnd.apple.mpegurl", "application/x-mpegurl" -> mediaItem.setMimeType("application/x-mpegURL")
@@ -141,7 +179,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         val mediaSource = DefaultMediaSourceFactory(factory).createMediaSource(mediaItem.build())
         // 首帧窗口让路：取消在飞的头部预载，带宽全给当前集。
         PlaybackDiskCache.cancelPreloads()
-        player.setMediaSource(mediaSource, resumeMs.coerceAtLeast(0))
+        // 直播不套历史续播位：TIME_UNSET = 默认位置（直播边缘附近起播）。
+        player.setMediaSource(mediaSource,
+            if (options.live) androidx.media3.common.C.TIME_UNSET else resumeMs.coerceAtLeast(0))
         player.prepare()
         StartupTimer.mark(StartupTimer.Stage.PREPARE)
     }
@@ -172,6 +212,8 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         if (released) return
         released = true
         listener = null
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
         player.release()
         httpClient.dispatcher.cancelAll()
         httpClient.connectionPool.evictAll()

@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.music
 
 import android.content.Intent
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -33,7 +35,6 @@ fun LxPresetPicker(
     store: MusicStore,
     onMessage: (String) -> Unit,
     // onChanged 保持末位供尾随 lambda。
-    showHeader: Boolean = true,
     onChanged: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -122,14 +123,14 @@ fun LxPresetPicker(
                             border = BorderStroke(1.dp,
                                 if (isSelected) MaterialTheme.colorScheme.primary
                                 else Color.Transparent),
-                            modifier = Modifier.weight(1f)) {
+                            modifier = Modifier.weight(1f).semantics { this.selected = isSelected }) {
                             Text(preset.name, style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold
                                     else FontWeight.Normal,
                                 textAlign = TextAlign.Center, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 9.dp))
+                                    .padding(horizontal = 6.dp, vertical = 14.dp))
                         }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))

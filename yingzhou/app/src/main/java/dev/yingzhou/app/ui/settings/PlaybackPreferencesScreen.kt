@@ -24,6 +24,12 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
     fun updateAdvanced(value: dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions) {
         advanced = value; advancedStore.write(value)
     }
+    // 观看历史上限（默认 500，可选 200/300/500）：改小当场裁最旧记录。
+    var historyCap by remember { mutableStateOf(dev.yingzhou.app.AppGraph.library.historyCap()) }
+    // 全局默认倍速（学 MyDouyin）：播放页倍速本就持久化，设置页给入口，
+    // 不用先进一集才能改；与播放页共用 PlaybackUiPreferences 同一份值。
+    val speedPrefs = remember { dev.yingzhou.app.player.PlaybackUiPreferences(context) }
+    var defaultSpeed by remember { mutableFloatStateOf(speedPrefs.normalSpeed) }
     var confirmingReset by remember { mutableStateOf(false) }
     var appliedNote by remember { mutableStateOf("") }
     // 功能设计升级（37H）：场景预设一次套用解码+缓冲+升级开关（批量操作），
@@ -52,7 +58,12 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Surface(color = MaterialTheme.colorScheme.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Exo / Media3", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        when (options.preferredKernel) {
+                            "ijk" -> "IJKPlayer 内核"
+                            "mpv" -> "MPV 内核"
+                            else -> "Exo / Media3 内核"
+                        }, style = MaterialTheme.typography.titleMedium)
                     // 状态一目了然：当前解码/缓冲/开关数一行看清，不用逐节翻。
                     Text("当前：${options.decoderMode.title} · ${options.buffer.title} · 升级开关已开 $switchesOn/4",
                         style = MaterialTheme.typography.bodyMedium,
@@ -75,6 +86,18 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary)
                         TextButton(onClick = { appliedNote = "" }) { Text("关闭") }
+                    }
+                }
+            }
+            SettingsSection("播放内核", description = "Exo 为默认；IJK/MPV 兼容更多格式，加载或播放失败自动回退 Exo。对下一次播放生效。杜比音轨（AC3/EAC3）在 Exo 无声时会自动切 IJK 一次；直播自动用小缓冲从直播边缘起播。") {
+                Column(Modifier.selectableGroup()) {
+                    KernelRegistry.capabilities(context).forEachIndexed { index, cap ->
+                        if (index > 0) SettingsDivider()
+                        SettingsChoiceRow(cap.title,
+                            if (cap.available) cap.detail else "当前设备不可用，将自动使用 Exo",
+                            options.preferredKernel == cap.id) {
+                            if (cap.available) update(options.copy(preferredKernel = cap.id))
+                        }
                     }
                 }
             }
@@ -113,9 +136,46 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     advanced.backgroundPlay, { updateAdvanced(advanced.copy(backgroundPlay = it)) },
                     icon = "headphones")
             }
+            SettingsSection("观看历史", description = "保留最近多少条观看记录（续播进度随记录保存）。改小会当场删掉最旧的记录。") {
+                Column(Modifier.selectableGroup()) {
+                    dev.yingzhou.app.data.LibraryStore.HISTORY_CAP_OPTIONS.forEachIndexed { index, cap ->
+                        if (index > 0) SettingsDivider()
+                        SettingsChoiceRow("$cap 条", when (cap) {
+                            500 -> "默认，保留最多"
+                            300 -> "适中"
+                            else -> "更省存储"
+                        }, historyCap == cap) {
+                            historyCap = cap
+                            dev.yingzhou.app.AppGraph.library.setHistoryCap(cap)
+                        }
+                    }
+                }
+            }
             SettingsSection("声音与中断") {
                 SettingsSwitchRow("音频焦点", "协调来电及其他应用音频，减少声音同时播放",
                     options.audioFocus, { update(options.copy(audioFocus = it)) }, icon = "play")
+            }
+            SettingsSection("响度均衡", description = "小声片源自动抬增益并限幅防爆音（Exo 内核生效，IJK/MPV 暂不套用）。对下一次播放生效。") {
+                Column(Modifier.selectableGroup()) {
+                    LoudnessLevel.entries.forEachIndexed { index, level ->
+                        if (index > 0) SettingsDivider()
+                        SettingsChoiceRow(level.title, level.detail, options.loudness == level) {
+                            update(options.copy(loudness = level))
+                        }
+                    }
+                }
+            }
+            SettingsSection("默认倍速", description = "进播放页的起始倍速，与播放页倍速菜单共用同一设置。") {
+                Column(Modifier.selectableGroup()) {
+                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->
+                        if (index > 0) SettingsDivider()
+                        SettingsChoiceRow(dev.yingzhou.app.player.PlaybackSpeedRules.label(speed),
+                            if (speed == 1f) "原速（默认）" else "进播放页自动按此倍速",
+                            defaultSpeed == speed) {
+                            defaultSpeed = speed; speedPrefs.normalSpeed = speed
+                        }
+                    }
+                }
             }
             // 恢复默认是三级文字键 + 确认，不与日常开关同级。
             TextButton(onClick = { confirmingReset = true }) {

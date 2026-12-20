@@ -35,6 +35,7 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
                 id = json.optString("id").trim(),
                 name = json.optString("name").trim(),
                 version = json.optString("version").trim(),
+                versionCode = json.optInt("versionCode", 0),
                 author = json.optString("author").trim(),
                 type = runCatching { YzPluginType.valueOf(json.optString("type").trim().uppercase()) }.getOrNull(),
                 minAppVersion = json.optString("minAppVersion").trim(),
@@ -51,7 +52,7 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
 
         fun manifestJson(m: YzPluginManifest): JSONObject = JSONObject()
             .put("schema", m.schema).put("id", m.id).put("name", m.name)
-            .put("version", m.version).put("author", m.author)
+            .put("version", m.version).put("versionCode", m.versionCode).put("author", m.author)
             .put("type", m.type?.name?.lowercase() ?: "")
             .put("minAppVersion", m.minAppVersion).put("entry", m.entry)
             .put("capabilities", JSONArray(m.capabilities.sorted()))

@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +62,7 @@ fun SelectionSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -
             colors.outlineVariant), YzShape.prowControl)
         .then(if (groups.isNotEmpty()) Modifier.clickable(
             interactionSource = rowSource,
-            indication = androidx.compose.material3.ripple(),
+            indication = androidx.compose.material3.ripple(), role = Role.Button,
             onClick = { query = ""; open = true }) else Modifier)
         .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -137,6 +138,7 @@ fun SelectionSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -
                                     colors.outlineVariant), YzShape.prowControl)
                             .clickable(interactionSource = itemSource,
                                 indication = androidx.compose.material3.ripple(),
+                                role = Role.Button,
                                 onClick = { onSelect(index); open = false })
                             .semantics { this.selected = chosen }
                             .padding(horizontal = 12.dp, vertical = 10.dp),

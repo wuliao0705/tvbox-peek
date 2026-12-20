@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
@@ -182,6 +183,7 @@ internal fun BoxScope.DramaOverlay(
                             modifier = Modifier.padding(bottom = 6.dp)) {
                             items(related, key = { it.vodId }) { season ->
                                 Surface(onClick = { onOpenRelated(season) }, color = Color.White.copy(.14f),
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
                                     contentColor = Color.White, shape = dramaBowChip,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .18f))) {
                                     Text(DramaRules.seasonLabel(season),
@@ -208,8 +210,8 @@ internal fun BoxScope.DramaOverlay(
                                 contentColor = Color.White, shape = dramaBowChip,
                                 border = androidx.compose.foundation.BorderStroke(1.dp,
                                     if (selectedRoute) Spark.copy(alpha = .70f) else Color.White.copy(alpha = .18f)),
-                                modifier = Modifier.semantics {
-                                    selected = selectedRoute }) {
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                                    .semantics { selected = selectedRoute }) {
                                 Row(Modifier.heightIn(min = 38.dp)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
@@ -301,7 +303,7 @@ private fun DramaButton(icon: ImageVector, label: String, selected: Boolean, act
     Column(Modifier.widthIn(min = 56.dp).heightIn(min = 56.dp)
         .clip(dramaBowDisc)
         .semantics { this.selected = selected }
-        .clickable(onClick = action)
+        .clickable(role = Role.Button, onClick = action)
         .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {

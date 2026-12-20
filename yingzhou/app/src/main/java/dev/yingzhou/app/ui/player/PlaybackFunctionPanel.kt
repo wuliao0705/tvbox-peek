@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.YzSwitch
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -29,7 +31,6 @@ import dev.yingzhou.app.player.advanced.PlaybackOrder
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzPressable
-import kotlin.math.roundToInt
 
 @Composable
 fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackDisplayOptions) -> Unit,
@@ -41,7 +42,8 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     orderLabel: String = "顺序下一集", timerLabel: String = "未设置", skipLabel: String = "未设置",
     onOrder: () -> Unit = {}, onTimer: () -> Unit = {}, onSkip: () -> Unit = {}, onReload: () -> Unit = {},
     onReloadDanmaku: () -> Unit = {}, danmakuStatus: String = "", onTrack: (Int) -> Unit = {}, onSubtitleStyle: () -> Unit = {}, onInformation: () -> Unit = {},
-    pipSupported: Boolean = false, onPictureInPicture: () -> Unit = {}) {
+    pipSupported: Boolean = false, onPictureInPicture: () -> Unit = {},
+    bookmarkLabel: String = "未添加", onBookmarks: () -> Unit = {}) {
     var tab by remember { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -88,6 +90,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     FunctionAction(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", timerLabel, onTimer)
                                     FunctionAction(dev.yingzhou.app.ui.appGlyph("fast"), "跳过片头片尾", skipLabel, onSkip)
                                     FunctionAction(dev.yingzhou.app.ui.appGlyph("repeat"), "播放顺序", orderLabel, onOrder)
+                                    FunctionAction(dev.yingzhou.app.ui.appGlyph("bookmark"), "视频书签", bookmarkLabel, onBookmarks)
                                     // The order dialog can change the service mode independently of the legacy switch.
                                     val order = PlaybackOrder.entries.firstOrNull { it.label == orderLabel }
                                     val sequential = if (order == null) autoNext else order == PlaybackOrder.SEQUENTIAL
@@ -123,7 +126,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     FunctionToggle(if (subtitlesAvailable) "显示字幕" else "无可用字幕轨道", options.showSubtitles,
                                         { onOptions(options.copy(showSubtitles = it)) }, subtitlesAvailable, dev.yingzhou.app.ui.appGlyph("subtitle"))
                                     FunctionAction(dev.yingzhou.app.ui.appGlyph("list"), "字幕选择") { onTrack(C.TRACK_TYPE_TEXT) }
-                                    FunctionAction(dev.yingzhou.app.ui.appGlyph("font"), "字幕样式", "${advanced.subtitleSizeSp.roundToInt()} sp", onSubtitleStyle)
+                                    FunctionAction(dev.yingzhou.app.ui.appGlyph("font"), "字幕样式", dev.yingzhou.app.player.advanced.SubtitleSizeTiers.label(advanced.subtitleSizeSp), onSubtitleStyle)
                                     }
                                 }
                                 3 -> {
@@ -193,7 +196,7 @@ internal fun FunctionToggle(label: String, value: Boolean, onChange: (Boolean) -
         if (icon != null) Icon(icon, null, Modifier.size(22.dp).rotate(angle), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        Switch(value, onCheckedChange = null, enabled = enabled)
+        YzSwitch(value, onCheckedChange = null, enabled = enabled)
     }
 }
 

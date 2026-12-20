@@ -32,6 +32,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
@@ -73,7 +75,9 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
         containsControls = true,
     )?.coerceAtLeast(configuredDelay) ?: configuredDelay
 
-    if (count > 1 && interval > 0 && !dragged && !pressed && !focused) {
+    val reducedMotion = rememberYzReducedMotion()
+    // 系统减少动画时停自动轮播（即使主题配了间隔），手滑不受影响。
+    if (YzMotion.carouselAutoPlayAllowed(count, reducedMotion) && interval > 0 && !dragged && !pressed && !focused) {
         LaunchedEffect(pager, life, interval, count, cycleDelay) {
             life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {

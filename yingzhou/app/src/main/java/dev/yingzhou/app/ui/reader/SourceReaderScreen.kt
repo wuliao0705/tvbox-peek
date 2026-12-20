@@ -3,6 +3,8 @@ package dev.yingzhou.app.ui.reader
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -10,7 +12,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +99,10 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
     val updateComfort: (ReaderComfortSettings) -> Unit = {
         comfort = it.normalized(); toolsStore.comfort = comfort
     }
+    // 专注标尺位置：拖动中走本地状态（不每帧写盘），松手才持久化；
+    // latestComfort 防手势回调拿旧 comfort 覆盖刚改的亮度/翻页设置。
+    var rulerPosition by remember { mutableFloatStateOf(comfort.rulerPosition) }
+    val latestComfort by rememberUpdatedState(comfort)
     // 亮度只作用于阅读页窗口，离开/改回跟随系统即恢复 -1（系统值）。
     DisposableEffect(comfort) {
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
@@ -457,6 +468,52 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                                         progress = if (total > 1) (p - 1f) / (total - 1) else 0f
                                     }, jumpPage = imageJump, onJumpHandled = { imageJump = 0 })
                             }
+                        }
+                    }
+                }
+                // 专注标尺（Moon+ 式）：正文之上的半透明高亮带，默认关；
+                // 只占带本身的竖拖，点按翻页/菜单区不受影响，菜单打开时隐藏。
+                if (panel == null && ReadingRulerRules.shouldShow(
+                        comfort.rulerEnabled, display is ResolvedDocument.Text)) {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val density = LocalDensity.current
+                        val viewportPx = with(density) { maxHeight.toPx() }
+                        val bandPx = with(density) { comfort.rulerHeightDp.dp.toPx() }
+                        val topPx = ReadingRulerRules.bandTopPx(
+                            rulerPosition, bandPx, viewportPx)
+                        Box(Modifier.fillMaxWidth()
+                            .height(comfort.rulerHeightDp.dp)
+                            .offset { IntOffset(0, topPx.roundToInt()) }
+                            .background(palette.primary.copy(alpha = 0.16f))
+                            .semantics { contentDescription = "专注标尺，上下拖动定位" }
+                            .pointerInput(viewportPx) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        updateComfort(latestComfort.copy(
+                                            rulerPosition = rulerPosition))
+                                    },
+                                    onDragCancel = {
+                                        updateComfort(latestComfort.copy(
+                                            rulerPosition = rulerPosition))
+                                    },
+                                ) { change, dragAmount ->
+                                    change.consume()
+                                    rulerPosition = ReadingRulerRules.draggedPosition(
+                                        rulerPosition, dragAmount, viewportPx)
+                                }
+                            }) {
+                            Box(Modifier.fillMaxWidth().height(1.dp)
+                                .align(Alignment.TopCenter)
+                                .background(palette.primary.copy(alpha = 0.45f)))
+                            Box(Modifier.fillMaxWidth().height(1.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(palette.primary.copy(alpha = 0.45f)))
+                            // 右侧拖柄：提示可拖，不单独占触摸（整带可拖）。
+                            Box(Modifier.align(Alignment.CenterEnd)
+                                .padding(end = 10.dp)
+                                .size(width = 28.dp, height = 5.dp)
+                                .background(palette.primary.copy(alpha = 0.55f),
+                                    RoundedCornerShape(3.dp)))
                         }
                     }
                 }

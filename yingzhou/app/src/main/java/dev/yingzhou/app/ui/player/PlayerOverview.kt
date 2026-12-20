@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.player
 
 import android.text.Html
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -71,7 +72,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
                 // 07：剧照+简介整卡可点开详情弹层（i 键保留）。
-                .clickable { onOpenDetail() }
+                .clickable(role = Role.Button, onClickLabel = "查看详情") { onOpenDetail() }
                 .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (info.stillUrl.isNotBlank()) AsyncImage(info.stillUrl, "本集剧照",
                     contentScale = ContentScale.Crop,
@@ -92,7 +93,11 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                         overflow = TextOverflow.Ellipsis,
                         // 07：简介文字可点展开/收起（内层点击优先于整卡）。
                         modifier = Modifier.padding(top = 3.dp)
-                            .clickable { overviewExpanded = !overviewExpanded })
+                            .minimumInteractiveComponentSize()
+                            .clickable(role = Role.Button,
+                                onClickLabel = if (overviewExpanded) "收起简介" else "展开简介") {
+                                overviewExpanded = !overviewExpanded
+                            })
                 }
             }
         }

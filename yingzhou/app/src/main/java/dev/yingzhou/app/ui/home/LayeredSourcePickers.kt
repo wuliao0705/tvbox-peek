@@ -19,6 +19,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.LocalSourceStore
+import dev.yingzhou.app.subscription.configsByRecentUse
 import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import androidx.compose.foundation.selection.selectable
@@ -44,7 +45,7 @@ fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () 
     PickerDialog("切换接口", onDismiss = { if (!busy || busyEscape) onDismiss() },
         compact = true, adaptiveHeight = true) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("点击当前接口会更新接口数据", Modifier.weight(1f),
+            Text("按最近使用排序 · 点击当前接口会更新接口数据", Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = onManage, enabled = !busy) { Text("接口管理") }
@@ -63,7 +64,7 @@ fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () 
                     onSelected()
                 }
             }
-            items(state.configs, key = { it.id }) { config ->
+            items(state.configsByRecentUse(), key = { it.id }) { config ->
                 InterfaceRow(config.label, "${config.sites.size} 个站点", repo.selectedConfigId() == config.id, enabled = !busy) {
                     scope.launch {
                         busy = true; error = ""

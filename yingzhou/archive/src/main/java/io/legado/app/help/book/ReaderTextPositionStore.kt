@@ -5,6 +5,8 @@ import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.putPrefString
 import splitties.init.appCtx
+import io.legado.app.utils.fromJsonSafe
+import io.legado.app.utils.removePref
 
 /** One bounded anchor per ordinary book; does not mutate the directory or source variables. */
 object ReaderTextPositionStore {
@@ -12,13 +14,18 @@ object ReaderTextPositionStore {
     data class Position(val chapterUrl: String, val renderer: String, val offset: Int, val anchor: ReaderTextAnchor)
     private fun key(bookUrl: String) = "readerTextAnchor." + MD5Utils.md5Encode16(bookUrl)
 
-    private fun read(bookUrl: String): Position? = runCatching {
-        val json = appCtx.getPrefString(key(bookUrl))?.takeIf { it.length <= 4096 } ?: return@runCatching null
-        GSON.fromJson(json, Position::class.java)?.takeIf {
-            it.chapterUrl.isNotBlank() && it.offset >= 0 && it.renderer in setOf("native", "epub") &&
+    private fun read(bookUrl: String): Position? {
+        val json = appCtx.getPrefString(key(bookUrl))?.takeIf { it.length <= 4096 }
+            ?: return null
+        val parsed = GSON.fromJsonSafe(json, Position::class.java)?.takeIf {
+            it.chapterUrl != null && it.anchor != null && it.anchor.cue != null &&
+                it.chapterUrl.isNotBlank() && it.offset >= 0 &&
+                it.renderer in setOf("native", "epub") &&
                 it.anchor.cue.length in 1..160 && it.anchor.cueOffset in 0..it.anchor.cue.length
         }
-    }.getOrNull()
+        if (parsed == null) appCtx.removePref(key(bookUrl))
+        return parsed
+    }
 
     fun needsNativeRestore(bookUrl: String, chapterUrl: String, offset: Int): Boolean = read(bookUrl)?.let {
         it.renderer == "epub" && it.chapterUrl == chapterUrl && it.offset == offset

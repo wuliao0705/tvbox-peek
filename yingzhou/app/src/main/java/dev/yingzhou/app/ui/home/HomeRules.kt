@@ -111,3 +111,72 @@ object HomeRules {
 
 /** 首页板块：typeId 为空表示派生分组（无「全部」入口）。 */
 data class HomeSection(val typeId: String, val title: String, val items: List<Vod>)
+
+
+/** 分类分页守卫状态：连续无新增页数 + 已见页指纹（有界，只留最近若干页）。 */
+data class CategoryPageGuard(
+    val stallStreak: Int = 0,
+    val pageSignatures: List<String> = emptyList(),
+)
+
+/** 一次续页的裁决：真正新增条目、是否还许翻下一页、更新后的守卫。 */
+data class CategoryPageAppend(
+    val additions: List<Vod>,
+    val hasMore: Boolean,
+    val guard: CategoryPageGuard,
+)
+
+/**
+ * 分类分页不空转（纯逻辑）：站点不响应翻页时自行收住。
+ * - 空页 / 整页都是已见 id（重复页）：无新增，连续 [MAX_STALL] 页即停
+ *   （留一页余地：个别源中间页为空、后面仍有内容）；
+ * - 整页指纹与已见某页完全相同（标题/备注/年份同序），即使 id 被
+ *   站点换新也判重复页，新增条目不入列，避免同屏刷重复卡；
+ * - 有真新增即清零连击；源声明无下一页时无条件停。
+ * 指纹不含 id 与封面（这两者最易被站点每请求改写），含备注与年份，
+ * 同名不同季/不同更新状态的整页不会被误判为重复。
+ */
+object CategoryPaging {
+    const val MAX_STALL = 2
+    const val MAX_SIGNATURES = 64
+
+    fun signature(list: List<Vod>): String =
+        list.joinToString(separator = "\u0001") { vod ->
+            listOf(vod.vodName, vod.vodRemarks, vod.vodYear)
+                .joinToString(separator = "\u0002") { field ->
+                    val value = field.trim().lowercase()
+                    "${value.length}:$value"
+                }
+        }
+
+    /** 首屏播种：记下第一页指纹，续页回第一页内容时能识别；首屏空页计一次停滞。 */
+    fun firstPageGuard(list: List<Vod>): CategoryPageGuard = CategoryPageGuard(
+        stallStreak = if (list.isEmpty()) 1 else 0,
+        pageSignatures = if (list.isEmpty()) emptyList() else listOf(signature(list)),
+    )
+
+    fun append(
+        previous: List<Vod>,
+        incoming: List<Vod>,
+        declaredHasNext: Boolean,
+        guard: CategoryPageGuard,
+    ): CategoryPageAppend {
+        val incomingSignature = if (incoming.isEmpty()) "" else signature(incoming)
+        val repeatedPage = incomingSignature.isNotEmpty() &&
+            incomingSignature in guard.pageSignatures
+        val additions = if (repeatedPage) emptyList() else {
+            val known = previous.map { it.vodId }.toHashSet()
+            incoming.filter { known.add(it.vodId) }
+        }
+        val stall = if (additions.isEmpty()) guard.stallStreak + 1 else 0
+        val signatures = when {
+            incomingSignature.isEmpty() || repeatedPage -> guard.pageSignatures
+            else -> (guard.pageSignatures + incomingSignature).takeLast(MAX_SIGNATURES)
+        }
+        return CategoryPageAppend(
+            additions = additions,
+            hasMore = declaredHasNext && stall < MAX_STALL,
+            guard = CategoryPageGuard(stallStreak = stall, pageSignatures = signatures),
+        )
+    }
+}

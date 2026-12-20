@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
@@ -36,6 +37,8 @@ import dev.yingzhou.app.music.MusicRepository
 import dev.yingzhou.app.music.MusicSong
 import dev.yingzhou.app.music.MusicBackAction
 import dev.yingzhou.app.music.MusicCover
+import dev.yingzhou.app.music.MusicDailyRecommend
+import dev.yingzhou.app.music.NasServer
 import dev.yingzhou.app.music.MusicNavRules
 import dev.yingzhou.app.music.MusicTopGroup
 import dev.yingzhou.app.music.MusicZoneTab
@@ -143,16 +146,20 @@ fun MusicZoneScreen(
     var openUserPlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
     var showFavorites by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showDaily by remember { mutableStateOf(false) }
+    var openNas by remember { mutableStateOf<NasServer?>(null) }
     var showSearch by remember { mutableStateOf(false) }
     var showSheets by remember { mutableStateOf(false) }
     var showSongDetail by remember { mutableStateOf(false) }
     var searchSeed by remember { mutableStateOf("") }
     val playerState by player.state.collectAsStateWithLifecycle()
     val inSubPage = openSheet != null || showFavorites || showHistory ||
-        showSearch || showSheets || openUserPlaylist != null
+        showSearch || showSheets || openUserPlaylist != null ||
+        showDaily || openNas != null
     fun clearSubPages() {
         openSheet = null; showFavorites = false; showHistory = false
         showSearch = false; showSheets = false; openUserPlaylist = null
+        showDaily = false; openNas = null
     }
     fun goTab(next: MusicZoneTab) { clearSubPages(); tab = next }
     fun goSources() = goTab(MusicZoneTab.MINE)
@@ -188,7 +195,9 @@ fun MusicZoneScreen(
             try { repository.sheetSongs(firstSheet) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
-                .take(18)
+                // 榜单池留全量（酷我一页 100 首）：排行速览取前 5、
+                // 为你推荐取前 18，每日推荐从整池按当日种子抽 30。
+                .take(100)
         } else emptyList()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { discoverNote = "发现页加载失败：" + dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "网络异常") + "，下拉或重进可重试" }
@@ -196,12 +205,21 @@ fun MusicZoneScreen(
     }
     val recommendSongs = (localRecommend + chartSongs)
         .distinctBy { it.key }.take(18)
+    // 每日推荐：无 daily 能力的音源时按当日种子从榜单池稳定抽 30 首
+    // （MusicDailyRecommend），本地收藏/历史只在榜单池不足时补位。
+    val dailySongs = remember(chartSongs, localRecommend) {
+        MusicDailyRecommend.pick(
+            (chartSongs + localRecommend).distinctBy { it.key },
+            java.time.LocalDate.now())
+    }
     // 专区内返回：子页 -> 专区首页签 -> 返回主界面（与阅读/短剧同口径）。
     // 从排行榜/歌单子页打开的榜单详情先退回子页，再退回发现页。
     BackHandler(enabled = !showSongDetail) {
         when (MusicNavRules.backAction(tab, inSubPage)) {
             MusicBackAction.CLOSE_SUBPAGE -> when {
                 openSheet != null -> openSheet = null
+                showDaily -> showDaily = false
+                openNas != null -> openNas = null
                 showFavorites -> showFavorites = false
                 openUserPlaylist != null -> openUserPlaylist = null
                 showHistory -> showHistory = false
@@ -220,11 +238,16 @@ fun MusicZoneScreen(
                 onSearch = { clearSubPages(); searchSeed = ""; showSearch = true },
                 onSources = { goSources() },
             )
+            if (dev.yingzhou.app.ui.rememberIsOffline()) {
+                dev.yingzhou.app.ui.YzOfflineBanner(
+                    Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp))
+            }
             if (message.isNotBlank()) {
                 Text(message, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 6.dp)
-                        .clickable { message = "" })
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button, onClickLabel = "关闭提示") { message = "" })
             }
             Box(Modifier.weight(1f)) {
                 when {
@@ -271,6 +294,18 @@ fun MusicZoneScreen(
                                 .filter { it.isNotBlank() }.joinToString(" · ")
                         })
                     }
+                    showDaily -> SongListPage(
+                        title = "每日推荐",
+                        songs = dailySongs,
+                        repository = repository, player = player,
+                        onBack = { showDaily = false },
+                        onMessage = { message = it },
+                        onOpenSong = { showSongDetail = true })
+                    openNas != null -> NasBrowsePage(
+                        repository, player, openNas!!,
+                        onBack = { openNas = null },
+                        onMessage = { message = it },
+                        onOpenSong = { showSongDetail = true })
                     showSearch -> SearchTab(
                         repository, player, onMessage = { message = it },
                         onGoSources = { goSources() },
@@ -305,6 +340,7 @@ fun MusicZoneScreen(
                         groups = groups, sheets = sheets,
                         chartSheet = chartSheet, chartSongs = chartSongs,
                         recommendSongs = recommendSongs,
+                        dailySongs = dailySongs,
                         hasLocalRecommend = localRecommend.isNotEmpty(),
                         favorites = favorites, history = history,
                         loading = discoverLoading, note = discoverNote,
@@ -318,6 +354,7 @@ fun MusicZoneScreen(
                         onOpenSong = { showSongDetail = true },
                         onOpenFavorites = { showFavorites = true },
                         onOpenHistory = { showHistory = true },
+                        onOpenDaily = { showDaily = true },
                         onOpenCharts = { goTab(MusicZoneTab.CHARTS) },
                         onOpenSheets = { showSheets = true })
                     tab == MusicZoneTab.CHARTS -> ChartsPage(
@@ -333,13 +370,14 @@ fun MusicZoneScreen(
                         onOpenPlaylist = { openUserPlaylist = it },
                         onMessage = { message = it })
                     tab == MusicZoneTab.MINE -> MineTab(
-                        repository,
+                        repository, player,
                         favoritesCount = favorites.size,
                         historyCount = history.size,
                         playlistsCount = userPlaylists.size,
                         onOpenFavorites = { showFavorites = true },
                         onOpenHistory = { showHistory = true },
                         onOpenLibrary = { goTab(MusicZoneTab.LIBRARY) },
+                        onOpenNas = { openNas = it },
                         onMessage = { message = it })
                 }
             }
@@ -416,10 +454,11 @@ private fun MusicBottomBar(
  */
 @Composable
 private fun MineTab(
-    repository: MusicRepository,
+    repository: MusicRepository, player: MusicPlayer,
     favoritesCount: Int, historyCount: Int, playlistsCount: Int,
     onOpenFavorites: () -> Unit, onOpenHistory: () -> Unit,
-    onOpenLibrary: () -> Unit, onMessage: (String) -> Unit,
+    onOpenLibrary: () -> Unit, onOpenNas: (NasServer) -> Unit,
+    onMessage: (String) -> Unit,
 ) {
     val enabledCount = repository.enabledPlugins().size
     LazyColumn(
@@ -451,7 +490,42 @@ private fun MineTab(
             }
         }
         item { MusicSourceSection(repository, onMessage) }
+        item { NasMusicSection(repository, onMessage, onOpenNas) }
         item { QualitySection(repository, onMessage) }
+        item { EqualizerSection(player, onMessage) }
+    }
+}
+
+/**
+ * 均衡器预设（与详情页同一入口口径）：选中即下发系统 Equalizer
+ * 并持久化；未播放时首播生效，本机不支持时如实提示降级原声。
+ */
+@Composable
+private fun EqualizerSection(player: MusicPlayer, onMessage: (String) -> Unit) {
+    val playerState by player.state.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("均衡器", style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(dev.yingzhou.app.music.EqualizerPresetPolicy.PRESETS,
+                key = { it.name }) { preset ->
+                YzChip(preset.name,
+                    selected = playerState.equalizerPreset == preset.name,
+                    onClick = {
+                        if (player.setEqualizerPreset(preset.name)) {
+                            onMessage(
+                                if (player.state.value.equalizerFailed)
+                                    "本机不支持均衡器，已保持原声"
+                                else "均衡器：${preset.name}")
+                        }
+                    })
+            }
+        }
+        if (playerState.equalizerFailed) {
+            Text("本机不支持系统均衡器，当前为原声播放",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -507,7 +581,8 @@ private fun DiscoverTab(
     repository: MusicRepository, player: MusicPlayer,
     groups: List<MusicTopGroup>, sheets: List<MusicPlaylist>,
     chartSheet: MusicPlaylist?, chartSongs: List<MusicSong>,
-    recommendSongs: List<MusicSong>, hasLocalRecommend: Boolean,
+    recommendSongs: List<MusicSong>, dailySongs: List<MusicSong>,
+    hasLocalRecommend: Boolean,
     favorites: List<MusicSong>, history: List<MusicSong>,
     loading: Boolean, note: String,
     onReload: () -> Unit,
@@ -517,26 +592,21 @@ private fun DiscoverTab(
     onOpenSong: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenDaily: () -> Unit = {},
     onOpenCharts: () -> Unit = {},
     onOpenSheets: () -> Unit = {},
 ) {
     val searchWords = remember { repository.library.searchHistory() }
     val enabledSourceCount = repository.enabledPlugins().size
     val chartCount = groups.sumOf { it.items.size }
-    // 每日推荐：同一推荐池按日期轮转起点，每天打开顺序不同，点按整队真播放。
-    val dailySongs = remember(recommendSongs) {
-        if (recommendSongs.size <= 1) recommendSongs else {
-            val shift = java.time.LocalDate.now().dayOfYear % recommendSongs.size
-            recommendSongs.drop(shift) + recommendSongs.take(shift)
-        }
-    }
+    // 每日推荐由上层按当日种子从榜单池稳定抽 30 首，点开列表页
+    // （可整队播放/逐首点播），同一天打开是同一份。
     val shortcuts = listOf(
         MusicShortcut("calendar", "每日推荐",
             if (dailySongs.isNotEmpty()) "今日 ${dailySongs.size} 首"
             else if (loading) "加载中…" else "暂无歌曲", 0) {
-            if (dailySongs.isNotEmpty()) {
-                player.playQueue(dailySongs, 0); onOpenSong()
-            } else onMessage(
+            if (dailySongs.isNotEmpty()) onOpenDaily()
+            else onMessage(
                 if (loading) "每日推荐还在加载，稍等一下"
                 else "暂无可推荐的歌曲，先导入音源或听几首歌")
         },
@@ -1826,6 +1896,7 @@ private fun SongListPage(
                 "暂无歌曲", "去榜单或搜索里点一首，这里就会有歌了。",
                 icon = dev.yingzhou.app.ui.appGlyph("headphones"),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                actionLabel = "返回去找歌", onAction = onBack,
             )
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),

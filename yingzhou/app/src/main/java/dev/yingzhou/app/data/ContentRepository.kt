@@ -3,7 +3,11 @@ package dev.yingzhou.app.data
 import dev.yingzhou.app.python.PythonBridge
 import dev.yingzhou.app.python.PythonSourceRepository
 import dev.yingzhou.app.subscription.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
 enum class SourceKind { CMS, PYTHON, JAR, T4, LIVE, UNSUPPORTED }
@@ -92,26 +96,85 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         site, coreEmpty, emptyIsLegit, { ruleCall(rule.engine(site)) }, jarCall,
     )
 
-    suspend fun home(): HomeData = when (requireSource()) {
-        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.home(it) } ?: withContext(Dispatchers.IO) { cms.home() }
-        SourceKind.PYTHON -> python.home(pyPath(), pyExtend())
-        SourceKind.JAR -> requireSelected().let { site -> jarOrRule<HomeData>(site, { it.classes.isEmpty() && it.list.isEmpty() }, false, { it.home() }, { jar.home(site) }) }
-        SourceKind.LIVE -> live.home(requireSelected())
-        SourceKind.UNSUPPORTED -> unsupported()
+    // 列表/搜索短缓存 + 在途去重：切分类来回、筛选回切、板块预取后点进
+    // 分类、详情预热与点开并发，旧版全部重拉一遍（慢源一次数秒）。
+    // 60 秒内同源同参直接命中；空结果不缓存（可能是瞬时失败伪装）；
+    // 显式刷新/重试走 force 绕过。请求跑在自有 IO 作用域：某个调用方
+    // 取消（切分类/预热超时）不会连带取消共享同一请求的其它调用方。
+    private val requestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private data class PageEntry(val data: PageData, val atMs: Long)
+    private val pageCache = object : LinkedHashMap<String, PageEntry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PageEntry>?) = size > 32
     }
-    suspend fun category(typeId: String, page: Int, filters: Map<String, String> = emptyMap()): PageData = when (requireSource()) {
-        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.category(it, typeId, page, filters) } ?: withContext(Dispatchers.IO) { cms.category(typeId, page) }
-        SourceKind.PYTHON -> python.category(pyPath(), pyExtend(), typeId, page, filters)
-        SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.category(typeId, page, filters) }, { jar.category(site, typeId, page, filters) }) }
-        SourceKind.LIVE -> live.category(requireSelected(), typeId, page)
-        SourceKind.UNSUPPORTED -> unsupported()
+    private val pageInFlight = mutableMapOf<String, Deferred<PageData>>()
+    private val detailInFlight = mutableMapOf<String, Deferred<Vod?>>()
+
+    private fun pageKey(op: String, vararg parts: String): String =
+        (listOf(settings.sourceFingerprint(), op) + parts).joinToString("|")
+
+    private suspend fun pageRequest(
+        key: String, force: Boolean, block: suspend () -> PageData,
+    ): PageData {
+        if (!force) synchronized(pageCache) {
+            pageCache[key]?.takeIf { System.currentTimeMillis() - it.atMs < PAGE_CACHE_TTL_MS }
+                ?.let { return it.data }
+        }
+        val deferred = synchronized(pageInFlight) {
+            pageInFlight[key] ?: requestScope.async { block() }.also { pageInFlight[key] = it }
+        }
+        try {
+            val result = deferred.await()
+            if (result.list.isNotEmpty()) synchronized(pageCache) {
+                pageCache[key] = PageEntry(result, System.currentTimeMillis())
+            }
+            return result
+        } finally {
+            synchronized(pageInFlight) {
+                if (pageInFlight[key] === deferred && deferred.isCompleted) pageInFlight.remove(key)
+            }
+        }
     }
-    suspend fun search(keyword: String, page: Int = 1): PageData = when (requireSource()) {
-        SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.search(it, keyword, page) } ?: withContext(Dispatchers.IO) { cms.search(keyword, page) }
-        SourceKind.PYTHON -> python.search(pyPath(), pyExtend(), keyword, page)
-        SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.search(keyword, page) }, { jar.search(site, keyword, page) }) }
-        SourceKind.LIVE -> live.search(requireSelected(), keyword, page)
-        SourceKind.UNSUPPORTED -> unsupported()
+
+    // 分发统一切 IO：各源的 JSON→模型解析（TvBoxJson/parseList）旧版在
+    // 调用方线程（viewModelScope 主线程）执行，大列表解析直接掉帧。
+    suspend fun home(): HomeData = withContext(Dispatchers.IO) {
+        when (requireSource()) {
+            SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.home(it) } ?: cms.home()
+            SourceKind.PYTHON -> python.home(pyPath(), pyExtend())
+            SourceKind.JAR -> requireSelected().let { site -> jarOrRule<HomeData>(site, { it.classes.isEmpty() && it.list.isEmpty() }, false, { it.home() }, { jar.home(site) }) }
+            SourceKind.LIVE -> live.home(requireSelected())
+            SourceKind.UNSUPPORTED -> unsupported()
+        }
+    }
+    suspend fun category(
+        typeId: String, page: Int, filters: Map<String, String> = emptyMap(), force: Boolean = false,
+    ): PageData {
+        val kind = requireSource()
+        val cleanFilters = filters.filterValues { it.isNotBlank() }
+        val key = pageKey("category", typeId, page.toString(),
+            cleanFilters.toSortedMap().entries.joinToString(",") { "${it.key}=${it.value}" })
+        return pageRequest(key, force) {
+            when (kind) {
+                SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.category(it, typeId, page, filters) } ?: cms.category(typeId, page)
+                SourceKind.PYTHON -> python.category(pyPath(), pyExtend(), typeId, page, filters)
+                SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.category(typeId, page, filters) }, { jar.category(site, typeId, page, filters) }) }
+                SourceKind.LIVE -> live.category(requireSelected(), typeId, page)
+                SourceKind.UNSUPPORTED -> unsupported()
+            }
+        }
+    }
+    suspend fun search(keyword: String, page: Int = 1, force: Boolean = false): PageData {
+        val kind = requireSource()
+        val key = pageKey("search", keyword.trim(), page.toString())
+        return pageRequest(key, force) {
+            when (kind) {
+                SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.search(it, keyword, page) } ?: cms.search(keyword, page)
+                SourceKind.PYTHON -> python.search(pyPath(), pyExtend(), keyword, page)
+                SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.search(keyword, page) }, { jar.search(site, keyword, page) }) }
+                SourceKind.LIVE -> live.search(requireSelected(), keyword, page)
+                SourceKind.UNSUPPORTED -> unsupported()
+            }
+        }
     }
     // 详情短缓存：详情页刚拉过，点播放又串行重拉一遍是起播慢的大头。
     // 3 分钟内同站源同条目直接命中；选集 token 过期风险由取址失败换线兜底。
@@ -135,17 +198,32 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
                 System.currentTimeMillis() - it.atMs < DETAIL_CACHE_TTL_MS
             }?.let { return it.vod }
         }
-        val vod = when (kind) {
-            SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.detail(it, vodId) } ?: withContext(Dispatchers.IO) { cms.detail(vodId) }
-            SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
-            SourceKind.JAR -> requireSelected().let { site -> jarOrRule<Vod?>(site, { it == null }, false, { it.detail(vodId) }, { jar.detail(site, vodId) }) }
-            SourceKind.LIVE -> live.detail(requireSelected(), vodId)
-            SourceKind.UNSUPPORTED -> unsupported()
+        // 在途去重：详情预热、详情页、点播放三处并发拉同一条目时只发一次；
+        // 自有作用域保证预热超时取消不连带详情页的等待。
+        val deferred = synchronized(detailInFlight) {
+            detailInFlight[cacheKey] ?: requestScope.async {
+                when (kind) {
+                    SourceKind.CMS, SourceKind.T4 -> selected()?.let { http.detail(it, vodId) } ?: cms.detail(vodId)
+                    SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
+                    SourceKind.JAR -> requireSelected().let { site -> jarOrRule<Vod?>(site, { it == null }, false, { it.detail(vodId) }, { jar.detail(site, vodId) }) }
+                    SourceKind.LIVE -> live.detail(requireSelected(), vodId)
+                    SourceKind.UNSUPPORTED -> unsupported()
+                }
+            }.also { detailInFlight[cacheKey] = it }
         }
-        if (vod != null) synchronized(detailCache) {
-            detailCache[cacheKey] = DetailEntry(vod, System.currentTimeMillis())
+        try {
+            val vod = deferred.await()
+            if (vod != null) synchronized(detailCache) {
+                detailCache[cacheKey] = DetailEntry(vod, System.currentTimeMillis())
+            }
+            return vod
+        } finally {
+            synchronized(detailInFlight) {
+                if (detailInFlight[cacheKey] === deferred && deferred.isCompleted) {
+                    detailInFlight.remove(cacheKey)
+                }
+            }
         }
-        return vod
     }
     suspend fun player(flag: String, id: String): PlayerData = when (requireSource()) {
         SourceKind.PYTHON -> python.player(pyPath(), pyExtend(), flag, id)
@@ -159,5 +237,6 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
 
     private companion object {
         const val DETAIL_CACHE_TTL_MS = 3 * 60 * 1000L
+        const val PAGE_CACHE_TTL_MS = 60 * 1000L
     }
 }

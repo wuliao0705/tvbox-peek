@@ -20,6 +20,53 @@ object DanmuApi {
 
     data class Candidate(val name: String, val url: String, val score: Int = 0)
 
+    /**
+     * 用户填入地址的协议（学 xiugou-tv 自定义接口自动识别思路自研）：
+     * - [DANMU_API]：danmu_api 服务基址，按片名+集名匹配（原有链路）；
+     * - [DIRECT_XML] / [DIRECT_JSON]：直达单集弹幕文件/接口（B 站
+     *   comment xml、dandan comment 直链、通用 .json 时间线），
+     *   不做片名匹配、原样拉取解析。直链只对应一集，换集仍是这份
+     *   弹幕，探活文案须说清，不冒充自动匹配。
+     * 判定只看路径与 format 参数，宁可判 DANMU_API 走匹配链，
+     * 也不把服务基址误判直链后每集都挂同一份弹幕。
+     */
+    enum class Protocol { DANMU_API, DIRECT_XML, DIRECT_JSON }
+
+    fun detectProtocol(raw: String): Protocol {
+        val s = raw.trim()
+        if (s.isBlank()) return Protocol.DANMU_API
+        val path = s.substringBefore('?').substringBefore('#').trimEnd('/').lowercase()
+        val query = s.substringAfter('?', "").substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".xml") || path.endsWith("/list.so") -> Protocol.DIRECT_XML
+            path.endsWith(".json") -> Protocol.DIRECT_JSON
+            Regex("""/api/v2/comment/\d+$""").containsMatchIn(path) ->
+                if ("format=json" in query) Protocol.DIRECT_JSON else Protocol.DIRECT_XML
+            "/comment" in path && "format=json" in query -> Protocol.DIRECT_JSON
+            "/comment" in path && "format=xml" in query -> Protocol.DIRECT_XML
+            else -> Protocol.DANMU_API
+        }
+    }
+
+    /**
+     * 保存用户输入的统一入口：直链原样保留路径与查询串（旧版一律走
+     * [normalizeBase]，会剥掉 ?format= 与 /api/v2/comment/{id}，
+     * 直链存进去就变废址）；服务基址仍走 [normalizeBase] 归一。
+     * 直链只补缺失的协议头并校验主机合法，非法返回空串。
+     */
+    fun normalizeServiceInput(raw: String): String {
+        val s = raw.trim()
+        if (s.isBlank()) return ""
+        if (detectProtocol(s) == Protocol.DANMU_API) return normalizeBase(s)
+        if (normalizeBase(s).isBlank()) return ""
+        if (s.startsWith("http://") || s.startsWith("https://")) return s
+        val bareHost = s.substringBefore('/').substringBefore(':').lowercase()
+        val local = bareHost == "localhost" || bareHost.startsWith("127.") ||
+            bareHost.startsWith("192.168.") || bareHost.startsWith("10.") ||
+            Regex("""172\.(1[6-9]|2\d|3[01])\..*""").matches(bareHost)
+        return (if (local) "http://" else "https://") + s
+    }
+
     /** 归一化服务地址：补协议、去尾斜杠、剥掉误填的 /api/v2 后缀。非法返回空串。 */
     fun normalizeBase(raw: String): String {
         var s = raw.trim().trimEnd('/')
@@ -89,6 +136,10 @@ object DanmuApi {
             val url = o.optString("url").trim()
             val name = o.optString("name").trim()
             if (url.isBlank() || !seen.add(url)) continue
+            // 只在正片组匹配：预告/花絮等非正片候选整条排除（与正片同
+            // 集号也不留）；用户看的本身是非正片时不排除。
+            if (!DanmakuMatcher.isNonMainEpisode(wantEpisode) &&
+                DanmakuMatcher.isNonMainEpisode(name)) continue
             out += Candidate(name, url, DanmakuMatcher.score(wantTitle, wantEpisode, name))
         }
         return out.sortedByDescending { it.score }

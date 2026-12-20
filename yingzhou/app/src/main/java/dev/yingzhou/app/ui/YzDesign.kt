@@ -1,8 +1,6 @@
 package dev.yingzhou.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -361,7 +359,7 @@ fun YzSectionHeader(
                     .border(1.dp, yzEdgeBrush(LocalThemeDark.current,
                         colors.primary, colors.outlineVariant), YzShape.prowControl)
                     .clickable(interactionSource = actionSource,
-                        indication = null, onClick = onAction)
+                        indication = null, role = Role.Button, onClick = onAction)
                     .padding(start = 14.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -409,9 +407,9 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
                 else if (selected) yzSelectedEdgeBrush(c.primary)
                 else yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant),
                 shape)
-            .then(if (onClick != null && enabled) Modifier.clickable(
-                interactionSource = source, indication = null,
-                onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(
+                interactionSource = source, indication = null, enabled = enabled,
+                role = Role.Button, onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
             .heightIn(min = 38.dp)
             .padding(start = if (selected) 16.dp else 14.dp,
@@ -463,8 +461,8 @@ fun YzQuickAction(
             .then(if (selected) Modifier.background(
                 c.primaryContainer.copy(alpha = .50f)) else Modifier)
             .clickable(interactionSource = source, indication = null,
-                onClick = onClick)
-            .semantics { contentDescription = description }
+                role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description; this.selected = selected }
             .heightIn(min = if (compact) 56.dp else 68.dp)
             .padding(vertical = if (compact) 6.dp else 8.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -594,15 +592,6 @@ fun YzIconButton(
     selected: Boolean = false,
     tint: Color? = null,
 ) {
-
-    val c = MaterialTheme.colorScheme
-    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
-    YzIconSeat(description, onClick, modifier, enabled, selected) {
-        SvgIcon(icon, null, Modifier.size(YzIcon.standard),
-            tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
-    }
-}
-
 /** 图标座共享壳：glyph/ImageVector 两版共用一面玻璃，不再各绘一套。 */
 @Composable
 private fun YzIconSeat(
@@ -638,13 +627,21 @@ private fun YzIconSeat(
                 else if (selected) yzSelectedEdgeBrush(c.primary)
                 else yzEdgeBrush(dark, c.primary, c.outlineVariant),
                 YzShape.prowControl)
-            .then(if (enabled) Modifier.clickable(interactionSource = source,
-                indication = null, onClick = onClick) else Modifier)
-            .semantics { contentDescription = description },
+            .clickable(interactionSource = source, indication = null,
+                enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description; this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
         content()
+    }
+}
+
+    val c = MaterialTheme.colorScheme
+    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
+    YzIconSeat(description, onClick, modifier, enabled, selected) {
+        SvgIcon(icon, null, Modifier.size(YzIcon.standard),
+            tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
     }
 }
 
@@ -715,9 +712,9 @@ fun YzGlassCard(
             .border(1.dp, yzEdgeBrush(dark,
                 if (elevated) c.primary else c.primary.copy(alpha = .7f),
                 c.outlineVariant), shape)
-            .then(if (onClick != null && enabled) Modifier.clickable(
-                interactionSource = source, indication = null,
-                onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(
+                interactionSource = source, indication = null, enabled = enabled,
+                role = Role.Button, onClick = onClick) else Modifier),
     ) {
         // 斜向光泽 + 底缘回落暗角：卡面有受光方向，不再平涂一块。
         Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
@@ -849,8 +846,8 @@ fun YzPrimaryButton(
                 else if (enabled) yzSelectedEdgeBrush(c.primary)
                 else yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant),
                 shape)
-            .then(if (enabled) Modifier.clickable(interactionSource = source,
-                indication = null, onClick = onClick) else Modifier)
+            .clickable(interactionSource = source, indication = null,
+                enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = 14.dp, end = 16.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
@@ -905,8 +902,8 @@ fun YzTonalButton(
                     listOf(c.primary, c.primary))
                 else yzEdgeBrush(LocalThemeDark.current, c.primary,
                     c.outlineVariant), shape)
-            .then(if (enabled) Modifier.clickable(interactionSource = source,
-                indication = null, onClick = onClick) else Modifier)
+            .clickable(interactionSource = source, indication = null,
+                enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = 18.dp, end = 16.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
@@ -939,8 +936,8 @@ fun YzGhostButton(
             .then(if (enabled) Modifier.yzPressScale(source, .95f) else Modifier)
             .alpha(if (enabled) 1f else .62f)
             .clip(YzShape.prowControl)
-            .then(if (enabled) Modifier.clickable(interactionSource = source,
-                indication = null, onClick = onClick) else Modifier)
+            .clickable(interactionSource = source, indication = null,
+                enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = 16.dp, end = 12.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),
         contentAlignment = Alignment.Center,
     ) {
@@ -1026,12 +1023,4 @@ fun YzIconButton(
         Icon(image, null, Modifier.size(YzIcon.standard),
             tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
     }
-}
-
-
-/** 选中态渐变(Brush)与普通色(Color)混用的 background 便捷重载。 */
-fun Modifier.background(value: Any, shape: Shape = RectangleShape): Modifier = when (value) {
-    is Brush -> background(brush = value, shape = shape)
-    is Color -> background(color = value, shape = shape)
-    else -> this
 }

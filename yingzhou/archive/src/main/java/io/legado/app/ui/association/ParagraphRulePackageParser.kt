@@ -7,6 +7,7 @@ import io.legado.app.data.entities.ParagraphRule
 import io.legado.app.utils.GSON
 import java.io.File
 import java.io.IOException
+import io.legado.app.utils.fromJsonSafe
 
 object ParagraphRulePackageParser {
     const val FORMAT = "legado.paragraph-rules"
@@ -83,7 +84,7 @@ object ParagraphRulePackageParser {
 
     private fun parseRule(element: JsonElement): ParagraphRule {
         try {
-            return GSON.fromJson(element, ParagraphRule::class.java)
+            return GSON.fromJsonSafe(element, ParagraphRule::class.java)
                 ?: throw IOException("Paragraph rule entry is empty")
         } catch (error: IOException) {
             throw error

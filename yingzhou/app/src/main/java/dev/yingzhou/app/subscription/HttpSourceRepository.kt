@@ -41,8 +41,12 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
         }
         }
     }
-    suspend fun home(site: SubscriptionSite): HomeData = TvBoxJson.home(request(site,
-        if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) mapOf("filter" to "true") else emptyMap(), emptyMap()))
+    // TvBoxJson 解析统一在 IO 线程：request 只保证取数/JSON 壳在 IO，
+    // 旧版模型解析回落调用方（多为 Main），大列表直接掉帧。
+    suspend fun home(site: SubscriptionSite): HomeData = withContext(Dispatchers.IO) {
+        TvBoxJson.home(request(site,
+            if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) mapOf("filter" to "true") else emptyMap(), emptyMap()))
+    }
     suspend fun category(site: SubscriptionSite, tid: String, page: Int, filters: Map<String, String>): PageData {
         val pg = page.coerceAtLeast(1)
         val cleanFilters = filters.filterValues { it.isNotBlank() }
@@ -56,19 +60,24 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
             // CMS 筛选此前被丢弃：选了年份/地区列表不变。MacCMS 以同名参数接收。
             cleanFilters.forEach { (k, v) -> if (k !in p) p[k] = v }
         }
-        return TvBoxJson.page(request(site, p), pg, tid)
+        return withContext(Dispatchers.IO) { TvBoxJson.page(request(site, p), pg, tid) }
     }
-    suspend fun detail(site: SubscriptionSite, id: String): Vod? =
+    suspend fun detail(site: SubscriptionSite, id: String): Vod? = withContext(Dispatchers.IO) {
         TvBoxJson.list(request(site, mapOf("ac" to "detail", "ids" to id),
             mapOf("ac" to "videolist", "ids" to id))).firstOrNull()
+    }
     suspend fun search(site: SubscriptionSite, key: String, page: Int): PageData {
         val pg = page.coerceAtLeast(1)
-        return TvBoxJson.page(request(site, mapOf("wd" to key, "pg" to pg.toString()),
-            mapOf("ac" to "videolist", "wd" to key, "pg" to pg.toString())), pg)
+        return withContext(Dispatchers.IO) {
+            TvBoxJson.page(request(site, mapOf("wd" to key, "pg" to pg.toString()),
+                mapOf("ac" to "videolist", "wd" to key, "pg" to pg.toString())), pg)
+        }
     }
     suspend fun player(site: SubscriptionSite, flag: String, id: String): PlayerData =
         if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE)
-            TvBoxJson.player(request(site, mapOf("play" to id, "flag" to flag)))
+            withContext(Dispatchers.IO) {
+                TvBoxJson.player(request(site, mapOf("play" to id, "flag" to flag)))
+            }
         else PlayerData(url = id, header = site.headers)
 }
 
@@ -113,6 +122,13 @@ class LiveSourceRepository(private val subscriptions: SubscriptionRepository) {
             }.map { it.await() }.filter { it.second.isNotEmpty() }
         }
     suspend fun detail(site: SubscriptionSite, id: String): Vod? = read(site) { it.detail(id) }
+    /** 频道有效回看天数（0=不支持回看）；节目单弹窗放宽窗口与明示用。 */
+    suspend fun catchupDays(site: SubscriptionSite, id: String): Int =
+        read(site) { it.catchupDays(id) }
+    /** 已播节目回看 Vod（走现有 onPlay 快照播放）；不可回看返回 null。 */
+    suspend fun catchupVod(site: SubscriptionSite, id: String, title: String,
+        startMs: Long, stopMs: Long, nowMs: Long = System.currentTimeMillis()): Vod? =
+        read(site) { it.catchupVod(id, title, startMs, stopMs, nowMs) }
     /** 频道 header（UA/Referer）在这里带上；ContentRepository 的 LIVE 分支改调此函数即可。 */
     suspend fun player(site: SubscriptionSite, id: String): PlayerData =
         read(site) { it.player(id, site.headers) } ?: PlayerData(url = id, header = site.headers)

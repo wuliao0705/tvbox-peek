@@ -66,7 +66,15 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     var showInformation by remember { mutableStateOf(false) }
     var trackType by remember { mutableStateOf<Int?>(null) }
     var danmakuReload by remember { mutableIntStateOf(0) }
-    var speed by remember { mutableFloatStateOf(prefs.normalSpeed) }
+    // 按剧倍速（MisaTV）：同剧恢复上次倍速，无记忆用全局默认。
+    var speed by remember(item.sourceId, item.vodId) {
+        mutableFloatStateOf(behaviorStore.showSpeed(item.sourceId, item.vodId) ?: prefs.normalSpeed)
+    }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var bookmarks by remember(item.sourceId, item.vodId) {
+        mutableStateOf(behaviorStore.bookmarks(item.sourceId, item.vodId))
+    }
+    var pendingBookmarkSeek by remember { mutableStateOf<Long?>(null) }
     var hold by remember { mutableFloatStateOf(prefs.holdSpeed) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val pipFullscreen = fullscreen || inPip
@@ -167,43 +175,96 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
+    LaunchedEffect(item.sourceId, item.vodId, player) { player.setPlaybackSpeed(speed) }
+    // 书签跨集跳转：切集完成（identity 变）后定位到书签秒。
+    LaunchedEffect(item.identity) {
+        pendingBookmarkSeek?.let { target ->
+            pendingBookmarkSeek = null
+            playback.kernel.seekTo(target)
+        }
+    }
     LaunchedEffect(item.identity, item.data.danmaku, player, danmakuReload) {
         failure = null; player.setPlaybackSpeed(speed)
         comments = emptyList()
         danmakuStatus = "弹幕加载中…"
-        // 先用来源自带弹幕；没有/为空/失败时，用「工具与插件」里配置的弹幕 API 按片名+集名自动匹配。
+        // 首帧让路：旧版进页当场拉弹幕（整集弹幕包+解析），与首
+        // 分片抢带宽。等首帧/READY 再拉，最多等 3 秒（播放失败
+        // 也不无限拖）；重进已播集 READY 即时命中不延后。手动
+        // 重载弹幕（danmakuReload>0）是用户当下意图，不等。
+        if (danmakuReload == 0) {
+            var waitedMs = 0L
+            while (!renderedFrame && player.playbackState != Player.STATE_READY && waitedMs < 3_000L) {
+                kotlinx.coroutines.delay(100L)
+                waitedMs += 100L
+            }
+        }
+        // 自动加载重试链（GoodBoy 思路）：首轮失败后 3s/8s/20s 再试三轮，
+        // 每轮预算 AUTO_BUDGET_MS（18s，不抢首帧——首轮已等首帧让路）。
+        // 手动重载（danmakuReload>0）是用户当下意图：单轮全预算、不重试。
+        // 作废靠 effect 键取消：换集（identity 变）/页面销毁（effect 取消）/
+        // 新搜索（danmakuReload 递增）都会取消本协程，delay 与在途请求
+        // （fetchText 取消即 call.cancel）一并作废，旧链不会迟到串台。
+        val auto = danmakuReload == 0
         var loaded = emptyList<DanmakuComment>()
         var origin = ""
-        if (item.data.danmaku.isNotBlank()) try {
-            loaded = DanmakuRepository.load(item.data.danmaku, item.data.header)
-            if (loaded.isNotEmpty()) origin = "来源弹幕"
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}") }
-        // 弹幕静默口径：未匹配/未配置/失败只写功能面板状态，
-        // 永不弹窗、不进反馈条、不挡播放（DanmakuStabilityRules）。
-        val statusText = if (loaded.isEmpty()) {
-            // 「设置-弹幕设置」弹幕聚合开关真生效：关时不做服务匹配，来源弹幕不受影响。
+        var statusText = ""
+        var retryIndex = 0
+        while (true) {
+            // 先用来源自带弹幕；没有/为空/失败时，用「工具与插件」里配置的弹幕 API 按片名+集名自动匹配。
+            loaded = emptyList(); origin = ""
+            if (item.data.danmaku.isNotBlank()) try {
+                loaded = DanmakuRepository.load(
+                    item.data.danmaku, item.data.header,
+                    if (auto) DanmakuStabilityRules.AUTO_BUDGET_MS
+                    else DanmakuStabilityRules.SOURCE_BUDGET_MS,
+                )
+                if (loaded.isNotEmpty()) origin = "来源弹幕"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}") }
+            // 弹幕静默口径：未匹配/未配置/失败只写功能面板状态，
+            // 永不弹窗、不进反馈条、不挡播放（DanmakuStabilityRules）。
             val aggregate = DanmakuPrefsStore(context).read()
             val base = if (aggregate.enabled) DanmakuConfigStore(context).activeBase() else ""
-            if (base.isNotBlank()) try {
-                loaded = DanmakuRepository.loadFromService(base, item.title, item.episodeName)
+            if (loaded.isEmpty() && base.isNotBlank()) try {
+                loaded = DanmakuRepository.loadFromService(
+                    base, item.title, item.episodeName,
+                    if (auto) DanmakuStabilityRules.AUTO_BUDGET_MS
+                    else DanmakuStabilityRules.SERVICE_BUDGET_MS,
+                )
                 if (loaded.isNotEmpty()) origin = "弹幕服务匹配"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { AppLog.record("弹幕", "弹幕服务匹配失败", "ERROR", detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}") }
-            when {
+            // 成败看过滤前 loaded：用户过滤/偏移把结果滤空不算加载失败，
+            // 不触发重试反复重搜（apply 另有滤空退回完整结果兜底）。
+            val retryDelay = if (auto && DanmakuStabilityRules.shouldAutoRetry(
+                    retryIndex, loaded.isEmpty(),
+                    item.data.danmaku.isNotBlank(), aggregate.enabled, base.isNotBlank(),
+                )) DanmakuStabilityRules.autoRetryDelayMs(retryIndex) else null
+            statusText = when {
                 loaded.isNotEmpty() -> "$origin · ${loaded.size} 条"
+                retryDelay != null ->
+                    "弹幕未匹配到，${retryDelay / 1000} 秒后自动重试（${retryIndex + 1}/${DanmakuStabilityRules.AUTO_RETRY_DELAYS_MS.size}）"
                 !aggregate.enabled -> "暂无弹幕 · 弹幕聚合已关闭，可在「设置-弹幕设置」开启"
                 base.isBlank() -> "暂无弹幕 · 可在「工具与插件」配置弹幕 API 自动匹配"
                 else -> "弹幕服务未匹配到本集弹幕"
             }
-        } else "$origin · ${loaded.size} 条"
-        // 防串台：解析是 CPU 段无挂起点，切集取消可能发生在解析期间；
-        // 发布前验活，迟到的上一集弹幕/状态不许盖到新一集。
-        currentCoroutineContext().ensureActive()
-        danmakuStatus = statusText
+            // 防串台：解析是 CPU 段无挂起点，切集取消可能发生在解析期间；
+            // 发布前验活，迟到的上一集弹幕/状态不许盖到新一集。
+            currentCoroutineContext().ensureActive()
+            danmakuStatus = statusText
+            if (retryDelay == null) break
+            retryIndex++
+            // delay 可取消：等待期间换集/销毁/新搜索即整链作废。
+            kotlinx.coroutines.delay(retryDelay)
+            currentCoroutineContext().ensureActive()
+            danmakuStatus = "弹幕加载中…（自动重试 $retryIndex/${DanmakuStabilityRules.AUTO_RETRY_DELAYS_MS.size}）"
+        }
         // 聚合偏好的密度抽稀/关键词过滤/时间偏移对服务匹配结果生效。
         comments = if (origin == "弹幕服务匹配") DanmakuPrefsStore(context).read().apply(loaded)
             else loaded
+        if (loaded.isNotEmpty() && comments.isEmpty()) {
+            danmakuStatus = "$statusText · 已被过滤规则全部过滤"
+        }
         AppLog.record("弹幕", "弹幕加载完成", detail = danmakuStatus)
     }
     LaunchedEffect(display.showSubtitles, player) { playback.kernel.setSubtitlesEnabled(display.showSubtitles) }
@@ -252,6 +313,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onReloadDanmaku = { danmakuReload++ }, danmakuStatus = danmakuStatus, onTrack = { trackType = it },
         onSubtitleStyle = { showSubtitleStyle = true }, onInformation = { showInformation = true },
         pipSupported = PictureInPictureSupport.isSupported(context),
+        bookmarkLabel = if (bookmarks.isEmpty()) "未添加" else "${bookmarks.size} 个",
+        onBookmarks = { showBookmarks = true },
         onPictureInPicture = {
             showFunctions = false
             val size = player.videoSize
@@ -263,11 +326,34 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     if (showTimer) AdvancedTimerDialog(session.sleepDeadline, playback::setSleepTimer, playback::cancelSleepTimer) { showTimer = false }
     if (showOrder) PlaybackOrderDialog(session.order, { playback.setPlaybackOrder(it) }) { showOrder = false }
     if (showSkip) SkipSegmentsDialog(skip, { skip = it; playback.updateSkip(it) }) { showSkip = false }
+    if (showBookmarks) VideoBookmarksDialog(
+        bookmarks = bookmarks,
+        currentLabel = VideoBookmarks.timeLabel(playback.kernel.positionMs),
+        onAdd = {
+            val updated = VideoBookmarks.add(bookmarks, VideoBookmark(
+                episodeIndex = item.episodeIndex, episodeName = item.episodeName,
+                positionMs = playback.kernel.positionMs, createdAtMs = System.currentTimeMillis()))
+            bookmarks = updated; behaviorStore.saveBookmarks(item.sourceId, item.vodId, updated)
+        },
+        onJump = { bookmark ->
+            showBookmarks = false; showFunctions = false
+            if (bookmark.episodeIndex == item.episodeIndex) playback.kernel.seekTo(bookmark.positionMs)
+            else { pendingBookmarkSeek = bookmark.positionMs; select(item.groupIndex, bookmark.episodeIndex) }
+        },
+        onRemove = { bookmark ->
+            val updated = VideoBookmarks.remove(bookmarks, bookmark)
+            bookmarks = updated; behaviorStore.saveBookmarks(item.sourceId, item.vodId, updated)
+        },
+        onDismiss = { showBookmarks = false })
     if (showSubtitleStyle) SubtitleStyleDialog(advanced, updateAdvanced) { showSubtitleStyle = false }
     if (showInformation) PlaybackInformationDialog(item, player) { showInformation = false }
-    trackType?.let { type -> PlaybackTrackDialog(player, type) { trackType = null } }
+    trackType?.let { type -> PlaybackTrackDialog(player, type, onChoiceSaved = { saved ->
+        // per-show 记忆：音轨/字幕按剧落盘，视频轨不记（清晰度由自适应决定）。
+        if (type == C.TRACK_TYPE_AUDIO || type == C.TRACK_TYPE_TEXT)
+            behaviorStore.saveTrackChoice(item.sourceId, item.vodId, type == C.TRACK_TYPE_TEXT, saved)
+    }) { trackType = null } }
     if (showSpeed) PlaybackSpeedDialog(speed, false, onApply = {
-        speed = it; prefs.normalSpeed = it; player.setPlaybackSpeed(it); showSpeed = false
+        speed = it; prefs.normalSpeed = it; behaviorStore.saveShowSpeed(item.sourceId, item.vodId, it); player.setPlaybackSpeed(it); showSpeed = false
     }, onDismiss = { showSpeed = false })
     if (showHold) PlaybackSpeedDialog(hold, true, onApply = {
         hold = it; prefs.holdSpeed = it; showHold = false

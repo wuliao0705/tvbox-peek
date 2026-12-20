@@ -39,6 +39,24 @@ class LineFailureDiagnosisTest {
         assertTrue(parse.sourceBad)
     }
 
+    @Test fun loginAndTimeoutAreNotMisreadAsEmptyLine() {
+        // 登录/超时文本常顺带「没给地址」字样，不得误记空线坏证据。
+        val login = LineFailureDiagnosis.classify("未登录，源站未返回地址，播放地址为空")
+        assertEquals(LineFailureDiagnosis.Kind.LOGIN_REQUIRED, login.kind)
+        assertFalse(login.sourceBad)
+        assertEquals(LineFailureDiagnosis.Kind.LOGIN_REQUIRED,
+            LineFailureDiagnosis.classify("请登录后观看").kind)
+        assertEquals(LineFailureDiagnosis.Kind.LOGIN_REQUIRED,
+            LineFailureDiagnosis.classify("HTTP 401 播放地址为空").kind)
+        val timeout = LineFailureDiagnosis.classify("请求超时，未返回地址")
+        assertEquals(LineFailureDiagnosis.Kind.TIMEOUT, timeout.kind)
+        assertFalse(timeout.sourceBad)
+        assertEquals(LineFailureDiagnosis.Kind.TIMEOUT,
+            LineFailureDiagnosis.classify("解析超时失败").kind)
+        // 排除登录/超时后，纯空地址仍是空线坏证据。
+        assertTrue(LineFailureDiagnosis.classify("playerContent 的 url 为空").sourceBad)
+    }
+
     @Test fun autoSwitchOrderPrefersDirectCapsAndSkipsPan() {
         val groups = listOf(
             "夸克网盘" to listOf("https://pan.example.com/share/1"),

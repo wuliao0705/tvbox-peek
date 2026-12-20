@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.subscription.SubscriptionConfig
+import dev.yingzhou.app.subscription.configsByRecentUse
 import dev.yingzhou.app.subscription.SubscriptionUrls
 import dev.yingzhou.app.ui.InlineEmptyState
 
@@ -69,7 +70,8 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     // 功能设计升级（37H）：状态筛选与搜索叠加，当前/本地/网络/异常一眼分开。
     var statusFilter by remember { mutableIntStateOf(0) } // 0 全部 1 当前使用 2 本地文件 3 网络接口 4 有异常
     val errorCount = state.configs.count { state.errors[it.id] != null }
-    val filtered = state.configs.filter { config ->
+    // 与切换接口弹层同一口径：最近使用的排最前，搜索/筛选在此序上叠加。
+    val filtered = state.configsByRecentUse().filter { config ->
         (config.label.contains(query, true) || interfaceHost(config.url).contains(query, true)) &&
             when (statusFilter) {
                 1 -> config.id == state.selectedConfigId

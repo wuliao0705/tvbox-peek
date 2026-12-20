@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzSwitch
+
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -917,7 +919,7 @@ private fun SourcePaperRow(
                         },
                     tint = colors.onSurfaceVariant)
             } else {
-                Switch(enabled, onToggle, enabled = active,
+                YzSwitch(enabled, onToggle, enabled = active,
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp))
                 if (editable && !selecting) IconButton(onClick = onEdit, enabled = active,
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {

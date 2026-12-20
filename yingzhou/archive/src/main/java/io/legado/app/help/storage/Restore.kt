@@ -85,6 +85,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+import io.legado.app.utils.fromJsonSafe
 
 /**
  * 恢复
@@ -557,7 +558,8 @@ object Restore {
                     val bookJson = element.deepCopy()
                     sanitizeBookJson(bookJson)
                     runCatching {
-                        GSON.fromJson(bookJson, Book::class.java)
+                        GSON.fromJsonSafe(bookJson, Book::class.java)
+                            ?: throw IllegalArgumentException("book entry is empty")
                     }.onSuccess { book ->
                         if (book != null) onBook(currentIndex, book)
                     }.onFailure { error ->

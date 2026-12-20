@@ -13,6 +13,11 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import dev.yingzhou.app.data.IncognitoMode
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getFloatSafe
+import dev.yingzhou.app.data.getLongSafe
+import dev.yingzhou.app.data.getStringSafe
 
 // 作者：无聊
 // 音乐专区本地库：收藏、自建歌单、最近播放、音质偏好、搜索历史、
@@ -74,7 +79,7 @@ class MusicLibraryStore(context: Context) {
 
     // ---- 收藏 ----
     @Synchronized fun favorites(): List<MusicSong> =
-        MusicSongJson.decodeList(prefs.getString(KEY_FAVORITES, "[]") ?: "[]")
+        MusicSongJson.decodeList(prefs.getStringSafe(KEY_FAVORITES, "[]") ?: "[]")
 
     @Synchronized fun isFavorite(song: MusicSong): Boolean =
         favorites().any { it.key == song.key }
@@ -91,7 +96,7 @@ class MusicLibraryStore(context: Context) {
 
     // ---- 自建歌单 ----
     @Synchronized fun playlists(): List<UserPlaylist> {
-        val arr = runCatching { JSONArray(prefs.getString(KEY_PLAYLISTS, "[]")) }
+        val arr = runCatching { JSONArray(prefs.getStringSafe(KEY_PLAYLISTS, "[]")) }
             .getOrDefault(JSONArray())
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -142,9 +147,11 @@ class MusicLibraryStore(context: Context) {
 
     // ---- 最近播放 / 搜索历史 / 音质 ----
     @Synchronized fun history(): List<MusicSong> =
-        MusicSongJson.decodeList(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
+        MusicSongJson.decodeList(prefs.getStringSafe(KEY_HISTORY, "[]") ?: "[]")
 
     @Synchronized fun recordPlayed(song: MusicSong) {
+        // 无痕模式：不记最近播放（收藏/歌单等显式操作不受影响）。
+        if (IncognitoMode.isEnabled) return
         // 空封面依次从 raw picUrl、历史/收藏/歌单已有真图补回，
         // 不把空封面写进最近播放（旧版只查历史+收藏，漏 raw 与歌单）。
         val recovered = MusicCover.normalize(song.cover)
@@ -168,7 +175,7 @@ class MusicLibraryStore(context: Context) {
 
     /** 历史收听时间（song.key -> 毫秒）；旧数据无时间记 0。 */
     @Synchronized fun historyTimes(): Map<String, Long> {
-        val o = runCatching { JSONObject(prefs.getString(KEY_HISTORY_TIMES, "{}")) }
+        val o = runCatching { JSONObject(prefs.getStringSafe(KEY_HISTORY_TIMES, "{}")) }
             .getOrDefault(JSONObject())
         return o.keys().asSequence().associateWith { o.optLong(it) }
     }
@@ -189,7 +196,7 @@ class MusicLibraryStore(context: Context) {
 
     // ---- 音源健康（10 条） ----
     @Synchronized fun sourceHealth(pluginId: String): MusicSourceHealth? {
-        val o = runCatching { JSONObject(prefs.getString(KEY_SOURCE_HEALTH, "{}")) }
+        val o = runCatching { JSONObject(prefs.getStringSafe(KEY_SOURCE_HEALTH, "{}")) }
             .getOrDefault(JSONObject())
         val h = o.optJSONObject(pluginId) ?: return null
         return MusicSourceHealth(
@@ -202,7 +209,7 @@ class MusicLibraryStore(context: Context) {
         if (pluginId.isBlank()) return
         val next = MusicSourceHealthRules.record(
             sourceHealth(pluginId), ok, error, System.currentTimeMillis())
-        val o = runCatching { JSONObject(prefs.getString(KEY_SOURCE_HEALTH, "{}")) }
+        val o = runCatching { JSONObject(prefs.getStringSafe(KEY_SOURCE_HEALTH, "{}")) }
             .getOrDefault(JSONObject())
         o.put(pluginId, JSONObject()
             .put("s", next.success).put("f", next.failure)
@@ -213,7 +220,7 @@ class MusicLibraryStore(context: Context) {
     }
 
     @Synchronized fun searchHistory(): List<String> {
-        val arr = runCatching { JSONArray(prefs.getString(KEY_SEARCH, "[]")) }
+        val arr = runCatching { JSONArray(prefs.getStringSafe(KEY_SEARCH, "[]")) }
             .getOrDefault(JSONArray())
         return (0 until arr.length()).mapNotNull {
             arr.optString(it).takeIf { s -> s.isNotBlank() }
@@ -227,19 +234,40 @@ class MusicLibraryStore(context: Context) {
     }
 
     var preferredQuality: String
-        get() = prefs.getString(KEY_QUALITY, "320k") ?: "320k"
+        get() = prefs.getStringSafe(KEY_QUALITY, "320k") ?: "320k"
         set(value) { prefs.edit().putString(KEY_QUALITY, value).apply() }
+
+    // ---- 均衡器预设 / 倍速（详情与专区共用，持久化） ----
+    /** 预设名只认 EqualizerPresetPolicy 目录，脏值回平直。 */
+    var equalizerPreset: String
+        get() = EqualizerPresetPolicy.byName(
+            prefs.getStringSafe(KEY_EQ_PRESET, EqualizerPresetPolicy.DEFAULT_NAME)
+        )?.name ?: EqualizerPresetPolicy.DEFAULT_NAME
+        set(value) {
+            val name = EqualizerPresetPolicy.byName(value)?.name
+                ?: EqualizerPresetPolicy.DEFAULT_NAME
+            prefs.edit().putString(KEY_EQ_PRESET, name).apply()
+        }
+
+    /** 倍速只认五档，读回吸附，脏值回 1.0。 */
+    var playbackSpeed: Float
+        get() = MusicSpeedRules.normalize(
+            prefs.getFloatSafe(KEY_PLAYBACK_SPEED, MusicSpeedRules.DEFAULT))
+        set(value) {
+            prefs.edit().putFloat(
+                KEY_PLAYBACK_SPEED, MusicSpeedRules.normalize(value)).apply()
+        }
 
     // ---- 歌词显示设置（详情页可调，持久化） ----
     var lyricSettings: LyricSettings
         get() = LyricSettings(
-            fontSizeSp = prefs.getFloat(
+            fontSizeSp = prefs.getFloatSafe(
                 KEY_LYRIC_FONT, LyricSettings.DEFAULT_FONT_SP),
-            lineSpacing = prefs.getFloat(
+            lineSpacing = prefs.getFloatSafe(
                 KEY_LYRIC_SPACING, LyricSettings.DEFAULT_LINE_SPACING),
-            autoScroll = prefs.getBoolean(KEY_LYRIC_AUTO_SCROLL, true),
-            showTranslation = prefs.getBoolean(KEY_LYRIC_TRANSLATION, true),
-            offsetMs = prefs.getLong(KEY_LYRIC_OFFSET, 0L),
+            autoScroll = prefs.getBooleanSafe(KEY_LYRIC_AUTO_SCROLL, true),
+            showTranslation = prefs.getBooleanSafe(KEY_LYRIC_TRANSLATION, true),
+            offsetMs = prefs.getLongSafe(KEY_LYRIC_OFFSET, 0L),
         ).clamped()
         set(value) {
             val s = value.clamped()
@@ -282,7 +310,7 @@ class MusicLibraryStore(context: Context) {
 
     // ---- 音源 userVariables（加密） ----
     fun userVariables(pluginId: String): Map<String, String> {
-        val stored = prefs.getString(KEY_VARS_PREFIX + pluginId, "") ?: ""
+        val stored = prefs.getStringSafe(KEY_VARS_PREFIX + pluginId, "") ?: ""
         if (stored.isBlank()) return emptyMap()
         val plain = runCatching { decrypt(stored) }.getOrNull() ?: return emptyMap()
         val o = runCatching { JSONObject(plain) }.getOrNull() ?: return emptyMap()
@@ -342,6 +370,8 @@ class MusicLibraryStore(context: Context) {
         const val KEY_SOURCE_HEALTH = "source_health"
         const val KEY_SEARCH = "search_history"
         const val KEY_QUALITY = "preferred_quality"
+        const val KEY_EQ_PRESET = "eq_preset"
+        const val KEY_PLAYBACK_SPEED = "playback_speed"
         const val KEY_LYRIC_FONT = "lyric_font_sp"
         const val KEY_LYRIC_SPACING = "lyric_line_spacing"
         const val KEY_LYRIC_AUTO_SCROLL = "lyric_auto_scroll"

@@ -12,6 +12,9 @@ import io.legado.app.utils.ColorUtils
 import splitties.init.appCtx
 import androidx.core.graphics.toColorInt
 import androidx.core.content.edit
+import io.legado.app.utils.getIntSafe
+import io.legado.app.utils.getBooleanSafe
+import io.legado.app.utils.getLongSafe
 
 /**
  * @author Aidan Follestad (afollestad), Karim Abou Zeid (kabouzeid)
@@ -194,13 +197,13 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
 
         @CheckResult
         fun valuesChanged(context: Context = appCtx): Long {
-            return prefs(context).getLong(ThemeStorePrefKeys.VALUES_CHANGED, 0L)
+            return prefs(context).getLongSafe(ThemeStorePrefKeys.VALUES_CHANGED, 0L)
         }
 
         @CheckResult
         @ColorInt
         fun primaryColor(context: Context = appCtx): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_PRIMARY_COLOR,
                 ThemeUtils.resolveColor(
                     context,
@@ -213,7 +216,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun primaryColorDark(context: Context): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_PRIMARY_COLOR_DARK,
                 ThemeUtils.resolveColor(
                     context,
@@ -226,7 +229,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun accentColor(context: Context = appCtx): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_ACCENT_COLOR,
                 ThemeUtils.resolveColor(
                     context,
@@ -240,12 +243,12 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @ColorInt
         fun statusBarColor(context: Context, transparent: Boolean): Int {
             return if (transparent) {
-                prefs(context).getInt(
+                prefs(context).getIntSafe(
                     ThemeStorePrefKeys.KEY_STATUS_BAR_COLOR,
                     primaryColor(context)
                 )
             } else {
-                prefs(context).getInt(
+                prefs(context).getIntSafe(
                     ThemeStorePrefKeys.KEY_STATUS_BAR_COLOR,
                     primaryColorDark(context)
                 )
@@ -255,7 +258,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun navigationBarColor(context: Context): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_NAVIGATION_BAR_COLOR,
                 bottomBackground(context)
             )
@@ -264,7 +267,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun textColorPrimary(context: Context): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_TEXT_COLOR_PRIMARY,
                 ThemeUtils.resolveColor(context, android.R.attr.textColorPrimary)
             )
@@ -273,7 +276,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun textColorPrimaryInverse(context: Context): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_TEXT_COLOR_PRIMARY_INVERSE,
                 ThemeUtils.resolveColor(context, android.R.attr.textColorPrimaryInverse)
             )
@@ -282,7 +285,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun textColorSecondary(context: Context): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_TEXT_COLOR_SECONDARY,
                 ThemeUtils.resolveColor(context, android.R.attr.textColorSecondary)
             )
@@ -291,7 +294,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun textColorSecondaryInverse(context: Context): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_TEXT_COLOR_SECONDARY_INVERSE,
                 ThemeUtils.resolveColor(context, android.R.attr.textColorSecondaryInverse)
             )
@@ -300,7 +303,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun backgroundColor(context: Context = appCtx): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_BACKGROUND_COLOR,
                 ThemeUtils.resolveColor(context, android.R.attr.colorBackground)
             )
@@ -309,7 +312,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
         @CheckResult
         @ColorInt
         fun bottomBackground(context: Context = appCtx): Int {
-            return prefs(context).getInt(
+            return prefs(context).getIntSafe(
                 ThemeStorePrefKeys.KEY_BOTTOM_BACKGROUND,
                 ThemeUtils.resolveColor(context, android.R.attr.colorBackground)
             )
@@ -317,7 +320,7 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
 
         @CheckResult
         fun coloredStatusBar(context: Context): Boolean {
-            return prefs(context).getBoolean(
+            return prefs(context).getBooleanSafe(
                 ThemeStorePrefKeys.KEY_APPLY_PRIMARYDARK_STATUSBAR,
                 true
             )
@@ -325,28 +328,28 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
 
         @CheckResult
         fun transparentNavBar(context: Context): Boolean {
-            return prefs(context).getBoolean(ThemeStorePrefKeys.KEY_TRANSPARENT_NAV_BAR, false)
+            return prefs(context).getBooleanSafe(ThemeStorePrefKeys.KEY_TRANSPARENT_NAV_BAR, false)
         }
 
         @CheckResult
         fun coloredNavigationBar(context: Context): Boolean {
-            return prefs(context).getBoolean(ThemeStorePrefKeys.KEY_APPLY_PRIMARY_NAVBAR, false)
+            return prefs(context).getBooleanSafe(ThemeStorePrefKeys.KEY_APPLY_PRIMARY_NAVBAR, false)
         }
 
         @CheckResult
         fun autoGeneratePrimaryDark(context: Context): Boolean {
-            return prefs(context).getBoolean(ThemeStorePrefKeys.KEY_AUTO_GENERATE_PRIMARYDARK, true)
+            return prefs(context).getBooleanSafe(ThemeStorePrefKeys.KEY_AUTO_GENERATE_PRIMARYDARK, true)
         }
 
         @CheckResult
         fun isConfigured(context: Context): Boolean {
-            return prefs(context).getBoolean(ThemeStorePrefKeys.IS_CONFIGURED_KEY, false)
+            return prefs(context).getBooleanSafe(ThemeStorePrefKeys.IS_CONFIGURED_KEY, false)
         }
 
         @SuppressLint("CommitPrefEdits")
         fun isConfigured(context: Context, version: Int): Boolean {
             val prefs = prefs(context)
-            val lastVersion = prefs.getInt(ThemeStorePrefKeys.IS_CONFIGURED_VERSION_KEY, -1)
+            val lastVersion = prefs.getIntSafe(ThemeStorePrefKeys.IS_CONFIGURED_VERSION_KEY, -1)
             if (version > lastVersion) {
                 prefs.edit { putInt(ThemeStorePrefKeys.IS_CONFIGURED_VERSION_KEY, version) }
                 return false

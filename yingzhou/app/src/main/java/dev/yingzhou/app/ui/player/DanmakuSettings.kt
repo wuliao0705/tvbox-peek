@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.YzSlider
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -33,6 +35,6 @@ private fun ValueSlider(title: String, label: String, value: Float, range: Close
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
         }
-        Slider(value, change, valueRange = range, modifier = Modifier.fillMaxWidth())
+        YzSlider(value, change, valueRange = range, modifier = Modifier.fillMaxWidth())
     }
 }

@@ -117,6 +117,12 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
                     }
                 }
             }.onFailure {
+                // 缓存的发现规则损坏/结构不兼容时清掉，下次重新执行 JS 生成
+                if (exploreUrl.startsWith("@js:", true) ||
+                    exploreUrl.startsWith("<js>", true)
+                ) {
+                    runCatching { aCache.remove(exploreKindsKey) }
+                }
                 kinds.add(ExploreKind("ERROR:${it.localizedMessage}", it.stackTraceToString()))
                 it.printOnDebug()
             }

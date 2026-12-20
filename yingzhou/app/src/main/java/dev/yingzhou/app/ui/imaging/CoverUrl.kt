@@ -15,6 +15,15 @@ import org.json.JSONObject
 internal object CoverUrl {
     data class Parsed(val url: String, val headers: Map<String, String>)
 
+    @Volatile private var animationsOffCached: Boolean? = null
+
+    private fun animationsOff(context: Context): Boolean =
+        animationsOffCached ?: runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false).also { animationsOffCached = it }
+
     fun parse(raw: String, headersJson: String = "",
         targetWidthPx: Int = CoverHiRes.DEFAULT_TARGET, upgrade: Boolean = true,
         resolveSrcset: Boolean = true): Parsed {
@@ -89,6 +98,14 @@ internal object CoverUrl {
             ?: largest).first
     }
 
+    /** 预取下一屏海报：360×540 档入缓存，滚动到时直接命中。 */
+    fun prefetch(context: Context, raws: List<String>) {
+        val loader = coil.Coil.imageLoader(context)
+        raws.asSequence().filter { it.isNotBlank() }.distinct().take(18).forEach { raw ->
+            loader.enqueue(request(context, raw).newBuilder().size(360, 540).build())
+        }
+    }
+
     fun headerMap(json: String, coverUrl: String = ""): Map<String, String> {
         val text = json.trim()
         if (!text.startsWith("{")) return emptyMap()
@@ -159,7 +176,10 @@ internal object CoverUrl {
             else parse(raw, headersJson, upgrade = false, resolveSrcset = false)
         val builder = ImageRequest.Builder(context)
             .data(parsed.url)
-            .crossfade(targetPx <= 0)
+            // 请求级 crossfade 会覆盖全局 ImageLoader 的关动画设置：
+            // 系统关动画（无障碍/开发者选项）时这里也关，与 YingzhouApp
+            // 全局口径一致。进程内只读一次系统设置，海报墙不逐张查。
+            .crossfade(targetPx <= 0 && !animationsOff(context))
         // 查看器缩放要原图：不按布局尺寸降采样，避免放大后糊。
         if (originalSize) builder.size(coil.size.Size.ORIGINAL)
         if (targetPx > 0) builder.size(targetPx, targetPx)

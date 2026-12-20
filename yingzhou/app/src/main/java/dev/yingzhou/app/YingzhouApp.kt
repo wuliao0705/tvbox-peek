@@ -21,6 +21,29 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
             dev.yingzhou.app.reader.legado.account.AliceSite.isProcess(this) ||
             dev.yingzhou.app.reader.legado.account.ReaderLoginProcess.isLoginProcess(this)
         if (!isSubProcess) {
+            // 首帧必读的 SharedPreferences 文件与更新门缓存提前在后台线程
+            // 触发磁盘加载，与 Archive 初始化/Activity 创建并行；否则每个
+            // prefs 文件的首次 get 都在主线程等自己的磁盘读（外观/设置/
+            // 历史/主题/日志/播放/音乐/搜索历史共十余个文件串行等）。
+            // 只预热加载不写任何值，读到的仍是同一份数据；失败不影响启动，
+            // 主线程首次读取时按原路径再等一次即可。
+            Thread {
+                runCatching {
+                    for (name in arrayOf(
+                        "appearance_v1", "home_appearance", "home_layout",
+                        "yingzhou_settings", "yingzhou_library",
+                        "yingzhou_theme_library", "app-log",
+                        "playback-advanced-v1", "music_plugins_v1",
+                        "music_library_v1", "yingzhou_search_history",
+                        "update_gate",
+                    )) {
+                        runCatching {
+                            getSharedPreferences(name, MODE_PRIVATE).all
+                        }
+                    }
+                    dev.yingzhou.app.update.UpdateGate.preloadCached(this)
+                }
+            }.apply { isDaemon = true; name = "startup-prewarm" }.start()
             // Archive 初始化失败不能拖垮映舟冷启动：阅读入口打开时会再暴露问题，
             // 视频/音乐等区块不应陪葬。但失败须留痕，禁止静默吞掉。
             runCatching { super.onCreate() }
@@ -93,12 +116,12 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
         // 海报墙同图床并发默认只有 5，提到 12 后整屏封面不再排队逐张亮。
         .okHttpClient(dev.yingzhou.app.net.SharedHttp.builder()
             .dispatcher(okhttp3.Dispatcher().apply {
-                maxRequests = 48
-                maxRequestsPerHost = if (lowRam) 8 else 12
+                maxRequests = 64
+                maxRequestsPerHost = if (lowRam) 8 else 16
             })
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .callTimeout(40, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
             // 豆瓣图片防盗链：无 Referer 418、okhttp UA 403，先补头再记日志。
             .addInterceptor(dev.yingzhou.app.recommendation.DoubanMedia.imageInterceptor)
             // Bangumi/CMS 海报同理补浏览器 UA + 同源 Referer（已有头不覆盖）。
@@ -106,13 +129,17 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
             .addInterceptor(dev.yingzhou.app.diagnostics.RequestLogInterceptor("图片")).build())
         // 海报站常回 no-cache，尊重它会导致每次进页全量重下；海报按 URL 不可变，强制走磁盘缓存。
         .respectCacheHeaders(false)
-        // 0.25 堆在 512MB 堆上就是 128MB 位图，GC 与后台回收压力都大；
-        // 海报已按布局尺寸降采样，0.20 仍够整屏多轮滚动命中。
-        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(if (lowRam) 0.12 else 0.20).build() }
+        // 双图片栈（Coil 海报 + Glide 阅读封面/漫画）各占一份缓存：
+        // Coil 内存 0.20 堆 + Glide 默认池/缓存叠加，后台回收压力大。
+        // 海报已按布局尺寸降采样（整屏约十余张 360×540 ≈ 10MB 量级），
+        // 0.15 仍够多轮滚动命中；低内存机 0.10。
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(if (lowRam) 0.10 else 0.15).build() }
         .diskCache {
             coil.disk.DiskCache.Builder()
                 .directory(java.io.File(cacheDir, "image_cache"))
-                .maxSizeBytes(if (lowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
+                // 与 Glide 磁盘缓存同口径 192MB（低内存 96MB）：双栈合计
+                // 上限从 512MB 降到 384MB，LRU 淘汰只影响回源重下。
+                .maxSizeBytes(if (lowRam) 96L * 1024 * 1024 else 192L * 1024 * 1024)
                 .build()
         }
         // 裸 AsyncImage(String) 也统一解析封面形状并按目标尺寸选档，失败回退原图。

@@ -8,7 +8,7 @@ import java.nio.charset.Charset
  * 配置正文解码层。下载层只保留字节，这里探测常见封装：
  * 明文（UTF-8/UTF-16 BOM/声明 charset/GB18030 兜底）、gzip（EPG .xml.gz 等）、base64、hex、
  * TVBox 2423 AES-CBC 加密配置、2424/2425/2426 的 ** base64 封装、
- * 图片伪装（PNG/JPEG/GIF 头后尾随正文）。
+ * 图片伪装（PNG/JPEG/GIF 头后尾随正文）、ZIP 本地包（包内配置条目）。
  * 解码结果必须是可识别的配置（JSON/M3U/TXT/XML/py）才接受，绝不乱解；
  * 像加密块但解不开时给明确诊断「疑似加密配置」。
  *
@@ -20,13 +20,23 @@ import java.nio.charset.Charset
 object SubscriptionCodec {
     private const val MAX_DEPTH = 3
 
-    fun decode(bytes: ByteArray, charset: String? = null): String {
+    fun decode(bytes: ByteArray, charset: String? = null): String = decodeAt(bytes, charset, 0)
+
+    // gzip/ZIP 嵌套深度上限：防嵌套压缩包递归爆栈，正常包最多套一层。
+    private fun decodeAt(bytes: ByteArray, charset: String?, depth: Int): String {
+        if (depth > 3) throw SubscriptionFailure("格式", "NESTED_TOO_DEEP",
+            "配置封装嵌套层数过多，请解压/解包后导入里面的配置文件")
         // EPG 常用 .xml.gz：gzip 魔数先解压再走文本/封装识别，绝不误判加密配置。
         if (isGzip(bytes)) {
             val plain = gunzip(bytes) ?: throw SubscriptionFailure("格式", "GZIP_INVALID",
                 "正文是 gzip 压缩但解压失败或解压后过大，请检查地址")
-            return decode(plain, charset)
+            return decodeAt(plain, charset, depth + 1)
         }
+        // ZIP 本地包/远程 zip 接口：此前 PK 头落到「疑似加密配置」误诊。
+        // 只在内存里挑配置条目解开（不落盘、不执行包内代码）；包内相对
+        // 资源（jar/ext 文件）不在此展开，文件导入的相对资源守卫会明示
+        // 需填资源基址，远程包相对地址按包地址解析。
+        if (isZip(bytes)) return decodeZip(bytes, charset, depth)
         val bom = when {
             bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() -> "UTF-8"
             bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> "UTF-16LE"
@@ -180,6 +190,74 @@ object SubscriptionCodec {
             out.toByteArray()
         }
     } catch (_: Exception) { null }
+
+    private fun isZip(bytes: ByteArray): Boolean =
+        bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() &&
+            ((bytes[2] == 3.toByte() && bytes[3] == 4.toByte()) ||
+                (bytes[2] == 5.toByte() && bytes[3] == 6.toByte()) ||
+                (bytes[2] == 7.toByte() && bytes[3] == 8.toByte()))
+
+    /**
+     * ZIP 包内挑配置：候选条目按「像主配置」打分（config/tvbox/interface
+     * 命名、根目录、.json 优先），逐个有界读出并递归 decode，首个解出
+     * 可识别配置者胜。防压缩炸弹：条目数、单条目解压大小、候选数三重
+     * 上限；__MACOSX/隐藏文件跳过。整包是 JAR（classes.dex）时明示这是
+     * spider 包不是接口配置，不再误报加密配置。
+     */
+    private fun decodeZip(bytes: ByteArray, charset: String?, depth: Int): String {
+        data class Candidate(val name: String, val score: Int, val data: ByteArray)
+        val candidates = mutableListOf<Candidate>()
+        var entries = 0
+        var sawDex = false
+        try {
+            java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (++entries > 512) throw SubscriptionFailure("格式", "ZIP_TOO_MANY",
+                        "ZIP 包内文件过多（超过 512 个），请只打包接口配置再导入")
+                    val name = entry.name.replace('\\', '/')
+                    val base = name.substringAfterLast('/').lowercase()
+                    if (base.matches(Regex("classes[0-9]*\\.dex"))) sawDex = true
+                    val ext = base.substringAfterLast('.', "")
+                    val wanted = !entry.isDirectory && !name.startsWith("__MACOSX/") &&
+                        !base.startsWith(".") && ext in setOf("json", "txt", "m3u", "py")
+                    if (!wanted) { zip.closeEntry(); continue }
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(16384)
+                    var oversize = false
+                    while (true) {
+                        val n = zip.read(buffer); if (n < 0) break
+                        if (out.size() + n > 8 * 1024 * 1024) { oversize = true; break }
+                        out.write(buffer, 0, n)
+                    }
+                    zip.closeEntry()
+                    if (oversize || out.size() == 0) continue
+                    val depth = name.count { it == '/' }
+                    val score = when {
+                        base in setOf("config.json", "tvbox.json", "interface.json", "jk.json") -> 0
+                        listOf("config", "tvbox", "interface").any { it in base } -> 1
+                        ext == "json" -> 2
+                        ext == "txt" || ext == "m3u" -> 3
+                        else -> 4
+                    } * 10 + depth
+                    candidates += Candidate(name, score, out.toByteArray())
+                    if (candidates.size > 64) candidates.removeAt(
+                        candidates.indices.maxByOrNull { candidates[it].score } ?: 0)
+                }
+            }
+        } catch (failure: SubscriptionFailure) { throw failure }
+        catch (_: Exception) {
+            throw SubscriptionFailure("格式", "ZIP_INVALID",
+                "正文是 ZIP 包但无法解压，请确认压缩包完整，或解压后导入里面的配置文件")
+        }
+        for (candidate in candidates.sortedBy { it.score }) {
+            val text = runCatching { decodeAt(candidate.data, charset, depth + 1) }.getOrNull()
+            if (text != null && looksLikeConfig(text)) return text
+        }
+        throw SubscriptionFailure("格式", if (sawDex) "ZIP_IS_JAR" else "ZIP_NO_CONFIG",
+            if (sawDex) "这是 spider JAR 包，不是接口配置；请导入引用它的接口地址"
+            else "ZIP 包内没有找到可识别的接口配置（.json/.txt/.m3u），请解压确认后导入配置文件")
+    }
 
     private fun isImage(bytes: ByteArray): Boolean = when {
         bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&

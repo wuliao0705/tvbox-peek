@@ -75,6 +75,8 @@ class PlayerViewModel : ViewModel() {
     }
     private var searchCacheKey = ""
 
+    private var paneJob: Job? = null
+
     private fun bindPane(item: PlaybackItem) {
         recommendationAnchor = item
         _isFavorite.value = library.isFavorite(item.sourceId, item.vodId)
@@ -84,11 +86,25 @@ class PlayerViewModel : ViewModel() {
         recommendationJob?.cancel()
         recommendationResolver?.let { old -> cleanupScope.launch { old.close() } }
         recommendationResolver = RecommendationResolver(snapshot).also { it.prefer(item.vod.typeName) }
-        _recommendations.value = PlayerRecommendations()
-        retryRecommendations()
+        // 首帧让路：bindPane 在 accept 后立刻触发，旧版当场拉推荐
+        // （首页+分类多请求）与搜索目录，与首分片抢带宽/CPU。
+        // 延后 4 秒再拉（与下一集预载延后同口径）；期间面板显
+        // 加载态，用户手动重试/刷新仍即时。切集换片取消旧延后。
+        _recommendations.value = PlayerRecommendations(loading = true)
         cancelSearch()
         _search.value = PlayerSearchState()
-        refreshSearchSources()
+        paneJob?.cancel()
+        paneJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(4_000L)
+            if (recommendationResolver?.snapshot == snapshot) {
+                // 延后期间用户已手动重试/刷新则不重复拉。
+                val rec = _recommendations.value
+                if (rec.loading && rec.items.isEmpty() && rec.error == null &&
+                    recommendationJob?.isActive != true) retryRecommendations()
+                if (_search.value.sources.isEmpty() && catalogJob?.isActive != true)
+                    refreshSearchSources()
+            }
+        }
     }
 
     fun retryRecommendations() {
@@ -209,7 +225,11 @@ class PlayerViewModel : ViewModel() {
                             if (previous.source.id != result.source.id) previous else if (result.error != null)
                                 previous.copy(loading = false, error = result.error)
                             else {
-                                val merged = (previous.items + result.items).distinctBy { it.key }
+                                // 组内按标题贴近关键词排序（精确>前缀>包含>其他，
+                                // 同级保原序）；续页新到的精确命中也能升到组首。
+                                val merged = dev.yingzhou.app.ui.search.sortSearchResultsByTitle(
+                                    keyword,
+                                    (previous.items + result.items).distinctBy { it.key })
                                 result.copy(items = merged, hasMore = result.hasMore &&
                                     (previous.page == 0 || merged.size > previous.items.size))
                             }
@@ -778,6 +798,7 @@ class PlayerViewModel : ViewModel() {
         cancelPlaybackRequest()
         cancelSearch()
         catalogJob?.cancel()
+        paneJob?.cancel(); paneJob = null
         recommendationGeneration++
         recommendationJob?.cancel()
         recommendationResolver?.let { resolver -> cleanupScope.launch { resolver.close() } }
@@ -792,6 +813,7 @@ class PlayerViewModel : ViewModel() {
     override fun onCleared() {
         cancelSearch()
         catalogJob?.cancel()
+        paneJob?.cancel(); paneJob = null
         searchResolver.close()
         resolveJob?.cancel()
         recommendationGeneration++

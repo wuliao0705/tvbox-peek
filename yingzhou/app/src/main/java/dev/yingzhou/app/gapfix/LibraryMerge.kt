@@ -11,7 +11,7 @@ import dev.yingzhou.app.data.LibraryStore
  * - 历史冲突整条取 updatedAt 新者（集索引+位置是同一上下文，不能跨集拼最大位置）；
  *   时间相同保留本地，避免旧备份在平局时覆盖。
  * - 收藏冲突取 createdAt 早者（保留最初收藏时间，排序稳定）。
- * - 结果按时间倒序并钳制条数上限（与 LibraryStore 300/1000 一致）。
+ * - 结果按时间倒序并钳制条数上限（历史默认 500/收藏 1000，与 LibraryStore 一致）。
  */
 object LibraryMerge {
 

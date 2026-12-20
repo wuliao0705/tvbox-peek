@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.legado.app.utils.GSON
 import java.io.IOException
+import io.legado.app.utils.fromJsonSafe
 
 /**
  * Format and comparison contract shared by local, URL and clipboard imports.
@@ -67,7 +68,7 @@ object AutoTaskImport {
                 throw IOException("Auto task entry ${index + 1} must be an object")
             }
             try {
-                GSON.fromJson(element, AutoTaskRule::class.java)
+                GSON.fromJsonSafe(element, AutoTaskRule::class.java)
                     ?: throw IOException("Auto task entry ${index + 1} is empty")
             } catch (error: IOException) {
                 throw error

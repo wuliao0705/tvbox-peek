@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -308,6 +309,7 @@ fun DetailScreen(
                     }
                 }
 
+                val detailOffline = dev.yingzhou.app.ui.rememberIsOffline()
                 key(vodId, searchTarget?.key) {
                   Column(Modifier.fillMaxSize()) {
                     inlinePlay?.let { (group, episode) ->
@@ -325,6 +327,13 @@ fun DetailScreen(
                             .navigationBarsPadding(),
                         contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                     ) {
+                        if (detailOffline) {
+                            item(key = "detail-offline", contentType = "offline-banner") {
+                                dev.yingzhou.app.ui.YzOfflineBanner(
+                                    Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                                        vertical = 8.dp))
+                            }
+                        }
                         item(key = "header", contentType = "detail-header") {
                             TitleDetailHeader(
                                 vod, detail,
@@ -678,7 +687,9 @@ private fun DetailInfoSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f)) {
+        // 真机反馈：弹层别占满屏，降到约八成高，露出上方播放界面下沿，
+        // 让用户知道视频还在上面播、不是跳去了新页面。
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.80f)) {
             Row(
                 Modifier.fillMaxWidth().padding(
                     start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),
@@ -780,18 +791,26 @@ private fun HeaderButton(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    // 头图亮度自适应：亮海报上浅色玻璃钮 + 深图标，暗图保持原样。
+    val onLight = LocalDetailHeaderOnLight.current
     IconButton(
         onClick = onClick,
         interactionSource = interaction,
         modifier = Modifier.size(48.dp).yzPressScale(interaction, .9f)
             .clip(detailCellBow)
-            .background(Color.Black.copy(alpha = .42f))
-            .border(1.dp, Color.White.copy(alpha = .28f), detailCellBow),
+            .background(
+                if (onLight) Color.White.copy(alpha = .58f)
+                else Color.Black.copy(alpha = .42f))
+            .border(
+                1.dp,
+                if (onLight) Color.Black.copy(alpha = .16f)
+                else Color.White.copy(alpha = .28f),
+                detailCellBow),
     ) {
         Icon(
             appGlyph(glyph),
             contentDescription = description,
-            tint = Color.White,
+            tint = if (onLight) Color(0xFF14181F) else Color.White,
         )
     }
 }
@@ -1444,7 +1463,7 @@ private fun DetailSegmentSelector(
                 }
 
                 Box(
-                    Modifier.heightIn(min = 38.dp)
+                    Modifier.minimumInteractiveComponentSize().heightIn(min = 38.dp)
                         .clip(detailCellBow)
                         .background(
                             if (active) {

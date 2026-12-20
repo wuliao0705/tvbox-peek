@@ -83,21 +83,59 @@ object DanmakuStabilityRules {
      *  弹幕迟到仍可上屏，不挡播放。 */
     const val SERVICE_BUDGET_MS = 45_000L
 
+    /**
+     * 自动加载单轮预算（GoodBoy 思路）：放宽到 18s 给本机 danmu-api
+     * 首次现查上游留时间，又不让一轮挂死几十秒；失败后按
+     * [AUTO_RETRY_DELAYS_MS] 再试三轮，后轮多半命中上游缓存。
+     * 手动重载不走此预算，仍用上面的整链全预算。首帧让路在调用方
+     * （等首帧/READY 再拉），预算放宽不抢首帧。
+     */
+    const val AUTO_BUDGET_MS = 18_000L
+
+    /** 自动加载失败后的重试间隔：3s / 8s / 20s 共三轮，之后静默放弃。 */
+    val AUTO_RETRY_DELAYS_MS: List<Long> = listOf(3_000L, 8_000L, 20_000L)
+
+    /** 第 [retryIndex] 轮重试（0 起）前等待；超出三轮返回 null 表示不再重试。 */
+    fun autoRetryDelayMs(retryIndex: Int): Long? = AUTO_RETRY_DELAYS_MS.getOrNull(retryIndex)
+
+    /**
+     * 是否值得自动重试：已加载到（过滤前）或根本没可重试的来源
+     * （无来源弹幕且聚合关/未配置服务）时不重试——重试也不会变出配置。
+     * 判定看过滤前结果，防用户过滤规则把弹幕滤空被误判加载失败反复重搜。
+     */
+    fun shouldAutoRetry(
+        retryIndex: Int,
+        loadedEmpty: Boolean,
+        hasSourceDanmaku: Boolean,
+        aggregateEnabled: Boolean,
+        hasServiceBase: Boolean,
+    ): Boolean = loadedEmpty && autoRetryDelayMs(retryIndex) != null &&
+        (hasSourceDanmaku || (aggregateEnabled && hasServiceBase))
+
+    /** 起点宽容：源站弹幕时间略早于 0（片头对齐误差）时钳到 0 而不是丢弃。 */
+    const val START_TOLERANCE_MS = 2_000L
+
     /** 单条弹幕时间上限（12 小时）：超限视为脏数据丢弃。 */
     const val MAX_TIME_MS = 12L * 3_600_000L
 
     /** 弹幕相关状态永不以弹窗/遮罩形式出现。 */
     fun surfaceAsPopup(status: String): Boolean = false
 
-    /** 秒（Double，可能 NaN/Infinity/负数/天文数字）→ 合法毫秒或 null。 */
+    /** 秒（Double，可能 NaN/Infinity/负数/天文数字）→ 合法毫秒或 null。
+     *  起点 2 秒宽容：[-2s, 0) 钳到 0（对齐误差），更早仍是脏数据。 */
     fun validTimeMs(seconds: Double): Long? {
-        if (!seconds.isFinite() || seconds < 0.0) return null
+        if (!seconds.isFinite()) return null
         val ms = (seconds * 1000.0).toLong()
-        return ms.takeIf { it in 0..MAX_TIME_MS }
+        return validTimeMsValue(ms)
     }
 
-    /** 已是毫秒的时间值校验（progress 字段可能为 Long.MAX_VALUE 等脏值）。 */
-    fun validTimeMsValue(ms: Long): Long? = ms.takeIf { it in 0..MAX_TIME_MS }
+    /** 已是毫秒的时间值校验（progress 字段可能为 Long.MAX_VALUE 等脏值）。
+     *  同样带起点 2 秒宽容：[-2000, 0) 钳到 0。 */
+    fun validTimeMsValue(ms: Long): Long? = when {
+        ms in -START_TOLERANCE_MS until 0L -> 0L
+        ms in 0..MAX_TIME_MS -> ms
+        else -> null
+    }
 
     /**
      * 请求头白名单校验：源站给的 header 名/值不可信，

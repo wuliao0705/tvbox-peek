@@ -37,3 +37,27 @@ class YzPluginManifestTest {
         assertFalse(YzPluginManifestRules.isUpgrade(sleep(), sleep().copy(id = "com.other.x")))
     }
 }
+// ant-video 2.0.6 学习：Python 入口与 versionCode 升级判定（追加类避免改原文件结构）
+class YzPluginManifestAntTest {
+    private fun base() = YzPluginManifest(
+        id = "com.wuliao.demo", name = "演示", version = "1.0.0", versionCode = 1,
+        author = "无聊", type = YzPluginType.VIDEO,
+        capabilities = setOf("detail", "play"), entry = "main.py",
+    )
+    @org.junit.Test fun pythonEntryAcceptedOtherRejected() {
+        org.junit.Assert.assertTrue(
+            YzPluginManifestRules.validate(base(), "0.16.35").isEmpty())
+        org.junit.Assert.assertTrue(YzPluginManifestRules.validate(
+            base().copy(entry = "main.txt"), "0.16.35").any { ".js 或 .py" in it })
+    }
+    @org.junit.Test fun versionCodeWinsOverDisplayVersion() {
+        // 展示 version 降了但 versionCode 升了 = 升级；反之不是。
+        org.junit.Assert.assertTrue(YzPluginManifestRules.isUpgrade(
+            base(), base().copy(version = "0.9.0", versionCode = 2)))
+        org.junit.Assert.assertFalse(YzPluginManifestRules.isUpgrade(
+            base().copy(versionCode = 2), base().copy(version = "9.9.9", versionCode = 1)))
+        // 未声明 versionCode 回落 semver，旧包行为不变。
+        org.junit.Assert.assertTrue(YzPluginManifestRules.isUpgrade(
+            base().copy(versionCode = 0), base().copy(version = "1.1.0", versionCode = 0)))
+    }
+}

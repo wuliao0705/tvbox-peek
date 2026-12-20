@@ -106,4 +106,22 @@ class DetailLayoutRulesTest {
             plainOverview("<p>第一行</p>第二行 &amp; 更多&hellip;"),
         )
     }
+
+    @Test
+    fun `头图亮度自适应只看顶部且亮图才切深图标`() {
+        val white = 0xFFFFFFFF.toInt()
+        val black = 0xFF000000.toInt()
+        // 顶部亮、下部暗：按顶部判亮（图标在顶部行）。
+        val topLight = IntArray(16) { if (it < 4) white else black }
+        assertTrue(DetailHeaderLuminance.isLight(
+            DetailHeaderLuminance.averageTop(topLight, 4, 4)))
+        // 顶部暗、下部亮：仍判暗，保持白图标。
+        val topDark = IntArray(16) { if (it < 4) black else white }
+        assertFalse(DetailHeaderLuminance.isLight(
+            DetailHeaderLuminance.averageTop(topDark, 4, 4)))
+        // 空/透明像素兜底为暗（原行为），不误切。
+        assertEquals(0.0, DetailHeaderLuminance.averageTop(IntArray(0), 0, 0), 0.0)
+        assertFalse(DetailHeaderLuminance.isLight(
+            DetailHeaderLuminance.averageTop(IntArray(4), 2, 2)))
+    }
 }
