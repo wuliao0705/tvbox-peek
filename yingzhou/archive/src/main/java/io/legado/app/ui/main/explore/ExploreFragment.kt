@@ -731,11 +731,13 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
             key = key,
             cacheName = "套件发现缓存"
         ) ?: return null
-        val snapshot = GSON.fromJsonObject<DiscoverySuitePageSnapshot>(raw)
-            .getOrNull()
-            ?.takeIf { it.suiteId == suiteId && it.signature == signature }
-            ?.compactForCache()
-            ?.takeIf { it.hasBooks() }
+        val snapshot = runCatching {
+            GSON.fromJsonObject<DiscoverySuitePageSnapshot>(raw)
+                .getOrNull()
+                ?.takeIf { it.suiteId == suiteId && it.signature == signature }
+                ?.compactForCache()
+                ?.takeIf { it.hasBooks() }
+        }.getOrNull()
         if (snapshot == null) {
             appDb.cacheDao.deleteIfValueMatches(key, raw)
             AppLog.put("套件发现缓存内容无效，已清理并重新加载")
@@ -1857,14 +1859,22 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
             key = key,
             cacheName = "发现页面缓存"
         ) ?: return null
-        val cache = GSON.fromJsonObject<ModernDiscoverResultCache>(raw)
-            .getOrNull()
-            ?.takeIf { it.sourceUrl == sourceUrl && it.tagUrl == tagUrl }
-            ?.takeIf { it.books.isNotEmpty() }
-            ?.let { parsed ->
-                parsed.copy(books = parsed.books.mapNotNull(DiscoveryCachePolicy::compact))
-            }
-            ?.takeIf { it.books.isNotEmpty() }
+        // 旧版缓存字段类型/结构不兼容时 Gson 可能强转崩溃（0.16.34 真机
+        // ClassCastException）；缓存只是优化，任何异常都清掉重建，绝不崩。
+        val cache = runCatching {
+            GSON.fromJsonObject<ModernDiscoverResultCache>(raw)
+                .getOrNull()
+                ?.takeIf { it.sourceUrl == sourceUrl && it.tagUrl == tagUrl }
+                ?.takeIf { !it.books.isNullOrEmpty() }
+                ?.let { parsed ->
+                    parsed.copy(
+                        books = parsed.books.mapNotNull {
+                            runCatching { DiscoveryCachePolicy.compact(it) }.getOrNull()
+                        }
+                    )
+                }
+                ?.takeIf { it.books.isNotEmpty() }
+        }.getOrNull()
         if (cache == null) {
             appDb.cacheDao.deleteIfValueMatches(key, raw)
             AppLog.put("发现页面缓存内容无效，已清理并重新加载")
