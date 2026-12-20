@@ -681,17 +681,13 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         }
     }
 
-    private fun isSidebarMode(): Boolean {
-        return AppConfig.bottomBarLayoutMode == "sidebar"
-    }
+    // 30 阅读底栏同主页夜航：恒悬浮玻璃胶囊四键带标签，不受旧
+    // bottomBarLayoutMode 偏好（standard/sidebar 残留）影响，真机曾因此没变化。
+    private fun isSidebarMode(): Boolean = false
 
-    private fun isStandardBottomMode(): Boolean {
-        return AppConfig.bottomBarLayoutMode == "standard"
-    }
+    private fun isStandardBottomMode(): Boolean = false
 
-    private fun isFloatingSearchHidden(): Boolean {
-        return AppConfig.bottomBarLayoutMode == "floating" && AppConfig.floatingBottomBarHideSearch
-    }
+    private fun isFloatingSearchHidden(): Boolean = true
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (handleSidebarSwipe(ev)) {
@@ -817,11 +813,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             if (standardMode) 0 else floatingBottomControlsBottomPadding()
         )
         bottomControls.requestLayout()
-        bottomNavigationView.labelVisibilityMode = if (standardMode) {
-            NavigationBarView.LABEL_VISIBILITY_UNLABELED
-        } else {
-            NavigationBarView.LABEL_VISIBILITY_UNLABELED
-        }
+        bottomNavigationView.labelVisibilityMode =
+            NavigationBarView.LABEL_VISIBILITY_LABELED
         bottomNavigationView.itemIconSize = if (standardMode) {
             resources.getDimensionPixelSize(R.dimen.main_bottom_standard_icon_size)
         } else {
@@ -2206,13 +2199,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     private fun notifyAppCrash() {
-        // 首进阅读不弹 Archive 崩溃弹窗: yingzhou_embedded_shell 首次标记后直接返回
-        val shellPrefs = getSharedPreferences("yingzhou_embedded_shell", MODE_PRIVATE)
-        if (!shellPrefs.contains("entered")) {
-            shellPrefs.edit().putBoolean("entered", true).apply()
-            LocalConfig.appCrash = false
-            return
-        }
         if (!LocalConfig.appCrash || BuildConfig.DEBUG) {
             return
         }

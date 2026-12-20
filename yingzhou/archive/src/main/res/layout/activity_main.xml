@@ -109,7 +109,7 @@
                 android:paddingStart="@dimen/main_bottom_nav_horizontal_padding"
                 android:paddingEnd="@dimen/main_bottom_nav_horizontal_padding"
                 app:itemIconSize="@dimen/main_bottom_nav_icon_size"
-                app:labelVisibilityMode="unlabeled"
+                app:labelVisibilityMode="labeled"
                 app:menu="@menu/main_bnv" />
 
         </FrameLayout>

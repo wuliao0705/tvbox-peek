@@ -54,6 +54,7 @@ object ArchiveThemeProjection {
             when (value) {
                 is Int -> editor.putInt(key, value)
                 is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
             }
         }
         editor.apply()
@@ -79,6 +80,10 @@ object ArchiveThemeProjection {
             "schedule" -> if (hourOfDay >= 19 || hourOfDay < 7) "2" else "1"
             else -> "0"
         }
+        // 30 底栏夜航口径：悬浮玻璃胶囊、无额外搜索钮，覆盖旧偏好残留。
+        entries["bottomBarLayoutMode"] = "floating"
+        entries["bottomBarEffectMode"] = "glass"
+        entries["floatingBottomBarHideSearch"] = true
         putScheme(entries, light, night = false)
         putScheme(entries, dark, night = true)
         return entries
