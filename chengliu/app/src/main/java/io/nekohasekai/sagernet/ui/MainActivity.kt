@@ -258,6 +258,19 @@ class MainActivity : ThemedActivity(),
         val bottomNav = binding.bottomNav
         // 外观中心：悬浮胶囊/贴底/隐藏 + 强调色贯穿（规格 §10）
         ChengliuAppearance.styleBottomNav(bottomNav)
+        // 0.3.1 隐藏底栏时显示可见把手，点按唤出 6 秒，不再找不到助手页
+        val navHandle = binding.root.findViewById<android.view.View>(R.id.bottom_nav_handle)
+        navHandle?.visibility = if (
+            ChengliuAppearance.bottomBar(this) == ChengliuAppearance.BAR_HIDDEN
+        ) android.view.View.VISIBLE else android.view.View.GONE
+        navHandle?.setOnClickListener {
+            bottomNav.visibility = android.view.View.VISIBLE
+            bottomNav.postDelayed({
+                if (ChengliuAppearance.bottomBar(this) == ChengliuAppearance.BAR_HIDDEN) {
+                    bottomNav.visibility = android.view.View.GONE
+                }
+            }, 6000L)
+        }
         binding.bottomNavDivider.visibility =
             if (ChengliuAppearance.bottomBar(this) == ChengliuAppearance.BAR_DOCKED) {
                 android.view.View.VISIBLE

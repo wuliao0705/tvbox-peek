@@ -344,7 +344,7 @@ object ChengliuAppearance {
         // 0.3.1: paint 会改共享 drawable，浅/深两套 token 值都要能映射回来，
         // 否则切过浅色再切深色，节点区底色停在白色染不回来（真机反馈）
         0xFF0B0E13.toInt(), 0xFFF4F7FA.toInt() -> p.bg
-        0xFF161B24.toInt(), 0xFFFFFFFF.toInt() -> p.card
+        0xFF161B24.toInt() -> p.card
         0xFF1D2431.toInt(), 0xFFEAF0F5.toInt() -> p.card2
         0xFF26303F.toInt(), 0xFFD9E2EA.toInt() -> p.border
         0xFF16202A.toInt() -> p.text
@@ -356,6 +356,14 @@ object ChengliuAppearance {
         0xFF2EE6A8.toInt(), 0xFF4D7CFE.toInt(), 0xFF9B6BFF.toInt(),
         0xFFFF9F43.toInt() -> p.accent
         else -> null
+    }
+
+    /** 背景专用映射：白色卡面（浅色 paint 残留）也要染回；文字色不用这个，免得白字变深。 */
+    private fun mapBgColor(old: Int, p: Palette): Int? {
+        if (old == 0xFFFFFFFF.toInt()) return p.card
+        val alpha = (old ushr 24) and 0xFF
+        if (alpha in 0x18..0x60) return p.accentSoft // accentSoft 半透明残留
+        return mapColor(old, p)
     }
 
     /**
@@ -411,27 +419,50 @@ object ChengliuAppearance {
         }
     }
 
-    /** shape drawable 背景（@color/cl_card 等）同样按 token 映射，浅色预设不漏深卡。 */
+    /** shape drawable 背景+描边按 token 映射（0.3.1 整修：描边/状态/波纹都不漏）。 */
     private fun recolorDrawable(d: android.graphics.drawable.Drawable?, p: Palette) {
-        d?.mutate()
+        if (d == null) return
+        d.mutate()
         when (d) {
-            is ColorDrawable -> mapColor(d.color, p)?.let { d.color = it }
+            is ColorDrawable -> mapBgColor(d.color, p)?.let { d.color = it }
             is GradientDrawable -> {
                 try {
                     d.color?.defaultColor?.let { old ->
-                        mapColor(old, p)?.let { d.setColor(it) }
+                        mapBgColor(old, p)?.let { d.setColor(it) }
                     }
-                } catch (e: Exception) {
-                    // 渐变色 shape 读不到单色就跳过，不崩
-                }
+                } catch (e: Exception) { }
+                recolorStroke(d, p)
             }
             is android.graphics.drawable.LayerDrawable -> {
                 for (i in 0 until d.numberOfLayers) recolorDrawable(d.getDrawable(i), p)
             }
             is android.graphics.drawable.StateListDrawable -> {
-                // 状态 drawable 内部子项无法公开遍历，跳过
+                try {
+                    for (i in 0 until d.stateCount) recolorDrawable(d.getStateDrawable(i), p)
+                } catch (e: Exception) { }
             }
+            is android.graphics.drawable.RippleDrawable -> {
+                for (i in 0 until d.numberOfLayers) recolorDrawable(d.getDrawable(i), p)
+            }
+            is android.graphics.drawable.InsetDrawable -> recolorDrawable(d.drawable, p)
         }
+    }
+
+    /** GradientDrawable 描边色无公开 getter，反射 GradientState 读宽+色后 setStroke 重设。 */
+    private fun recolorStroke(d: GradientDrawable, p: Palette) {
+        try {
+            val stateField = GradientDrawable::class.java.getDeclaredField("mGradientState")
+            stateField.isAccessible = true
+            val state = stateField.get(d) ?: return
+            val widthField = state.javaClass.getDeclaredField("mStrokeWidth")
+            widthField.isAccessible = true
+            val width = widthField.getInt(state)
+            if (width <= 0) return
+            val paintField = state.javaClass.getDeclaredField("mStrokePaint")
+            paintField.isAccessible = true
+            val paint = paintField.get(state) as? android.graphics.Paint ?: return
+            mapBgColor(paint.color, p)?.let { d.setStroke(width, it) }
+        } catch (e: Exception) { }
     }
 
     private fun applyWallpaper(root: View, p: Palette) {

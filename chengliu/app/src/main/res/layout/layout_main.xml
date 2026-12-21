@@ -135,6 +135,24 @@
             app:itemTextColor="@color/chengliu_bottom_nav_item"
             app:labelVisibilityMode="labeled"
             app:menu="@menu/chengliu_bottom_nav" />
+        <!-- 0.3.1 底栏隐藏时的可见找回把手：点它唤出底栏 -->
+        <TextView
+            android:id="@+id/bottom_nav_handle"
+            android:layout_width="72dp"
+            android:layout_height="26dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/ic_clh_chip_bg"
+            android:clickable="true"
+            android:contentDescription="显示底部导航"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="︿ 导航"
+            android:textColor="@color/cl_accent_bright"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
 
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
