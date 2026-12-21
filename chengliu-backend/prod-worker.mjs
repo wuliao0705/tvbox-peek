@@ -218,7 +218,7 @@ export default{ async fetch(req,env){
   try{
     const url=new URL(req.url);
     if(req.method==='GET'&&url.pathname==='/health'&&url.searchParams.get('do')!=='1')
-      return json(200,{ok:true,service:'chengliu',worker:true,build:'v4-plain',binding:!!env.CHENGLIU});
+      return json(200,{ok:true,service:'chengliu',worker:true,build:'v6-alias',binding:!!env.CHENGLIU});
     if(!env.CHENGLIU) return json(500,{error:'binding_missing',detail:'env.CHENGLIU undefined'});
     const id=env.CHENGLIU.idFromName('main');
     return await env.CHENGLIU.get(id).fetch(req);
@@ -226,3 +226,5 @@ export default{ async fetch(req,env){
     return json(500,{error:'worker_exception',detail:String(e&&e.message||e),stack:String(e&&e.stack||'').split('\n').slice(0,4)});
   }
 }};
+
+export { ChengliuDO2 as ChengliuDO };
