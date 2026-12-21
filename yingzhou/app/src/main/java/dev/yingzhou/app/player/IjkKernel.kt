@@ -62,18 +62,18 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
     init {
         player.setOnPreparedListener {
             adapter.durationMs = player.duration.coerceAtLeast(0)
-            adapter.playbackState = Player.STATE_READY
+            adapter.kernelPlaybackState = Player.STATE_READY
             if (resumeMs > 0) player.seekTo(resumeMs)
-            if (adapter.playWhenReady) player.start()
+            if (adapter.kernelPlayWhenReady) player.start()
             adapter.refresh()
         }
         player.setOnInfoListener { _, what, _ ->
             when (what) {
                 IMediaPlayer.MEDIA_INFO_BUFFERING_START ->
-                    adapter.playbackState = Player.STATE_BUFFERING
+                    adapter.kernelPlaybackState = Player.STATE_BUFFERING
                 IMediaPlayer.MEDIA_INFO_BUFFERING_END,
                 IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> {
-                    adapter.playbackState = Player.STATE_READY
+                    adapter.kernelPlaybackState = Player.STATE_READY
                     if (what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                         adapter.firstFrame = true
                         StartupTimer.markFirstFrameAndLog()
@@ -88,18 +88,18 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
             if (dur > 0) adapter.bufferedMs = dur * percent / 100
         }
         player.setOnVideoSizeChangedListener { _, w, h, _, _ ->
-            if (w > 0 && h > 0) adapter.videoSize = VideoSize(w, h)
+            if (w > 0 && h > 0) adapter.kernelVideoSize = VideoSize(w, h)
             adapter.refresh()
         }
         player.setOnCompletionListener {
-            adapter.playbackState = Player.STATE_ENDED
+            adapter.kernelPlaybackState = Player.STATE_ENDED
             adapter.refresh()
         }
         player.setOnErrorListener { _, what, extra ->
             adapter.error = PlaybackException(
                 "IJK 播放失败（$what/$extra）", null, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
             )
-            adapter.playbackState = Player.STATE_IDLE
+            adapter.kernelPlaybackState = Player.STATE_IDLE
             adapter.refresh()
             true
         }
@@ -124,11 +124,11 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
         this.resumeMs = if (options.live) 0 else resumeMs.coerceAtLeast(0)
         adapter.error = null
         adapter.firstFrame = false
-        adapter.playbackState = Player.STATE_BUFFERING
+        adapter.kernelPlaybackState = Player.STATE_BUFFERING
         adapter.durationMs = 0
         adapter.metadata = MediaMetadata.Builder().setTitle(title).setSubtitle(episode)
             .setDisplayTitle("$title · $episode").build()
-        adapter.mediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
+        adapter.kernelMediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
             .setMediaMetadata(adapter.metadata).build()
         val headers = PlaybackChainRules.normalizeHeaders(data.url, data.header)
         PlaybackDiskCache.cancelPreloads()
@@ -154,13 +154,13 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
     override fun setSubtitlesEnabled(enabled: Boolean): Boolean = false
 
     override fun play() {
-        adapter.playWhenReady = true
+        adapter.kernelPlayWhenReady = true
         runCatching { if (!player.isPlaying) player.start() }
         adapter.refresh()
     }
 
     override fun pause() {
-        adapter.playWhenReady = false
+        adapter.kernelPlayWhenReady = false
         runCatching { if (player.isPlaying) player.pause() }
         adapter.refresh()
     }
@@ -173,9 +173,9 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
     }
 
     override fun stop() {
-        adapter.playWhenReady = false
-        adapter.playbackState = Player.STATE_IDLE
-        adapter.mediaItem = null
+        adapter.kernelPlayWhenReady = false
+        adapter.kernelPlaybackState = Player.STATE_IDLE
+        adapter.kernelMediaItem = null
         runCatching { player.stop() }
         adapter.refresh()
     }

@@ -36,14 +36,14 @@ class KernelPlayerAdapter(
     private val positionSupplier: () -> Long,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
 
-    @Volatile var playbackState: Int = Player.STATE_IDLE
-    @Volatile var playWhenReady: Boolean = false
+    @Volatile var kernelPlaybackState: Int = Player.STATE_IDLE
+    @Volatile var kernelPlayWhenReady: Boolean = false
     @Volatile var durationMs: Long = 0
     @Volatile var bufferedMs: Long = 0
     @Volatile var speed: Float = 1f
     @Volatile var error: PlaybackException? = null
-    @Volatile var videoSize: VideoSize = VideoSize.UNKNOWN
-    @Volatile var mediaItem: MediaItem? = null
+    @Volatile var kernelVideoSize: VideoSize = VideoSize.UNKNOWN
+    @Volatile var kernelMediaItem: MediaItem? = null
     @Volatile var metadata: MediaMetadata = MediaMetadata.EMPTY
     @Volatile var firstFrame: Boolean = false
 
@@ -53,7 +53,7 @@ class KernelPlayerAdapter(
     }
 
     override fun getState(): State {
-        val item = mediaItem
+        val item = kernelMediaItem
         val playlist = if (item == null) emptyList() else listOf(
             MediaItemData.Builder(item.mediaId.ifBlank { "kernel-item" })
                 .setMediaItem(item)
@@ -76,13 +76,13 @@ class KernelPlayerAdapter(
             .setPlaylist(playlist)
             .setPlaylistMetadata(metadata)
             .setCurrentMediaItemIndex(0)
-            .setPlaybackState(playbackState)
-            .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackState(kernelPlaybackState)
+            .setPlayWhenReady(kernelPlayWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setContentPositionMs(PositionSupplier { positionSupplier().coerceAtLeast(0) })
             .setContentBufferedPositionMs(PositionSupplier { bufferedMs.coerceAtLeast(0) })
             .setPlaybackParameters(PlaybackParameters(speed))
             .setPlayerError(error)
-            .setVideoSize(videoSize)
+            .setVideoSize(kernelVideoSize)
             .setNewlyRenderedFirstFrame(firstFrame)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
@@ -90,7 +90,7 @@ class KernelPlayerAdapter(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-        this.playWhenReady = playWhenReady
+        this.kernelPlayWhenReady = playWhenReady
         onPlayWhenReady(playWhenReady)
         return Futures.immediateVoidFuture()
     }

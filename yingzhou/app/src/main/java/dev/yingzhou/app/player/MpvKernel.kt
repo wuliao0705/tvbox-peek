@@ -53,19 +53,19 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
         override fun event(eventId: Int) {
             when (eventId) {
                 MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
-                    adapter.playbackState = Player.STATE_READY
+                    adapter.kernelPlaybackState = Player.STATE_READY
                     if (resumeMs > 0) seekTo(resumeMs)
-                    if (!adapter.playWhenReady) pause()
+                    if (!adapter.kernelPlayWhenReady) pause()
                 }
                 MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                    adapter.playbackState = Player.STATE_READY
+                    adapter.kernelPlaybackState = Player.STATE_READY
                     if (!adapter.firstFrame) {
                         adapter.firstFrame = true
                         StartupTimer.markFirstFrameAndLog()
                     }
                 }
                 MPVLib.MpvEvent.MPV_EVENT_SEEK ->
-                    adapter.playbackState = Player.STATE_BUFFERING
+                    adapter.kernelPlaybackState = Player.STATE_BUFFERING
             }
             adapter.refresh()
         }
@@ -73,16 +73,16 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
         override fun eventEndFile(reason: Int, error: Int) {
             when (reason) {
                 MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_EOF ->
-                    adapter.playbackState = Player.STATE_ENDED
+                    adapter.kernelPlaybackState = Player.STATE_ENDED
                 MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR -> {
                     adapter.error = PlaybackException(
                         "MPV 播放失败（$error）", null,
                         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
                     )
-                    adapter.playbackState = Player.STATE_IDLE
+                    adapter.kernelPlaybackState = Player.STATE_IDLE
                 }
-                else -> if (adapter.playbackState != Player.STATE_ENDED)
-                    adapter.playbackState = Player.STATE_IDLE
+                else -> if (adapter.kernelPlaybackState != Player.STATE_ENDED)
+                    adapter.kernelPlaybackState = Player.STATE_IDLE
             }
             playing = false
             adapter.refresh()
@@ -105,11 +105,11 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
         override fun eventProperty(property: String, value: Boolean) {
             when (property) {
                 "pause" -> {
-                    playing = !value && adapter.playbackState == Player.STATE_READY
+                    playing = !value && adapter.kernelPlaybackState == Player.STATE_READY
                     adapter.refresh()
                 }
                 "paused-for-cache" -> {
-                    adapter.playbackState =
+                    adapter.kernelPlaybackState =
                         if (value) Player.STATE_BUFFERING else Player.STATE_READY
                     adapter.refresh()
                 }
@@ -174,10 +174,10 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
         adapter.error = null
         adapter.firstFrame = false
         adapter.durationMs = 0
-        adapter.playbackState = Player.STATE_BUFFERING
+        adapter.kernelPlaybackState = Player.STATE_BUFFERING
         adapter.metadata = MediaMetadata.Builder().setTitle(title).setSubtitle(episode)
             .setDisplayTitle("$title · $episode").build()
-        adapter.mediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
+        adapter.kernelMediaItem = MediaItem.Builder().setUri(data.url).setMediaId(mediaId)
             .setMediaMetadata(adapter.metadata).build()
         val headers = PlaybackChainRules.normalizeHeaders(data.url, data.header)
         val ua = headers.entries.firstOrNull { it.key.equals("user-agent", true) }?.value
@@ -193,7 +193,7 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
         if (data.subtitle.isNotBlank()) {
             runCatching { mpv.command(arrayOf("sub-add", data.subtitle)) }
         }
-        mpv.setPropertyBoolean("pause", !adapter.playWhenReady)
+        mpv.setPropertyBoolean("pause", !adapter.kernelPlayWhenReady)
         StartupTimer.mark(StartupTimer.Stage.PREPARE)
         adapter.refresh()
     }
@@ -221,14 +221,14 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
     }
 
     override fun play() {
-        adapter.playWhenReady = true
+        adapter.kernelPlayWhenReady = true
         playing = true
         runCatching { mpv.setPropertyBoolean("pause", false) }
         adapter.refresh()
     }
 
     override fun pause() {
-        adapter.playWhenReady = false
+        adapter.kernelPlayWhenReady = false
         playing = false
         runCatching { mpv.setPropertyBoolean("pause", true) }
         adapter.refresh()
@@ -244,10 +244,10 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
     }
 
     override fun stop() {
-        adapter.playWhenReady = false
+        adapter.kernelPlayWhenReady = false
         playing = false
-        adapter.playbackState = Player.STATE_IDLE
-        adapter.mediaItem = null
+        adapter.kernelPlaybackState = Player.STATE_IDLE
+        adapter.kernelMediaItem = null
         runCatching { mpv.command(arrayOf("stop")) }
         adapter.refresh()
     }
@@ -263,7 +263,7 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
 
     override val positionMs: Long get() = posMs
     override val durationMs: Long get() = durMs
-    override val isPlaying: Boolean get() = playing && adapter.playWhenReady
+    override val isPlaying: Boolean get() = playing && adapter.kernelPlayWhenReady
 
     private companion object {
         /** gpu-next（libplacebo）优先修杜比视界/HDR 偏色，失败退 gpu。 */
