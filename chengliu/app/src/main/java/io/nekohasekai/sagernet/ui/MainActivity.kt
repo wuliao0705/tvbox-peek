@@ -283,7 +283,6 @@ class MainActivity : ThemedActivity(),
             nv.setBackgroundColor(pal.bg)
             nv.itemTextColor = navStates
             nv.itemIconTintList = navStates
-            nv.itemShapeFillColor = android.content.res.ColorStateList.valueOf(pal.accentSoft)
         }
         val navHandle = binding.root.findViewById<android.view.View>(R.id.bottom_nav_handle)
         navHandle?.visibility = if (

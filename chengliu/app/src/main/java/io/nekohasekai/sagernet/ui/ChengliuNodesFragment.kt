@@ -400,7 +400,7 @@ class ChengliuNodesFragment : ToolbarFragment(R.layout.fragment_chengliu_nodes) 
                 Logs.w(e)
                 onMainDispatcher {
                     testingIds.remove(profile.id)
-                    toast(appCtx.getString(R.string.clh_test_failed, e.readableMessage ?: ""))
+                    toast(requireContext().applicationContext.getString(R.string.clh_test_failed, e.readableMessage ?: ""))
                     adapter.notifyDataSetChanged()
                 }
             }
