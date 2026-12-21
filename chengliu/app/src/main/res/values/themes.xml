@@ -1,19 +1,33 @@
 <resources>
     <!-- Base application theme. -->
-    <style name="Theme.SagerNet" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.SagerNet" parent="Theme.MaterialComponents.NoActionBar">
         <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
         <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
         <item name="colorButtonNormal">?colorAccent</item>
-        <item name="android:navigationBarColor">?colorPrimaryDark</item>
-        <item name="colorPrimary">@color/material_pink_500</item>
-        <item name="colorPrimaryDark">@color/material_pink_700</item>
-        <item name="colorAccent">@color/material_pink_accent_200</item>
+        <!-- 澄流深色色板（与 chengliu-preview.html / chengliu_colors.xml 一致） -->
+        <item name="colorPrimary">@color/cl_accent</item>
+        <item name="colorPrimaryDark">@color/cl_bg</item>
+        <item name="colorAccent">@color/cl_accent_bright</item>
+        <item name="colorOnPrimary">@color/cl_bg</item>
+        <item name="colorSurface">@color/cl_card</item>
+        <item name="colorOnSurface">@color/cl_text</item>
+        <item name="colorBackground">@color/cl_bg</item>
+        <item name="colorOnBackground">@color/cl_text</item>
+        <item name="colorError">@color/cl_bad</item>
+        <item name="android:windowBackground">@color/cl_bg</item>
+        <item name="android:colorBackground">@color/cl_bg</item>
+        <item name="android:statusBarColor">@color/cl_bg</item>
+        <item name="android:navigationBarColor">@color/cl_bg</item>
+        <item name="android:textColorPrimary">@color/cl_text</item>
+        <item name="android:textColorSecondary">@color/cl_muted</item>
+        <item name="android:textColorHint">@color/cl_faint</item>
+        <item name="elevationOverlayEnabled">false</item>
 
-        <item name="colorMaterial100">@color/material_pink_100</item>
-        <item name="colorMaterial300">@color/material_pink_300</item>
+        <item name="colorMaterial100">@color/cl_accent_dark</item>
+        <item name="colorMaterial300">@color/cl_accent</item>
 
-        <!-- 立体卡片提升表面色，默认 = Pink；各配色变体在下方各自覆盖 -->
-        <item name="cardElevatedSurfaceColor">@color/card_elevated_pink</item>
+        <!-- 立体卡片提升表面色，默认 = 澄流卡片色；各配色变体在下方各自覆盖 -->
+        <item name="cardElevatedSurfaceColor">@color/cl_card</item>
 
         <item name="accentOrTextSecondary">?colorAccent</item>
         <item name="accentOrTextPrimary">?colorAccent</item>
@@ -58,20 +72,34 @@
 
     </style>
 
-    <style name="Theme.SagerNet.Dialog" parent="Theme.MaterialComponents.DayNight.Dialog.Alert">
+    <style name="Theme.SagerNet.Dialog" parent="Theme.MaterialComponents.Dialog.Alert">
         <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
         <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
         <item name="colorButtonNormal">?colorAccent</item>
-        <item name="android:navigationBarColor">?colorPrimaryDark</item>
-        <item name="colorPrimary">@color/material_pink_500</item>
-        <item name="colorPrimaryDark">@color/material_pink_700</item>
-        <item name="colorAccent">@color/material_pink_accent_200</item>
+        <!-- 澄流深色色板（与 chengliu-preview.html / chengliu_colors.xml 一致） -->
+        <item name="colorPrimary">@color/cl_accent</item>
+        <item name="colorPrimaryDark">@color/cl_bg</item>
+        <item name="colorAccent">@color/cl_accent_bright</item>
+        <item name="colorOnPrimary">@color/cl_bg</item>
+        <item name="colorSurface">@color/cl_card</item>
+        <item name="colorOnSurface">@color/cl_text</item>
+        <item name="colorBackground">@color/cl_bg</item>
+        <item name="colorOnBackground">@color/cl_text</item>
+        <item name="colorError">@color/cl_bad</item>
+        <item name="android:windowBackground">@color/cl_bg</item>
+        <item name="android:colorBackground">@color/cl_bg</item>
+        <item name="android:statusBarColor">@color/cl_bg</item>
+        <item name="android:navigationBarColor">@color/cl_bg</item>
+        <item name="android:textColorPrimary">@color/cl_text</item>
+        <item name="android:textColorSecondary">@color/cl_muted</item>
+        <item name="android:textColorHint">@color/cl_faint</item>
+        <item name="elevationOverlayEnabled">false</item>
 
-        <item name="colorMaterial100">@color/material_pink_100</item>
-        <item name="colorMaterial300">@color/material_pink_300</item>
+        <item name="colorMaterial100">@color/cl_accent_dark</item>
+        <item name="colorMaterial300">@color/cl_accent</item>
 
-        <!-- 立体卡片提升表面色，默认 = Pink；各配色变体在下方各自覆盖 -->
-        <item name="cardElevatedSurfaceColor">@color/card_elevated_pink</item>
+        <!-- 立体卡片提升表面色，默认 = 澄流卡片色；各配色变体在下方各自覆盖 -->
+        <item name="cardElevatedSurfaceColor">@color/cl_card</item>
 
         <item name="accentOrTextSecondary">?colorAccent</item>
         <item name="accentOrTextPrimary">?colorAccent</item>
@@ -233,12 +261,13 @@
     </style>
 
     <style name="Theme.SagerNet.Pink_SSR" parent="Theme.SagerNet">
-        <item name="colorPrimary">@color/color_pink_ssr</item>
-        <item name="colorPrimaryDark">@color/color_pink_ssr</item>
-        <item name="colorAccent">@color/material_pink_accent_200</item>
-        <item name="colorMaterial100">@color/material_pink_accent_100</item>
-        <item name="colorMaterial300">@color/color_pink_ssr</item>
-        <item name="cardElevatedSurfaceColor">@color/card_elevated_pink_ssr</item>
+        <!-- 默认主题 = 澄流青绿深色（原 Pink_SSR 粉色已替换） -->
+        <item name="colorPrimary">@color/cl_accent</item>
+        <item name="colorPrimaryDark">@color/cl_bg</item>
+        <item name="colorAccent">@color/cl_accent_bright</item>
+        <item name="colorMaterial100">@color/cl_accent_dark</item>
+        <item name="colorMaterial300">@color/cl_accent</item>
+        <item name="cardElevatedSurfaceColor">@color/cl_card</item>
     </style>
 
     <style name="Theme.SagerNet.Amber" parent="Theme.SagerNet">
@@ -549,12 +578,13 @@
     </style>
 
     <style name="Theme.SagerNet.Dialog.Pink_SSR" parent="Theme.SagerNet.Dialog">
-        <item name="colorPrimary">@color/color_pink_ssr</item>
-        <item name="colorPrimaryDark">@color/color_pink_ssr</item>
-        <item name="colorAccent">@color/material_pink_accent_200</item>
-        <item name="colorMaterial100">@color/material_pink_accent_100</item>
-        <item name="colorMaterial300">@color/color_pink_ssr</item>
-        <item name="cardElevatedSurfaceColor">@color/card_elevated_pink_ssr</item>
+        <!-- 默认主题 = 澄流青绿深色（原 Pink_SSR 粉色已替换） -->
+        <item name="colorPrimary">@color/cl_accent</item>
+        <item name="colorPrimaryDark">@color/cl_bg</item>
+        <item name="colorAccent">@color/cl_accent_bright</item>
+        <item name="colorMaterial100">@color/cl_accent_dark</item>
+        <item name="colorMaterial300">@color/cl_accent</item>
+        <item name="cardElevatedSurfaceColor">@color/cl_card</item>
     </style>
 
     <style name="Theme.SagerNet.Dialog.Teal" parent="Theme.SagerNet.Dialog">
@@ -630,8 +660,10 @@
         <item name="cardElevatedSurfaceColor">@color/card_elevated_verdant_mint</item>
     </style>
 
-    <style name="Theme.Start" parent="Theme.MaterialComponents.DayNight">
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+    <style name="Theme.Start" parent="Theme.MaterialComponents">
+        <item name="android:windowBackground">@color/cl_bg</item>
+        <item name="android:statusBarColor">@color/cl_bg</item>
+        <item name="android:navigationBarColor">@color/cl_bg</item>
         <item name="colorPrimary">@android:color/transparent</item>
         <item name="colorPrimaryDark">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>

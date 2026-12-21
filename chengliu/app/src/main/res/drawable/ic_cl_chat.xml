@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 预览底部导航「提要求」SVG 转 vector：气泡 M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z + 三个圆点，stroke 风格，颜色由底部导航 tint 决定。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M21,12 a8,8 0 0,1 -8,8 H4 L6.3,17.1 A8,8 0 1,1 21,12 Z"
+        android:strokeWidth="2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M7.5,11 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0 M11,11 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0 M14.5,11 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0" />
+</vector>

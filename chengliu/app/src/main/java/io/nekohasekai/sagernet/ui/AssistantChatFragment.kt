@@ -157,11 +157,15 @@ class AssistantChatFragment : ToolbarFragment(R.layout.layout_assistant_chat) {
         val state = AssistantLink.connectionState
         unpairedBanner.visibility = if (paired) View.GONE else View.VISIBLE
         permissionBadge.visibility = if (paired) View.VISIBLE else View.GONE
+        val connectionUi = AssistantUi.connectionUi(state, paired)
         connectionText.text = if (paired && state == AssistantLink.ConnectionState.CONNECTED) {
             getString(R.string.assistant_online_subtitle)
         } else {
-            getString(AssistantUi.connectionUi(state, paired).textRes)
+            getString(connectionUi.textRes)
         }
+        connectionText.setTextColor(
+            ContextCompat.getColor(requireContext(), connectionUi.colorRes)
+        )
     }
 
     private fun refreshMessages(scrollToBottom: Boolean = false) {
@@ -372,28 +376,30 @@ class AssistantChatFragment : ToolbarFragment(R.layout.layout_assistant_chat) {
                 val context = itemView.context
                 val (labelRes, colorRes, spinning) = when (message.status) {
                     ChatStore.TASK_RECEIVED -> Triple(
-                        R.string.assistant_task_received, R.color.material_amber_700, false
+                        R.string.assistant_task_received, R.color.cl_muted, false
                     )
                     ChatStore.TASK_IN_PROGRESS -> Triple(
-                        R.string.assistant_task_in_progress, R.color.material_amber_700, true
+                        R.string.assistant_task_in_progress, R.color.cl_warn, true
                     )
                     ChatStore.TASK_NEEDS_CONFIRMATION -> Triple(
                         R.string.assistant_task_needs_confirmation,
-                        R.color.material_deep_orange_500,
+                        R.color.cl_bad,
                         false,
                     )
                     ChatStore.TASK_COMPLETED -> Triple(
-                        R.string.assistant_task_completed, R.color.material_green_500, false
+                        R.string.assistant_task_completed, R.color.cl_accent, false
                     )
                     ChatStore.TASK_FAILED -> Triple(
-                        R.string.assistant_task_failed, R.color.material_red_500, false
+                        R.string.assistant_task_failed, R.color.cl_bad, false
                     )
                     else -> Triple(
-                        R.string.assistant_task_title, R.color.material_grey_500, false
+                        R.string.assistant_task_title, R.color.cl_faint, false
                     )
                 }
                 statusText.setText(labelRes)
-                statusDot.setTextColor(ContextCompat.getColor(context, colorRes))
+                val statusColor = ContextCompat.getColor(context, colorRes)
+                statusDot.setTextColor(statusColor)
+                statusText.setTextColor(statusColor)
                 progress.visibility = if (spinning) View.VISIBLE else View.GONE
 
                 text.text = message.text

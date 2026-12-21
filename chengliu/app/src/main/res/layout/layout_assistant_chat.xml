@@ -4,39 +4,43 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/cl_bg"
     android:orientation="vertical"
     tools:context=".ui.AssistantChatFragment">
 
-    <include
-        layout="@layout/layout_appbar"
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/cl_bg"
+        app:titleTextColor="@color/cl_text" />
 
-    <!-- 林林状态头（对齐预览：头像 + 在线文案 + 可操作徽标） -->
+    <!-- 林林状态头（预览 page-chat：头像 + 在线文案 + 可操作徽标） -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="6dp">
+        android:paddingStart="18dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="12dp">
 
         <com.google.android.material.card.MaterialCardView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            app:cardBackgroundColor="?attr/colorPrimary"
-            app:cardCornerRadius="20dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            app:cardBackgroundColor="@color/cl_accent_dark"
+            app:cardCornerRadius="21dp"
             app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            app:strokeColor="@color/cl_border"
+            app:strokeWidth="1dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="@string/assistant_avatar_text"
-                android:textColor="@color/white"
+                android:textColor="@color/cl_accent_bright"
                 android:textSize="17sp"
                 android:textStyle="bold" />
         </com.google.android.material.card.MaterialCardView>
@@ -44,7 +48,7 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="11dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -52,51 +56,64 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_role_name"
-                android:textAppearance="?attr/textAppearanceSubtitle1"
+                android:textColor="@color/cl_text"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/assistant_connection_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceCaption"
-                android:textColor="?android:attr/textColorSecondary"
+                android:layout_marginTop="2dp"
+                android:textColor="@color/cl_muted"
+                android:textSize="12sp"
                 tools:text="@string/assistant_online_subtitle" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/assistant_permission_badge"
-            style="@style/Widget.SagerNet.CardView.Elevated"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:visibility="gone"
-            app:cardCornerRadius="12dp"
+            app:cardBackgroundColor="@color/cl_accent_dark"
+            app:cardCornerRadius="99dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp"
             tools:visibility="visible">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingStart="10dp"
-                android:paddingTop="4dp"
+                android:paddingTop="5dp"
                 android:paddingEnd="10dp"
-                android:paddingBottom="4dp"
+                android:paddingBottom="5dp"
                 android:text="@string/assistant_can_operate"
-                android:textAppearance="?attr/textAppearanceCaption"
-                android:textColor="?attr/colorPrimary"
+                android:textColor="@color/cl_accent_bright"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/cl_border" />
+
     <!-- 未配对提示 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/assistant_unpaired_banner"
-        style="@style/Widget.SagerNet.CardView.Elevated"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
         android:visibility="gone"
+        app:cardBackgroundColor="@color/cl_card"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="0dp"
+        app:strokeColor="@color/cl_border"
+        app:strokeWidth="1dp"
         tools:visibility="visible">
 
         <LinearLayout
@@ -109,16 +126,18 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_not_paired_title"
-                android:textAppearance="?attr/textAppearanceSubtitle2"
+                android:textColor="@color/cl_text"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
+                android:lineSpacingMultiplier="1.35"
                 android:text="@string/assistant_not_paired_summary"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary" />
+                android:textColor="@color/cl_muted"
+                android:textSize="13.5sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/assistant_go_pair"
@@ -126,7 +145,11 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginTop="10dp"
-                android:text="@string/assistant_go_pair" />
+                android:text="@string/assistant_go_pair"
+                android:textAllCaps="false"
+                android:textColor="@color/cl_bg"
+                app:backgroundTint="@color/cl_accent"
+                app:cornerRadius="12dp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -140,9 +163,9 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingStart="12dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="16dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="16dp"
             android:paddingBottom="8dp" />
 
         <LinearLayout
@@ -161,7 +184,8 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="@string/assistant_chat_empty_title"
-                android:textAppearance="?attr/textAppearanceSubtitle1"
+                android:textColor="@color/cl_text"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -169,13 +193,14 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
+                android:lineSpacingMultiplier="1.45"
                 android:text="@string/assistant_chat_empty_summary"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary" />
+                android:textColor="@color/cl_muted"
+                android:textSize="13.5sp" />
         </LinearLayout>
     </FrameLayout>
 
-    <!-- 快捷要求 -->
+    <!-- 快捷要求（预览 quickreq 横滑胶囊） -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -185,10 +210,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="4dp">
+            android:paddingStart="16dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="2dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/assistant_quick_japan"
@@ -197,9 +222,12 @@
                 android:layout_height="wrap_content"
                 android:minHeight="36dp"
                 android:text="@string/assistant_quick_japan"
+                android:textAllCaps="false"
+                android:textColor="@color/cl_accent_bright"
                 android:textSize="13sp"
+                app:backgroundTint="@color/cl_card"
                 app:cornerRadius="18dp"
- />
+                app:strokeColor="@color/cl_border" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/assistant_quick_korea"
@@ -209,9 +237,12 @@
                 android:layout_marginStart="8dp"
                 android:minHeight="36dp"
                 android:text="@string/assistant_quick_korea"
+                android:textAllCaps="false"
+                android:textColor="@color/cl_accent_bright"
                 android:textSize="13sp"
+                app:backgroundTint="@color/cl_card"
                 app:cornerRadius="18dp"
- />
+                app:strokeColor="@color/cl_border" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/assistant_quick_clean_dead"
@@ -221,9 +252,12 @@
                 android:layout_marginStart="8dp"
                 android:minHeight="36dp"
                 android:text="@string/assistant_quick_clean_dead"
+                android:textAllCaps="false"
+                android:textColor="@color/cl_accent_bright"
                 android:textSize="13sp"
+                app:backgroundTint="@color/cl_card"
                 app:cornerRadius="18dp"
- />
+                app:strokeColor="@color/cl_border" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/assistant_quick_status"
@@ -233,9 +267,12 @@
                 android:layout_marginStart="8dp"
                 android:minHeight="36dp"
                 android:text="@string/assistant_quick_status"
+                android:textAllCaps="false"
+                android:textColor="@color/cl_accent_bright"
                 android:textSize="13sp"
+                app:backgroundTint="@color/cl_card"
                 app:cornerRadius="18dp"
- />
+                app:strokeColor="@color/cl_border" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/assistant_quick_speedtest"
@@ -245,30 +282,41 @@
                 android:layout_marginStart="8dp"
                 android:minHeight="36dp"
                 android:text="@string/assistant_quick_speedtest"
+                android:textAllCaps="false"
+                android:textColor="@color/cl_accent_bright"
                 android:textSize="13sp"
+                app:backgroundTint="@color/cl_card"
                 app:cornerRadius="18dp"
- />
+                app:strokeColor="@color/cl_border" />
 
         </LinearLayout>
     </HorizontalScrollView>
 
-    <!-- 输入区 -->
+    <!-- 输入区（预览 composer：深色圆角框 + 青绿发送钮） -->
     <LinearLayout
         android:id="@+id/assistant_input_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="bottom"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="12dp"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
         android:paddingBottom="12dp">
 
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="@string/assistant_input_hint">
+            android:hint="@string/assistant_input_hint"
+            app:boxBackgroundColor="@color/cl_card"
+            app:boxBackgroundMode="outline"
+            app:boxCornerRadiusBottomEnd="17dp"
+            app:boxCornerRadiusBottomStart="17dp"
+            app:boxCornerRadiusTopEnd="17dp"
+            app:boxCornerRadiusTopStart="17dp"
+            app:boxStrokeColor="@color/cl_border"
+            app:hintTextColor="@color/cl_faint">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/assistant_input"
@@ -276,18 +324,27 @@
                 android:layout_height="wrap_content"
                 android:imeOptions="actionSend"
                 android:inputType="textCapSentences|textMultiLine"
-                android:maxLines="4" />
+                android:maxLines="4"
+                android:textColor="@color/cl_text"
+                android:textColorHint="@color/cl_faint"
+                android:textSize="14.5sp" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/assistant_send"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="9dp"
             android:minHeight="52dp"
             android:text="@string/assistant_send"
+            android:textAllCaps="false"
+            android:textColor="@color/cl_bg"
+            android:textStyle="bold"
+            app:backgroundTint="@color/cl_accent"
+            app:cornerRadius="26dp"
             app:icon="@drawable/baseline_send_24"
-            app:iconGravity="textStart" />
+            app:iconGravity="textStart"
+            app:iconTint="@color/cl_bg" />
     </LinearLayout>
 
 </LinearLayout>

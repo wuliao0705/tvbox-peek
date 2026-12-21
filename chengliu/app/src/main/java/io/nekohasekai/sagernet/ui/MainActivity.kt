@@ -17,6 +17,11 @@ import androidx.activity.addCallback
 import androidx.annotation.IdRes
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
+import androidx.fragment.app.Fragment
 import androidx.preference.PreferenceDataStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.navigation.NavigationView
@@ -60,9 +65,19 @@ class MainActivity : ThemedActivity(),
     OnPreferenceDataStoreChangeListener,
     NavigationView.OnNavigationItemSelectedListener {
 
+    companion object {
+        private const val KEY_BOTTOM_TAB = "chengliu_bottom_tab"
+    }
+
     lateinit var binding: LayoutMainBinding
     lateinit var navigation: NavigationView
-    private var currentMainFragment: ToolbarFragment? = null
+    private var currentMainFragment: Fragment? = null
+
+    /** 当前底部 tab（nav_home/nav_nodes/nav_chat/nav_mine），次级页面不改变它。 */
+    private var currentBottomTabId: Int = R.id.nav_home
+
+    /** 初始化期间屏蔽底部导航监听，避免恢复状态时把已恢复的 fragment 换掉。 */
+    private var bottomNavReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,18 +97,25 @@ class MainActivity : ThemedActivity(),
             binding.drawerLayout.removeView(binding.navView)
         }
         navigation.setNavigationItemSelectedListener(this)
+        setupBottomNav()
 
         if (savedInstanceState == null) {
-            displayFragmentWithId(R.id.nav_configuration)
+            // 默认界面 = 底部导航「首页」，不再是旧抽屉的配置页
+            displayFragmentWithId(R.id.nav_home)
         } else {
             currentMainFragment =
-                supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
+                supportFragmentManager.findFragmentById(R.id.fragment_holder)
+            currentBottomTabId = savedInstanceState.getInt(KEY_BOTTOM_TAB, R.id.nav_home)
+            bottomTabIdFor(currentMainFragment)?.let { currentBottomTabId = it }
+            binding.bottomNav.selectedItemId = currentBottomTabId
         }
+        bottomNavReady = true
         onBackPressedDispatcher.addCallback {
-            if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {
+            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+            if (current is ChengliuHomeFragment) {
                 moveTaskToBack(true)
             } else {
-                displayFragmentWithId(R.id.nav_configuration)
+                displayFragmentWithId(R.id.nav_home)
             }
         }
 
@@ -106,7 +128,7 @@ class MainActivity : ThemedActivity(),
 
         setContentView(binding.root)
         currentMainFragment =
-            supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
+            supportFragmentManager.findFragmentById(R.id.fragment_holder)
                 ?: currentMainFragment
         if (!animateInitialControls) {
             syncMainControls(showWhenConnected = false, animate = false)
@@ -159,9 +181,10 @@ class MainActivity : ThemedActivity(),
     override fun onPostResume() {
         super.onPostResume()
         val restoredFragment =
-            supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
+            supportFragmentManager.findFragmentById(R.id.fragment_holder)
         if (restoredFragment != null && restoredFragment !== currentMainFragment) {
             currentMainFragment = restoredFragment
+            syncNavChecked(restoredFragment)
             syncMainControls(
                 fragment = restoredFragment,
                 showWhenConnected = DataStore.serviceState == BaseService.State.Connected,
@@ -186,6 +209,89 @@ class MainActivity : ThemedActivity(),
     fun refreshNavMenu(clashApi: Boolean) {
         if (::navigation.isInitialized) {
             navigation.menu.findItem(R.id.nav_traffic)?.isVisible = clashApi
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(KEY_BOTTOM_TAB, currentBottomTabId)
+    }
+
+    /**
+     * 底部四 tab 主导航：首页 ChengliuHomeFragment / 节点 ChengliuNodesFragment /
+     * 提要求 AssistantChatFragment / 我的 ChengliuMineFragment。
+     * 抽屉保留为次级入口（配置/分组/分流/设置/日志/工具/关于等）。
+     */
+    private fun setupBottomNav() {
+        val bottomNav = binding.bottomNav
+        bottomNav.setOnItemSelectedListener { item ->
+            if (!bottomNavReady) return@setOnItemSelectedListener true
+            // 已在该 tab 时不重建 fragment，避免列表/聊天状态丢失
+            if (item.itemId == currentBottomTabId &&
+                bottomTabIdFor(currentMainFragment) == item.itemId
+            ) {
+                return@setOnItemSelectedListener true
+            }
+            displayFragmentWithId(item.itemId)
+        }
+        bottomNav.setOnItemReselectedListener { /* 重选当前 tab 不做事 */ }
+
+        // 系统导航栏 inset 垫进底部导航，tab 不被手势条/三键栏压住
+        val basePaddingBottom = bottomNav.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(bottomNav) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.updatePadding(bottom = basePaddingBottom + bars.bottom)
+            insets
+        }
+        // fragment 区与流量条都抬到导航上方；导航实测高度变化（含 inset）时同步校准
+        bottomNav.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val height = bottom - top
+            if (height > 0 && height != oldBottom - oldTop) {
+                binding.fragmentHolder.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> {
+                    bottomMargin = height
+                }
+                binding.stats.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> {
+                    bottomMargin = height
+                }
+                binding.bottomNavDivider.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> {
+                    bottomMargin = height
+                }
+            }
+        }
+    }
+
+    /** fragment 对应的底部 tab id；次级页面（抽屉打开的）返回 null。 */
+    private fun bottomTabIdFor(fragment: Fragment?): Int? = when (fragment) {
+        is ChengliuHomeFragment -> R.id.nav_home
+        is ChengliuNodesFragment -> R.id.nav_nodes
+        is AssistantChatFragment -> R.id.nav_chat
+        is ChengliuMineFragment -> R.id.nav_mine
+        else -> null
+    }
+
+    /** 同步底部导航与抽屉的选中态。次级页面保持上一个 tab 高亮。 */
+    private fun syncNavChecked(fragment: Fragment) {
+        val tabId = bottomTabIdFor(fragment)
+        if (tabId != null) {
+            currentBottomTabId = tabId
+            if (binding.bottomNav.selectedItemId != tabId) {
+                binding.bottomNav.selectedItemId = tabId
+            }
+        }
+        // 抽屉选中态：提要求页与抽屉 nav_assistant_chat 是同一页，其余 tab 页清空抽屉选中
+        val drawerId = if (fragment is AssistantChatFragment) R.id.nav_assistant_chat else null
+        for (i in 0 until navigation.menu.size()) {
+            val item = navigation.menu.getItem(i)
+            if (item.hasSubMenu()) {
+                val sub = item.subMenu!!
+                for (j in 0 until sub.size()) {
+                    sub.getItem(j).isChecked = sub.getItem(j).itemId == drawerId
+                }
+            } else {
+                item.isChecked = item.itemId == drawerId
+            }
         }
     }
 
@@ -447,12 +553,13 @@ class MainActivity : ThemedActivity(),
 
 
     @SuppressLint("CommitTransaction")
-    fun displayFragment(fragment: ToolbarFragment) {
+    fun displayFragment(fragment: Fragment) {
         currentMainFragment = fragment
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_holder, fragment)
             .commitAllowingStateLoss()
         binding.drawerLayout.closeDrawers()
+        syncNavChecked(fragment)
         syncMainControls(fragment, showWhenConnected = false, animate = true)
     }
 
@@ -462,6 +569,7 @@ class MainActivity : ThemedActivity(),
         showWhenConnected: Boolean,
         animate: Boolean,
     ) {
+        // 首页自带大开关按钮，不再叠加 FAB/流量条，避免两个开关
         val showControls = fragment is ConfigurationFragment || DataStore.showBottomBar
         binding.stats.useExternalScrollDriver = fragment is ConfigurationFragment
         binding.stats.syncMainControls(
@@ -495,8 +603,18 @@ class MainActivity : ThemedActivity(),
         binding.stats.onListScrolled(scrollDy)
     }
 
+    /**
+     * 统一导航入口：底部四 tab（nav_home/nav_nodes/nav_chat/nav_mine）与抽屉次级页面
+     * （nav_configuration/nav_group/nav_route/nav_settings 等）都走这里，
+     * 其他页面要跳转（如首页「换节点」去节点 tab）也调它。
+     */
     fun displayFragmentWithId(@IdRes id: Int): Boolean {
         when (id) {
+            R.id.nav_home -> displayFragment(ChengliuHomeFragment())
+            R.id.nav_nodes -> displayFragment(ChengliuNodesFragment())
+            R.id.nav_chat -> displayFragment(AssistantChatFragment())
+            R.id.nav_mine -> displayFragment(ChengliuMineFragment())
+
             R.id.nav_configuration -> {
                 displayFragment(ConfigurationFragment())
             }
@@ -519,7 +637,12 @@ class MainActivity : ThemedActivity(),
 
             else -> return false
         }
-        navigation.menu.findItem(id).isChecked = true
+        // 底部 tab id 不在抽屉菜单里、抽屉 id 不在底部菜单里，均须空安全
+        navigation.menu.findItem(id)?.isChecked = true
+        binding.bottomNav.menu.findItem(id)?.let { item ->
+            currentBottomTabId = id
+            if (!item.isChecked) binding.bottomNav.selectedItemId = id
+        }
         return true
     }
 
@@ -543,10 +666,7 @@ class MainActivity : ThemedActivity(),
 
     override fun snackbarInternal(text: CharSequence): Snackbar {
         return Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG).apply {
-            if (binding.fab.isShown) {
-                anchorView = binding.fab
-            }
-            // TODO
+            anchorView = if (binding.fab.isShown) binding.fab else binding.bottomNav
         }
     }
 
@@ -649,7 +769,7 @@ class MainActivity : ThemedActivity(),
 
         val fragment =
             supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
-        return fragment != null && fragment.onKeyDown(keyCode, event)
+        return fragment?.onKeyDown(keyCode, event) == true
     }
 
 }

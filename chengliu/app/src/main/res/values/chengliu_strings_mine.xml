@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chengliu "Mine" page strings (C line). -->
+<resources>
+    <string name="clm_mine_title">Mine</string>
+    <string name="clm_brand_sub">CHENGLIU</string>
+    <string name="clm_version">Version %1$s</string>
+    <string name="clm_pool_summary">%1$d nodes · %2$d groups</string>
+
+    <string name="clm_import_section">Import nodes · all formats</string>
+    <string name="clm_import_sub">Subscription</string>
+    <string name="clm_import_clipboard">Clipboard</string>
+    <string name="clm_import_qr">Scan QR</string>
+    <string name="clm_import_file">File</string>
+    <string name="clm_import_link">Paste link</string>
+    <string name="clm_import_deeplink">Deep link</string>
+    <string name="clm_import_hint">Clash YAML, sing-box JSON, base64 subscriptions and ss / vmess / vless / trojan / hysteria2 / tuic / wireguard links can all be imported.</string>
+
+    <string name="clm_sub_dialog_title">Import subscription</string>
+    <string name="clm_sub_dialog_hint">Subscription URL (http/https)</string>
+    <string name="clm_sub_invalid">Enter a valid http/https subscription URL</string>
+    <string name="clm_link_dialog_title">Paste node links</string>
+    <string name="clm_link_dialog_hint">One link per line, or a whole subscription body</string>
+    <string name="clm_link_empty">Nothing to import yet</string>
+    <string name="clm_no_proxies_found">No usable nodes found</string>
+    <string name="clm_import_failed">Import failed: %1$s</string>
+    <string name="clm_deeplink_title">Deep link import</string>
+    <string name="clm_deeplink_body">Other apps and web pages can wake Chengliu to import:\n\n• chengliu://import?url=&lt;subscription URL&gt;\n• clash://install-config?url=&lt;subscription URL&gt;\n• sing-box://import-remote-profile?url=&lt;subscription URL&gt;\n• flclash / shadowrocket / surge / quantumult-x / loon subscription links\n• Single node links (ss://, vmess://, vless://, trojan://, hysteria2://, tuic:// …) open straight into import.</string>
+    <string name="clm_deeplink_copy">Copy example</string>
+    <string name="clm_copied">Copied to clipboard</string>
+
+    <string name="clm_export_section">Export to other apps</string>
+    <string name="clm_export_clash">FlClash</string>
+    <string name="clm_export_clash_sub">Clash YAML</string>
+    <string name="clm_export_nekobox">NekoBox</string>
+    <string name="clm_export_nekobox_sub">Node links</string>
+    <string name="clm_export_universal">Subscription</string>
+    <string name="clm_export_universal_sub">base64</string>
+    <string name="clm_export_empty">No nodes to export yet</string>
+    <string name="clm_export_done">Copied %1$d nodes to clipboard</string>
+    <string name="clm_export_done_skipped">Copied %1$d nodes (%2$d unsupported by this format were skipped)</string>
+    <string name="clm_export_failed">Export failed</string>
+
+    <string name="clm_assistant_section">Assistant</string>
+    <string name="clm_pair_state">Pairing</string>
+    <string name="clm_pair_state_paired">Paired · %1$s</string>
+    <string name="clm_pair_state_unpaired">Not paired · tap to pair in assistant settings</string>
+    <string name="clm_assistant_settings">Assistant settings</string>
+    <string name="clm_assistant_settings_sub">Server, pairing code and permissions</string>
+    <string name="clm_assistant_log">Operation log</string>
+    <string name="clm_assistant_log_sub">Everything Linlin did in this app</string>
+    <string name="clm_sync_user_nodes">Sync my imported nodes</string>
+    <string name="clm_sync_user_nodes_sub">Let Linlin manage nodes you imported yourself</string>
+    <string name="clm_auto_repair">Auto-fix dead nodes</string>
+    <string name="clm_auto_repair_sub">Push replacements and switch automatically</string>
+    <string name="clm_pinned">Pin current node</string>
+    <string name="clm_pinned_sub">No auto-switching while signing in somewhere</string>
+    <string name="clm_revoke_title">Revoke assistant access</string>
+    <string name="clm_revoke_body">Immediately cuts the channel between Linlin and this app: no more node pushes or remote control. Your nodes and settings stay, and you can pair again any time.</string>
+    <string name="clm_revoke_button">Revoke all assistant access</string>
+    <string name="clm_revoke_unpaired">Not paired yet</string>
+
+    <string name="clm_settings_section">Proxy settings</string>
+    <string name="clm_route">Routing rules</string>
+    <string name="clm_route_sub">Rule sets, direct / proxy / block</string>
+    <string name="clm_per_app">Per-app proxy</string>
+    <string name="clm_per_app_on">On · %1$d apps selected</string>
+    <string name="clm_per_app_off">Off · all apps use the proxy</string>
+    <string name="clm_tun">TUN / service mode</string>
+    <string name="clm_tun_vpn">VPN (TUN) mode · takes over all traffic</string>
+    <string name="clm_tun_proxy">Proxy-only mode · tap to change in settings</string>
+    <string name="clm_groups">Groups</string>
+    <string name="clm_groups_sub">Subscriptions and node groups</string>
+    <string name="clm_general_settings">General settings</string>
+    <string name="clm_general_settings_sub">Ports, DNS, TUN implementation and more</string>
+    <string name="clm_about">About</string>
+    <string name="clm_about_sub">Version, licenses and updates</string>
+
+    <string name="clm_footer">Chengliu %1$s</string>
+</resources>

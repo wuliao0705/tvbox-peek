@@ -5,20 +5,27 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="4dp"
+    android:paddingTop="5dp"
     android:paddingEnd="24dp"
-    android:paddingBottom="4dp">
+    android:paddingBottom="5dp">
 
     <com.google.android.material.card.MaterialCardView
-        style="@style/Widget.SagerNet.CardView.Elevated"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        app:cardBackgroundColor="@color/cl_card"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="0dp"
+        app:strokeColor="@color/cl_border"
+        app:strokeWidth="1dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingStart="15dp"
+            android:paddingTop="13dp"
+            android:paddingEnd="15dp"
+            android:paddingBottom="13dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -31,15 +38,21 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="●"
-                    android:textColor="?attr/colorPrimary"
+                    android:textColor="@color/cl_accent"
                     android:textSize="10sp" />
 
                 <TextView
                     android:id="@+id/assistant_task_status"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:textAppearance="?attr/textAppearanceSubtitle2"
+                    android:layout_marginStart="7dp"
+                    android:background="@drawable/bg_clm_status_pill"
+                    android:paddingStart="9dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="3dp"
+                    android:textColor="@color/cl_text"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     tools:text="@string/assistant_task_in_progress" />
 
@@ -50,7 +63,7 @@
                     android:layout_marginStart="10dp"
                     android:indeterminate="true"
                     android:visibility="gone"
-                    app:indicatorColor="?attr/colorPrimary"
+                    app:indicatorColor="@color/cl_accent"
                     app:indicatorSize="16dp"
                     app:trackThickness="2dp"
                     tools:visibility="visible" />
@@ -61,8 +74,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="end"
-                    android:textAppearance="?attr/textAppearanceCaption"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:textColor="@color/cl_faint"
                     android:textSize="11sp"
                     tools:text="03:27" />
             </LinearLayout>
@@ -71,9 +83,11 @@
                 android:id="@+id/assistant_message_text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textAppearance="?attr/textAppearanceBody2"
+                android:layout_marginTop="10dp"
+                android:lineSpacingMultiplier="1.45"
+                android:textColor="@color/cl_text"
                 android:textIsSelectable="true"
+                android:textSize="14sp"
                 tools:text="正在按你当前的网络测速筛选日本节点…" />
 
             <TextView
@@ -81,10 +95,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary"
+                android:lineSpacingMultiplier="1.5"
+                android:textColor="@color/cl_muted"
+                android:textSize="13sp"
                 android:visibility="gone"
-                tools:text="已收到要求&#10;正在测速"
+                tools:text="· 已收到要求&#10;· 正在测速"
                 tools:visibility="visible" />
 
             <LinearLayout
@@ -100,16 +115,28 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/assistant_task_cancel"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="@string/assistant_cancel" />
+                    android:layout_weight="1"
+                    android:text="@string/assistant_cancel"
+                    android:textAllCaps="false"
+                    android:textColor="@color/cl_muted"
+                    app:backgroundTint="@color/cl_card"
+                    app:cornerRadius="11dp"
+                    app:strokeColor="@color/cl_border" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/assistant_task_confirm"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="@string/confirm" />
+                    android:layout_marginStart="9dp"
+                    android:layout_weight="1"
+                    android:text="@string/confirm"
+                    android:textAllCaps="false"
+                    android:textColor="@color/cl_bg"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/cl_accent"
+                    app:cornerRadius="11dp" />
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

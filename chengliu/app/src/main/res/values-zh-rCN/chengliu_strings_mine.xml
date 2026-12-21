@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 澄流「我的」页字符串（C 线）。 -->
+<resources>
+    <string name="clm_mine_title">我的</string>
+    <string name="clm_brand_sub">CHENGLIU</string>
+    <string name="clm_version">版本 %1$s</string>
+    <string name="clm_pool_summary">%1$d 个节点 · %2$d 个分组</string>
+
+    <string name="clm_import_section">导入节点 · 全格式兼容</string>
+    <string name="clm_import_sub">订阅链接</string>
+    <string name="clm_import_clipboard">剪贴板</string>
+    <string name="clm_import_qr">扫二维码</string>
+    <string name="clm_import_file">文件导入</string>
+    <string name="clm_import_link">单链粘贴</string>
+    <string name="clm_import_deeplink">深链唤起</string>
+    <string name="clm_import_hint">Clash YAML、sing-box JSON、base64 订阅、ss / vmess / vless / trojan / hysteria2 / tuic / wireguard 单链都能导，FlClash、NekoBox 里有的导入方式这里都有。</string>
+
+    <string name="clm_sub_dialog_title">导入订阅链接</string>
+    <string name="clm_sub_dialog_hint">订阅链接（http/https）</string>
+    <string name="clm_sub_invalid">请输入有效的 http/https 订阅链接</string>
+    <string name="clm_link_dialog_title">粘贴节点链接</string>
+    <string name="clm_link_dialog_hint">一行一条单链，或整段订阅内容</string>
+    <string name="clm_link_empty">还没有可导入的内容</string>
+    <string name="clm_no_proxies_found">没有解析出可用节点</string>
+    <string name="clm_import_failed">导入失败：%1$s</string>
+    <string name="clm_deeplink_title">深链唤起导入</string>
+    <string name="clm_deeplink_body">其他 App 和网页可以用深链唤起澄流导入：\n\n• chengliu://import?url=&lt;订阅链接&gt;\n• clash://install-config?url=&lt;订阅链接&gt;\n• sing-box://import-remote-profile?url=&lt;订阅链接&gt;\n• flclash / shadowrocket / surge / quantumult-x / loon 的订阅深链\n• 单链（ss://、vmess://、vless://、trojan://、hysteria2://、tuic:// 等）点开直接进导入确认。</string>
+    <string name="clm_deeplink_copy">复制示例</string>
+    <string name="clm_copied">已复制到剪贴板</string>
+
+    <string name="clm_export_section">导出给其他 App</string>
+    <string name="clm_export_clash">FlClash</string>
+    <string name="clm_export_clash_sub">Clash YAML</string>
+    <string name="clm_export_nekobox">NekoBox</string>
+    <string name="clm_export_nekobox_sub">单链合集</string>
+    <string name="clm_export_universal">通用订阅</string>
+    <string name="clm_export_universal_sub">base64</string>
+    <string name="clm_export_empty">还没有节点可导出</string>
+    <string name="clm_export_done">已复制 %1$d 个节点到剪贴板</string>
+    <string name="clm_export_done_skipped">已复制 %1$d 个节点（%2$d 个该格式不支持，已跳过）</string>
+    <string name="clm_export_failed">导出失败</string>
+
+    <string name="clm_assistant_section">助手权限</string>
+    <string name="clm_pair_state">配对状态</string>
+    <string name="clm_pair_state_paired">已配对 · %1$s</string>
+    <string name="clm_pair_state_unpaired">未配对 · 点这里去助手设置配对</string>
+    <string name="clm_assistant_settings">助手设置</string>
+    <string name="clm_assistant_settings_sub">后端地址、配对码与权限开关</string>
+    <string name="clm_assistant_log">操作日志</string>
+    <string name="clm_assistant_log_sub">林林在这个 App 里做过什么都在这</string>
+    <string name="clm_sync_user_nodes">同步我导入的节点</string>
+    <string name="clm_sync_user_nodes_sub">让林林也能帮你管自己导入的节点</string>
+    <string name="clm_auto_repair">节点死了自动修复</string>
+    <string name="clm_auto_repair_sub">自动推送新节点并切过去，不用你动手</string>
+    <string name="clm_pinned">钉住当前节点</string>
+    <string name="clm_pinned_sub">注册 / 登录时开，中途不自动换，防风控</string>
+    <string name="clm_revoke_title">一键撤销助手权限</string>
+    <string name="clm_revoke_body">点下去立刻断开林林与这个 App 的通道：她不能再推送节点、不能远程操作。你的节点和设置都保留，随时可以重新配对。</string>
+    <string name="clm_revoke_button">撤销林林的全部权限</string>
+    <string name="clm_revoke_unpaired">尚未配对</string>
+
+    <string name="clm_settings_section">代理设置</string>
+    <string name="clm_route">分流规则</string>
+    <string name="clm_route_sub">规则集、直连 / 代理 / 拦截</string>
+    <string name="clm_per_app">分应用代理</string>
+    <string name="clm_per_app_on">已开启 · 已选 %1$d 个 App</string>
+    <string name="clm_per_app_off">未开启 · 全部 App 走代理</string>
+    <string name="clm_tun">TUN / 服务模式</string>
+    <string name="clm_tun_vpn">VPN（TUN）模式 · 接管全部流量</string>
+    <string name="clm_tun_proxy">仅代理模式 · 点这里去设置里改</string>
+    <string name="clm_groups">分组管理</string>
+    <string name="clm_groups_sub">订阅与节点分组</string>
+    <string name="clm_general_settings">通用设置</string>
+    <string name="clm_general_settings_sub">端口、DNS、TUN 实现等</string>
+    <string name="clm_about">关于</string>
+    <string name="clm_about_sub">版本、开源许可与更新</string>
+
+    <string name="clm_footer">澄流 %1$s</string>
+</resources>

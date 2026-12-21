@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 澄流视觉色板，与 chengliu-preview.html 一致：深底 + 青绿强调。 -->
+<resources>
+    <color name="cl_bg">#0A1015</color>
+    <color name="cl_card">#101922</color>
+    <color name="cl_border">#1C2A35</color>
+    <color name="cl_accent">#35D0BA</color>
+    <color name="cl_accent_bright">#4FE3CB</color>
+    <color name="cl_text">#E9F2F3</color>
+    <color name="cl_muted">#8299A2</color>
+    <color name="cl_faint">#637982</color>
+    <color name="cl_warn">#F5B84C</color>
+    <color name="cl_bad">#F26D6D</color>
+    <color name="cl_accent_dark">#173B36</color>
+</resources>

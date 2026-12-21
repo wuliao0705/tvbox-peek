@@ -21,26 +21,26 @@ internal object AssistantUi {
         if (!paired || state == AssistantLink.ConnectionState.UNPAIRED) {
             return ConnectionUi(
                 R.string.assistant_connection_unpaired,
-                R.color.material_red_500,
+                R.color.cl_bad,
             )
         }
         return when (state) {
             AssistantLink.ConnectionState.CONNECTED -> ConnectionUi(
                 R.string.assistant_connection_connected,
-                R.color.material_green_500,
+                R.color.cl_accent,
             )
             AssistantLink.ConnectionState.CONNECTING,
             AssistantLink.ConnectionState.RECONNECTING -> ConnectionUi(
                 R.string.assistant_connection_connecting,
-                R.color.material_amber_700,
+                R.color.cl_warn,
             )
             AssistantLink.ConnectionState.DISCONNECTED -> ConnectionUi(
                 R.string.assistant_connection_disconnected,
-                R.color.material_red_500,
+                R.color.cl_bad,
             )
             AssistantLink.ConnectionState.UNPAIRED -> ConnectionUi(
                 R.string.assistant_connection_unpaired,
-                R.color.material_red_500,
+                R.color.cl_bad,
             )
         }
     }

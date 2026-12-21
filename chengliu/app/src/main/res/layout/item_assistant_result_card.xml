@@ -5,22 +5,27 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="4dp"
+    android:paddingTop="5dp"
     android:paddingEnd="24dp"
-    android:paddingBottom="4dp">
+    android:paddingBottom="5dp">
 
     <com.google.android.material.card.MaterialCardView
-        style="@style/Widget.SagerNet.CardView.Elevated"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:strokeColor="?attr/colorPrimary"
+        app:cardBackgroundColor="@color/cl_accent_dark"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="0dp"
+        app:strokeColor="@color/cl_accent"
         app:strokeWidth="1dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingStart="15dp"
+            android:paddingTop="13dp"
+            android:paddingEnd="15dp"
+            android:paddingBottom="13dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -33,8 +38,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/assistant_result_title"
-                    android:textAppearance="?attr/textAppearanceSubtitle2"
-                    android:textColor="?attr/colorPrimary"
+                    android:textColor="@color/cl_accent_bright"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -43,8 +48,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="end"
-                    android:textAppearance="?attr/textAppearanceCaption"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:textColor="@color/cl_faint"
                     android:textSize="11sp"
                     tools:text="03:27" />
             </LinearLayout>
@@ -54,8 +58,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textAppearance="?attr/textAppearanceBody2"
+                android:lineSpacingMultiplier="1.5"
+                android:textColor="@color/cl_text"
                 android:textIsSelectable="true"
+                android:textSize="13.5sp"
                 tools:text="已推送 3 个日本节点，并切到最快的一个。" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
