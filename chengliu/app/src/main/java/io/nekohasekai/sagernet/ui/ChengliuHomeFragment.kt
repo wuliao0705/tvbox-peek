@@ -134,6 +134,7 @@ class ChengliuHomeFragment : ToolbarFragment(R.layout.fragment_chengliu_home) {
         }
         applyStatusCardStyle(view)
         ChengliuAppearance.paint(view)
+        view.setBackgroundColor(ChengliuAppearance.palette(requireContext()).bg) // 0.3.1 节点区底色跟随主题
         refresh()
     }
 

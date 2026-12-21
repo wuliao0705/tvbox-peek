@@ -111,7 +111,11 @@ object ChengliuAppearance {
     fun mode(ctx: Context) = get(ctx, "mode", MODE_DARK)
     fun accentKey(ctx: Context) = get(ctx, "accent", "teal")
     fun nodeLayout(ctx: Context) = get(ctx, "node_layout", NODE_GRID2)
-    fun bottomBar(ctx: Context) = get(ctx, "bottom_bar", BAR_CAPSULE)
+    fun bottomBar(ctx: Context): String {
+        val v = get(ctx, "bottom_bar", BAR_CAPSULE)
+        // 0.3.1: 预设底栏不默认隐藏（隐藏只允许用户手动自定义），保证助手页入口常在
+        return if (v == BAR_HIDDEN && preset(ctx) != PRESET_CUSTOM) BAR_CAPSULE else v
+    }
     fun statusCard(ctx: Context) = get(ctx, "status_card", CARD_STANDARD)
     fun wallpaper(ctx: Context) = get(ctx, "wallpaper", WALL_NONE)
     fun wallpaperUri(ctx: Context) = get(ctx, "wallpaper_uri", "")
@@ -209,7 +213,7 @@ object ChengliuAppearance {
                 }
                 PRESET_GEEK -> {
                     setMode(ctx, MODE_DARK); setAccent(ctx, "purple")
-                    setNodeLayout(ctx, NODE_COMPACT); setBottomBar(ctx, BAR_HIDDEN)
+                    setNodeLayout(ctx, NODE_COMPACT); setBottomBar(ctx, BAR_CAPSULE)
                     setStatusCard(ctx, CARD_BIG); setFontScale(ctx, 1.12f)
                     setWallpaper(ctx, WALL_NONE); setDensity(ctx, 0.8f)
                 }
@@ -337,6 +341,20 @@ object ChengliuAppearance {
         OLD_WARN -> p.warn
         OLD_BAD -> p.bad
         OLD_ACCENT_DARK -> p.accentSoft
+        // 0.3.1: paint 会改共享 drawable，浅/深两套 token 值都要能映射回来，
+        // 否则切过浅色再切深色，节点区底色停在白色染不回来（真机反馈）
+        0xFF0B0E13.toInt(), 0xFFF4F7FA.toInt() -> p.bg
+        0xFF161B24.toInt(), 0xFFFFFFFF.toInt() -> p.card
+        0xFF1D2431.toInt(), 0xFFEAF0F5.toInt() -> p.card2
+        0xFF26303F.toInt(), 0xFFD9E2EA.toInt() -> p.border
+        0xFF16202A.toInt() -> p.text
+        0xFF8A94A6.toInt(), 0xFF5B6B7A.toInt() -> p.muted
+        0xFF8A99A8.toInt() -> p.faint
+        0xFFFFB454.toInt(), 0xFFD9820B.toInt() -> p.warn
+        0xFFFF5C5C.toInt(), 0xFFD93B3B.toInt() -> p.bad
+        0xFFFF5C8A.toInt(), 0xFFE0447C.toInt() -> p.protocol
+        0xFF2EE6A8.toInt(), 0xFF4D7CFE.toInt(), 0xFF9B6BFF.toInt(),
+        0xFFFF9F43.toInt() -> p.accent
         else -> null
     }
 
@@ -395,6 +413,7 @@ object ChengliuAppearance {
 
     /** shape drawable 背景（@color/cl_card 等）同样按 token 映射，浅色预设不漏深卡。 */
     private fun recolorDrawable(d: android.graphics.drawable.Drawable?, p: Palette) {
+        d?.mutate()
         when (d) {
             is ColorDrawable -> mapColor(d.color, p)?.let { d.color = it }
             is GradientDrawable -> {

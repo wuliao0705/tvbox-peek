@@ -114,6 +114,7 @@ class ChengliuNodesFragment : ToolbarFragment(R.layout.fragment_chengliu_nodes) 
             (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_assistant)
         }
         ChengliuAppearance.paint(view)
+        view.setBackgroundColor(ChengliuAppearance.palette(requireContext()).bg) // 0.3.1 节点区底色跟随主题
         reload()
     }
 
