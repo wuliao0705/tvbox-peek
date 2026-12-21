@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.ui
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -37,6 +38,9 @@ class AssistantChatFragment : ToolbarFragment(R.layout.layout_assistant_chat) {
     private lateinit var unpairedBanner: View
     private lateinit var permissionBadge: View
     private lateinit var connectionText: TextView
+    private lateinit var syncText: TextView
+    private lateinit var pendingBadge: View
+    private lateinit var pendingText: TextView
     private lateinit var inputBar: View
     private lateinit var input: TextInputEditText
     private lateinit var sendButton: MaterialButton
@@ -72,6 +76,9 @@ class AssistantChatFragment : ToolbarFragment(R.layout.layout_assistant_chat) {
         unpairedBanner = view.findViewById(R.id.assistant_unpaired_banner)
         permissionBadge = view.findViewById(R.id.assistant_permission_badge)
         connectionText = view.findViewById(R.id.assistant_connection_text)
+        syncText = view.findViewById(R.id.assistant_sync_text)
+        pendingBadge = view.findViewById(R.id.assistant_pending_badge)
+        pendingText = view.findViewById(R.id.assistant_pending_text)
         inputBar = view.findViewById(R.id.assistant_input_bar)
         input = view.findViewById(R.id.assistant_input)
         sendButton = view.findViewById(R.id.assistant_send)
@@ -114,11 +121,16 @@ class AssistantChatFragment : ToolbarFragment(R.layout.layout_assistant_chat) {
         quickButtons.zip(quickTexts).forEach { (button, textRes) ->
             button.setOnClickListener { send(getString(textRes), clearInput = false) }
         }
+        // 诊断入口（规格 §4.3/§4.5）：直达连接诊断页，不走助手发送路
+        view.findViewById<View>(R.id.assistant_quick_diagnose).setOnClickListener {
+            startActivity(Intent(requireContext(), ChengliuDiagnosticsActivity::class.java))
+        }
 
         ChatStore.addListener(chatListener)
         AssistantLink.addStateListener(stateListener)
         refreshMessages(scrollToBottom = true)
         refreshConnection()
+        ChengliuAppearance.paint(view)
 
         if (AssistantStore.paired) {
             // 前台服务保活长连接；已在运行时重复 start 无副作用
@@ -166,6 +178,33 @@ class AssistantChatFragment : ToolbarFragment(R.layout.layout_assistant_chat) {
         connectionText.setTextColor(
             ContextCompat.getColor(requireContext(), connectionUi.colorRes)
         )
+        refreshStatusCard()
+    }
+
+    /**
+     * 状态卡补充（规格 §4.3）：上次同步 + 待确认数红点。
+     * AssistantLink/AssistantStore 无 lastSync 字段，如实以 ChatStore 最近一条
+     * 消息/任务的时间为上次同步活动；待确认数 = needs_confirmation 任务数。
+     */
+    private fun refreshStatusCard() {
+        if (!::syncText.isInitialized) return
+        val messages = runCatching { ChatStore.list() }.getOrElse { emptyList() }
+        val lastTs = messages.maxOfOrNull { it.ts } ?: 0L
+        syncText.text = if (lastTs > 0) {
+            getString(
+                R.string.cla_assistant_last_active,
+                AssistantUi.formatTime(lastTs),
+            )
+        } else {
+            getString(R.string.cla_assistant_no_activity)
+        }
+        val pending = messages.count {
+            it.status == ChatStore.TASK_NEEDS_CONFIRMATION && !it.taskId.isNullOrEmpty()
+        }
+        pendingBadge.visibility = if (pending > 0) View.VISIBLE else View.GONE
+        if (pending > 0) {
+            pendingText.text = getString(R.string.cla_assistant_pending, pending)
+        }
     }
 
     private fun refreshMessages(scrollToBottom: Boolean = false) {
@@ -317,6 +356,7 @@ class AssistantChatFragment : ToolbarFragment(R.layout.layout_assistant_chat) {
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            ChengliuAppearance.paint(holder.itemView)
             val message = messages[position]
             when (holder) {
                 is BubbleHolder -> holder.bind(message)

@@ -127,6 +127,7 @@ class MainActivity : ThemedActivity(),
         binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
 
         setContentView(binding.root)
+        ChengliuAppearance.paint(binding.root)
         currentMainFragment =
             supportFragmentManager.findFragmentById(R.id.fragment_holder)
                 ?: currentMainFragment
@@ -167,6 +168,37 @@ class MainActivity : ThemedActivity(),
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
         }
+    }
+
+    private var edgeDownY = -1f
+
+    /** 底栏隐藏样式：底部边缘上滑唤出，4 秒后自动收起（规格 §10.1）。 */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ChengliuAppearance.bottomBar(this) == ChengliuAppearance.BAR_HIDDEN &&
+            ::binding.isInitialized
+        ) {
+            val density = resources.displayMetrics.density
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    edgeDownY = if (ev.y > binding.root.height - 72f * density) ev.y else -1f
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (edgeDownY > 0 && edgeDownY - ev.y > 56f * density &&
+                        binding.bottomNav.visibility != android.view.View.VISIBLE
+                    ) {
+                        binding.bottomNav.visibility = android.view.View.VISIBLE
+                        binding.bottomNav.postDelayed({
+                            if (ChengliuAppearance.bottomBar(this) ==
+                                ChengliuAppearance.BAR_HIDDEN
+                            ) {
+                                binding.bottomNav.visibility = android.view.View.GONE
+                            }
+                        }, 4000L)
+                        edgeDownY = -1f
+                    }
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onResume() {
@@ -224,6 +256,14 @@ class MainActivity : ThemedActivity(),
      */
     private fun setupBottomNav() {
         val bottomNav = binding.bottomNav
+        // 外观中心：悬浮胶囊/贴底/隐藏 + 强调色贯穿（规格 §10）
+        ChengliuAppearance.styleBottomNav(bottomNav)
+        binding.bottomNavDivider.visibility =
+            if (ChengliuAppearance.bottomBar(this) == ChengliuAppearance.BAR_DOCKED) {
+                android.view.View.VISIBLE
+            } else {
+                android.view.View.GONE
+            }
         bottomNav.setOnItemSelectedListener { item ->
             if (!bottomNavReady) return@setOnItemSelectedListener true
             // 已在该 tab 时不重建 fragment，避免列表/聊天状态丢失
@@ -265,9 +305,10 @@ class MainActivity : ThemedActivity(),
     /** fragment 对应的底部 tab id；次级页面（抽屉打开的）返回 null。 */
     private fun bottomTabIdFor(fragment: Fragment?): Int? = when (fragment) {
         is ChengliuHomeFragment -> R.id.nav_home
-        is ChengliuNodesFragment -> R.id.nav_nodes
-        is AssistantChatFragment -> R.id.nav_chat
-        is ChengliuMineFragment -> R.id.nav_mine
+        is ChengliuNodesFragment -> R.id.nav_home
+        is ChengliuRouteFragment -> R.id.nav_split
+        is AssistantChatFragment -> R.id.nav_assistant
+        is ChengliuMineFragment -> R.id.nav_settings_tab
         else -> null
     }
 
@@ -611,9 +652,19 @@ class MainActivity : ThemedActivity(),
     fun displayFragmentWithId(@IdRes id: Int): Boolean {
         when (id) {
             R.id.nav_home -> displayFragment(ChengliuHomeFragment())
-            R.id.nav_nodes -> displayFragment(ChengliuNodesFragment())
+            R.id.nav_split -> displayFragment(ChengliuRouteFragment())
+            R.id.nav_assistant -> displayFragment(AssistantChatFragment())
+            R.id.nav_settings_tab -> displayFragment(ChengliuMineFragment())
+            // 旧 id 别名：节点在首页下半部，提要求=助手，我的=设置
+            R.id.nav_nodes -> displayFragment(ChengliuHomeFragment())
             R.id.nav_chat -> displayFragment(AssistantChatFragment())
             R.id.nav_mine -> displayFragment(ChengliuMineFragment())
+            R.id.nav_appearance -> displayFragment(ChengliuAppearanceFragment())
+            R.id.nav_speed_rank -> displayFragment(ChengliuSpeedRankFragment())
+            R.id.nav_import_sheet -> {
+                ChengliuImportSheet().show(supportFragmentManager, "chengliu_import")
+                return true
+            }
 
             R.id.nav_configuration -> {
                 displayFragment(ConfigurationFragment())

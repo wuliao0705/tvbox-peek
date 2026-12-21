@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 澄流外观中心 / 测速榜 / 助手状态字符串。 -->
+<resources>
+    <string name="cla_title">外观中心</string>
+    <string name="cla_preset_section">预设主题</string>
+    <string name="cla_preset_night">澄夜</string>
+    <string name="cla_preset_night_sub">深色 · 双列卡 · 悬浮底栏</string>
+    <string name="cla_preset_day">澄昼</string>
+    <string name="cla_preset_day_sub">浅色 · 单列卡 · 贴底栏</string>
+    <string name="cla_preset_geek">极客</string>
+    <string name="cla_preset_geek_sub">深黑 · 紧凑列表 · 隐藏底栏</string>
+    <string name="cla_preset_custom">自定义</string>
+    <string name="cla_my_preset">我的预设</string>
+    <string name="cla_save_my">保存当前为我的预设</string>
+    <string name="cla_apply_my">套用我的预设</string>
+    <string name="cla_my_none">还没有保存的预设</string>
+    <string name="cla_saved">已保存为我的预设</string>
+
+    <string name="cla_mode">明暗模式</string>
+    <string name="cla_mode_dark">深色</string>
+    <string name="cla_mode_light">浅色</string>
+    <string name="cla_mode_system">跟随系统</string>
+    <string name="cla_accent">强调色</string>
+    <string name="cla_accent_teal">青绿</string>
+    <string name="cla_accent_blue">电光蓝</string>
+    <string name="cla_accent_purple">紫</string>
+    <string name="cla_accent_pink">粉</string>
+    <string name="cla_accent_orange">橙</string>
+    <string name="cla_accent_custom">自定义</string>
+    <string name="cla_custom_color_title">选一个自定义强调色</string>
+    <string name="cla_node_layout">节点布局</string>
+    <string name="cla_node_grid2">双列卡片</string>
+    <string name="cla_node_single">单列卡片</string>
+    <string name="cla_node_compact">紧凑列表</string>
+    <string name="cla_bottom_bar">底栏样式</string>
+    <string name="cla_bar_capsule">悬浮胶囊</string>
+    <string name="cla_bar_docked">贴底</string>
+    <string name="cla_bar_hidden">隐藏</string>
+    <string name="cla_status_card">首页状态卡</string>
+    <string name="cla_card_standard">标准卡</string>
+    <string name="cla_card_mini">迷你条</string>
+    <string name="cla_card_big">大按钮</string>
+    <string name="cla_font_size">字体大小</string>
+    <string name="cla_wallpaper">背景壁纸</string>
+    <string name="cla_wall_none">无</string>
+    <string name="cla_wall_aurora">极光</string>
+    <string name="cla_wall_sunset">晚霞</string>
+    <string name="cla_wall_custom">用户图片</string>
+    <string name="cla_blur">壁纸模糊度</string>
+    <string name="cla_density">卡片密度</string>
+    <string name="cla_reduce_motion">减少动效</string>
+    <string name="cla_reduce_motion_sub">关掉页面与卡片动画</string>
+    <string name="cla_latency_style">延迟显示</string>
+    <string name="cla_latency_number">数字</string>
+    <string name="cla_latency_signal">信号格</string>
+
+    <string name="cla_export_preset">导出预设 JSON</string>
+    <string name="cla_import_preset">导入预设</string>
+    <string name="cla_exported">预设 JSON 已复制到剪贴板</string>
+    <string name="cla_export_failed">复制失败</string>
+    <string name="cla_import_title">导入预设 JSON</string>
+    <string name="cla_import_hint">粘贴澄流外观预设 JSON</string>
+    <string name="cla_import_ok">预设已导入</string>
+    <string name="cla_import_fail">这不是有效的预设 JSON</string>
+
+    <string name="cla_rank_title">测速榜</string>
+    <string name="cla_rank_wifi">WiFi</string>
+    <string name="cla_rank_mobile">移动网络</string>
+    <string name="cla_rank_current_net">当前网络：%1$s · 按网络分榜，互不合并</string>
+    <string name="cla_rank_net_wifi">WiFi</string>
+    <string name="cla_rank_net_mobile">移动网络</string>
+    <string name="cla_rank_net_ethernet">有线网络</string>
+    <string name="cla_rank_net_unknown">未知网络</string>
+    <string name="cla_rank_connect_fastest">连最快</string>
+    <string name="cla_rank_probe_all">全部测速</string>
+    <string name="cla_rank_probing">测速中…</string>
+    <string name="cla_rank_empty_current">这个网络下还没有榜单，点「全部测速」生成。</string>
+    <string name="cla_rank_empty_other">这个榜暂无数据。榜单按网络分别记录，切到该网络后测速才会生成。（当前网络：%1$s）</string>
+    <string name="cla_rank_note">按综合分排序（延迟 / 抖动 / 丢包 / 成功率）。带宽暂未测，显示 --；抖动在本页刚测完后显示。</string>
+    <string name="cla_rank_score">综合分 %1$s</string>
+    <string name="cla_rank_jitter">抖动 %1$s</string>
+    <string name="cla_rank_bandwidth">带宽 --</string>
+    <string name="cla_rank_dead">已失效</string>
+    <string name="cla_rank_selected">当前</string>
+    <string name="cla_rank_switched">已切换到 %1$s</string>
+    <string name="cla_rank_switch_fail">切换失败</string>
+    <string name="cla_rank_no_fastest">暂无可用节点，先全部测速</string>
+    <string name="cla_rank_probe_done">测了 %1$d 个节点，%2$d 个可用</string>
+    <string name="cla_rank_probe_fail">测速失败：%1$s</string>
+    <string name="cla_rank_connecting">正在用 %1$s 连接</string>
+
+    <string name="cla_assistant_pending">%1$d 项待确认</string>
+    <string name="cla_assistant_last_active">上次同步 %1$s</string>
+    <string name="cla_assistant_no_activity">暂无同步记录</string>
+    <string name="cla_quick_diagnose">诊断连接</string>
+</resources>

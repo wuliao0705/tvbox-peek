@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 澄流节点页（B 线）：对齐 chengliu-preview.html #page-nodes -->
+<!-- 澄流节点列表 P1（规格 §4.1 下半部）：分组横滑 chips + 右侧闪电测速 + 三档布局列表。
+     embedded=true 时隐藏标题/搜索/排名行（搜索由首页顶栏按钮唤出）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -12,23 +13,34 @@
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@color/cl_bg"
-        app:title="@string/clh_nodes_title"
-        app:titleTextColor="@color/cl_text" />
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:title="@string/clh_nodes_title" />
 
+    <TextView
+        android:id="@+id/clh_title_row"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:text="@string/clh_nodes_title"
+        android:textColor="@color/cl_text"
+        android:textSize="21sp"
+        android:textStyle="bold" />
+
+    <!-- 搜索行 -->
     <LinearLayout
+        android:id="@+id/clh_search_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:paddingStart="18dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="18dp">
+        android:paddingStart="16dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="16dp">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="42dp"
-            android:layout_weight="1"
             android:background="@drawable/ic_clh_search_bg"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -55,50 +67,76 @@
                 android:textColorHint="@color/cl_faint"
                 android:textSize="14sp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/clh_test_all"
-            android:layout_width="wrap_content"
-            android:layout_height="42dp"
-            android:layout_marginStart="9dp"
-            android:background="@drawable/ic_clh_btn_bg"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:text="@string/clh_test_all"
-            android:textColor="@color/cl_accent_bright"
-            android:textSize="13.5sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 分组/来源筛选 chips（代码动态生成：全部/助手推送/我导入的/各分组） -->
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/clh_chips"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingStart="18dp"
-            android:paddingTop="13dp"
-            android:paddingEnd="18dp"
-            android:paddingBottom="3dp" />
-    </HorizontalScrollView>
-
-    <!-- 排名切换 + 说明 -->
+    <!-- 分组横滑 chips + 右侧固定闪电测速钮（测当前筛选组） -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="18dp"
-        android:paddingTop="9dp"
-        android:paddingEnd="18dp">
+        android:paddingEnd="12dp">
+
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/clh_chips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/clh_test_all"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/ic_clh_chip_on_bg"
+            android:clickable="true"
+            android:contentDescription="@string/clh2_test_group_cd"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="11dp"
+            android:paddingEnd="13dp">
+
+            <ImageView
+                android:id="@+id/clh_test_bolt"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_clh2_bolt" />
+
+            <TextView
+                android:id="@+id/clh_test_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="@string/clh2_test"
+                android:textColor="@color/cl_accent_bright"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 排名切换 + 说明（独立页显示，嵌入首页时隐藏） -->
+    <LinearLayout
+        android:id="@+id/clh_rank_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp">
 
         <TextView
             android:id="@+id/clh_rank_note"
@@ -162,13 +200,83 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingStart="18dp"
+            android:paddingStart="11dp"
             android:paddingTop="6dp"
-            android:paddingEnd="18dp"
-            android:paddingBottom="22dp" />
+            android:paddingEnd="11dp"
+            android:paddingBottom="96dp" />
 
-        <TextView
+        <!-- 空状态：还没有节点 + 导入/让助手推送双按钮（规格 §7） -->
+        <LinearLayout
             android:id="@+id/clh_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="36dp"
+            android:paddingEnd="36dp"
+            android:paddingBottom="72dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/clh2_empty_title"
+                android:textColor="@color/cl_text"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:text="@string/clh2_empty_sub"
+                android:textColor="@color/cl_muted"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/clh_empty_import"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:background="@drawable/ic_clh2_plane_on_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="22dp"
+                    android:paddingEnd="22dp"
+                    android:text="@string/clh2_empty_import"
+                    android:textColor="@color/cl_bg"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/clh_empty_ask"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="12dp"
+                    android:background="@drawable/ic_clh_chip_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="22dp"
+                    android:paddingEnd="22dp"
+                    android:text="@string/clh2_empty_ask"
+                    android:textColor="@color/cl_accent_bright"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 筛选/搜索无结果（有节点但当前筛选为空） -->
+        <TextView
+            android:id="@+id/clh_empty_filter"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"

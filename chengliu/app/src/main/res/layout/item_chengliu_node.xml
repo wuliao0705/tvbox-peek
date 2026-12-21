@@ -1,128 +1,158 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 澄流节点卡片（B 线）：对齐预览 .node -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 澄流节点卡 P1（规格 §4.1-6）：双列/单列共用，单列时代码显示地址行。
+     协议粉字 #FF5C8A 为规格 §2 唯一允许的硬编码色（旧色板无粉，paint 不映射）。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/clh_node_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="9dp"
     android:background="@drawable/ic_clh_node_bg"
     android:clickable="true"
     android:focusable="true"
-    android:gravity="center_vertical"
-    android:minHeight="64dp"
-    android:orientation="horizontal"
-    android:paddingStart="14dp"
+    android:minHeight="104dp"
+    android:paddingStart="13dp"
     android:paddingTop="12dp"
-    android:paddingEnd="8dp"
+    android:paddingEnd="13dp"
     android:paddingBottom="12dp">
 
-    <TextView
-        android:id="@+id/clh_node_cc"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="@drawable/ic_clh_cc_bg"
-        android:gravity="center"
-        android:letterSpacing="0.04"
-        android:textColor="@color/cl_accent_bright"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_weight="1"
         android:orientation="vertical">
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/clh_node_name"
+                android:id="@+id/clh_node_cc"
+                android:layout_width="28dp"
+                android:layout_height="20dp"
+                android:background="@drawable/ic_clh2_cc_bg"
+                android:gravity="center"
+                android:letterSpacing="0.04"
+                android:textColor="@color/cl_accent_bright"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <View
+                android:id="@+id/clh_node_push_dot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginStart="7dp"
+                android:background="@drawable/ic_clh2_dot_bg"
+                android:visibility="gone" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <FrameLayout
+                android:id="@+id/clh_node_check"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:background="@drawable/ic_clh_check_on_bg"
+                android:visibility="invisible">
+
+                <ImageView
+                    android:id="@+id/clh_node_check_icon"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_clh_check" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/clh_node_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="9dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:minHeight="40dp"
+            android:textColor="@color/cl_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- 协议粉字：规格 §2 #FF5C8A，唯一硬编码色 -->
+            <TextView
+                android:id="@+id/clh_node_protocol"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/cl_text"
-                android:textSize="14.5sp"
+                android:textColor="#FF5C8A"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/clh_node_src"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/ic_clh_src_push_bg"
-                android:paddingStart="7dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="7dp"
-                android:paddingBottom="2dp"
-                android:textColor="@color/cl_accent_bright"
-                android:textSize="10.5sp"
-                android:textStyle="bold" />
+                android:layout_marginStart="7dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/cl_faint"
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/clh_node_sub"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/cl_faint"
-            android:textSize="12sp" />
-    </LinearLayout>
+            android:textSize="11.5sp"
+            android:visibility="gone" />
 
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:gravity="end"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/clh_node_lat"
+        <!-- 闪电 + 延迟（点按只测该节点） -->
+        <LinearLayout
+            android:id="@+id/clh_node_lat_row"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:textColor="@color/cl_accent"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:layout_marginTop="8dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="28dp"
+            android:orientation="horizontal"
+            android:paddingEnd="8dp">
 
-        <TextView
-            android:id="@+id/clh_node_lat_sub"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/cl_faint"
-            android:textSize="11sp" />
+            <ImageView
+                android:id="@+id/clh_node_bolt"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_clh2_bolt" />
+
+            <TextView
+                android:id="@+id/clh_node_lat"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/cl_muted"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/clh_node_lat_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:textColor="@color/cl_faint"
+                android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
-
-    <FrameLayout
-        android:id="@+id/clh_node_check"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
-        android:layout_marginStart="10dp"
-        android:background="@drawable/ic_clh_check_off_bg">
-
-        <ImageView
-            android:id="@+id/clh_node_check_icon"
-            android:layout_width="13dp"
-            android:layout_height="13dp"
-            android:layout_gravity="center"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_clh_check"
-            android:visibility="invisible" />
-    </FrameLayout>
-
-    <ImageButton
-        android:id="@+id/clh_node_more"
-        android:layout_width="36dp"
-        android:layout_height="40dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/clh_more_cd"
-        android:padding="8dp"
-        android:src="@drawable/ic_clh_more" />
-</LinearLayout>
+</FrameLayout>

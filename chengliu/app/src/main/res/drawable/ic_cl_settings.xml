@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置：滑杆线性图标，颜色由底部导航 tint 决定 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M4,7 H13 M19,7 H20 M4,17 H5 M11,17 H20"
+        android:strokeWidth="2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M16,4.5 a2.5,2.5 0 1,0 0.01,0 Z M8,14.5 a2.5,2.5 0 1,0 0.01,0 Z"
+        android:strokeWidth="2"
+        android:strokeColor="#FF000000" />
+</vector>

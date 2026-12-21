@@ -103,6 +103,17 @@ class ChengliuMineFragment : ToolbarFragment(R.layout.fragment_chengliu_mine) {
         view.findViewById<TextView>(R.id.clm_footer).text =
             getString(R.string.clm_footer, BuildConfig.VERSION_NAME)
 
+        // 外观中心首卡 + 测速榜/诊断入口（规格 §4.4/§10）
+        view.findViewById<View>(R.id.clm_row_appearance).setOnClickListener {
+            (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_appearance)
+        }
+        view.findViewById<View>(R.id.clm_row_speed_rank).setOnClickListener {
+            (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_speed_rank)
+        }
+        view.findViewById<View>(R.id.clm_row_diagnostics).setOnClickListener {
+            startActivity(Intent(requireContext(), ChengliuDiagnosticsActivity::class.java))
+        }
+
         // 导入六入口
         view.findViewById<View>(R.id.clm_import_sub).setOnClickListener { showSubscriptionDialog() }
         view.findViewById<View>(R.id.clm_import_clipboard).setOnClickListener { importClipboard() }
@@ -169,6 +180,7 @@ class ChengliuMineFragment : ToolbarFragment(R.layout.fragment_chengliu_mine) {
 
         AssistantLink.addStateListener(stateListener)
         refreshAll()
+        ChengliuAppearance.paint(view)
     }
 
     override fun onResume() {
@@ -186,6 +198,18 @@ class ChengliuMineFragment : ToolbarFragment(R.layout.fragment_chengliu_mine) {
     }
 
     private fun refreshAll() {
+        // 外观中心行副标题：当前预设名
+        view?.findViewById<TextView>(R.id.clm_appearance_sub)?.text = getString(
+            R.string.clm_appearance_sub,
+            getString(
+                when (ChengliuAppearance.preset(requireContext())) {
+                    ChengliuAppearance.PRESET_DAY -> R.string.cla_preset_day
+                    ChengliuAppearance.PRESET_GEEK -> R.string.cla_preset_geek
+                    ChengliuAppearance.PRESET_CUSTOM -> R.string.cla_preset_custom
+                    else -> R.string.cla_preset_night
+                }
+            ),
+        )
         refreshAssistant()
         refreshSettingsRows()
         runOnDefaultDispatcher {

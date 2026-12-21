@@ -76,4 +76,11 @@
     <string name="clm_about_sub">Version, licenses and updates</string>
 
     <string name="clm_footer">Chengliu %1$s</string>
+    <string name="clm_appearance">Appearance center</string>
+    <string name="clm_appearance_sub">Current preset: %1$s · themes, layout, wallpaper</string>
+    <string name="clm_speed_rank">Speed ranking</string>
+    <string name="clm_speed_rank_sub">Wi-Fi / mobile boards, connect to fastest</string>
+    <string name="clm_diagnostics">Connection diagnostics</string>
+    <string name="clm_diagnostics_sub">Check network, DNS, node and exit step by step</string>
+
 </resources>

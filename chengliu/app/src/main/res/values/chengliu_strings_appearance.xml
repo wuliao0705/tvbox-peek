@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chengliu appearance center / speed rank / assistant status strings. -->
+<resources>
+    <string name="cla_title">Appearance</string>
+    <string name="cla_preset_section">Preset themes</string>
+    <string name="cla_preset_night">Cheng Night</string>
+    <string name="cla_preset_night_sub">Dark · two-column cards · floating bar</string>
+    <string name="cla_preset_day">Cheng Day</string>
+    <string name="cla_preset_day_sub">Light · single column · docked bar</string>
+    <string name="cla_preset_geek">Geek</string>
+    <string name="cla_preset_geek_sub">Black · compact list · hidden bar</string>
+    <string name="cla_preset_custom">Custom</string>
+    <string name="cla_my_preset">My preset</string>
+    <string name="cla_save_my">Save current as mine</string>
+    <string name="cla_apply_my">Apply my preset</string>
+    <string name="cla_my_none">No saved preset yet</string>
+    <string name="cla_saved">Saved as my preset</string>
+
+    <string name="cla_mode">Appearance mode</string>
+    <string name="cla_mode_dark">Dark</string>
+    <string name="cla_mode_light">Light</string>
+    <string name="cla_mode_system">System</string>
+    <string name="cla_accent">Accent colour</string>
+    <string name="cla_accent_teal">Teal</string>
+    <string name="cla_accent_blue">Electric blue</string>
+    <string name="cla_accent_purple">Purple</string>
+    <string name="cla_accent_pink">Pink</string>
+    <string name="cla_accent_orange">Orange</string>
+    <string name="cla_accent_custom">Custom</string>
+    <string name="cla_custom_color_title">Pick a custom accent colour</string>
+    <string name="cla_node_layout">Node layout</string>
+    <string name="cla_node_grid2">Two-column cards</string>
+    <string name="cla_node_single">Single column</string>
+    <string name="cla_node_compact">Compact list</string>
+    <string name="cla_bottom_bar">Bottom bar</string>
+    <string name="cla_bar_capsule">Floating capsule</string>
+    <string name="cla_bar_docked">Docked</string>
+    <string name="cla_bar_hidden">Hidden</string>
+    <string name="cla_status_card">Home status card</string>
+    <string name="cla_card_standard">Standard</string>
+    <string name="cla_card_mini">Mini strip</string>
+    <string name="cla_card_big">Big button</string>
+    <string name="cla_font_size">Font size</string>
+    <string name="cla_wallpaper">Wallpaper</string>
+    <string name="cla_wall_none">None</string>
+    <string name="cla_wall_aurora">Aurora</string>
+    <string name="cla_wall_sunset">Sunset</string>
+    <string name="cla_wall_custom">My photo</string>
+    <string name="cla_blur">Wallpaper blur</string>
+    <string name="cla_density">Card density</string>
+    <string name="cla_reduce_motion">Reduce motion</string>
+    <string name="cla_reduce_motion_sub">Turn off page and card animations</string>
+    <string name="cla_latency_style">Latency display</string>
+    <string name="cla_latency_number">Number</string>
+    <string name="cla_latency_signal">Signal bars</string>
+
+    <string name="cla_export_preset">Export preset JSON</string>
+    <string name="cla_import_preset">Import preset</string>
+    <string name="cla_exported">Preset JSON copied to clipboard</string>
+    <string name="cla_export_failed">Copy failed</string>
+    <string name="cla_import_title">Import preset JSON</string>
+    <string name="cla_import_hint">Paste a Chengliu appearance preset JSON</string>
+    <string name="cla_import_ok">Preset imported</string>
+    <string name="cla_import_fail">That is not a valid preset JSON</string>
+
+    <string name="cla_rank_title">Speed ranking</string>
+    <string name="cla_rank_wifi">Wi-Fi</string>
+    <string name="cla_rank_mobile">Mobile data</string>
+    <string name="cla_rank_current_net">Current network: %1$s · rankings are kept per network</string>
+    <string name="cla_rank_net_wifi">Wi-Fi</string>
+    <string name="cla_rank_net_mobile">Mobile data</string>
+    <string name="cla_rank_net_ethernet">Ethernet</string>
+    <string name="cla_rank_net_unknown">Unknown network</string>
+    <string name="cla_rank_connect_fastest">Connect to fastest</string>
+    <string name="cla_rank_probe_all">Test all nodes</string>
+    <string name="cla_rank_probing">Testing…</string>
+    <string name="cla_rank_empty_current">No ranking on this network yet. Tap “Test all nodes” to build one.</string>
+    <string name="cla_rank_empty_other">No data for this board yet. Rankings are recorded per network — switch to that network and run a test to fill it. (Current network: %1$s)</string>
+    <string name="cla_rank_note">Ranked by composite score (latency / jitter / loss / success rate). Bandwidth is not measured yet, shown as --. Jitter appears after a fresh test in this visit.</string>
+    <string name="cla_rank_score">Score %1$s</string>
+    <string name="cla_rank_jitter">Jitter %1$s</string>
+    <string name="cla_rank_bandwidth">Bandwidth --</string>
+    <string name="cla_rank_dead">Dead</string>
+    <string name="cla_rank_selected">Current</string>
+    <string name="cla_rank_switched">Switched to %1$s</string>
+    <string name="cla_rank_switch_fail">Switch failed</string>
+    <string name="cla_rank_no_fastest">No usable node yet — run a test first</string>
+    <string name="cla_rank_probe_done">Tested %1$d nodes, %2$d OK</string>
+    <string name="cla_rank_probe_fail">Test failed: %1$s</string>
+    <string name="cla_rank_connecting">Connecting via %1$s</string>
+
+    <string name="cla_assistant_pending">%1$d to confirm</string>
+    <string name="cla_assistant_last_active">Last activity %1$s</string>
+    <string name="cla_assistant_no_activity">No activity yet</string>
+    <string name="cla_quick_diagnose">Diagnose connection</string>
+</resources>

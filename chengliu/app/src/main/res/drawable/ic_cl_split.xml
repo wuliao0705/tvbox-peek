@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分流：分叉路径线性图标，颜色由底部导航 tint 决定 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M6,20 V10 a4,4 0 0,1 4,-4 h8 M6,14 a4,4 0 0,0 4,4 h8"
+        android:strokeWidth="2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M18,3.8 a2.2,2.2 0 1,0 0.01,0 Z M18,15.8 a2.2,2.2 0 1,0 0.01,0 Z M6,17.8 a2.2,2.2 0 1,0 0.01,0 Z" />
+</vector>

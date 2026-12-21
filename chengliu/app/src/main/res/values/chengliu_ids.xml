@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 外观重绘时保存 TextView 原始字号，避免字体缩放叠加 -->
+    <item name="cl_tag_font" type="id" />
+    <!-- 旧底栏 id 别名（首页/节点/提要求/我的 -> 首页/分流/助手/设置后兼容跳转） -->
+    <item name="nav_nodes" type="id" />
+    <item name="nav_chat" type="id" />
+    <item name="nav_mine" type="id" />
+    <item name="nav_appearance" type="id" />
+    <item name="nav_speed_rank" type="id" />
+    <item name="nav_import_sheet" type="id" />
+</resources>

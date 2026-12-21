@@ -71,4 +71,46 @@
     <string name="clh_menu_delete">Delete</string>
     <string name="clh_selected_node">Selected %1$s</string>
     <string name="clh_more_cd">More actions</string>
+
+    <!-- P1 home + node cards -->
+    <string name="clh2_wordmark">Chengliu</string>
+    <string name="clh2_search_cd">Search nodes</string>
+    <string name="clh2_import_cd">Import nodes</string>
+    <string name="clh2_close_cd">Dismiss</string>
+    <string name="clh2_net_wifi">Wi-Fi</string>
+    <string name="clh2_net_mobile">Mobile data</string>
+    <string name="clh2_net_ethernet">Ethernet</string>
+    <string name="clh2_net_unknown">Network unknown</string>
+    <string name="clh2_state_connected_hint">Connected · tap to disconnect</string>
+    <string name="clh2_state_off_hint">Not connected · tap to connect</string>
+    <string name="clh2_upload">Uploaded</string>
+    <string name="clh2_download">Downloaded</string>
+    <string name="clh2_up_speed">Up</string>
+    <string name="clh2_down_speed">Down</string>
+    <string name="clh2_test">Test</string>
+    <string name="clh2_test_group_cd">Test current group</string>
+    <string name="clh2_current_dead">Current node is unreachable · tap to switch to fastest</string>
+    <string name="clh2_push_reminder">Assistant pushed %1$d node(s) · tap View for current-network ranking</string>
+    <string name="clh2_view">View</string>
+    <string name="clh2_restart_core">Restarting core…</string>
+    <string name="clh2_restart_need_connect">Connect first, then long-press to restart the core</string>
+    <string name="clh2_switched_fastest">Switched to the fastest node</string>
+    <string name="clh2_switch_failed">Switch failed: %1$s</string>
+    <string name="clh2_empty_title">No nodes yet</string>
+    <string name="clh2_empty_sub">Import nodes, or ask the assistant to push some for your network.</string>
+    <string name="clh2_empty_import">Import nodes</string>
+    <string name="clh2_empty_ask">Ask assistant</string>
+    <string name="clh2_speed_rank">Speed ranking</string>
+    <string name="clh2_speed_rank_sub">Wi-Fi / mobile rankings and fastest node</string>
+    <string name="clh2_menu_detail">Details</string>
+    <string name="clh2_menu_test">Test this node</string>
+    <string name="clh2_deleted">Deleted %1$s</string>
+    <string name="clh2_undo">Undo</string>
+    <string name="clh2_restored">Restored %1$s</string>
+    <string name="clh2_dead_confirm_title">This node timed out last time</string>
+    <string name="clh2_dead_confirm_msg">Connect to %1$s anyway?</string>
+    <string name="clh2_hot_switched">Hot-switched to %1$s</string>
+    <string name="clh2_testing_one">Testing %1$s…</string>
+    <string name="clh2_ms">ms</string>
 </resources>
+

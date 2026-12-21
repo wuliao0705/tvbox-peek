@@ -76,4 +76,11 @@
     <string name="clm_about_sub">版本、开源许可与更新</string>
 
     <string name="clm_footer">澄流 %1$s</string>
+    <string name="clm_appearance">外观中心</string>
+    <string name="clm_appearance_sub">当前预设：%1$s · 主题 / 布局 / 壁纸</string>
+    <string name="clm_speed_rank">测速榜</string>
+    <string name="clm_speed_rank_sub">WiFi / 移动分榜，连最快</string>
+    <string name="clm_diagnostics">连接诊断</string>
+    <string name="clm_diagnostics_sub">本地网络 / DNS / 节点 / 出口逐步体检</string>
+
 </resources>

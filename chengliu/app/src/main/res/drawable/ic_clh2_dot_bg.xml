@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 助手推送蓝点（旧色板无蓝，用 cl_accent_bright，paint 映射） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@color/cl_accent_bright" />
+</shape>

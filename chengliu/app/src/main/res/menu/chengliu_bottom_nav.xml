@@ -1,20 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 澄流底部导航四 tab：首页 / 节点 / 提要求 / 我的（id 为并行契约，勿改名）。 -->
+<!-- 澄流底部导航四 tab（设计规格 §3）：首页 / 分流 / 助手 / 设置。
+     节点列表在首页下半部；旧 nav_nodes/nav_chat/nav_mine id 仍在
+     MainActivity.displayFragmentWithId 做别名兼容。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/nav_home"
         android:icon="@drawable/ic_cl_home"
         android:title="首页" />
     <item
-        android:id="@+id/nav_nodes"
-        android:icon="@drawable/ic_cl_nodes"
-        android:title="节点" />
+        android:id="@+id/nav_split"
+        android:icon="@drawable/ic_cl_split"
+        android:title="分流" />
     <item
-        android:id="@+id/nav_chat"
-        android:icon="@drawable/ic_cl_chat"
-        android:title="提要求" />
+        android:id="@+id/nav_assistant"
+        android:icon="@drawable/ic_cl_assistant"
+        android:title="助手" />
     <item
-        android:id="@+id/nav_mine"
-        android:icon="@drawable/ic_cl_mine"
-        android:title="我的" />
+        android:id="@+id/nav_settings_tab"
+        android:icon="@drawable/ic_cl_settings"
+        android:title="设置" />
 </menu>
