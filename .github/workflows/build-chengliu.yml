@@ -1,0 +1,110 @@
+name: Build Chengliu APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ chengliu-build ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: chengliu
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Restore binary assets
+        run: |
+          set -euo pipefail
+          PIN=a4c5072040329a68cc139d8823d016f8aeba6094
+          fetch() { curl -sL --max-time 60 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/assets/yacd.zip" app/src/main/assets/yacd.zip 5ab53b5c2dbee58d2074b00b71f228b3f7c0e748c9ac34501d33b01ef186b7a7
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/ic_launcher-playstore.png" app/src/main/ic_launcher-playstore.png dc961ce18d2a96b5982f2bf502c631dc71194e84aa28d89f3197de7d3100276a
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/font/jetbrains_mono.ttf" app/src/main/res/font/jetbrains_mono.ttf 3c5fb9d71ef1e2363ba27503f0b80907b34138c31a09c99cb5355171c62bc810
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-hdpi/ic_launcher.png" app/src/main/res/mipmap-hdpi/ic_launcher.png 9bcbee8b900ddc7764971b71acbe2df230ba7349c1af107b8ebd5f09d20fd80a
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png" app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png 958778ed7216b80e72c68dfa8b7145abc828090187bb3b869e158751a813d709
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-mdpi/ic_launcher.png" app/src/main/res/mipmap-mdpi/ic_launcher.png 62873aa4420d55cecd2362cfa092e25948ab0012b8d7e29eb8a404fd4a241fb4
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png" app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png d0c962a811e4a9005aac5d63bf653cac00ecc5e8c7f9fdfa0f24ba1e8bf83078
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-xhdpi/ic_launcher.png" app/src/main/res/mipmap-xhdpi/ic_launcher.png 58d953f107516d1ae253f5176da96b1d87fde766e87f8534625249d040b19171
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png" app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png 0b5b7611308094012bccdccce4a29583ce3e7ddec33c6e9868c24bb78b89efdd
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-xxhdpi/ic_launcher.png" app/src/main/res/mipmap-xxhdpi/ic_launcher.png 65ff925e3d2baee7ef79740db5c95acee9e95e83d5254ce495868ef53beacca0
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png" app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png 46f30cf3e9900200a2718c8a93fe55cb3ebeff7e5600f3e02a3eba8a0ed1dd98
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" app/src/main/res/mipmap-xxxhdpi/ic_launcher.png 79eceee14720a25b9bfe1adbe95fa82bc7be8e9bcb22cbe8fe20240a35a711b7
+          fetch "https://raw.githubusercontent.com/starifly/NekoBoxForAndroid/${PIN}/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png" app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png 1142bc5d24c798b14bdc48fcbdfdd198396f7f6dbd087fd4acdfac2d41d77a52
+          fetch "https://raw.githubusercontent.com/gradle/gradle/v8.10.2/gradle/wrapper/gradle-wrapper.jar" gradle/wrapper/gradle-wrapper.jar 2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android components
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.1" "ndk;25.0.8775105"
+
+      - name: Prepare native tunnel source
+        run: |
+          if [ ! -f hev-socks5-tunnel/Android.mk ]; then
+            rm -rf hev-socks5-tunnel
+            git clone --branch 2.17.1 --depth 1 --recursive https://github.com/heiher/hev-socks5-tunnel hev-socks5-tunnel
+          fi
+
+      - name: Prepare local properties
+        run: |
+          {
+            echo "sdk.dir=${ANDROID_HOME}"
+            echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105"
+          } > local.properties
+
+      - name: Build core and assets
+        env:
+          BUILD_PLUGIN: none
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash buildScript/lib/assets.sh
+          bash buildScript/lib/core.sh
+
+      - name: Generate temporary signing key
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/chengliu.keystore" \
+            -storepass chengliu-build -keypass chengliu-build -alias chengliu \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Chengliu, O=Wuliao"
+          cp "$RUNNER_TEMP/chengliu.keystore" release.keystore
+          printf 'KEYSTORE_PASS=chengliu-build\nALIAS_NAME=chengliu\nALIAS_PASS=chengliu-build\n' >> local.properties
+
+      - name: Assemble OSS release
+        run: bash gradlew --no-daemon --stacktrace assembleOssRelease
+
+      - name: Verify and collect APK
+        run: |
+          mkdir -p artifacts
+          APK=$(find app/build/outputs/apk -type f -name '*arm64-v8a*.apk' -print -quit)
+          test -n "$APK"
+          cp "$APK" artifacts/chengliu.apk
+          sha256sum artifacts/chengliu.apk | tee artifacts/SHA256SUMS.txt
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose artifacts/chengliu.apk
+          unzip -l artifacts/chengliu.apk | grep -E 'lib/arm64-v8a/lib(gojni|hev-socks5-tunnel)\.so|assets/chengliu\.html'
+          rm -f release.keystore local.properties
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chengliu-apk
+          path: chengliu/artifacts
