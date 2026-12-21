@@ -326,8 +326,13 @@ class MainActivity : ThemedActivity(),
         }
         // fragment 区与流量条都抬到导航上方；导航实测高度变化（含 inset）时同步校准
         bottomNav.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            val height = bottom - top
-            if (height > 0 && height != oldBottom - oldTop) {
+            val rawHeight = bottom - top
+            // 0.3.1 隐藏底栏时只留把手高度，内容区不再空着 64dp
+            val height = if (ChengliuAppearance.bottomBar(this) ==
+                ChengliuAppearance.BAR_HIDDEN &&
+                bottomNav.visibility != android.view.View.VISIBLE
+            ) (40 * resources.displayMetrics.density).toInt() else rawHeight
+            if (height != oldBottom - oldTop) {
                 binding.fragmentHolder.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> {
                     bottomMargin = height
                 }
