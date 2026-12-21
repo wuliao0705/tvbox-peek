@@ -16,9 +16,9 @@ const json=(code,obj)=>new Response(JSON.stringify(obj),{status:code,headers:{'c
 const publicNode=n=>{const{config,configEnc,...r}=n;return{...r,hasConfig:!!config,hasConfigEnc:!!configEnc};};
 
 export class ChengliuDO extends DurableObject{
-  constructor(state,env){super(state,env);this.state=state;this.env=env;this.s=null;}
-  async load(){ if(!this.s) this.s=(await this.state.storage.get('s'))||{pairCodes:{},devices:{},nonces:{},receipts:[]}; return this.s; }
-  async save(){ await this.state.storage.put('s',this.s); }
+  constructor(ctx,env){super(ctx,env);this.s=null;}
+  async load(){ if(!this.s) this.s=(await this.ctx.storage.get('s'))||{pairCodes:{},devices:{},nonces:{},receipts:[]}; return this.s; }
+  async save(){ await this.ctx.storage.put('s',this.s); }
   async verifyAssistant(raw,req){
     const ts=req.headers.get('x-ts'),nonce=req.headers.get('x-nonce'),sig=req.headers.get('x-signature');
     if(!ts||!nonce||!sig) return 'missing_signature';
@@ -40,10 +40,10 @@ export class ChengliuDO extends DurableObject{
   enqueue(device,type,payload){
     const msg={msgId:newId('msg'),seq:++device.seq,type,payload,createdAt:now(),acked:false};
     device.queue.push(msg); if(device.queue.length>500) device.queue=device.queue.slice(-500);
-    for(const ws of this.state.getWebSockets()){ try{ if(ws.deserializeAttachment()?.deviceId===device.id) ws.send(JSON.stringify(msg)); }catch{} }
+    for(const ws of this.ctx.getWebSockets()){ try{ if(ws.deserializeAttachment()?.deviceId===device.id) ws.send(JSON.stringify(msg)); }catch{} }
     return msg;
   }
-  online(device){ return this.state.getWebSockets().some(ws=>{try{return ws.deserializeAttachment()?.deviceId===device.id;}catch{return false;}}); }
+  online(device){ return this.ctx.getWebSockets().some(ws=>{try{return ws.deserializeAttachment()?.deviceId===device.id;}catch{return false;}}); }
   async normalize(input,sourceDefault){
     const protocol=String(input?.protocol||'').toLowerCase();
     if(!PROTOCOLS.includes(protocol)) throw new Error('bad_protocol:'+protocol);
@@ -82,12 +82,23 @@ export class ChengliuDO extends DurableObject{
         if(seen.has(n.configHash))n.deletedAt=now();else seen.add(n.configHash);}break;}
     } }
   async fetch(req){
-    const url=new URL(req.url); const s=await this.load();
+    try{ return await this.fetchInner(req); }
+    catch(e){ return json(500,{error:'do_exception',detail:String(e&&e.message||e),stack:String(e&&e.stack||'').split('\n').slice(0,4)}); }
+  }
+  async fetchInner(req){
+    const url=new URL(req.url);
+    if(req.method==='GET'&&url.pathname==='/health'){
+      let devices=null,storageError=null;
+      try{ const s=await this.load(); devices=Object.keys(s.devices).length; }
+      catch(e){ storageError=String(e&&e.message||e); }
+      return json(200,{ok:true,service:'chengliu',do:true,devices,storageError});
+    }
+    const s=await this.load();
     if(url.pathname==='/ws'){
       const device=await this.deviceByToken((req.headers.get('authorization')||'').replace(/^Bearer /,''));
       if(!device) return json(401,{error:'bad_device_token'});
       const pair=new WebSocketPair(); const [client,server]=Object.values(pair);
-      this.state.acceptWebSocket(server); server.serializeAttachment({deviceId:device.id});
+      this.ctx.acceptWebSocket(server); server.serializeAttachment({deviceId:device.id});
       const cursor=Number(url.searchParams.get('cursor')||0);
       for(const m of device.queue) if(!m.acked&&m.seq>cursor) server.send(JSON.stringify(m));
       return new Response(null,{status:101,webSocket:client});
@@ -97,8 +108,6 @@ export class ChengliuDO extends DurableObject{
     const assistant=async()=>{const e=await this.verifyAssistant(raw,req); if(e) return json(401,{error:e}); return null;};
     const app=async()=>await this.deviceByToken((req.headers.get('authorization')||'').replace(/^Bearer /,''));
     try{
-      if(req.method==='GET'&&url.pathname==='/health')
-        return json(200,{ok:true,devices:Object.keys(s.devices).length,service:'chengliu'});
       if(req.method==='POST'&&url.pathname==='/pair/code'){ const e=await assistant(); if(e)return e;
         const code=rand(9); s.pairCodes[await sha256(code)]={expiresAt:Date.now()+30*60*1000,used:false};
         await this.save(); return json(200,{code,expiresInSec:1800}); }
@@ -207,6 +216,11 @@ export class ChengliuDO extends DurableObject{
   async webSocketError(){}
 }
 export default{ async fetch(req,env){
-  const id=env.CHENGLIU.idFromName('main');
-  return env.CHENGLIU.get(id).fetch(req);
+  try{
+    if(!env.CHENGLIU) return json(500,{error:'binding_missing',detail:'env.CHENGLIU undefined'});
+    const id=env.CHENGLIU.idFromName('main');
+    return await env.CHENGLIU.get(id).fetch(req);
+  }catch(e){
+    return json(500,{error:'worker_exception',detail:String(e&&e.message||e),stack:String(e&&e.stack||'').split('\n').slice(0,4)});
+  }
 }};
