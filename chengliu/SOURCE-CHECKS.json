@@ -1,0 +1,10 @@
+{
+  "java_source_bytes": 15835,
+  "ui_asset_bytes": 461328,
+  "native_diag_button_count": 1,
+  "native_bridge_count": 1,
+  "old_package_residue": false,
+  "original_keystore_present": false,
+  "native_source": "present",
+  "apk": "not built in Minis; GitHub Actions workflow provided"
+}
