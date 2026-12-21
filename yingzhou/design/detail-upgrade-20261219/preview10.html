@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>映舟 · 播放界面预览 v10 · 播放界面二次升级</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#060a14;color:#eef2fb;font-family:"PingFang SC","Microsoft YaHei",sans-serif;display:flex;flex-direction:column;align-items:center;padding:18px 10px 30px}
+.note{max-width:400px;font-size:13px;color:#93a4c4;text-align:center;line-height:1.7;margin-bottom:14px}
+.note b{color:#f2b15c}
+.phone{width:min(400px,96vw);height:min(820px,92vh);background:linear-gradient(170deg,#0d1626,#081020 55%,#0a1220);border:1px solid #26365a;border-radius:38px;overflow:hidden;position:relative;box-shadow:0 24px 60px #000c}
+.phone:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,transparent 0 46px,#ffffff08 46px 47px);pointer-events:none}
+.page{position:absolute;inset:0;overflow-y:auto;padding:20px 18px 26px;display:none;scrollbar-width:none}
+.page.on{display:block}
+.page::-webkit-scrollbar{display:none}
+.serif{font-family:"STKaiti","KaiTi",serif}
+h1{font-size:26px;letter-spacing:2px}
+.sub{color:#8fa2c6;font-size:12px;margin:6px 0 18px;letter-spacing:1px}
+.card{display:flex;gap:14px;background:#ffffff0d;border:1px solid #ffffff1c;border-radius:26px 10px 26px 10px;padding:12px;margin-bottom:12px;cursor:pointer}
+.card:active{transform:scale(.99)}
+.poster{flex:0 0 84px;height:116px;border-radius:20px 8px 20px 8px;position:relative;overflow:hidden;background:radial-gradient(circle at 70% 18%,#f6c17788,transparent 42%),radial-gradient(circle at 25% 80%,#6d5bd088,transparent 50%),linear-gradient(160deg,#3a2b63,#141d38 60%,#0b1224)}
+.poster:after{content:"";position:absolute;left:50%;bottom:0;width:44px;height:78px;transform:translateX(-50%);background:linear-gradient(#0a0f1e,#05080f);clip-path:polygon(50% 0,78% 22%,92% 100%,8% 100%,22% 22%)}
+.poster span{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:9px;color:#f2c98a;z-index:1;letter-spacing:1px}
+.card h3{font-size:17px;line-height:1.45;margin:4px 0 8px}
+.meta{font-size:12px;color:#9db0d4;line-height:1.9}
+.tag{display:inline-block;border:1px solid #f2b15c66;color:#f2c98a;border-radius:99px;padding:1px 9px;font-size:11px;margin-right:6px}
+.back{width:42px;height:42px;border-radius:16px 7px 16px 7px;border:1px solid #ffffff26;background:#ffffff10;color:#fff;font-size:20px;cursor:pointer}
+.head{display:flex;gap:15px;margin-top:16px;cursor:pointer}
+.head .poster{flex-basis:118px;height:164px}
+.head h2{font-size:23px;line-height:1.4;margin:2px 0 9px}
+.score{color:#f2b15c;font-size:19px;font-weight:700}
+.more{color:#f2c98a;font-size:12px;margin-top:10px}
+.synopsis{display:none;margin-top:14px;background:#ffffff0b;border:1px solid #ffffff1a;border-radius:22px 9px 22px 9px;padding:14px 16px;font-size:14px;line-height:1.95;color:#d7e0f2}
+.synopsis.on{display:block}
+.player{margin-top:18px;border-radius:28px 12px 28px 12px;overflow:hidden;border:1px solid #ffffff22;background:radial-gradient(circle at 78% 10%,#f2b15c55,transparent 40%),linear-gradient(150deg,#241a47,#0b1326 65%);padding:26px 16px 14px;text-align:center}
+.playbtn{width:68px;height:68px;border-radius:26px 11px 26px 11px;border:1px solid #f2c98a88;background:#f2b15c26;color:#ffd9a0;font-size:26px;cursor:pointer}
+.bar{height:5px;background:#ffffff2b;border-radius:99px;margin:22px 2px 8px;position:relative;cursor:pointer}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:20%;background:linear-gradient(90deg,#f2b15c,#ffd9a0);border-radius:99px}
+.bar i:after{content:"";position:absolute;right:-7px;top:50%;width:15px;height:15px;transform:translateY(-50%);background:#ffd9a0;border-radius:50%}
+.times{display:flex;justify-content:space-between;font-size:12px;color:#aebedd}
+.dock{display:flex;gap:8px;margin-top:14px}
+.dock button{flex:1;padding:10px 0;border-radius:16px 7px 16px 7px;border:1px solid #ffffff20;background:#ffffff0d;color:#e6edfa;font-size:13px;cursor:pointer}
+.dock button.on{border-color:#f2b15c;color:#ffd9a0}
+.sec{display:flex;align-items:center;justify-content:space-between;margin:22px 2px 12px}
+.sec h4{font-size:17px;letter-spacing:1px}
+.sec h4:after{content:"";display:inline-block;width:34px;height:2px;background:linear-gradient(90deg,#f2b15c,transparent);vertical-align:middle;margin-left:10px}
+.iconbtn{width:42px;height:42px;border-radius:15px 6px 15px 6px;border:1px solid #f2b15c66;background:#f2b15c14;color:#ffd9a0;font-size:18px;cursor:pointer}
+.row{display:flex;gap:9px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.row::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;padding:10px 16px;border-radius:18px 8px 18px 8px;border:1px solid #ffffff22;background:#ffffff0c;color:#dbe5f7;font-size:14px;cursor:pointer}
+.chip.on{border-color:#f2b15c;background:#f2b15c22;color:#ffd9a0}
+.eps{display:flex;gap:9px;align-items:stretch}
+.ep{flex:1;padding:13px 0;text-align:center;border-radius:17px 7px 17px 7px;border:1px solid #ffffff20;background:#ffffff0c;font-size:15px;cursor:pointer}
+.ep.on{background:linear-gradient(145deg,#f6bd72,#e58f3c);color:#241505;font-weight:700;border-color:transparent}
+.allep{flex:0 0 92px;border-radius:17px 7px 17px 7px;border:1px dashed #f2b15c88;background:#f2b15c12;color:#ffd9a0;font-size:14px;cursor:pointer;line-height:1.5}
+.acts{display:flex;gap:9px;margin-top:20px}
+.acts button{flex:1;padding:13px 0;border-radius:18px 8px 18px 8px;border:1px solid #ffffff20;background:#ffffff0c;color:#e6edfa;font-size:14px;cursor:pointer}
+.acts button.on{color:#ff9db0;border-color:#ff9db066}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:72%;overflow-y:auto;background:#101b31;border-top:1px solid #f2b15c55;border-radius:30px 30px 0 0;padding:20px 18px 28px;transform:translateY(105%);transition:.28s;z-index:5;scrollbar-width:none}
+.sheet.on{transform:none}
+.sheet h4{font-size:18px;margin-bottom:14px}
+.src{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:15px 16px;margin-bottom:9px;border-radius:19px 8px 19px 8px;border:1px solid #ffffff1e;background:#ffffff0a;color:#eaf0fc;font-size:15px;cursor:pointer}
+.src small{display:block;color:#93a6c9;font-size:12px;margin-top:4px}
+.src.on{border-color:#f2b15c;background:#f2b15c1c}
+.src .ck{color:#f2b15c;font-size:18px;visibility:hidden}
+.src.on .ck{visibility:visible}
+.mask{position:absolute;inset:0;background:#04070fd9;opacity:0;pointer-events:none;transition:.25s;z-index:4}
+.mask.on{opacity:1;pointer-events:auto}
+.segs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:16px 0}
+.segs::-webkit-scrollbar{display:none}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:9px}
+.grid .ep{padding:12px 0;font-size:14px}
+.switch{display:flex;gap:8px;max-width:400px;width:min(400px,96vw);margin-bottom:12px}
+.switch button{flex:1;padding:11px 6px;border-radius:18px 8px 18px 8px;border:1px solid #ffffff26;background:#ffffff0c;color:#c9d6ef;font-size:14px;cursor:pointer}
+.switch button.on{border-color:#f2b15c;background:#f2b15c22;color:#ffd9a0;font-weight:700}
+.switch small{display:block;font-size:11px;color:#8fa2c6;margin-top:3px;font-weight:400}
+.dual{display:flex;gap:8px;margin-top:10px}
+.dual div{flex:1;background:#ffffff0b;border:1px solid #ffffff1c;border-radius:16px 7px 16px 7px;padding:8px 10px}
+.dual b{color:#f2b15c;font-size:18px}.dual span{display:block;font-size:11px;color:#93a6c9;margin-top:2px}
+.cast{display:flex;gap:12px;overflow-x:auto;scrollbar-width:none;margin-top:14px;padding-bottom:2px}
+.cast::-webkit-scrollbar{display:none}
+.cast figure{flex:0 0 58px;text-align:center;font-size:11px;color:#aebedd}
+.cast i{display:flex;align-items:center;justify-content:center;height:58px;border-radius:19px 8px 19px 8px;background:linear-gradient(150deg,#33477a,#17263f);border:1px solid #ffffff22;font-style:normal;font-size:19px;color:#ffd9a0;margin-bottom:5px}
+.entries{display:flex;gap:8px;margin-top:12px}
+.entries button{flex:1;padding:10px 0;border-radius:15px 6px 15px 6px;border:1px solid #ffffff20;background:#ffffff0c;color:#e6edfa;font-size:13px;cursor:pointer}
+.stills{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.stills i{height:64px;border-radius:15px 6px 15px 6px;background:radial-gradient(circle at 75% 20%,#f2b15c66,transparent 45%),linear-gradient(150deg,#2c3f6e,#101c33)}
+.review{background:#ffffff0a;border:1px solid #ffffff1a;border-radius:17px 7px 17px 7px;padding:12px 14px;margin-bottom:9px;font-size:13px;line-height:1.8;color:#d7e0f2}
+.review b{color:#ffd9a0}
+.toast{position:absolute;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1b2947;border:1px solid #f2b15c66;color:#ffe2b8;padding:10px 18px;border-radius:99px;font-size:13px;opacity:0;transition:.25s;z-index:9;white-space:nowrap}
+.toast.on{opacity:1;transform:translateX(-50%)}
+
+/* ===== v10 premium layer ===== */
+body{background:radial-gradient(900px 520px at 50% -10%,#2a3560 0%,transparent 60%),radial-gradient(700px 500px at 90% 110%,#4a2c14 0%,transparent 55%),#04060d}
+.phone{border:1px solid #ffffff2e;box-shadow:0 40px 90px #000d,0 0 0 6px #0a0f1c,0 0 70px #f2b15c22,inset 0 1px 0 #ffffff33;background:linear-gradient(175deg,#101a30,#070d1a 58%,#0b1322)}
+.phone:after{content:"";position:absolute;inset:0;background:radial-gradient(420px 240px at 82% 4%,#f6bd7233,transparent 65%),radial-gradient(380px 300px at 6% 92%,#5b6ee633,transparent 65%);pointer-events:none;z-index:0}
+.page{z-index:1}
+h1{font-size:30px;text-shadow:0 4px 24px #f2b15c44}
+.card,.synopsis,.dual div,.review{backdrop-filter:blur(14px);background:linear-gradient(150deg,#ffffff14,#ffffff06);box-shadow:inset 0 1px 0 #ffffff2b,0 14px 34px #0007;transition:transform .18s,border-color .18s}
+.card:active,.chip:active,.ep:active,.dock button:active,.acts button:active,.entries button:active{transform:scale(.965)}
+.poster{box-shadow:0 18px 38px #000a,inset 0 1px 0 #ffffff44}
+.head h2{font-size:25px;text-shadow:0 3px 18px #000}
+.player{position:relative;box-shadow:0 26px 54px #000b,inset 0 1px 0 #ffffff30;background:radial-gradient(circle at 80% 6%,#ffc98a66,transparent 42%),radial-gradient(circle at 12% 96%,#6d5bd055,transparent 50%),linear-gradient(150deg,#2b1e52,#0a1224 68%)}
+.player:before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,#ffffff14 46%,transparent 62%);animation:sheen 5s ease-in-out infinite;pointer-events:none}
+@keyframes sheen{0%,100%{transform:translateX(-60%)}50%{transform:translateX(60%)}}
+.playbtn{position:relative;box-shadow:0 0 0 0 #f2b15c55,0 14px 34px #0009;animation:breathe 2.6s ease-in-out infinite;transition:transform .15s}
+.playbtn:active{transform:scale(.92)}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 #f2b15c44,0 14px 34px #0009}50%{box-shadow:0 0 0 14px #f2b15c00,0 14px 34px #0009}}
+.bar{height:6px}.bar i{box-shadow:0 0 14px #f2b15cbb}.bar i:after{box-shadow:0 0 16px #ffd9a0,0 2px 8px #000a}
+.dock button,.chip,.ep,.acts button,.entries button{backdrop-filter:blur(10px);transition:transform .15s,border-color .2s,background .2s}
+.chip.on,.dock button.on{box-shadow:0 8px 22px #f2b15c33,inset 0 1px 0 #ffffff33}
+.ep.on{box-shadow:0 12px 28px #e58f3c55}
+.sec h4{font-size:18px}
+.sheet{background:linear-gradient(180deg,#16233f,#0d1628);backdrop-filter:blur(18px);box-shadow:0 -24px 60px #000c;transition:transform .38s cubic-bezier(.22,1,.36,1)}
+.src{transition:transform .15s,border-color .2s}.src:active{transform:scale(.98)}
+.cast i{box-shadow:0 12px 26px #0008,inset 0 1px 0 #ffffff33}
+.switch button{backdrop-filter:blur(10px);transition:transform .15s}.switch button:active{transform:scale(.97)}
+.dual b{font-size:21px;text-shadow:0 2px 14px #f2b15c55}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<p class="note"><b>预览 v10 · 二次升级 · 付费级质感</b><br>结构不变，视觉升级：沉浸光影、玻璃层次、精致排版、微动效。红果短剧不硬凑 TMDB/豆瓣，正经影视才显示双评分演职。海报为氛围占位。</p>
+<div class="switch">
+  <button id="swA" class="on" onclick="setMode('A')">A · 红果短剧<small>无 TMDB/豆瓣 · 只源站信息</small></button>
+  <button id="swB" onclick="setMode('B')">B · 正经影视<small>TMDB + 豆瓣双评分</small></button>
+</div>
+<div class="phone">
+  <!-- 列表入口 -->
+  <section class="page on" id="list">
+    <h1 class="serif">今夜航线</h1><p class="sub">点一张卡，直接进它的播放界面</p>
+    <div id="listCard"></div>
+  </section>
+
+  <!-- 播放界面 -->
+  <section class="page" id="play">
+    <button class="back" onclick="go('list')">‹</button>
+
+    <!-- 播放区 -->
+    <div class="player">
+      <button class="playbtn" id="pb" onclick="togglePlay()">▶</button>
+      <div class="bar" onclick="seek(event)"><i id="fill"></i></div>
+      <div class="times"><span id="cur">00:12</span><span>01:00</span></div>
+      <div class="dock">
+        <button onclick="openSheet()">线路</button>
+        <button onclick="toast('字幕')">字幕</button>
+        <button onclick="toast('倍速')">倍速</button>
+        <button id="dm" onclick="this.classList.toggle('on');toast('弹幕开关')">弹幕</button>
+        <button onclick="toast('全屏')">全屏</button>
+      </div>
+    </div>
+
+
+    <div id="headBox"></div>
+
+    <!-- 播放源：横滑 + 列表图标开面板（面板单纯选源） -->
+    <div class="sec"><h4 class="serif">播放源</h4><button class="iconbtn" title="全部播放源" onclick="openSheet()">☰</button></div>
+    <div class="row" id="srcRow"></div>
+
+    <!-- 选集：只露一行 -->
+    <div class="sec"><h4 class="serif">选集</h4></div>
+    <div class="eps" id="epRow"></div>
+
+    <div class="acts">
+      <button id="fav" onclick="this.classList.toggle('on');toast('收藏状态已切换')">♡ 收藏</button>
+      <button onclick="toast('找片源')">找片源</button>
+      <button onclick="toast('分享')">分享</button>
+    </div>
+  </section>
+
+  <!-- 具体选集界面 -->
+  <section class="page" id="epsPage">
+    <button class="back" onclick="go('play')">‹</button>
+    <div class="sec" style="margin-top:16px"><h4 class="serif">全部选集</h4>
+      <button class="chip" id="ord" onclick="toggleOrder()">正序 ⇅</button></div>
+    <div class="segs" id="segs"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <!-- 播放源面板：单纯全部播放源，不显示选集 -->
+  <div class="mask" id="mask" onclick="closeSheet()"></div>
+  <div class="sheet" id="sheet"><h4 class="serif">选择播放源</h4><div id="srcList"></div></div>
+  <div class="sheet" id="detailSheet"><h4 class="serif">详情</h4><div id="detailBody"></div></div>
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+var MODES={
+A:{title:"谁让这个文盲修仙的第八季",total:176,dur:"01:00",meta:"2026 · 中国大陆<br>剧情 / 动作 / 动画 · 1 分钟",tags:["红果热度榜","连载中","全 176 集","更新至 176"],
+syn:"各族强者苏醒，两大阵营于浩然之巅对峙。张道陵借上古至宝临时突破，促成休战契约，把天路角逐门槛提升至化藏境。陈极借机取回诸多秘宝，同伴云知意血脉本源躁动、性命垂危。众人深入险地寻得本源宝物稳住她的状态……",
+sources:[{n:"高清 · 1080p",d:"红果源 · 画质优先"},{n:"省流 · 480p",d:"红果源 · 弱网优先"},{n:"自适应",d:"按网速自动切换"},{n:"备用线 · 720p",d:"主线失效时使用"}]},
+B:{title:"漫长的季节",total:12,dur:"52:00",meta:"2023 · 中国大陆<br>剧情 / 悬疑 · 单集约 52 分钟",tags:["已完结","全 12 集"],
+syn:"出租车司机王响的生活如一潭死水，直到儿子王阳生前好友龚彪的出现，往事被重新揭开。一桩跨越近二十年的悬案，把几个家庭的命运再次缠在一起……（样本简介）",
+sources:[{n:"蓝光 · 1080p",d:"正经影视源 · 画质优先"},{n:"高清 · 720p",d:"正经影视源 · 均衡"},{n:"省流 · 480p",d:"弱网优先"}],
+cast:[["范","范伟","王响"],["秦","秦昊","龚彪"],["陈","陈明昊","马德胜"],["李","李庚希","沈墨"],["刘","刘奕铁","王阳"]]}
+};
+var mode='A',sources=MODES.A.sources,total=176;
+var curSrc=0,curEp=1,seg=0,desc=false,playing=false;
+function go(id){document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('on',p.id===id)});document.getElementById(id).scrollTop=0}
+function toast(t){var e=document.getElementById('toast');e.textContent=t;e.classList.add('on');setTimeout(function(){e.classList.remove('on')},1600)}
+function togglePlay(){playing=!playing;document.getElementById('pb').textContent=playing?'❚❚':'▶'}
+function seek(e){var r=e.currentTarget.getBoundingClientRect(),p=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));document.getElementById('fill').style.width=(p*100)+'%';var s=Math.round(p*60);document.getElementById('cur').textContent='00:'+(s<10?'0':'')+s}
+function renderSrc(){
+  document.getElementById('srcRow').innerHTML=sources.map(function(s,i){return '<button class="chip'+(i===curSrc?' on':'')+'" onclick="pickSrc('+i+')">'+s.n+'</button>'}).join('');
+  document.getElementById('srcList').innerHTML=sources.map(function(s,i){return '<button class="src'+(i===curSrc?' on':'')+'" onclick="pickSrc('+i+');closeSheet()"><span>'+s.n+'<small>'+s.d+'</small></span><span class="ck">✓</span></button>'}).join('');
+}
+function pickSrc(i){curSrc=i;renderSrc();toast('已切换播放源：'+sources[i].n)}
+function openSheet(){document.getElementById('sheet').classList.add('on');document.getElementById('mask').classList.add('on')}
+function closeSheet(){document.getElementById('sheet').classList.remove('on');document.getElementById('detailSheet').classList.remove('on');document.getElementById('mask').classList.remove('on')}
+function openDetail(){document.getElementById('detailSheet').classList.add('on');document.getElementById('mask').classList.add('on')}
+function renderEpRow(){
+  var start=Math.max(1,Math.min(curEp,Math.max(1,total-3))),h='';
+  for(var i=start;i<Math.min(start+4,total+1);i++)h+='<button class="ep'+(i===curEp?' on':'')+'" onclick="pickEp('+i+')">'+i+'</button>';
+  h+='<button class="allep" onclick="go(\'epsPage\')">全部选集 ›</button>';
+  document.getElementById('epRow').innerHTML=h;
+}
+function renderEps(){
+  var segs=[];for(var k=1;k<=total;k+=50)segs.push([k,Math.min(k+49,total)]);
+  document.getElementById('segs').innerHTML=segs.map(function(s,i){return '<button class="chip'+(i===seg?' on':'')+'" onclick="seg='+i+';renderEps()">'+s[0]+'–'+s[1]+'</button>'}).join('');
+  var a=segs[seg][0],b=segs[seg][1],arr=[];
+  for(var i=a;i<=b;i++)arr.push(i); if(desc)arr.reverse();
+  document.getElementById('grid').innerHTML=arr.map(function(i){return '<button class="ep'+(i===curEp?' on':'')+'" onclick="pickEp('+i+');go(\'play\')">'+i+'</button>'}).join('');
+  document.getElementById('ord').textContent=(desc?'倒序':'正序')+' ⇅';
+}
+function toggleOrder(){desc=!desc;renderEps()}
+function pickEp(i){curEp=i;renderEpRow();renderEps();toast('已选第 '+i+' 集')}
+function renderHead(){
+  var m=MODES[mode],extra='';
+  if(mode==='B'){
+    extra='<div class="dual"><div><b>9.4</b><span>豆瓣评分 · 样本</span></div><div><b>8.7</b><span>TMDB 评分 · 样本</span></div></div>'
+    +'<div class="cast">'+m.cast.map(function(c){return '<figure><i>'+c[0]+'</i>'+c[1]+'<br>'+c[2]+'</figure>'}).join('')+'</div>'
+    +'<div class="entries"><button onclick="openDetail()">演职</button><button onclick="openDetail()">剧照</button><button onclick="openDetail()">短评</button></div>';
+    document.getElementById('detailBody').innerHTML='<p class="meta">豆瓣 9.4 · TMDB 8.7（样本数据，施工接真实匹配结果）</p>'
+    +'<div class="cast">'+m.cast.map(function(c){return '<figure><i>'+c[0]+'</i>'+c[1]+'<br>'+c[2]+'</figure>'}).join('')+'</div>'
+    +'<div class="sec"><h4 class="serif">剧照</h4></div><div class="stills"><i></i><i></i><i></i></div>'
+    +'<div class="sec"><h4 class="serif">短评</h4></div>'
+    +'<div class="review"><b>样本短评</b>　节奏慢但后劲大，最后一集收得漂亮。</div>'
+    +'<div class="review"><b>样本短评</b>　表演和摄影都在线，值得二刷。</div>';
+  }
+  document.getElementById('headBox').innerHTML=
+    '<div class="head" onclick="document.getElementById(\'syn\').classList.toggle(\'on\')">'
+    +'<div class="poster"><span>海报占位</span></div><div><h2 class="serif">'+m.title+'</h2>'
+    +'<p class="meta">'+m.meta+'<br>'+m.tags.map(function(t){return '<span class="tag">'+t+'</span>'}).join('')+'</p>'
+    +'<p class="more">点这里看简介 ›</p></div></div>'
+    +extra
+    +'<div class="synopsis" id="syn">'+m.syn+'</div>';
+  document.getElementById('listCard').innerHTML='<div class="card" onclick="go(\'play\')"><div class="poster"><span>海报占位</span></div><div><h3>'+m.title+'</h3><p class="meta">'
+    +m.tags.map(function(t){return '<span class="tag">'+t+'</span>'}).join('')+'<br>'+m.meta.replace('<br>',' · ')+'</p></div></div>';
+}
+function setMode(x){
+  mode=x;sources=MODES[x].sources;total=MODES[x].total;curSrc=0;curEp=1;seg=0;desc=false;
+  document.getElementById('swA').classList.toggle('on',x==='A');
+  document.getElementById('swB').classList.toggle('on',x==='B');
+  closeSheet();renderHead();renderSrc();renderEpRow();renderEps();go('list');
+  toast(x==='A'?'A 红果短剧：只源站信息':'B 正经影视：TMDB+豆瓣');
+}
+renderHead();renderSrc();renderEpRow();renderEps();
+</script></body></html>

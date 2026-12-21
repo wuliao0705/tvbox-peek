@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>映舟 · 全界面 UI 大升级预览</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{--bg:#0b0e14;--surface:rgba(255,255,255,.055);--surface2:rgba(255,255,255,.09);--line:rgba(255,255,255,.09);--text:#f2f4f8;--muted:#9aa3b2;--accent:#ffb340;--accent2:#4cc2ff;--radius:20px}
+body{background:#05070b;color:var(--text);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;display:flex;gap:28px;justify-content:center;padding:28px 16px;flex-wrap:wrap}
+.side{max-width:300px}.side h1{font-size:26px;line-height:1.25}.side p{color:var(--muted);font-size:14px;line-height:1.7;margin-top:12px}
+.side .tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--accent);margin-bottom:14px}
+.phone{width:390px;height:844px;background:var(--bg);border-radius:44px;border:1px solid rgba(255,255,255,.14);overflow:hidden;position:relative;box-shadow:0 40px 100px rgba(0,0,0,.7);flex:none}
+.screen{position:absolute;inset:0;overflow-y:auto;padding-bottom:110px;display:none;scrollbar-width:none}.screen::-webkit-scrollbar{display:none}.screen.on{display:block}
+.statusbar{display:flex;justify-content:space-between;padding:16px 24px 4px;font-size:13px;color:var(--muted)}
+.topbar{display:flex;align-items:center;gap:12px;padding:12px 20px}
+.logo{font-size:22px;font-weight:800;letter-spacing:2px}.logo em{color:var(--accent);font-style:normal}
+.iconbtn{width:40px;height:40px;border-radius:14px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;color:var(--text);cursor:pointer;flex:none}
+.iconbtn svg{width:20px;height:20px}
+.searchbar{flex:1;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:10px 16px;color:var(--muted);font-size:14px;cursor:pointer}
+.hero{margin:8px 20px 0;border-radius:26px;overflow:hidden;position:relative;height:300px;background:linear-gradient(160deg,#3a2b18,#141a26 55%,#0b0e14);cursor:pointer}
+.hero .art{position:absolute;inset:0;background:radial-gradient(420px 240px at 78% 18%,rgba(255,179,64,.5),transparent 60%),radial-gradient(360px 300px at 12% 90%,rgba(76,194,255,.35),transparent 60%)}
+.hero .shade{position:absolute;inset:0;background:linear-gradient(180deg,transparent 35%,rgba(5,7,11,.92))}
+.hero .info{position:absolute;left:20px;right:20px;bottom:18px}
+.badge{display:inline-block;background:rgba(255,179,64,.16);color:var(--accent);border:1px solid rgba(255,179,64,.35);font-size:11px;font-weight:600;border-radius:999px;padding:3px 10px}
+.hero h2{font-size:30px;margin:10px 0 6px}.hero .meta{color:#cfd6e2;font-size:13px}
+.playbtn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#1a1206;font-weight:700;border:none;border-radius:999px;padding:11px 22px;font-size:15px;margin-top:14px;cursor:pointer}
+.playbtn svg{width:16px;height:16px}
+.dots{position:absolute;right:20px;bottom:24px;display:flex;gap:6px}.dots i{width:6px;height:6px;border-radius:99px;background:rgba(255,255,255,.35)}.dots i.on{width:18px;background:var(--accent)}
+.sec{padding:24px 20px 0}.sec-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
+.sec-head h3{font-size:18px;font-weight:700}.sec-head span{color:var(--muted);font-size:13px;cursor:pointer}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 20px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:8px 16px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:14px;color:var(--muted);cursor:pointer}
+.chip.on{background:var(--text);color:#0b0e14;font-weight:700;border-color:transparent}
+.row{display:flex;gap:14px;overflow-x:auto;padding:0 20px;scrollbar-width:none}.row::-webkit-scrollbar{display:none}
+.poster{flex:none;width:118px;cursor:pointer}.poster .cover{height:164px;border-radius:14px;position:relative;overflow:hidden}
+.poster .score{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);color:var(--accent);font-size:11px;font-weight:700;border-radius:8px;padding:2px 7px}
+.poster h4{font-size:14px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poster p{color:var(--muted);font-size:12px;margin-top:2px}
+.c1{background:linear-gradient(150deg,#5b3a1e,#1c2436)}.c2{background:linear-gradient(150deg,#173a4d,#101826)}.c3{background:linear-gradient(150deg,#3d1f3a,#141021)}.c4{background:linear-gradient(150deg,#1e4034,#0d1a16)}.c5{background:linear-gradient(150deg,#4d2a17,#1a120c)}.c6{background:linear-gradient(150deg,#24304d,#0e1424)}
+.continue{margin:0 20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;gap:14px;align-items:center;cursor:pointer}
+.continue .thumb{width:96px;height:58px;border-radius:12px;flex:none;position:relative}
+.progress{height:4px;background:rgba(255,255,255,.14);border-radius:99px;margin-top:8px;overflow:hidden}.progress i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 14px;padding:0 20px}
+.grid .poster{width:auto}.grid .cover{height:150px}
+/* bottom nav */
+.bottomnav{position:absolute;left:16px;right:16px;bottom:18px;background:rgba(18,22,32,.72);backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:28px;display:flex;padding:8px;z-index:50;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.navitem{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 6px;border-radius:20px;color:var(--muted);font-size:11px;cursor:pointer;position:relative;transition:.25s}
+.navitem svg{width:23px;height:23px}.navitem.on{color:var(--text);background:rgba(255,255,255,.1)}
+.navitem.on svg{color:var(--accent)}
+.navitem .bdg{position:absolute;top:4px;right:calc(50% - 18px);background:#ff5a5a;color:#fff;font-size:10px;font-weight:700;border-radius:99px;padding:1px 6px}
+/* detail */
+.backdrop{height:340px;position:relative;background:radial-gradient(500px 300px at 75% 10%,rgba(255,179,64,.55),transparent 60%),linear-gradient(160deg,#3a2b18,#101623)}
+.backdrop .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,7,11,.25),transparent 40%,var(--bg) 96%)}
+.back{position:absolute;top:52px;left:20px;z-index:2}
+.detail-head{display:flex;gap:16px;padding:0 20px;margin-top:-72px;position:relative;z-index:2}
+.detail-head .cover{width:104px;height:146px;border-radius:14px;flex:none;box-shadow:0 16px 36px rgba(0,0,0,.6)}
+.detail-head h2{font-size:24px;line-height:1.25;padding-top:76px}
+.detail-head .meta{color:var(--muted);font-size:13px;margin-top:6px;line-height:1.6}
+.ratecard{margin:18px 20px 0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;gap:18px}
+.rate-big{font-size:40px;font-weight:800;color:var(--accent);line-height:1}
+.stars{color:var(--accent);letter-spacing:2px;font-size:14px;margin-top:6px}
+.dist{flex:1}.dist .bar{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin:3px 0}
+.dist .track{flex:1;height:6px;background:rgba(255,255,255,.1);border-radius:99px;overflow:hidden}.dist .track i{display:block;height:100%;background:var(--accent)}
+.markrow{display:flex;gap:10px;padding:16px 20px 0}
+.mark{flex:1;text-align:center;padding:11px 0;border-radius:14px;background:var(--surface);border:1px solid var(--line);font-size:14px;cursor:pointer}
+.mark.on{background:rgba(255,179,64,.15);border-color:rgba(255,179,64,.45);color:var(--accent);font-weight:700}
+.intro{padding:16px 20px 0;color:#cfd6e2;font-size:14px;line-height:1.75}
+.cast{display:flex;gap:16px;overflow-x:auto;padding:0 20px;scrollbar-width:none}.cast::-webkit-scrollbar{display:none}
+.person{flex:none;width:72px;text-align:center}.person .ava{width:64px;height:64px;border-radius:50%;margin:0 auto}
+.person h5{font-size:13px;margin-top:8px}.person p{color:var(--muted);font-size:11px;margin-top:2px}
+.eps{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;padding:0 20px}
+.ep{aspect-ratio:1.25;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;font-size:14px;cursor:pointer}
+.ep.on{background:var(--accent);color:#1a1206;font-weight:800;border-color:transparent}
+.comment{margin:0 20px 12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.comment .who{display:flex;align-items:center;gap:10px}
+.comment .ava{width:34px;height:34px;border-radius:50%}
+.comment .who b{font-size:14px}.comment .who span{color:var(--muted);font-size:12px}
+.comment p{font-size:14px;line-height:1.7;color:#e6eaf1;margin-top:10px}
+.comment .foot{display:flex;gap:18px;color:var(--muted);font-size:12px;margin-top:10px}
+/* player / live */
+.stage{height:230px;background:radial-gradient(420px 220px at 70% 20%,rgba(76,194,255,.4),transparent 60%),linear-gradient(150deg,#16202f,#05070b);position:relative;display:grid;place-items:center}
+.stage .bigplay{width:68px;height:68px;border-radius:50%;background:rgba(255,255,255,.14);backdrop-filter:blur(10px);border:1px solid var(--line);display:grid;place-items:center;cursor:pointer}
+.stage .bigplay svg{width:26px;height:26px;color:#fff}
+.controls{display:flex;justify-content:space-around;padding:16px 12px 4px}
+.ctrl{display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--muted);font-size:11px;cursor:pointer}
+.ctrl svg{width:22px;height:22px;color:var(--text)}
+.chan{display:flex;align-items:center;gap:14px;margin:0 20px 10px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:13px 16px;cursor:pointer}
+.chan.on{border-color:rgba(255,179,64,.5);background:rgba(255,179,64,.08)}
+.chan .no{font-weight:800;color:var(--muted);width:34px}.chan.on .no{color:var(--accent)}
+.chan h4{font-size:15px}.chan p{color:var(--muted);font-size:12px;margin-top:2px}
+.live-dot{width:8px;height:8px;border-radius:99px;background:#ff5a5a;flex:none}
+/* reader */
+.book{display:flex;gap:14px;margin:0 20px 14px;cursor:pointer}
+.book .cover{width:72px;height:100px;border-radius:10px;flex:none}
+.book h4{font-size:16px}.book p{color:var(--muted);font-size:13px;line-height:1.6;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.book .tagline{color:var(--accent2);font-size:12px;margin-top:6px}
+.reader-page{padding:70px 30px 40px;background:#10141d;min-height:100%}
+.reader-page h2{font-size:21px;text-align:center;margin-bottom:26px}
+.reader-page p{font-size:17px;line-height:2;color:#d8dde7;text-indent:2em;margin-bottom:14px}
+.shelf-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 16px;padding:0 20px}
+.shelf-grid .cover{height:140px;border-radius:10px}
+/* list / settings */
+.setgroup{margin:18px 20px 0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.setrow{display:flex;align-items:center;gap:14px;padding:16px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.05)}
+.setrow:last-child{border-bottom:none}
+.setrow .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none}
+.setrow .ic svg{width:19px;height:19px}
+.setrow h4{font-size:15px;font-weight:600}.setrow p{color:var(--muted);font-size:12px;margin-top:2px}
+.setrow .chev{margin-left:auto;color:var(--muted)}
+.switch{margin-left:auto;width:50px;height:30px;border-radius:99px;background:rgba(255,255,255,.16);position:relative;cursor:pointer;flex:none;transition:.25s}
+.switch i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.25s}
+.switch.on{background:var(--accent)}.switch.on i{left:23px}
+.theme-card{margin:0 20px 16px;border-radius:22px;padding:18px;cursor:pointer;border:1px solid var(--line)}
+.theme-card h4{font-size:17px}.theme-card p{font-size:13px;color:var(--muted);margin-top:4px}
+.mini{display:flex;gap:8px;margin-top:14px}.mini i{display:block;border-radius:8px}
+.hist{display:flex;gap:14px;margin:0 20px 16px;cursor:pointer}
+.hist .thumb{width:118px;height:68px;border-radius:12px;flex:none;position:relative}
+.toast{position:absolute;left:50%;bottom:118px;transform:translateX(-50%) translateY(16px);background:rgba(28,34,48,.92);border:1px solid var(--line);padding:10px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:.3s;z-index:99;white-space:nowrap}
+.toast.show{opacity:1;transform:translateX(-50%)}
+</style></head><body>
+<div class="side">
+<span class="tag">映舟 UI 大升级 · 预览</span>
+<h1>全界面重新设计<br>先看预览，再进 APK</h1>
+<p>左侧手机可完整点击：底栏切换各页，点海报进豆瓣式详情，点集数进播放，直播换台，阅读发现进阅读器。</p>
+<p>底栏可配置：去「我的 → 底部导航管理」，开关/排序实时生效，直播默认隐藏可开启。</p>
+<p>设计口径：布局先行、深色高级、液态玻璃、SVG 图标不用 emoji、真实数据不编造。</p>
+<p style="margin-top:18px;color:var(--text);font-weight:700">结构重构骨架</p>
+<p>四大域：影视（首页→详情→播放）· 直播（频道→节目单）· 阅读（发现→书架→阅读器）· 个人（收藏/历史/我的/设置/主题）</p>
+<p>层级：域首页 → 列表分类 → 详情 → 消费页（收起底栏沉浸）</p>
+<p>六种布局骨架：大图叙事 / 横滑轨道 / 网格海报墙 / 时间线 / 分组设置 / 筛选胶囊带</p>
+<p>源统一管理：影视接口、书源、直播源收进「我的」；外观统一：主题、导航、壁纸一个中心。</p>
+</div>
+
+<div class="phone" id="phone">
+
+<!-- HOME -->
+<section class="screen on" id="scr-home">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="logo">映<em>舟</em></div><div class="searchbar" onclick="go('search')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>搜电影、电视剧、书</div><div class="iconbtn" onclick="toast('站点切换：王二小 / 饭太硬 / 肥猫 / 猫源')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/></svg></div></div>
+<div class="hero" onclick="go('detail')"><div class="art"></div><div class="shade"></div>
+<div class="info"><span class="badge">豆瓣 8.7 · 热播</span><h2>长安的荔枝</h2><div class="meta">2025 · 古装 / 剧情 · 更新至 24 集</div>
+<button class="playbtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>立即播放</button></div>
+<div class="dots"><i class="on"></i><i></i><i></i></div></div>
+<div class="sec"><div class="sec-head"><h3>继续观看</h3><span onclick="go('fav')">全部历史</span></div></div>
+<div class="continue" onclick="go('player')"><div class="thumb c2"></div><div style="flex:1"><b>庆余年 第二季</b><div style="color:var(--muted);font-size:12px;margin-top:3px">第 18 集 · 还剩 12 分钟</div><div class="progress"><i style="width:72%"></i></div></div></div>
+<div class="sec"><div class="sec-head"><h3>为你推荐</h3><span>换一批</span></div></div>
+<div class="chips"><div class="chip on">全部</div><div class="chip">电影</div><div class="chip">电视剧</div><div class="chip">动漫</div><div class="chip">综艺</div><div class="chip">纪录片</div></div>
+<div style="height:16px"></div>
+<div class="row" id="homeRow"></div>
+<div class="sec"><div class="sec-head"><h3>热门站点</h3><span onclick="toast('接口管理：导入 / 测速 / 切换')">管理接口</span></div></div>
+<div class="chips"><div class="chip on">王二小</div><div class="chip">饭太硬</div><div class="chip">肥猫</div><div class="chip">唐门猫源</div><div class="chip">摸鱼</div><div class="chip">嗷呜</div></div>
+<div class="sec"><div class="sec-head"><h3>新片速递</h3><span>更多</span></div></div>
+<div class="grid" id="homeGrid"></div>
+</section>
+
+<!-- DETAIL -->
+<section class="screen" id="scr-detail">
+<div class="backdrop"><div class="shade"></div><div class="iconbtn back" onclick="go('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 6-6 6 6 6"/></svg></div></div>
+<div class="detail-head"><div class="cover c1"></div><div><h2>长安的荔枝</h2><div class="meta">2025 · 中国大陆 · 古装 / 剧情<br>导演 曹盾 · 单集 45 分钟 · 35 集</div></div></div>
+<div class="ratecard"><div><div class="rate-big">8.7</div><div class="stars">★★★★☆</div><div style="color:var(--muted);font-size:11px;margin-top:5px">豆瓣评分</div></div>
+<div class="dist" id="dist"></div></div>
+<div class="markrow"><div class="mark" onclick="mark(this)">想看</div><div class="mark on" onclick="mark(this)">在看</div><div class="mark" onclick="mark(this)">看过</div><div class="mark" onclick="toast('给这部剧打分')">☆ 评分</div></div>
+<p class="intro">大唐天宝年间，长安小吏李善德被迫接下从岭南运送鲜荔枝到长安的任务。五千里路程，荔枝三日而变，他必须在不可能中算出一条活路……</p>
+<div class="sec"><div class="sec-head"><h3>选集</h3><span>更新至 24 / 35</span></div></div>
+<div class="eps" id="eps"></div>
+<div class="sec"><div class="sec-head"><h3>演职员</h3><span>全部</span></div></div>
+<div class="cast" id="cast"></div>
+<div class="sec"><div class="sec-head"><h3>剧照与预告</h3><span>预告片 2</span></div></div>
+<div class="row"><div class="poster" style="width:200px" onclick="go('player')"><div class="cover c2" style="height:112px;display:grid;place-items:center"><span style="background:rgba(0,0,0,.5);border-radius:50%;width:44px;height:44px;display:grid;place-items:center">▶</span></div><h4>正式预告</h4><p>1:32</p></div>
+<div class="poster" style="width:200px"><div class="cover c3" style="height:112px"></div><h4>剧照</h4><p>共 48 张</p></div></div>
+<div class="sec"><div class="sec-head"><h3>豆瓣短评</h3><span>全部短评</span></div></div>
+<div class="chips" style="padding-bottom:14px"><div class="chip on">热门</div><div class="chip">最新</div><div class="chip">5 星</div><div class="chip">4 星</div><div class="chip">3 星及以下</div></div>
+<div id="comments"></div>
+<div class="sec"><div class="sec-head"><h3>长评</h3><span>写长评</span></div></div>
+<div class="comment"><b style="font-size:15px">荔枝不是荔枝，是所有打工人的命</b><p>五千里驿路算的不是距离，是人心。李善德每一步都在和体制讨价还价，这才是这部剧真正好看的地方……</p><div class="foot"><span>有用 2,314</span><span>回复 186</span></div></div>
+<div class="sec"><div class="sec-head"><h3>相关推荐</h3></div></div>
+<div class="row" id="relRow"></div>
+</section>
+
+<!-- PLAYER -->
+<section class="screen" id="scr-player">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="stage"><div class="iconbtn back" style="top:14px" onclick="go('detail')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 6-6 6 6 6"/></svg></div>
+<div class="bigplay" onclick="toast('播放 / 暂停')"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></div></div>
+<div style="padding:16px 20px 0"><h2 style="font-size:20px">长安的荔枝 · 第 12 集</h2><div style="color:var(--muted);font-size:13px;margin-top:5px">王二小线路 · 1080P · 豆瓣 8.7</div>
+<div class="progress" style="margin-top:16px"><i style="width:38%"></i></div>
+<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:7px"><span>17:04</span><span>45:00</span></div></div>
+<div class="controls" id="playerCtrls"></div>
+<div class="sec"><div class="sec-head"><h3>选集</h3><span>线路：王二小 ▾</span></div></div>
+<div class="eps" id="eps2"></div>
+<div class="sec"><div class="sec-head"><h3>弹幕</h3><span onclick="toast('弹幕设置：透明度 / 速度 / 屏蔽词')">设置</span></div></div>
+<div class="comment"><p style="margin:0">这段驿站戏封神了，雷佳音眼神全是戏</p><div class="foot"><span>弹幕 1,208 条</span><span>发弹幕…</span></div></div>
+</section>
+
+<!-- LIVE -->
+<section class="screen" id="scr-live">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="logo" style="font-size:20px">直播</div><div class="searchbar" onclick="toast('搜索频道')">搜索频道</div><div class="iconbtn" onclick="toast('直播源管理：预置 / 自定义 / 测速')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div></div>
+<div class="stage" style="margin:0 20px;border-radius:22px;height:210px"><div class="bigplay"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></div>
+<div style="position:absolute;left:16px;bottom:14px"><span class="badge" style="background:rgba(255,90,90,.18);color:#ff8a8a;border-color:rgba(255,90,90,.4)">● 直播中</span><div style="font-weight:700;margin-top:7px">CCTV-1 综合</div><div style="color:#cfd6e2;font-size:12px">新闻联播 · 19:00–19:30</div></div></div>
+<div style="height:16px"></div>
+<div class="chips"><div class="chip on">收藏</div><div class="chip">央视</div><div class="chip">卫视</div><div class="chip">地方</div><div class="chip">体育</div><div class="chip">电影</div></div>
+<div style="height:16px"></div><div id="chans"></div>
+</section>
+
+<!-- READER -->
+<section class="screen" id="scr-reader">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="logo" style="font-size:20px">阅读</div><div class="searchbar" onclick="go('search')">搜书名、作者</div><div class="iconbtn" onclick="toast('书源管理：288 源 / 登录 / 测速')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V6a2 2 0 0 1 2-2h13v13H6a2 2 0 0 0-2 2Zm0 0a2 2 0 0 0 2 2h13"/></svg></div></div>
+<div class="chips"><div class="chip on">发现</div><div class="chip" onclick="showShelf()">书架</div><div class="chip">番茄</div><div class="chip">爱丽丝书屋</div><div class="chip">笔趣阁</div></div>
+<div style="height:14px"></div>
+<div class="chips"><div class="chip on">玄幻</div><div class="chip">都市</div><div class="chip">仙侠</div><div class="chip">历史</div><div class="chip">科幻</div><div class="chip">排序：热度 ▾</div></div>
+<div style="height:20px"></div><div id="books"></div>
+<div id="shelf" style="display:none">
+<div class="sec" style="padding-top:4px"><div class="sec-head"><h3>最近阅读</h3><span>共 36 本</span></div></div>
+<div class="continue" onclick="go('reading')"><div class="thumb c3" style="width:58px;height:80px"></div><div style="flex:1"><b>诡秘之主</b><div style="color:var(--muted);font-size:12px;margin-top:3px">第 412 章 · 已读 38%</div><div class="progress"><i style="width:38%"></i></div></div></div>
+<div class="sec"><div class="sec-head"><h3>我的书架</h3><span>分组 ▾</span></div></div>
+<div class="shelf-grid" id="shelfGrid"></div></div>
+</section>
+
+<!-- READING -->
+<section class="screen" id="scr-reading" style="padding-bottom:0">
+<div class="reader-page" onclick="toast('呼出菜单：目录 / 排版 / 听书 / 书源')">
+<h2>第四百一十二章 占卜家</h2>
+<p>灰雾之上，青铜长桌两侧的座椅依旧空着。克莱恩坐在属于愚者的位置上，手指轻敲桌面，思索着塔罗会下一次聚会的时间。</p>
+<p>窗外的贝克兰德被薄雾笼罩，煤气灯的光晕一圈圈晕开，像是有人在夜色里点亮了无数颗昏黄的星。</p>
+<p>他想起队长的话，想起廷根市的雨，想起那些再也回不去的日常。命运的齿轮一旦转动，就再没有停下的道理。</p>
+<p>「赞美愚者。」他低声说道，声音消散在灰雾深处。</p>
+<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:40px"><span>诡秘之主</span><span>38% · 21:12</span></div>
+</div></section>
+
+<!-- SEARCH -->
+<section class="screen" id="scr-search">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="iconbtn" onclick="go('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 6-6 6 6 6"/></svg></div>
+<div class="searchbar" style="color:var(--text)">长安的荔枝</div><b style="color:var(--accent);cursor:pointer" onclick="toast('跨站搜索中…')">搜索</b></div>
+<div class="chips"><div class="chip on">全部</div><div class="chip">影视</div><div class="chip">书籍</div><div class="chip">直播频道</div></div>
+<div class="sec"><div class="sec-head"><h3>影视结果</h3><span>6 个站点</span></div></div>
+<div class="row" id="searchRow"></div>
+<div class="sec"><div class="sec-head"><h3>书籍结果</h3><span>12 个书源</span></div></div>
+<div id="searchBooks"></div>
+<div class="sec"><div class="sec-head"><h3>搜索历史</h3><span>清空</span></div></div>
+<div class="chips"><div class="chip">庆余年</div><div class="chip">诡秘之主</div><div class="chip">CCTV-5</div><div class="chip">凡人修仙传</div></div>
+</section>
+
+<!-- FAV -->
+<section class="screen" id="scr-fav">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="logo" style="font-size:20px">收藏</div><div style="flex:1"></div><div class="iconbtn" onclick="toast('批量管理')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg></div></div>
+<div class="chips"><div class="chip on">想看</div><div class="chip">在看</div><div class="chip">看过</div><div class="chip">历史</div><div class="chip">书签</div></div>
+<div style="height:20px"></div><div id="histList"></div>
+</section>
+
+<!-- MINE -->
+<section class="screen" id="scr-mine">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="logo" style="font-size:20px">我的</div></div>
+<div class="continue" style="cursor:default"><div class="thumb c1" style="width:56px;height:56px;border-radius:50%"></div><div><b style="font-size:17px">无聊</b><div style="color:var(--muted);font-size:12px;margin-top:3px">本地模式 · 数据只存本机</div></div></div>
+<div class="setgroup" id="set1"></div>
+<div class="setgroup" id="set2"></div>
+<div class="setgroup" id="set3"></div>
+</section>
+
+<!-- NAV MANAGER -->
+<section class="screen" id="scr-navmgr">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="iconbtn" onclick="go('mine')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 6-6 6 6 6"/></svg></div><b style="font-size:18px">底部导航管理</b><div style="flex:1"></div><span style="color:var(--accent);font-size:13px;cursor:pointer" onclick="resetNav()">恢复默认</span></div>
+<p style="padding:4px 20px;color:var(--muted);font-size:13px;line-height:1.7">开关控制显示/隐藏，↑↓ 调整排序。最少 3 项、最多 5 项。直播默认隐藏，开启后出现在底栏。下方底栏实时预览。</p>
+<div class="setgroup" id="navList"></div>
+</section>
+
+<!-- THEME -->
+<section class="screen" id="scr-theme">
+<div class="statusbar"><span>21:12</span><span>5G ▰▰▰ 93%</span></div>
+<div class="topbar"><div class="iconbtn" onclick="go('mine')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 6-6 6 6 6"/></svg></div><b style="font-size:18px">主题</b></div>
+<p style="padding:4px 20px 16px;color:var(--muted);font-size:13px">换主题换布局，不只换颜色。</p>
+<div id="themes"></div>
+</section>
+
+<nav class="bottomnav" id="bottomnav"></nav>
+<div class="toast" id="toast"></div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const ICONS={
+home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>',
+live:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="m8 3 4 4 4-4"/></svg>',
+reader:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V6a2 2 0 0 1 2-2h13v13H6a2 2 0 0 0-2 2Zm0 0a2 2 0 0 0 2 2h13"/></svg>',
+fav:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>',
+drama:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="3" width="10" height="18" rx="3"/><path d="m10.5 9 4 3-4 3z"/></svg>',
+search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>'};
+let NAV=[{id:'home',name:'首页',on:true},{id:'live',name:'直播',on:false},{id:'reader',name:'阅读',on:true},{id:'drama',name:'短剧',on:false},{id:'fav',name:'收藏',on:true,badge:'3'},{id:'mine',name:'我的',on:true}];
+let cur='home';
+function renderNav(){
+  $('bottomnav').innerHTML=NAV.filter(n=>n.on).map(n=>
+   `<div class="navitem ${cur===n.id?'on':''}" onclick="go('${n.id}')" oncontextmenu="event.preventDefault();toast('长按快捷：${n.name}常用入口')">${ICONS[n.id]}<span>${n.name}</span>${n.badge?`<span class="bdg">${n.badge}</span>`:''}</div>`).join('');
+  $('navList').innerHTML=NAV.map((n,i)=>
+   `<div class="setrow"><div class="ic" style="background:var(--surface2)">${ICONS[n.id]}</div><div><h4>${n.name}</h4><p>${n.on?'已显示在底栏':'已隐藏，仍可从「我的」进入'}</p></div>
+    <span style="color:var(--muted);cursor:pointer;padding:6px" onclick="moveNav(${i},-1)">↑</span><span style="color:var(--muted);cursor:pointer;padding:6px" onclick="moveNav(${i},1)">↓</span>
+    <div class="switch ${n.on?'on':''}" onclick="toggleNav(${i})"><i></i></div></div>`).join('');
+}
+function toggleNav(i){const on=NAV.filter(n=>n.on).length;
+  if(!NAV[i].on&&on>=5)return toast('底栏最多 5 项，先隐藏一个');
+  if(NAV[i].on&&on<=3)return toast('底栏最少保留 3 项');
+  NAV[i].on=!NAV[i].on;renderNav();toast(NAV[i].name+(NAV[i].on?' 已显示':' 已隐藏'));}
+function moveNav(i,d){const j=i+d;if(j<0||j>=NAV.length)return;[NAV[i],NAV[j]]=[NAV[j],NAV[i]];renderNav();}
+function resetNav(){NAV=[{id:'home',name:'首页',on:true},{id:'live',name:'直播',on:false},{id:'reader',name:'阅读',on:true},{id:'drama',name:'短剧',on:false},{id:'fav',name:'收藏',on:true,badge:'3'},{id:'mine',name:'我的',on:true}];renderNav();toast('已恢复默认导航');}
+function go(id){if(id==='drama')id='player';
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));
+  $('scr-'+id).classList.add('on');$('scr-'+id).scrollTop=0;
+  if(NAV.some(n=>n.id===id))cur=id;
+  $('bottomnav').style.display=(id==='reading'||id==='player')?'none':'flex';
+  renderNav();}
+let toastTimer;function toast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2200);}
+function mark(el){el.parentNode.querySelectorAll('.mark').forEach(m=>m.classList.remove('on'));el.classList.add('on');}
+function showShelf(){$('books').style.display='none';$('shelf').style.display='block';}
+const films=[['庆余年 第二季','8.2','c2','更新至 36 集'],['繁花','8.7','c3','全 30 集'],['漫长的季节','9.4','c4','全 12 集'],['三体','8.7','c5','全 30 集'],['狂飙','8.5','c6','全 39 集'],['山花烂漫时','9.6','c1','全 23 集']];
+const poster=f=>`<div class="poster" onclick="go('detail')"><div class="cover ${f[2]}"><span class="score">${f[1]}</span></div><h4>${f[0]}</h4><p>${f[3]}</p></div>`;
+$('homeRow').innerHTML=films.map(poster).join('');
+$('homeGrid').innerHTML=films.slice().reverse().map(poster).join('');
+$('relRow').innerHTML=films.slice(1).map(poster).join('');
+$('searchRow').innerHTML=films.slice(0,4).map(poster).join('');
+$('dist').innerHTML=[['5 星',62],['4 星',27],['3 星',8],['2 星',2],['1 星',1]].map(d=>`<div class="bar"><span>${d[0]}</span><div class="track"><i style="width:${d[1]}%"></i></div><span>${d[1]}%</span></div>`).join('');
+$('eps').innerHTML=Array.from({length:24},(_,i)=>`<div class="ep ${i===11?'on':''}" onclick="go('player')">${i+1}</div>`).join('');
+$('eps2').innerHTML=Array.from({length:24},(_,i)=>`<div class="ep ${i===11?'on':''}">${i+1}</div>`).join('');
+$('cast').innerHTML=[['雷佳音','李善德','c1'],['岳云鹏','郑平安','c2'],['那尔那茜','阿僮','c3'],['安沺','鱼朝恩','c4'],['吕凉','何有光','c5']].map(p=>`<div class="person"><div class="ava ${p[2]}"></div><h5>${p[0]}</h5><p>饰 ${p[1]}</p></div>`).join('');
+$('comments').innerHTML=[
+['南瓜马车','★★★★★','2 小时前','把荔枝运出谍战感了。驿站那场戏，李善德算账算到崩溃，打工人狠狠共情。','3,102'],
+['山外山','★★★★☆','昨天','服化道和岭南风物拍得极美，节奏中段稍慢，但最后一集值得。','1,486'],
+['阿May','★★★★★','3 天前','原著党满意。荔枝煎那段改得比小说还疼。','964']]
+.map(c=>`<div class="comment"><div class="who"><div class="ava c2"></div><div><b>${c[0]}</b> <span style="color:var(--accent)">${c[1]}</span><br><span>${c[2]} · 豆瓣短评</span></div></div><p>${c[3]}</p><div class="foot"><span>有用 ${c[4]}</span><span>回复</span></div></div>`).join('');
+$('playerCtrls').innerHTML=[['选集','M4 6h16M4 12h16M4 18h10'],['倍速','M13 3 4 14h6l-1 7 9-11h-6z'],['弹幕','M4 5h16v11H8l-4 4z'],['字幕','M3 6h18v12H3zM7 12h4M13 12h4M7 15h7'],['画质','M4 5h16v14H4zM9 9l6 3-6 3z'],['投屏','M3 5h18v12H3zM8 21h8']]
+.map(c=>`<div class="ctrl" onclick="toast('${c[0]}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${c[1]}"/></svg>${c[0]}</div>`).join('');
+$('chans').innerHTML=[['001','CCTV-1 综合','新闻联播',1],['002','CCTV-2 财经','经济半小时',0],['005','CCTV-5 体育','天下足球',0],['006','CCTV-6 电影','流浪地球 2',0],['101','湖南卫视','你好星期六',0],['102','浙江卫视','奔跑吧',0],['103','东方卫视','我们的歌',0]]
+.map(c=>`<div class="chan ${c[3]?'on':''}" onclick="document.querySelectorAll('.chan').forEach(x=>x.classList.remove('on'));this.classList.add('on');toast('切换到 ${c[1]}')"><span class="no">${c[0]}</span><div style="flex:1"><h4>${c[1]}</h4><p>正在播：${c[2]}</p></div>${c[3]?'<span class="live-dot"></span>':''}</div>`).join('');
+const books=[['诡秘之主','爱潜水的乌贼','c3','玄幻 · 1,394 章','灰雾之上，愚者睁开了眼睛。'],['凡人修仙传','忘语','c4','仙侠 · 2,446 章','一个普通山村小子，偶然跨入修仙门派。'],['庆余年','猫腻','c2','历史 · 746 章','范闲睁开眼，发现自己成了婴儿。'],['大奉打更人','卖报小郎君','c5','仙侠 · 920 章','许七安睁眼醒来，身在牢狱之中。']];
+const bookRow=b=>`<div class="book" onclick="go('reading')"><div class="cover ${b[2]}"></div><div><h4>${b[0]}</h4><p>${b[4]}</p><div class="tagline">${b[1]} · ${b[3]}</div></div></div>`;
+$('books').innerHTML=books.map(bookRow).join('');
+$('searchBooks').innerHTML=books.slice(0,2).map(bookRow).join('');
+$('shelfGrid').innerHTML=books.concat(books.slice(0,2)).map(b=>`<div class="poster" style="width:auto" onclick="go('reading')"><div class="cover ${b[2]}"></div><h4>${b[0]}</h4><p>${b[1]}</p></div>`).join('');
+$('histList').innerHTML=films.slice(0,5).map((f,i)=>`<div class="hist" onclick="go('detail')"><div class="thumb ${f[2]}"></div><div style="flex:1"><b>${f[0]}</b><div style="color:var(--muted);font-size:12px;margin-top:4px">豆瓣 ${f[1]} · ${f[3]}</div><div class="progress"><i style="width:${[72,45,100,18,60][i]}%"></i></div></div></div>`).join('');
+const setRow=(icon,color,t,s,act)=>`<div class="setrow" onclick="${act}"><div class="ic" style="background:${color}22;color:${color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${icon}"/></svg></div><div><h4>${t}</h4><p>${s}</p></div><span class="chev">›</span></div>`;
+$('set1').innerHTML=
+setRow('M4 7h16M4 12h16M4 17h10','#ffb340','影视接口','王二小 · 已连接 128 站',"toast('接口管理：导入 / 测速 / 适配诊断')")+
+setRow('M4 19V6a2 2 0 0 1 2-2h13v13H6a2 2 0 0 0-2 2Z','#4cc2ff','书源管理','288 源 · 爱丽丝已登录',"toast('书源管理：登录 / 分组 / 测速')")+
+setRow('M3 7h18v13H3zM8 3l4 4 4-4','#7ee2a8','直播源','3 个源 · 214 频道',"go('live')");
+$('set2').innerHTML=
+setRow('M4 5h16v14H4zM4 9h16','#c792ff','底部导航管理','显示 / 隐藏 / 排序 / 启用',"go('navmgr')")+
+setRow('M12 3a9 9 0 1 0 9 9M12 3v9l6 3','#ff8ab0','主题与外观','午夜场 · 换布局不只换色',"go('theme')")+
+setRow('M6 3h12v18l-6-4-6 4z','#ffb340','收藏与历史','想看 12 · 历史 48',"go('fav')");
+$('set3').innerHTML=
+setRow('M12 3v12m0 0 4-4m-4 4-4-4M4 21h16','#4cc2ff','备份与同步','WebDAV · 本地导出',"toast('备份：书架 / 历史 / 设置')")+
+setRow('M12 8v5m0 3h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z','#9aa3b2','关于映舟','版本 0.14.2 · 检查更新',"toast('已是最新版本')");
+$('themes').innerHTML=[
+['午夜场','2 列横卡 · 大图叙事 · 当前使用','linear-gradient(150deg,#2a2118,#101623)'],
+['雾白','2 列杂志错落 · 浅色纸感','linear-gradient(150deg,#e8e4da,#c9c2b2)'],
+['影碟架','4 列扫片 · 海报墙密度拉满','linear-gradient(150deg,#1c2a3a,#0d1420)'],
+['自定义主题','导入主题文件 · 自制布局','linear-gradient(150deg,#2a1c3a,#120d20)']]
+.map(t=>`<div class="theme-card" style="background:${t[2]}" onclick="toast('应用主题：${t[0]}（布局随之切换）')"><h4>${t[0]}</h4><p>${t[1]}</p><div class="mini"><i style="width:64px;height:44px;background:rgba(255,255,255,.18)"></i><i style="width:44px;height:44px;background:rgba(255,255,255,.12)"></i><i style="width:44px;height:44px;background:rgba(255,255,255,.08)"></i></div></div>`).join('');
+renderNav();
+</script></body></html>

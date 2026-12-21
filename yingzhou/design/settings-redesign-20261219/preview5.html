@@ -1,0 +1,157 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>映舟 · 设置重做预览</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#070b14;color:#e8eef8;font-family:"PingFang SC","Microsoft YaHei",sans-serif;display:flex;justify-content:center;padding:18px 8px}
+.phone{width:min(412px,100%);height:min(880px,94vh);border-radius:38px;overflow:hidden;position:relative;background:linear-gradient(160deg,#16233c,#0a1120 55%,#0d1626);border:1px solid #2a3c5e;box-shadow:0 24px 60px #000a;display:flex;flex-direction:column}
+.phone:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,transparent 0 90px,#7fb0ff10 90px 92px);pointer-events:none}
+header{padding:26px 20px 6px;position:relative}
+.eyebrow{color:#8fb6f5;letter-spacing:4px;font-size:12px}
+h1{font-size:34px;margin:4px 0 2px;font-family:"STKaiti","KaiTi",serif}
+.sub{color:#9db1cf;font-size:13px}
+.search{margin:14px 16px 4px;position:relative;z-index:2}
+.search input{width:100%;padding:14px 16px 14px 44px;border-radius:16px;border:1px solid #35507e;background:#101c31cc;color:#e8eef8;font-size:15px;outline:none}
+.search input:focus{border-color:#6ea8ff}
+.search span{position:absolute;left:15px;top:13px;color:#8fb6f5;font-size:17px}
+main{flex:1;overflow-y:auto;padding:8px 16px 110px;position:relative;scrollbar-width:none}
+main::-webkit-scrollbar{display:none}
+.group{color:#8fb6f5;font-size:13px;letter-spacing:2px;margin:20px 4px 8px}
+.card{background:#12203acc;border:1px solid #2a4066;border-radius:22px 8px 22px 8px;overflow:hidden}
+.row{display:flex;align-items:center;gap:13px;padding:13px 15px;cursor:pointer;border-bottom:1px solid #ffffff10}
+.row:last-child{border-bottom:none}.row:active{background:#1b2f52}
+.ic{width:40px;height:40px;flex:none;border-radius:13px 4px 13px 4px;background:#2b5cb855;border:1px solid #6ea8ff44;display:grid;place-items:center;font-size:19px}
+.tt{flex:1;min-width:0}.tt b{font-size:16px;display:block}
+.tt small{color:#93a9c9;font-size:12px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.val{color:#8fb6f5;font-size:13px;flex:none}.arr{color:#5f789e;flex:none}
+.empty{color:#93a9c9;text-align:center;padding:36px 10px;line-height:1.8}
+nav{position:absolute;left:14px;right:14px;bottom:14px;height:72px;border-radius:26px;background:#0e1a30e6;border:1px solid #35507e;backdrop-filter:blur(14px);display:flex;z-index:5}
+nav div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#9db1cf;font-size:12px;cursor:pointer}
+nav div.on{color:#fff}nav div.on i{background:#2b5cb8}
+nav i{font-style:normal;font-size:19px;padding:2px 14px;border-radius:12px}
+.page{display:none}.page.on{display:block}
+.back{display:inline-flex;gap:6px;align-items:center;color:#8fb6f5;cursor:pointer;padding:6px 2px;font-size:15px}
+.field{margin:14px 0}.field label{font-size:13px;color:#9db1cf;display:block;margin-bottom:7px}
+.field input{width:100%;padding:14px;border-radius:14px;border:1px solid #35507e;background:#101c31;color:#fff;font-size:15px;outline:none}
+.btn{display:block;width:100%;padding:14px;border:none;border-radius:16px 6px 16px 6px;background:#2b5cb8;color:#fff;font-size:16px;cursor:pointer;margin-top:12px}
+.btn.ghost{background:#16294a;border:1px solid #35507e;color:#cfe0f7}
+.msg{color:#7fe0a8;font-size:13px;margin-top:10px;min-height:18px}
+.sw{width:50px;height:29px;border-radius:99px;background:#2b5cb8;position:relative;flex:none;cursor:pointer}
+.sw:after{content:"";position:absolute;width:23px;height:23px;border-radius:50%;background:#fff;top:3px;right:3px;transition:.2s}
+.sw.off{background:#33465f}.sw.off:after{right:24px}
+.chips{display:flex;gap:9px;flex-wrap:wrap;padding:14px 15px}
+.chip{padding:9px 15px;border-radius:99px;border:1px solid #35507e;color:#cfe0f7;cursor:pointer;font-size:14px}
+.chip.on{background:#2b5cb8;color:#fff;border-color:#6ea8ff}
+input[type=range]{width:100%;accent-color:#6ea8ff}
+.note{color:#93a9c9;font-size:13px;line-height:1.8;padding:16px}
+</style></head><body>
+<div class="phone">
+<header><div class="eyebrow">SETTINGS · 重做预览</div><h1 id="title">设置</h1><div class="sub" id="subtitle">分组列表 · 一屏可扫，不再点大卡猜功能</div></header>
+<div class="search" id="searchBox"><span>⌕</span><input id="q" placeholder="搜索设置，如 弹幕、备份、主题、接口"></div>
+<main id="main"></main>
+<nav id="nav"></nav>
+</div>
+<script>
+const CATS=[["content","内容与来源"],["playback","播放与详情"],["appearance","外观"],["tools","工具与插件"],["data","数据与存储"],["about","关于与诊断"]];
+const E=[
+["interfaces","content","接口管理","添加地址或导入文件，管理站点","⛓","7 个配置","接口 配置 站源 tvbox 订阅 导入 地址"],
+["player","playback","播放器设置","解码、缓冲、去广告、自动换源与后台播放","♫","","播放器 解码 缓冲 去广告 换源 后台 倍速"],
+["appearance","appearance","外观个性化","主题库、首页布局、显示与区块显隐","🎨","全部显示中","外观 主题 布局 底栏 字号 日夜间 壁纸 区块 隐藏 强调色 液态玻璃"],
+["tmdb","tools","TMDB 详情","资料开关、样式、Token 与代理","ⓘ","","tmdb 详情 海报 评分 token 代理"],
+["danmaku","tools","弹幕设置","填写本机弹幕 API 地址","💬","已填本机","弹幕 密度 速度 服务 api"],
+["plugins","tools","插件","安装启用更新 · 沙箱运行","🔌","","插件 plugin 安装"],
+["quickimport","tools","快捷导入","粘贴自动识别接口/直播/书源/音源/弹幕/备份","✦","","快捷 导入 粘贴 剪贴板 识别"],
+["cache","data","缓存","查看与清理图片、播放等缓存","⬇","","缓存 清理 存储 空间"],
+["backup","data","数据备份","历史、收藏与追剧进度导出恢复","⛉","","备份 恢复 导出 导入 历史 收藏"],
+["update","about","更新与关于","检查更新、版本与拉闸状态","ⓘ","0.16.33","更新 版本 关于 检查"],
+["logs","about","日志","记录开关与日志查看导出","☰","","日志 诊断 排查 导出 错误"]];
+const main=document.getElementById('main'),q=document.getElementById('q');
+const row=e=>`<div class="row" onclick="openPage('${e[0]}')"><div class="ic">${e[4]}</div><div class="tt"><b>${e[2]}</b><small>${e[3]}</small></div>${e[5]?`<span class="val">${e[5]}</span>`:''}<span class="arr">›</span></div>`;
+function home(){
+ document.getElementById('title').textContent='设置';
+ document.getElementById('subtitle').textContent='分组列表 · 一屏可扫，不再点大卡猜功能';
+ document.getElementById('searchBox').style.display='';
+ const query=q.value.trim().toLowerCase();
+ if(query){
+  const hits=E.filter(e=>(e[2]+e[3]+e[6]).toLowerCase().includes(query));
+  main.innerHTML=hits.length?`<div class="group">搜索结果 · ${hits.length} 项</div><div class="card">${hits.map(row).join('')}</div>`
+   :`<div class="empty">没找到「${q.value}」<br>换个词试试，如「接口」「弹幕」「缓存」</div>`;
+  return;
+ }
+ let h='';
+ for(const[c,name]of CATS){const items=E.filter(e=>e[1]==c);
+  h+=`<div class="group">${name}</div><div class="card">${items.map(row).join('')}</div>`}
+ h+=`<div class="empty" style="padding:22px">映舟 0.16.33 · 共 ${E.length} 项设置，全部摊开可扫</div>`;
+ main.innerHTML=h;main.scrollTop=0;
+}
+q.addEventListener('input',home);
+const sw=(on=true)=>`<div class="sw${on?'':' off'}" onclick="this.classList.toggle('off')"></div>`;
+const srow=(t,s,extra='')=>`<div class="row"><div class="tt"><b>${t}</b><small>${s}</small></div>${extra}</div>`;
+const chips=(arr,on)=>`<div class="chips">${arr.map((c,i)=>`<span class="chip${i==on?' on':''}" onclick="this.parentNode.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));this.classList.add('on')">${c}</span>`).join('')}</div>`;
+const PAGES={
+appearance:()=>`<div class="group">当前外观</div><div class="card">${srow('夜航深色','跟随系统 · 液态玻璃 · 字号 95%')}${chips(['夜航','日间','暖橙强调','跟随系统'],0)}</div>
+<div class="group">主题库 · 首页布局 · 显示</div><div class="card">
+<div class="row" onclick="openSub('themelibrary')"><div class="ic">🎨</div><div class="tt"><b>主题库</b><small>浏览、套用与管理主题</small></div><span class="val">夜航</span><span class="arr">›</span></div>
+<div class="row" onclick="openSub('homelayout')"><div class="ic">▦</div><div class="tt"><b>首页布局</b><small>轮播、卡片与工具栏</small></div><span class="val">清爽片库</span><span class="arr">›</span></div>
+<div class="row" onclick="openSub('displayreading')"><div class="ic">🖼</div><div class="tt"><b>显示与阅读</b><small>跟随系统 · 强调色跟随主题 · 液态玻璃 · 字号 95%</small></div><span class="arr">›</span></div></div>
+<div class="group">区块显示与启用</div><div class="card">${['导入源','直播','阅读','音乐'].map(x=>srow(x,'底栏显示中',sw())).join('')}${srow('全部恢复','首页与设置常驻','<span class="val">恢复 ›</span>')}</div>`,
+danmaku:()=>`<div class="card" style="padding:16px"><div class="row" style="padding:0 0 12px"><div class="tt"><b>显示弹幕</b><small>播放时加载弹幕</small></div>${sw()}</div>
+<div class="field"><label>弹幕 API 地址（填你本机的）</label><input id="dm" value="http://127.0.0.1:9321"></div>
+<button class="btn" onclick="document.getElementById('dmMsg').textContent='已保存：'+document.getElementById('dm').value">保存</button>
+<button class="btn ghost" onclick="document.getElementById('dmMsg').textContent='探活中… 本机服务请确保已开启'">探活</button>
+<div class="msg" id="dmMsg"></div></div>
+<div class="group">显示样式</div><div class="card">
+${srow('同时显示上限','密度','<span class="val">60 条</span>')}<div style="padding:0 15px 12px"><input type="range" value="50"></div>
+${srow('移动速度','滚动速度','<span class="val">1.0×</span>')}<div style="padding:0 15px 12px"><input type="range" value="40"></div>
+${srow('文字大小','','<span class="val">18 sp</span>')}<div style="padding:0 15px 12px"><input type="range" value="45"></div>
+${srow('透明度','','<span class="val">85%</span>')}<div style="padding:0 15px 12px"><input type="range" value="85"></div>
+${srow('滚动弹幕','',sw())}${srow('顶部固定弹幕','',sw())}${srow('底部固定弹幕','',sw())}${srow('使用原弹幕颜色','',sw(false))}${srow('过滤屏内重复文字','',sw())}</div>`,
+interfaces:()=>`<div class="group">已添加 · 7 个配置</div><div class="card">
+${srow('自制正经接口','32 站 · 当前使用','<span class="val">使用中</span>')}
+${srow('哈基米','159 站','<span class="arr">›</span>')}${srow('幸福年年 bbm','123 站','<span class="arr">›</span>')}
+${srow('东篱','93 站','<span class="arr">›</span>')}</div>
+<div class="card" style="padding:16px;margin-top:14px"><div class="field"><label>添加接口地址</label><input placeholder="粘贴订阅地址"></div>
+<button class="btn" onclick="this.textContent='已添加（预览）'">添加地址</button>
+<button class="btn ghost">导入文件 / 导入 .py 文件</button>
+<button class="btn ghost">检查 Python</button></div>`,
+player:()=>`<div class="group">解码与缓冲</div><div class="card">${srow('解码策略','遇到花屏或无法播放时可尝试其他策略')}${chips(['硬解优先','软解','自动'],0)}
+${srow('缓冲预设','根据当前网络选择起播速度与缓冲余量')}${chips(['快速起播','均衡','弱网'],1)}</div>
+<div class="group">播放行为</div><div class="card">
+${srow('去广告','m3u8 广告过滤',sw())}${srow('失败自动换源','播放失败时自动换线路重试',sw())}
+${srow('后台播放','切到后台继续播放，迷你播放器控制',sw())}${srow('画中画','小窗继续播放',sw())}
+${srow('长按加速倍速','','<span class="val">2.0× ›</span>')}${srow('播放速度','自定义倍速 0.25～8','<span class="val">1.0× ›</span>')}</div>`};
+const SUBPAGES={
+themelibrary:['主题库','浏览、套用与管理主题',()=>`<div class="group">已套用</div><div class="card">${srow('夜航','深色 · 船头圆角 · 水痕','<span class="val">使用中 ✓</span>')}</div>
+<div class="group">主题</div><div class="card">${srow('日间','浅色纸面','<span class="arr">›</span>')}${srow('暖橙强调','深底暖橙高亮','<span class="arr">›</span>')}${srow('跟随系统','随系统日夜切换','<span class="arr">›</span>')}</div>
+<div class="note">点主题即套用，阅读区块配色跟随界面颜色变化。</div>`],
+homelayout:['首页布局','轮播、卡片与工具栏',()=>`<div class="group">布局方案</div><div class="card">
+${srow('蓝白叠层','海报叠层 · 三列片目 · 紧凑分类','<span class="arr">›</span>')}
+${srow('横幅影院','大图横幅 · 双列横卡 · 行内筛选','<span class="arr">›</span>')}
+${srow('清爽片库','无轮播 · 三列海报 · 行内筛选','<span class="val">使用中 ✓</span>')}</div>
+<div class="group">参数</div><div class="card">${srow('轮播','开关与样式','<span class="arr">›</span>')}${srow('片目','列数与卡片','<span class="arr">›</span>')}${srow('间距','边距与行距','<span class="arr">›</span>')}</div>`],
+displayreading:['显示与阅读','日夜、强调色、玻璃与字号',()=>`<div class="group">显示</div><div class="card">
+${srow('日夜间定时','按时间自动切换',sw())}${srow('液态玻璃','底栏与卡片玻璃效果',sw())}
+${srow('强调色','覆盖按钮、选中态与底栏高亮','<span class="val">跟随主题 ›</span>')}
+${srow('字号','全局文字大小','<span class="val">95% ›</span>')}</div>
+<div class="group">阅读</div><div class="card">${srow('阅读配色','跟随界面颜色变化','<span class="val">跟随中</span>')}${srow('正文界面','映舟阅读界面语言','<span class="arr">›</span>')}</div>`]};
+function openSub(key){
+ const p=SUBPAGES[key];
+ document.getElementById('title').textContent=p[0];
+ document.getElementById('subtitle').textContent='外观个性化 · '+p[1];
+ document.getElementById('searchBox').style.display='none';
+ main.innerHTML=`<span class="back" onclick="openPage('appearance')">‹ 返回外观个性化</span>`+p[2]();
+ main.scrollTop=0;
+}
+function openPage(key){
+ const e=E.find(x=>x[0]==key);
+ document.getElementById('title').textContent=e[2];
+ document.getElementById('subtitle').textContent=CATS.find(c=>c[0]==e[1])[1]+' · '+e[3];
+ document.getElementById('searchBox').style.display='none';
+ main.innerHTML=`<span class="back" onclick="home()">‹ 返回设置</span>`+
+  (PAGES[key]?PAGES[key]():`<div class="card"><div class="note">「${e[2]}」子页预览占位。<br>${e[3]}<br><br>施工时按现有功能原样迁入新列表结构，功能不增不减。</div></div>`);
+ main.scrollTop=0;
+}
+document.getElementById('nav').innerHTML=[['⌂','首页'],['▦','导入源'],['◎','直播'],['📖','阅读'],['🎧','音乐'],['⚙','设置']]
+ .map((n,i)=>`<div class="${i==5?'on':''}" onclick="if(${i}==5)home()"><i>${n[0]}</i>${n[1]}</div>`).join('');
+home();
+</script></body></html>

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>映舟阅读区块升级预览</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+body{background:#0b0e14;color:#e8ecf4;display:flex;flex-direction:column;align-items:center;padding:18px 10px 40px}
+h1{font-size:19px;margin-bottom:4px}.sub{color:#93a0b8;font-size:13px;margin-bottom:14px;text-align:center;line-height:1.6}
+.themes{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;justify-content:center}
+.themes button{border:1px solid #33405c;background:#151c2c;color:#dbe4f5;border-radius:999px;padding:9px 16px;font-size:14px;cursor:pointer}
+.themes button.on{background:#3b82f6;border-color:#3b82f6;color:#fff}
+.phone{width:min(400px,96vw);height:780px;max-height:86vh;border-radius:38px;border:1px solid #2b3852;overflow:hidden;position:relative;box-shadow:0 24px 70px rgba(0,0,0,.55);
+--bg:#101623;--bg2:#161f31;--card:rgba(255,255,255,.055);--card2:rgba(255,255,255,.09);--line:rgba(255,255,255,.14);
+--tx:#eef2fa;--mut:#9fb0cc;--acc:#5ea2ff;--accTx:#fff;--chip:rgba(94,162,255,.16);--readBg:#0d1220;--readTx:#d7deee}
+.phone[data-t=day]{--bg:#f2f4f9;--bg2:#e7ecf5;--card:rgba(20,35,70,.05);--card2:rgba(20,35,70,.09);--line:rgba(20,35,70,.16);
+--tx:#16213a;--mut:#5a6b8c;--acc:#2563eb;--chip:rgba(37,99,235,.12);--readBg:#f7f3ea;--readTx:#2b2b26}
+.phone[data-t=amber]{--bg:#171310;--bg2:#201a15;--card:rgba(255,214,170,.06);--card2:rgba(255,214,170,.11);--line:rgba(255,214,170,.18);
+--tx:#f7ecdd;--mut:#c4ab8d;--acc:#f0a04b;--accTx:#241708;--chip:rgba(240,160,75,.18);--readBg:#1c1712;--readTx:#ecdcc4}
+.screen{position:absolute;inset:0;background:linear-gradient(170deg,var(--bg2),var(--bg) 55%);color:var(--tx);display:none;flex-direction:column;transition:background.3s,color.3s}
+.screen.on{display:flex}
+.body{flex:1;overflow-y:auto;padding:16px 16px 96px;scrollbar-width:none}.body::-webkit-scrollbar{display:none}
+.top{display:flex;align-items:center;gap:10px;padding:16px 16px 8px}
+.top h2{font-size:21px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ic{width:40px;height:40px;border-radius:13px;border:1px solid var(--line);background:var(--card);color:var(--tx);font-size:17px;cursor:pointer;flex:none}
+.src{font-size:20px;font-weight:700;cursor:pointer}.src small{color:var(--mut);font-size:13px}
+.filters{display:flex;gap:8px;overflow-x:auto;padding:10px 2px;scrollbar-width:none}.filters::-webkit-scrollbar{display:none}
+.f{flex:none;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--mut);font-size:13.5px;cursor:pointer}
+.f.on{background:var(--acc);color:var(--accTx);border-color:var(--acc);font-weight:600}
+.book{display:flex;gap:13px;padding:14px 2px;border-bottom:1px solid var(--line);cursor:pointer}
+.cov{width:74px;height:100px;border-radius:10px;flex:none;display:flex;align-items:flex-end;padding:7px;color:#fff;font-size:12px;font-weight:700;line-height:1.35;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.book h3{font-size:16.5px;line-height:1.4}.au{color:var(--mut);font-size:13px;margin:4px 0 7px}
+.tags{display:flex;gap:6px;flex-wrap:wrap}.tag{background:var(--chip);color:var(--acc);border-radius:7px;padding:3px 8px;font-size:12px}
+.lat{color:var(--mut);font-size:13px;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.abs{color:var(--mut);font-size:13px;line-height:1.55;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dock{position:absolute;left:14px;right:14px;bottom:14px;height:66px;border-radius:24px;background:var(--card2);border:1px solid var(--line);backdrop-filter:blur(14px);display:flex;z-index:5}
+.dock button{flex:1;background:none;border:none;color:var(--mut);font-size:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.dock button b{font-size:20px;font-weight:400}.dock button.on{color:var(--acc)}
+.menu{position:absolute;top:64px;right:14px;width:190px;background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:7px;z-index:9;display:none;box-shadow:0 16px 44px rgba(0,0,0,.4)}
+.menu.on{display:block}.menu div{padding:12px 14px;border-radius:12px;font-size:15px;cursor:pointer}.menu div:active{background:var(--card2)}
+.empty{text-align:center;padding:110px 30px;color:var(--mut);line-height:1.9}.empty b{color:var(--tx);font-size:18px;display:block;margin-bottom:6px}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px;margin:6px 0 4px}
+.seg button{flex:1;border:none;background:none;color:var(--mut);padding:8px;border-radius:999px;font-size:13.5px;cursor:pointer}
+.seg button.on{background:var(--acc);color:var(--accTx);font-weight:600}
+.srccard{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:11px}
+.srccard h3{font-size:16px}.srccard p{color:var(--mut);font-size:12.5px;margin-top:3px}
+.sw{margin-left:auto;width:52px;height:30px;border-radius:999px;background:var(--card2);border:1px solid var(--line);position:relative;cursor:pointer;flex:none}
+.sw i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--mut);transition:.2s}
+.sw.on{background:var(--acc)}.sw.on i{left:25px;background:#fff}
+.detailhead{display:flex;gap:15px;padding:8px 2px}.detailhead.cov{width:104px;height:140px;font-size:14px}
+.btn{background:var(--acc);color:var(--accTx);border:none;border-radius:15px;padding:14px;font-size:16px;font-weight:700;cursor:pointer;flex:1}
+.btn2{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:15px;padding:14px;font-size:15px;cursor:pointer;flex:1}
+.chap{padding:13px 4px;border-bottom:1px solid var(--line);font-size:15px;cursor:pointer;display:flex;justify-content:space-between}
+.chap span{color:var(--mut);font-size:12.5px}
+.readtop{display:flex;align-items:center;gap:8px;padding:14px 14px 6px;background:var(--readBg);color:var(--readTx)}
+.readtop h2{flex:1;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.readbody{flex:1;overflow-y:auto;background:var(--readBg);color:var(--readTx);padding:14px 22px 30px;font-size:19px;line-height:1.95;scrollbar-width:none}
+.readbody p{margin-bottom:1.1em;text-indent:2em}.readbody h3{text-indent:0;margin-bottom:1em;font-size:20px}
+.readbar{background:var(--bg2);border-top:1px solid var(--line);padding:12px 16px 18px;color:var(--tx)}
+.prog{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:13px;margin-bottom:12px}
+.prog.bar{flex:1;height:5px;border-radius:99px;background:var(--card2);position:relative;cursor:pointer}
+.prog.bar i{position:absolute;left:0;top:0;bottom:0;width:8%;border-radius:99px;background:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grid button{background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:15px;padding:11px 0 9px;font-size:12.5px;cursor:pointer}
+.grid button b{display:block;font-size:19px;font-weight:400;margin-bottom:3px}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg2);border-top:1px solid var(--line);border-radius:26px 26px 0 0;padding:18px;z-index:10;display:none;max-height:72%;overflow-y:auto;color:var(--tx)}
+.sheet.on{display:block}.sheet h3{margin-bottom:12px;font-size:17px}
+.drawer{position:absolute;top:0;bottom:0;left:0;width:78%;background:var(--bg2);border-right:1px solid var(--line);z-index:10;padding:18px;display:none;overflow-y:auto;color:var(--tx)}
+.drawer.on{display:block}
+.mask{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:8;display:none}.mask.on{display:block}
+.row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+.row span{flex:1;color:var(--mut)}
+.note{max-width:400px;color:#93a0b8;font-size:13px;line-height:1.8;margin-top:16px}
+</style></head><body>
+<h1>映舟 · 阅读区块升级预览</h1>
+<div class="sub">配色跟随 App 主题变化，不是固定颜色。切下面三档主题，书架 / 发现 / 详情 / 书源 / 正文全部跟着变。</div>
+<div class="themes">
+<button class="on" onclick="theme(this,'night')">🌙 夜航深色</button>
+<button onclick="theme(this,'day')">☀️ 日间浅色</button>
+<button onclick="theme(this,'amber')">🟠 暖橙强调</button>
+</div>
+
+<div class="phone" id="phone" data-t="night">
+
+<!-- 书架 -->
+<section class="screen on" id="s-shelf">
+<div class="top"><h2>书架</h2><button class="ic" onclick="go('s-discover')">⌕</button><button class="ic" onclick="toggle('menu')">⋯</button></div>
+<div class="body">
+<div class="seg"><button class="on" onclick="shelf(this,true)">有书</button><button onclick="shelf(this,false)">空状态</button></div>
+<div id="shelfBooks"></div>
+<div class="empty" id="shelfEmpty" style="display:none"><b>书架还空着</b>先去发现页找书，或从书源管理导入书源。<br><br><button class="btn" style="padding:12px 26px;flex:none" onclick="go('s-discover')">去发现</button></div>
+</div>
+<div class="menu" id="menu">
+<div>更新目录</div><div>添加本地</div><div>管理标签</div><div>书架布局</div><div>导出书单</div><div>导入书单</div>
+</div>
+</section>
+
+<!-- 发现 -->
+<section class="screen" id="s-discover">
+<div class="top"><div class="src" onclick="srcCycle(this)">🍅 番茄小说·共读 <small>▾ 点我换源</small></div>
+<button class="ic">⌕</button><button class="ic">AZ</button></div>
+<div class="body">
+<div class="filters" id="f1"></div>
+<div class="filters" id="f2"></div>
+<div id="discBooks"></div>
+</div>
+</section>
+
+<!-- 详情 -->
+<section class="screen" id="s-detail">
+<div class="top"><button class="ic" onclick="go('s-discover')">←</button><h2>书籍详情</h2><button class="ic">⋯</button></div>
+<div class="body">
+<div class="detailhead">
+<div class="cov" style="background:linear-gradient(160deg,#7c2d12,#dc2626)">大一开学，绑定返利系统浪就完了</div>
+<div><h3 style="font-size:19px;line-height:1.45">大一开学，绑定返利系统浪就完了</h3>
+<div class="au">作者：日盛</div>
+<div class="tags"><span class="tag">18万字</span><span class="tag">连载中</span><span class="tag">评分 6.7</span><span class="tag">都市脑洞</span></div>
+<div class="lat">最新：第72章 王雪辞：什么？我结婚了？</div></div>
+</div>
+<p class="abs" style="-webkit-line-clamp:4">大一开学，报到路上，偶遇顶美新生妹纸，心中……</p>
+<div style="display:flex;gap:10px;margin:18px 0"><button class="btn" onclick="go('s-read')">开始阅读</button><button class="btn2">加入书架</button></div>
+<h3 style="margin:8px 0 4px">目录</h3>
+<div id="chaps"></div>
+</div>
+</section>
+
+<!-- 书源管理 -->
+<section class="screen" id="s-sources">
+<div class="top"><button class="ic" onclick="go('s-shelf')">←</button><h2>书源管理</h2><button class="ic">AZ</button><button class="ic">＋</button></div>
+<div class="body" id="srcList"></div>
+</section>
+
+<!-- 正文 -->
+<section class="screen" id="s-read">
+<div class="readtop"><button class="ic" onclick="go('s-detail')">←</button><h2>苟在武道世界成圣</h2>
+<button class="ic">⇄</button><button class="ic">↻</button><button class="ic">⋯</button></div>
+<div class="readbody">
+<h3>第1章 乱世</h3>
+<p>芦苇荡，在风中沙沙作响。</p>
+<p>荡子深处，远离主航道的一片浅滩上，几丛特别高大茂密的芦苇被压弯、交错捆扎。</p>
+<p>一条破旧废船搁浅在此，船篷下，几张年轻却愁苦的脸庞，刻满了生活的重压。</p>
+<p>「龙王香火……又涨了三成！」</p>
+<p>梁八斗长长叹了口气，声音里透着无力，「金河帮分明是要吸干我们的骨髓。」</p>
+<p>（正文排版引擎不变，只换外壳配色与顶底栏语言）</p>
+</div>
+<div class="readbar">
+<div class="prog"><span>上一章</span><div class="bar"><i></i></div><span>8%</span><span>下一章</span></div>
+<div class="grid">
+<button onclick="open2('drawer')"><b>☰</b>目录</button>
+<button><b>🎧</b>朗读</button>
+<button onclick="open2('sheet')"><b>Aa</b>界面</button>
+<button><b>⚙</b>设置</button>
+<button><b>⌕</b>搜索</button>
+<button><b>▷</b>自动</button>
+<button><b>⇄</b>替换</button>
+<button onclick="themeBtn()"><b>◐</b>日夜</button>
+</div>
+</div>
+</section>
+
+<div class="mask" id="mask" onclick="close2()"></div>
+<div class="drawer" id="drawer"><h3 style="margin-bottom:10px">目录 · 苟在武道世界成圣</h3><div id="drawerChaps"></div></div>
+<div class="sheet" id="sheet"><h3>界面设置</h3>
+<div class="row"><span>字号</span><button class="ic">−</button><b>19</b><button class="ic">＋</button></div>
+<div class="row"><span>行距</span><button class="ic">−</button><b>1.9</b><button class="ic">＋</button></div>
+<div class="row"><span>正文底色</span><b>跟随主题</b></div>
+<div class="row"><span>翻页方式</span><b>左右滑动</b></div>
+<button class="btn" style="width:100%;margin-top:16px" onclick="close2()">完成</button>
+</div>
+
+<nav class="dock" id="dock">
+<button class="on" data-s="s-shelf" onclick="tab(this)"><b>▤</b>书架</button>
+<button data-s="s-discover" onclick="tab(this)"><b>◎</b>发现</button>
+<button data-s="s-sources" onclick="tab(this)"><b>▦</b>书源管理</button>
+<button onclick="alert('返回映舟主界面（预览示意）')"><b>←</b>返回主页</button>
+</nav>
+</div>
+
+<div class="note">验收点：① 切三档主题，五页颜色全跟随、无白卡白字；② 底栏四键与主页夜航同款，左上无悬浮返回胶囊；③ 书架菜单只剩更新目录/添加本地/管理标签/书架布局/导出书单/导入书单；④ 正文顶底栏为映舟语言，目录抽屉与界面弹层可点开。</div>
+
+<script>
+const books=[
+["大一开学，绑定返利系统浪就完了","日盛","18万字","连载中","评分 6.7","都市脑洞","最新：第72章 王雪辞：什么？我结婚了？","大一开学，报到路上，偶遇顶美新生妹纸……","linear-gradient(160deg,#7c2d12,#dc2626)"],
+["器官嫌我弱，连夜帮我修炼成神","泡面乞丐","51.4万字","已完结","评分 7.4","都市高武","最新：番外 第2章 智取大青鱼鳞","穿越到灵气复苏的……","linear-gradient(160deg,#1e3a8a,#0ea5e9)"],
+["缅北女王的救赎","通方信南","17.2万字","已完结","评分 6.9","悬疑脑洞","最新：第54章 缅栀花开","缅北妙瓦底，鲜血浸染翡翠。手握生杀的女王白素贞遇上卧底探员林浩……","linear-gradient(160deg,#111827,#065f46)"],
+["一月十万，我在深山砍树","殿堂郁子","194.3万字","连载中","评分 8.5","都市高武","最新：第913章 僵尸家","","linear-gradient(160deg,#713f12,#d97706)"],
+["苟在武道世界成圣","","","连载中","No.1","玄幻小说","最新：第999章 洛河(新章)","","linear-gradient(160deg,#1f2937,#7f1d1d)"]];
+const bh=b=>`<div class="book" onclick="go('s-detail')"><div class="cov" style="background:${b[8]}">${b[0]}</div>
+<div style="min-width:0"><h3>${b[0]}</h3><div class="au">作者：${b[1]||"—"}</div>
+<div class="tags">${[b[2],b[3],b[4],b[5]].filter(Boolean).map(t=>`<span class="tag">${t}</span>`).join("")}</div>
+<div class="lat">${b[6]}</div>${b[7]?`<p class="abs">${b[7]}</p>`:""}</div></div>`;
+discBooks.innerHTML=books.map(bh).join("");
+shelfBooks.innerHTML=books.slice(0,3).map(bh).join("");
+const filt=(el,arr)=>el.innerHTML=arr.map((x,i)=>`<button class="f ${i==0?'on':''}" onclick="pick(this)">${x}</button>`).join("");
+filt(f1,["频道：男生","频道：女生","浏览：全部","布局：舒适"]);
+filt(f2,["推荐榜","完本榜","新书榜","书友榜","角色榜"]);
+const srcs=[["🍅 番茄小说·共读","发现 / 详情 / 正文 / 章评",1],["📚 速读谷·无聊","排行榜 / 分类 / 正文",1],
+["📖 起点中文网","书源 · 已启用",1],["🌙 番茄助眠","听书源",1],["📕 本地书源合集","导入于 12-19",0],["🔖 自定义书源","手动添加",1]];
+srcList.innerHTML=srcs.map(s=>`<div class="srccard"><div><h3>${s[0]}</h3><p>${s[1]}</p></div>
+<div class="sw ${s[2]?'on':''}" onclick="this.classList.toggle('on')"><i></i></div></div>`).join("");
+const ch=["第1章 乱世","第2章 芦苇荡","第3章 金河帮","第4章 梁八斗","第5章 香火钱"];
+chaps.innerHTML=ch.map(c=>`<div class="chap" onclick="go('s-read')">${c}<span>›</span></div>`).join("");
+drawerChaps.innerHTML=ch.map(c=>`<div class="chap" onclick="close2()">${c}</div>`).join("");
+function go(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id==id));
+dock.style.display=(id=='s-read'||id=='s-detail')?'none':'flex';
+document.querySelectorAll('#dock button[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s==id));close2();menu.classList.remove('on')}
+function tab(b){go(b.dataset.s)}
+function pick(b){[...b.parentNode.children].forEach(x=>x.classList.remove('on'));b.classList.add('on')}
+function toggle(id){document.getElementById(id).classList.toggle('on')}
+function shelf(b,has){[...b.parentNode.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');
+shelfBooks.style.display=has?'block':'none';shelfEmpty.style.display=has?'none':'block'}
+let si=0;const sn=["🍅 番茄小说·共读","📚 速读谷·无聊"];
+function srcCycle(el){si=1-si;el.innerHTML=sn[si]+' <small>▾ 点我换源</small>'}
+function open2(id){mask.classList.add('on');document.getElementById(id).classList.add('on')}
+function close2(){mask.classList.remove('on');drawer.classList.remove('on');sheet.classList.remove('on')}
+function theme(b,t){phone.dataset.t=t;document.querySelectorAll('.themes button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
+function themeBtn(){const day=phone.dataset.t!='day';phone.dataset.t=day?'day':'night';
+document.querySelectorAll('.themes button').forEach((x,i)=>x.classList.toggle('on',i==(day?1:0)))}
+</script></body></html>
