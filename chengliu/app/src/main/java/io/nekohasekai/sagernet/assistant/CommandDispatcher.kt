@@ -1448,7 +1448,7 @@ object CommandDispatcher {
      * bypass=false 时 individual=仅代理名单）。
      * params 两种形状：
      *  - {perApp:{"com.example.app":"proxy"|"bypass"|"direct", ...}}
-     *  - {proxyApps:Boolean, bypass:Boolean, apps:[pkg...]} 或 {individual:"a\nb"}
+     *  - {proxyApps:Boolean, bypass:Boolean, apps:(pkg...)} 或 {individual:"a\nb"}
      * perApp 混合 proxy+bypass 无法用单名单表达：按 bypass 名单落地，
      * 被忽略的 proxy 项进 warnings 明报，不假装全部生效。
      */

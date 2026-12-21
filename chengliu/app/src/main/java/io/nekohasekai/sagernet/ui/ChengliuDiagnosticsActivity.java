@@ -141,7 +141,7 @@ public final class ChengliuDiagnosticsActivity extends Activity {
         return out;
     }
 
-    private JSONObject collectNetwork() {
+    private JSONObject collectNetwork() throws org.json.JSONException {
         JSONObject o = new JSONObject();
         ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         Network active = Build.VERSION.SDK_INT >= 23 && cm != null ? cm.getActiveNetwork() : null;
@@ -190,7 +190,7 @@ public final class ChengliuDiagnosticsActivity extends Activity {
         return o;
     }
 
-    private JSONObject dnsAssessment(JSONObject network) {
+    private JSONObject dnsAssessment(JSONObject network) throws org.json.JSONException {
         JSONObject o = new JSONObject();
         try {
             JSONArray servers = network.optJSONArray("dnsServers");
@@ -211,7 +211,7 @@ public final class ChengliuDiagnosticsActivity extends Activity {
         return o;
     }
 
-    private JSONObject resolveSample() {
+    private JSONObject resolveSample() throws org.json.JSONException {
         JSONObject o = new JSONObject();
         long t = SystemClock.elapsedRealtime();
         try {
@@ -226,7 +226,7 @@ public final class ChengliuDiagnosticsActivity extends Activity {
         return o;
     }
 
-    private JSONObject publicIp(HttpResult r) {
+    private JSONObject publicIp(HttpResult r) throws org.json.JSONException {
         JSONObject o = new JSONObject();
         try {
             o.put("status", r.error == null ? "ok" : "failed");
@@ -244,7 +244,7 @@ public final class ChengliuDiagnosticsActivity extends Activity {
         return m.find() ? m.group() : body.trim();
     }
 
-    private JSONObject speedSample() {
+    private JSONObject speedSample() throws org.json.JSONException {
         JSONObject o = new JSONObject();
         HttpResult r = get("https://speed.cloudflare.com/__down?bytes=1048576", 10000, 1048576);
         try {
@@ -264,7 +264,7 @@ public final class ChengliuDiagnosticsActivity extends Activity {
         return Math.round((bytes * 8.0 / (ms / 1000.0) / 1000000.0) * 10.0) / 10.0;
     }
 
-    private JSONObject reputation(HttpResult knownIp) {
+    private JSONObject reputation(HttpResult knownIp) throws org.json.JSONException {
         JSONObject o = new JSONObject();
         String source = "my.ippure.com";
         HttpResult r = get("https://my.ippure.com/v1/info", 10000, 262144);
