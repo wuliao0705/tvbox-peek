@@ -128,6 +128,20 @@ class MainActivity : ThemedActivity(),
 
         setContentView(binding.root)
         ChengliuAppearance.paint(binding.root)
+        // 0.3.1 所有子页（含旧配置/分组/路由/设置）进页统一刷澄流主题，不再露原皮
+        supportFragmentManager.registerFragmentLifecycleCallbacks(
+            object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentViewCreated(
+                    fm: androidx.fragment.app.FragmentManager,
+                    f: androidx.fragment.app.Fragment,
+                    v: android.view.View,
+                    savedInstanceState: android.os.Bundle?,
+                ) {
+                    v.setBackgroundColor(ChengliuAppearance.palette(this@MainActivity).bg)
+                    ChengliuAppearance.paint(v)
+                }
+            }, true,
+        )
         currentMainFragment =
             supportFragmentManager.findFragmentById(R.id.fragment_holder)
                 ?: currentMainFragment
@@ -259,6 +273,18 @@ class MainActivity : ThemedActivity(),
         // 外观中心：悬浮胶囊/贴底/隐藏 + 强调色贯穿（规格 §10）
         ChengliuAppearance.styleBottomNav(bottomNav)
         // 0.3.1 隐藏底栏时显示可见把手，点按唤出 6 秒，不再找不到助手页
+        // 0.3.1 抽屉去 NekoBox 原皮：底色/文字/图标/选中面全跟澄流主题
+        val pal = ChengliuAppearance.palette(this)
+        val navStates = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(pal.accent, pal.muted),
+        )
+        for (nv in listOf(binding.navView, binding.navViewBlack)) {
+            nv.setBackgroundColor(pal.bg)
+            nv.itemTextColor = navStates
+            nv.itemIconTintList = navStates
+            nv.itemShapeFillColor = android.content.res.ColorStateList.valueOf(pal.accentSoft)
+        }
         val navHandle = binding.root.findViewById<android.view.View>(R.id.bottom_nav_handle)
         navHandle?.visibility = if (
             ChengliuAppearance.bottomBar(this) == ChengliuAppearance.BAR_HIDDEN

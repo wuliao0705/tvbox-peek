@@ -346,6 +346,7 @@ class ChengliuNodesFragment : ToolbarFragment(R.layout.fragment_chengliu_nodes) 
         button?.isEnabled = false
         button?.alpha = 0.55f
         toast(getString(R.string.clh_testing_all))
+        val appCtx = requireContext().applicationContext
         runOnDefaultDispatcher {
             try {
                 val out = NodeProbe.probeAll(profileIds = ids, report = false)
@@ -361,7 +362,8 @@ class ChengliuNodesFragment : ToolbarFragment(R.layout.fragment_chengliu_nodes) 
                     testingGroup = false
                     button?.isEnabled = true
                     button?.alpha = 1f
-                    toast(getString(R.string.clh_test_done, total, ok))
+                    toast(appCtx.getString(R.string.clh_test_done, total, ok))
+                    if (!isAdded) return@onMainDispatcher
                     reload()
                 }
             } catch (e: Exception) {
@@ -370,7 +372,7 @@ class ChengliuNodesFragment : ToolbarFragment(R.layout.fragment_chengliu_nodes) 
                     testingGroup = false
                     button?.isEnabled = true
                     button?.alpha = 1f
-                    toast(getString(R.string.clh_test_failed, e.readableMessage))
+                    toast(appCtx.getString(R.string.clh_test_failed, e.readableMessage ?: ""))
                 }
             }
         }
@@ -398,7 +400,7 @@ class ChengliuNodesFragment : ToolbarFragment(R.layout.fragment_chengliu_nodes) 
                 Logs.w(e)
                 onMainDispatcher {
                     testingIds.remove(profile.id)
-                    toast(getString(R.string.clh_test_failed, e.readableMessage))
+                    toast(appCtx.getString(R.string.clh_test_failed, e.readableMessage ?: ""))
                     adapter.notifyDataSetChanged()
                 }
             }
