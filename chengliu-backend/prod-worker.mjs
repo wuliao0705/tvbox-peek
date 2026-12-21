@@ -1,11 +1,3 @@
-// 澄流后端二分定位极简版 v8-minimal：完整版备份 prod-worker-full.mjs
-export class ChengliuDO2{
-  constructor(state,env){this.state=state;this.env=env;}
-  async fetch(req){ return new Response(JSON.stringify({ok:true,build:'v8-minimal',do:true}),{headers:{'content-type':'application/json'}}); }
-}
+export class ChengliuDO2{ constructor(state,env){this.state=state;this.env=env;} async fetch(){return new Response('do ok');} }
 export { ChengliuDO2 as ChengliuDO };
-export default{ async fetch(req,env){
-  const url=new URL(req.url);
-  if(url.pathname==='/health') return new Response(JSON.stringify({ok:true,build:'v8-minimal'}),{headers:{'content-type':'application/json'}});
-  return new Response(JSON.stringify({error:'not_found'}),{status:404,headers:{'content-type':'application/json'}});
-}};
+export default{ async fetch(req){ const u=new URL(req.url); if(u.pathname==='/health') return Response.json({ok:true,build:'v9-nodo'}); return new Response('hello v9'); } };
