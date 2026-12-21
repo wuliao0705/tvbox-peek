@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Base64
 
 plugins {
@@ -15,7 +16,7 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Resources") }.
         // CI/Codespace 解码后 .png 已存在，.b64 残留会让资源合并报错；
         // 仅当解码产物同名存在时才删 .b64，本地未解码时保留源文件。
         fileTree("src/main/res") { include("**/*.b64") }.forEach { b64 ->
-            val decoded = java.io.File(b64.path.removeSuffix(".b64"))
+            val decoded = File(b64.path.removeSuffix(".b64"))
             if (decoded.isFile) b64.delete()
         }
     }
