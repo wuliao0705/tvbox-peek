@@ -218,7 +218,7 @@ export default{ async fetch(req,env){
   try{
     const url=new URL(req.url);
     if(req.method==='GET'&&url.pathname==='/health'&&url.searchParams.get('do')!=='1')
-      return json(200,{ok:true,service:'chengliu',worker:true,build:'v6-alias',binding:!!env.CHENGLIU});
+      return json(200,{ok:true,service:'chengliu',worker:true,build:'v7-fresh',binding:!!env.CHENGLIU});
     if(!env.CHENGLIU) return json(500,{error:'binding_missing',detail:'env.CHENGLIU undefined'});
     const id=env.CHENGLIU.idFromName('main');
     return await env.CHENGLIU.get(id).fetch(req);

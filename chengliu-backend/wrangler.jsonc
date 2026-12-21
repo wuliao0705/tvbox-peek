@@ -1,5 +1,5 @@
 {
-  "name": "chengliu",
+  "name": "chengliu-api",
   "main": "prod-worker.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
@@ -10,7 +10,8 @@
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["ChengliuDO"] },
+    { "tag": "v1", "new_sqlite_classes": ["ChengliuDO2"] }
+  ] },
     { "tag": "v2", "new_sqlite_classes": ["ChengliuDO2"] }
   ]
 }
