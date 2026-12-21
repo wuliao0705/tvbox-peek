@@ -16,7 +16,7 @@ class ReadingSourcePreferences private constructor(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("reading_sources_v1", Context.MODE_PRIVATE)
     private val lock = Any()
     private val mutable = MutableStateFlow(ReadingSourceSettings(
-        prefs.getStringSetSafe("disabled", emptySet()).orEmpty().toSet(),
+        prefs.getStringSetSafe("disabled", mutableSetOf<String>()).orEmpty().toSet(),
         runCatching { val a = JSONArray(prefs.getStringSafe("order", "[]")); (0 until a.length()).map { a.getString(it) }.distinct() }.getOrDefault(emptyList()),
         prefs.getStringSafe("selected", "").orEmpty()))
     val state: StateFlow<ReadingSourceSettings> = mutable.asStateFlow()

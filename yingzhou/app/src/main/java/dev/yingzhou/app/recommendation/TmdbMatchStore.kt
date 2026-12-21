@@ -44,11 +44,11 @@ class TmdbMatchStore(context: Context) {
     }
 
     fun noPrompt(sourceId: String): Boolean =
-        sourceId.isNotBlank() && prefs.getStringSetSafe("noPrompt", emptySet())?.contains(sourceId) == true
+        sourceId.isNotBlank() && prefs.getStringSetSafe("noPrompt", mutableSetOf<String>())?.contains(sourceId) == true
 
     fun setNoPrompt(sourceId: String) {
         if (sourceId.isBlank()) return
-        val next = (prefs.getStringSetSafe("noPrompt", emptySet()) ?: emptySet()) + sourceId
+        val next = (prefs.getStringSetSafe("noPrompt", mutableSetOf<String>()) ?: emptySet()) + sourceId
         prefs.edit().putStringSet("noPrompt", next).apply()
     }
 }

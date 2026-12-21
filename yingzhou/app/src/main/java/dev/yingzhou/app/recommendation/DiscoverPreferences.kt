@@ -176,8 +176,8 @@ class DiscoverPreferences(context: Context) {
 
     fun readSourceScope(): SourceScopeSelection = SourceScopeSelection(
         scope = prefs.getStringSafe("sourceScope", "").orEmpty(),
-        groupIds = prefs.getStringSetSafe("sourceScopeGroups", emptySet()).orEmpty().toSet(),
-        sourceIds = prefs.getStringSetSafe("sourceScopeSources", emptySet()).orEmpty().toSet(),
+        groupIds = prefs.getStringSetSafe("sourceScopeGroups", mutableSetOf<String>()).orEmpty().toSet(),
+        sourceIds = prefs.getStringSetSafe("sourceScopeSources", mutableSetOf<String>()).orEmpty().toSet(),
         singleSourceId = prefs.getStringSafe("sourceScopeSingle", "").orEmpty(),
         quickOnly = prefs.getBooleanSafe("sourceScopeQuick", false),
     )
