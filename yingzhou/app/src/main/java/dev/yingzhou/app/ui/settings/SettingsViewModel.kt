@@ -137,6 +137,7 @@ class SettingsViewModel : ViewModel() {
         } else subscriptions.edit(id, name, url)
     }
     fun removeSubscription(id: String) = interfaceAction("接口已删除") { subscriptions.remove(id) }
+    fun rollbackSubscription(snapshotId: String) = interfaceAction("已回滚到历史配置") { subscriptions.rollback(snapshotId) }
     fun selectSubscriptionConfig(id: String) {
         try { subscriptions.selectConfig(id) }
         catch (_: Exception) { subscriptionError.value = "接口暂不可选，请等待加载完成" }

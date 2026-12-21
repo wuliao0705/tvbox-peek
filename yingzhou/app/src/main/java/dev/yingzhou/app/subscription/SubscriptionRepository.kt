@@ -27,12 +27,21 @@ data class SubscriptionState(
     val errors: Map<String, String> = emptyMap(),
     val revision: Long = 0,
     val loaded: Boolean = false,
+    /** 历史配置快照（更新/回滚前自动存，见 ConfigImportPreflightRules）。 */
+    val history: List<ConfigSnapshotMeta> = emptyList(),
+)
+
+/** 历史配置快照元信息；完整 raw 存 subscriptions/history/<snapshotId>.json。 */
+data class ConfigSnapshotMeta(
+    val snapshotId: String, val configId: String, val label: String,
+    val url: String, val siteCount: Int, val savedAt: Long,
 )
 
 /** Named interfaces own child sites; selection never owns a playback resource lease. */
 class SubscriptionRepository(private val context: Context, private val settings: SettingsStore,
     private val python: PythonSourceRepository) {
     private val dir = File(context.filesDir, "subscriptions")
+    private val historyDir = File(dir, "history")
     private val index = File(dir, "index.json")
     private val mutex = Mutex()
     private val guard = Any()
@@ -48,7 +57,7 @@ class SubscriptionRepository(private val context: Context, private val settings:
     @Volatile private var indexDamaged = false
     private val loaded = scope.async {
         mutex.withLock {
-            val restored = readIndex()
+            val restored = readIndex().copy(history = loadHistory())
             synchronized(guard) { publish(restored) }
             if (!indexDamaged) persistLatest()
         }
@@ -221,6 +230,20 @@ class SubscriptionRepository(private val context: Context, private val settings:
                             .copy(id = parsed.id, url = target, importedFromFile = document != null)
                     }
                 }
+                // 导入预检（Top1）：内存判定通过才允许写入正式配置；
+                // 探活以配置本身拉取+解析成功为准——spider/py 站无法用普通
+                // GET 探活，硬探会误杀能用的接口。空配置在此拒绝、旧配置保留。
+                val preflight = dev.yingzhou.app.data.ConfigImportPreflightRules.judge(
+                    dev.yingzhou.app.data.ConfigImportPreflightRules.ProbeResult(
+                        siteCount = effective.sites.count {
+                            it.kind != AdapterKind.LIVE_M3U && it.kind != AdapterKind.LIVE_TXT },
+                        liveGroupCount = effective.liveCount,
+                        sampleReachable = true,
+                        liveOnly = effective.sites.isNotEmpty() &&
+                            effective.liveCount == effective.sites.size,
+                    ))
+                if (preflight is dev.yingzhou.app.data.ConfigImportPreflightRules.Verdict.Reject)
+                    throw SubscriptionFailure("预检", "PREFLIGHT_REJECT", preflight.reason)
                 val stable = id.ifBlank { parsed.id }
                 val next = effective.copy(id = stable, sites = effective.sites.map { child ->
                     child.copy(id = "sub:$stable:${SubscriptionParser.hash(child.key).take(20)}", groupId = stable)
@@ -232,6 +255,11 @@ class SubscriptionRepository(private val context: Context, private val settings:
                     effective.raw.toString().toByteArray() else bytes
                 val payload = "${SubscriptionParser.digest(effectiveBytes)}.payload"
                 if (!File(dir, payload).exists()) atomic(File(dir, payload), effectiveBytes)
+                // 覆盖已有配置前先存旧快照（内容变了才存），回滚入口在接口管理。
+                val replacedOld = if (id.isBlank()) null else all().firstOrNull { it.id == id }
+                val snapshotMeta = replacedOld
+                    ?.takeIf { it.raw.toString() != next.raw.toString() }
+                    ?.let { runCatching { saveSnapshot(it) }.getOrNull() }
                 synchronized(guard) {
                     val s = _state.value
                     require(id.isBlank() || s.configs.any { it.id == id })
@@ -245,7 +273,9 @@ class SubscriptionRepository(private val context: Context, private val settings:
                         lastUsedAt = if (id.isBlank() || s.selectedConfigId == stable)
                             ConfigRecentUseRules.touched(s.lastUsedAt, stable, System.currentTimeMillis())
                             else s.lastUsedAt,
-                        errors = s.errors - stable, revision = s.revision + 1)
+                        errors = s.errors - stable, revision = s.revision + 1,
+                        history = if (snapshotMeta == null) s.history
+                            else loadHistory())
                     val oldPayloads = payloads
                     payloads = payloads + (stable to payload)
                     try { writeIndex(changed) } catch (e: Exception) { payloads = oldPayloads; throw e }
@@ -267,6 +297,85 @@ class SubscriptionRepository(private val context: Context, private val settings:
             }
         } }
     }
+    /** 存一份配置快照并按保留策略清理（每配置最近 5 份）。 */
+    private fun saveSnapshot(config: SubscriptionConfig): ConfigSnapshotMeta {
+        historyDir.mkdirs()
+        val savedAt = System.currentTimeMillis()
+        val safeId = config.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val snapshotId = "$savedAt-$safeId"
+        val json = JSONObject().put("configId", config.id).put("label", config.label)
+            .put("url", config.url).put("baseUrl", config.baseUrl)
+            .put("importedFromFile", config.importedFromFile)
+            .put("stamp", config.updatedAt).put("savedAt", savedAt)
+            .put("siteCount", config.sites.size).put("raw", config.raw)
+        atomic(File(historyDir, "$snapshotId.json"), json.toString().toByteArray())
+        // 每配置保留最近 5 份，超出删最旧（刚存的这份受保护）。
+        val mine = loadHistory().filter { it.configId == config.id }.sortedBy { it.savedAt }
+        dev.yingzhou.app.data.ConfigImportPreflightRules
+            .snapshotsToPrune(mine.map { it.snapshotId }, protectedId = snapshotId)
+            .forEach { File(historyDir, "$it.json").delete() }
+        return ConfigSnapshotMeta(snapshotId, config.id, config.label, config.url,
+            config.sites.size, savedAt)
+    }
+
+    private fun loadHistory(): List<ConfigSnapshotMeta> = runCatching {
+        historyDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { file ->
+            runCatching {
+                val o = JSONObject(file.readText())
+                ConfigSnapshotMeta(file.name.removeSuffix(".json"), o.getString("configId"),
+                    o.optString("label"), o.optString("url"), o.optInt("siteCount"),
+                    o.optLong("savedAt"))
+            }.getOrNull()
+        }.sortedByDescending { it.savedAt }
+    }.getOrDefault(emptyList())
+
+    /** 回滚到历史快照：回滚前先存当前快照（可反悔），配置已被删则重新加回。 */
+    suspend fun rollback(snapshotId: String): SubscriptionConfig {
+        awaitLoaded()
+        return withContext(Dispatchers.IO) { mutex.withLock {
+            val file = File(historyDir, "${snapshotId.replace(Regex("[^A-Za-z0-9_-]"), "_")}.json")
+            if (!file.exists()) throw SubscriptionFailure("回滚", "SNAPSHOT_GONE", "这份历史配置已不存在")
+            val o = JSONObject(file.readText())
+            val configId = o.getString("configId")
+            val restored = SubscriptionParser.parse(
+                o.optString("baseUrl").ifBlank { o.getString("url") },
+                o.getJSONObject("raw").toString(), o.optString("label"), o.optLong("stamp"),
+            ).copy(id = configId, url = o.getString("url"),
+                importedFromFile = o.optBoolean("importedFromFile"))
+            val next = restored.copy(sites = restored.sites.map { child ->
+                child.copy(id = "sub:$configId:${SubscriptionParser.hash(child.key).take(20)}",
+                    groupId = configId)
+            })
+            val current = all().firstOrNull { it.id == configId }
+            current?.takeIf { it.raw.toString() != next.raw.toString() }
+                ?.let { runCatching { saveSnapshot(it) }.getOrNull() }
+            val bytes = next.raw.toString().toByteArray()
+            val payload = "${SubscriptionParser.digest(bytes)}.payload"
+            if (!File(dir, payload).exists()) atomic(File(dir, payload), bytes)
+            synchronized(guard) {
+                val s = _state.value
+                val updated = if (s.configs.any { it.id == configId })
+                    s.configs.map { if (it.id == configId) next else it } else s.configs + next
+                val child = if (s.selectedConfigId == configId)
+                    preferred(next, s.lastChildren[configId]) else null
+                val changed = s.copy(configs = updated,
+                    selectedSiteId = if (s.selectedConfigId == configId)
+                        child?.id.orEmpty() else s.selectedSiteId,
+                    lastChildren = if (child == null) s.lastChildren
+                        else s.lastChildren + (configId to child.id),
+                    lastUsedAt = ConfigRecentUseRules.touched(
+                        s.lastUsedAt, configId, System.currentTimeMillis()),
+                    errors = s.errors - configId, revision = s.revision + 1,
+                    history = loadHistory())
+                val oldPayloads = payloads
+                payloads = payloads + (configId to payload)
+                try { writeIndex(changed) } catch (e: Exception) { payloads = oldPayloads; throw e }
+                publish(changed)
+            }
+            next
+        } }
+    }
+
     suspend fun remove(id: String) {
         awaitLoaded()
         withContext(Dispatchers.IO) { mutex.withLock {

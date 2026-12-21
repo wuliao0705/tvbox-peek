@@ -62,6 +62,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     }
     var editing by remember { mutableStateOf<SubscriptionConfig?>(null) }
     var deleting by remember { mutableStateOf<SubscriptionConfig?>(null) }
+    var rollingBack by remember { mutableStateOf<dev.yingzhou.app.subscription.ConfigSnapshotMeta?>(null) }
     var siteGroup by remember { mutableStateOf<String?>(null) }
     var localFallback by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshSources() }
@@ -181,6 +182,31 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                 }
                 MediaDivider(Modifier.padding(start = 50.dp, end = 16.dp))
             }
+            if (state.history.isNotEmpty()) {
+                item {
+                    Text("历史配置", Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleSmall)
+                    Text("更新接口前自动保存旧版，每接口留最近 5 份；回滚前也会先存当前版，可反悔。",
+                        Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(state.history, key = { it.snapshotId }) { snap ->
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(snap.label.ifBlank { "未命名接口" },
+                                style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            Text("${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(snap.savedAt))} · ${snap.siteCount} 个站点 · ${interfaceHost(snap.url).ifBlank { "本地文件" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { rollingBack = snap }, enabled = !busy) { Text("回滚") }
+                    }
+                    MediaDivider(Modifier.padding(start = 16.dp, end = 16.dp))
+                }
+            }
         }
     }
     if (lineSelection == null) {
@@ -211,6 +237,11 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         confirmButton = { TextButton(onClick = { deleting = null; vm.removeSubscription(config.id) }) {
             Text("确认删除", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }) }
+    rollingBack?.let { snap -> AlertDialog(onDismissRequest = { rollingBack = null },
+        title = { Text("回滚到历史配置？") },
+        text = { Text("把「${snap.label}」恢复成 ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(snap.savedAt))} 保存的版本（${snap.siteCount} 个站点）？当前版本会先自动存一份，回滚后还能再切回来。") },
+        confirmButton = { TextButton(onClick = { rollingBack = null; vm.rollbackSubscription(snap.snapshotId) }) { Text("确认回滚") } },
+        dismissButton = { TextButton(onClick = { rollingBack = null }) { Text("取消") } }) }
     siteGroup?.let { InterfaceSiteDialog(it, vm) { siteGroup = null } }
     if (localFallback) androidx.compose.ui.window.Dialog(onDismissRequest = { localFallback = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
