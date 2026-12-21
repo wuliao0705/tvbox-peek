@@ -62,6 +62,9 @@
             </LinearLayout>
 
             <androidx.appcompat.widget.SwitchCompat
+                app:showText="false"
+                android:textOn=""
+                android:textOff=""
                 android:id="@+id/allowAccessSwitch"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />

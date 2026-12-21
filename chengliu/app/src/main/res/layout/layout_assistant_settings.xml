@@ -196,6 +196,9 @@
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
+                            app:showText="false"
+                            android:textOn=""
+                            android:textOff=""
                             android:id="@+id/assistant_sync_user_nodes"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
@@ -237,6 +240,9 @@
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
+                            app:showText="false"
+                            android:textOn=""
+                            android:textOff=""
                             android:id="@+id/assistant_auto_repair"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
@@ -278,6 +284,9 @@
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
+                            app:showText="false"
+                            android:textOn=""
+                            android:textOff=""
                             android:id="@+id/assistant_pinned"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
