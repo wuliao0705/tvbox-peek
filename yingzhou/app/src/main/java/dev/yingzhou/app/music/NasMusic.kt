@@ -63,10 +63,13 @@ object NasRules {
      * 无主机名返回 null。
      */
     fun normalizeBaseUrl(input: String): String? {
-        var text = input.trim().trimEnd('/')
+        var text = input.trim()
         if (text.isBlank() || text.any { it.isWhitespace() }) return null
+        // 先判 scheme 再去尾斜杠：否则 "http://" 会被削成 "http:"，
+        // 补 scheme 后主机名误成 "http"。带 scheme 必须有主机名。
         if (!text.startsWith("http://", true) &&
             !text.startsWith("https://", true)) text = "http://$text"
+        text = text.trimEnd('/')
         val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
         if (uri.host.isNullOrBlank()) return null
         // query/fragment 不是服务器地址的一部分，丢弃防拼 URL 时串位。

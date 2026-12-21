@@ -216,15 +216,17 @@ class ReadingHubStateRecoveryTest {
             discoveryErrorRows(all.requestError(menu = true)).map { it.layer })
     }
 
-    @Test fun firstPageStartKeepsLoadedBooksUntilSuccessReplaces() {
+    @Test fun firstPageStartClearsLoadedBooksUntilSuccessReplaces() {
         val loaded = ReadingHubState(category = "cat:2", page = 3, hasMore = true,
             books = listOf(Vod(vodId = "old-1"), Vod(vodId = "old-2")))
         val start = discoveryPageStart(loaded, append = false)
-        assertEquals(loaded.books, start.books)
+        // 换分类/筛选/搜索立即清旧书单显加载，避免旧分类书单
+        // 在新分类下可点误导；失败空态不留旧。
+        assertEquals(emptyList<Vod>(), start.books)
         assertEquals(0, start.page)
         assertEquals(false, start.hasMore)
         assertEquals(true, start.loading)
-        // 成功整表替换，不与保留的旧书单混排；追加才合并去重。
+        // 成功整表替换；追加才合并去重。
         assertEquals(listOf("new-1"),
             discoveryPageBooks(start.books, listOf(Vod(vodId = "new-1"), Vod(vodId = "")), false)
                 .map { it.vodId })

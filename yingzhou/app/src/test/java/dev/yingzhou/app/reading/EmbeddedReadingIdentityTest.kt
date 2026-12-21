@@ -49,6 +49,9 @@ class EmbeddedReadingIdentityTest {
         ).readText()
         assertTrue(main.contains("映舟内嵌：首进阅读不强制弹设置本地密码"))
         assertTrue(main.contains("映舟内嵌：不弹 Archive 更新日志"))
-        assertTrue(main.contains("yingzhou_embedded_shell"))
+        // 静默靠实际逻辑而非标记字符串：隐私协议直接置已同意、
+        // 本地密码默认空串，均不弹窗。
+        assertTrue(main.contains("LocalConfig.privacyPolicyOk = true"))
+        assertTrue(main.contains("LocalConfig.password = \"\""))
     }
 }

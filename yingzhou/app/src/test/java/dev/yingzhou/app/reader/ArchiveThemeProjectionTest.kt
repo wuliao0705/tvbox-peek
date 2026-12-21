@@ -70,7 +70,10 @@ class ArchiveThemeProjectionTest {
             "panelBackgroundImage", "panelBackgroundImageNight",
             "panelBorderColor", "panelBorderColorNight"
         )) assertEquals(key, "", entries[key])
-        // themeMode + 日/夜各 16 键，不多不少。
-        assertEquals(33, entries.size)
+        // themeMode + 底栏 3 键 + 日/夜各 16 键，不多不少。
+        assertEquals("floating", entries["bottomBarLayoutMode"])
+        assertEquals("glass", entries["bottomBarEffectMode"])
+        assertEquals(true, entries["floatingBottomBarHideSearch"])
+        assertEquals(36, entries.size)
     }
 }
