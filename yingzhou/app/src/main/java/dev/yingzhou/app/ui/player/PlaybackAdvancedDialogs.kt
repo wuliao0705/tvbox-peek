@@ -57,8 +57,8 @@ fun AdvancedTimerDialog(currentDeadline: Long, currentMode: SleepTimerMode,
                 Text(if (currentMode == SleepTimerMode.END_OF_EPISODE)
                     "已按本集设置 · 播完本集后暂停" else "播完本集后暂停")
             }
-            Text("最后 15 秒声音与画面渐渐淡出，播完显示晚安提示并暂停；" +
-                "直播或时长未知时不淡出，播完才停。分钟定时到期同样晚安淡出。",
+            Text("播完当前集后直接暂停，不自动播放下一集；手动切到别的集会自动取消。" +
+                "分钟定时到期同样直接暂停。",
                 style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(15, 30, 60, 90).forEach { value ->

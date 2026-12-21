@@ -94,9 +94,6 @@ class PlaybackService : MediaSessionService() {
     var sleepMode: SleepTimerMode = SleepTimerMode.OFF
         private set
     private var sleepEpisodeIdentity: PlaybackIdentity? = null
-    // 晚安淡出进度 0..1（到期/本集结束前 15 秒，ticker 推进）与晚安提示已触发。
-    private var goodnightFade = 0f
-    private var goodnight = false
     private var introApplied: PlaybackIdentity? = null
     private var outroApplied: PlaybackIdentity? = null
     // A result arriving after timer expiry must stay paused until an explicit play/selection.
@@ -123,7 +120,6 @@ class PlaybackService : MediaSessionService() {
         sleepDeadline = PlaybackBehaviorRules.timerDeadlineMs(SystemClock.elapsedRealtime(), minutes) ?: 0L
         sleepMode = if (sleepDeadline > 0L) SleepTimerMode.MINUTES else SleepTimerMode.OFF
         sleepEpisodeIdentity = null
-        clearGoodnight()
         publish()
     }
 
@@ -139,7 +135,6 @@ class PlaybackService : MediaSessionService() {
         sleepDeadline = 0L
         sleepMode = SleepTimerMode.END_OF_EPISODE
         sleepEpisodeIdentity = item.identity
-        clearGoodnight()
         cancelNext()
         publish()
     }
@@ -149,65 +144,25 @@ class PlaybackService : MediaSessionService() {
         sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         sleepExpired = false
-        clearGoodnight()
         publish()
     }
 
-    /** 点晚安遮罩关闭提示（人还醒着）：只收遮罩与音量，仍保持暂停，按播放才继续。 */
-    fun dismissGoodnight() { clearGoodnight(); publish() }
-
-    /** 收起晚安淡出/提示并恢复音量；只动我们压过的音量（Exo 生效，IJK/MPV 适配层无音量命令自动无-op）。 */
-    private fun clearGoodnight() {
-        if (goodnightFade > 0f || goodnight)
-            guarded("恢复音量失败") { kernel.exoPlayer().volume = 1f }
-        goodnightFade = 0f
-        goodnight = false
-    }
-
     /**
-     * 晚安触发（分钟到期 / 播完绑定集共用）：暂停、取消待播下一集、
-     * 晚安遮罩全淡显示；sleepExpired 闩锁保证迟到的解析结果/自动恢复
-     * 不会自己出声，直到用户明确按播放或手动选集。
+     * 定时暂停触发（分钟到期 / 播完绑定集共用）：直接暂停、取消待播下一集、
+     * 存进度；sleepExpired 闩锁保证迟到的解析结果/自动恢复不会自己出声，
+     * 直到用户明确按播放或手动选集。
      */
-    private fun triggerGoodnight() {
+    private fun triggerSleepPause() {
         sleepDeadline = 0L
         sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         sleepExpired = true
-        goodnight = true
-        goodnightFade = 1f
         transportRevision++
         cancelNext()
-        guarded("晚安暂停失败") { kernel.pause() }
-        guarded("晚安静音失败") { kernel.exoPlayer().volume = 0f }
+        guarded("定时暂停失败") { kernel.pause() }
         saveProgress()
-        trace("晚安暂停")
+        trace("定时暂停")
         publish()
-    }
-
-    /**
-     * 晚安淡出节拍（500ms ticker）：分钟模式按距到期、本集模式按距集终
-     * 算剩余，最后 15 秒线性压音量并发布淡出进度给画面遮罩。
-     * 暂停时不淡（人醒着暂停不该黑屏）；拖回淡出区外自动恢复。
-     * 时长未知（直播）不淡，只在真播完时停。
-     */
-    private fun updateGoodnightFade() {
-        if (goodnight) return
-        val player = kernel.exoPlayer()
-        val remain = when {
-            sleepMode == SleepTimerMode.OFF || !player.playWhenReady -> null
-            sleepMode == SleepTimerMode.MINUTES ->
-                PlaybackBehaviorRules.timerRemainingMs(sleepDeadline, SystemClock.elapsedRealtime())
-            current?.identity == sleepEpisodeIdentity ->
-                PlaybackBehaviorRules.endOfEpisodeRemainMs(kernel.positionMs, kernel.durationMs)
-            else -> null
-        }
-        val fade = PlaybackBehaviorRules.goodnightFade(remain)
-        if (fade == goodnightFade) return
-        goodnightFade = fade
-        guarded("晚安淡出音量失败") {
-            player.volume = PlaybackBehaviorRules.goodnightVolumeFactor(fade)
-        }
     }
 
     fun updateSkip(value: SkipSegments) {
@@ -286,16 +241,15 @@ class PlaybackService : MediaSessionService() {
     private fun expireSleep() {
         if (sleepMode != SleepTimerMode.MINUTES || sleepDeadline <= 0L ||
             SystemClock.elapsedRealtime() < sleepDeadline) return
-        triggerGoodnight()
+        triggerSleepPause()
     }
 
     private var manualSelection = false
     fun beginManualSelection() {
         sleepExpired = false
-        // 手动选集=人醒着：收晚安遮罩恢复音量；「播完本集」是否取消
-        // 由 accept 按新集身份判定（同集重载保留、切到别的集取消），
-        // 选集失败旧集还在播时定时不被误杀。
-        clearGoodnight()
+        // 手动选集解除定时暂停闩锁；「播完本集」是否取消由 accept 按新集
+        // 身份判定（同集重载保留、切到别的集取消），选集失败旧集还在播
+        // 时定时不被误杀。
         manualSelection = true
         cancelNext()
         publish()
@@ -391,7 +345,6 @@ class PlaybackService : MediaSessionService() {
             while (isActive) {
                 delay(500)
                 guarded("检查定时器失败") { expireSleep() }
-                guarded("晚安淡出失败") { updateGoodnightFade() }
                 guarded("应用跳过设置失败") { applySkipSegments() }
                 if (++ticks % 10 == 0) saveProgress()
                 publish()
@@ -469,7 +422,6 @@ class PlaybackService : MediaSessionService() {
             sleepEpisodeIdentity != item.identity) {
             sleepMode = SleepTimerMode.OFF
             sleepEpisodeIdentity = null
-            clearGoodnight()
         }
         introApplied = null; outroApplied = null
         trackMemorySignature = null
@@ -501,9 +453,8 @@ class PlaybackService : MediaSessionService() {
                 if (kernel !== target || destroyed || transitioning) return
                 if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)) {
                     if (player.playWhenReady) {
+                        // 明确按播放（含通知栏/耳机）解除定时暂停闩锁。
                         sleepExpired = false
-                        // 明确按播放（含通知栏/耳机）=人醒着：收晚安遮罩恢复音量。
-                        if (goodnight) clearGoodnight()
                     } else if (nextJob != null) cancelNext()
                 }
                 publish()
@@ -876,10 +827,10 @@ class PlaybackService : MediaSessionService() {
             saveProgress()
             // 自动下一集统一拦截点：真播完（STATE_ENDED）、片尾跳过点、
             // 章节片尾三路都汇到这里。设了「播完本集」且正是绑定集时
-            // 晚安暂停，顺序下一集与单集循环都不放行（规则纯函数判定）。
+            // 定时暂停，顺序下一集与单集循环都不放行（规则纯函数判定）。
             when (PlaybackBehaviorRules.episodeEndAction(
                 order, sleepMode, sleepEpisodeIdentity == item.identity)) {
-                EpisodeEndAction.GOODNIGHT_PAUSE -> triggerGoodnight()
+                EpisodeEndAction.SLEEP_PAUSE -> triggerSleepPause()
                 EpisodeEndAction.PAUSE -> kernel.pause()
                 EpisodeEndAction.REPEAT_ONE -> {
                     val skip = skipFor(item)
@@ -1002,7 +953,7 @@ class PlaybackService : MediaSessionService() {
             _state.value = PlaybackState(current, player.playWhenReady, kernel.positionMs, kernel.durationMs,
                 switchError ?: stallHint ?: player.playerError?.let(PlaybackErrorText::describe), kernel.id, rendererRevision, order,
                 sleepDeadline, if (failedNext != null && failedNext === current) "下一集解析失败，请重试或手动选集" else null,
-                nextJob != null, sleepMode, goodnight, goodnightFade)
+                nextJob != null, sleepMode)
         }
     }
 
@@ -1010,7 +961,7 @@ class PlaybackService : MediaSessionService() {
     fun stopPlayback() {
         if (destroyed) return
         sleepDeadline = 0L; sleepMode = SleepTimerMode.OFF
-        sleepEpisodeIdentity = null; goodnight = false; goodnightFade = 0f
+        sleepEpisodeIdentity = null
         playGeneration++
         networkRetryJob?.cancel(); networkRetryJob = null
         endStallWatch(recordRecovery = false)
@@ -1064,11 +1015,7 @@ class PlaybackService : MediaSessionService() {
         val positionMs: Long = 0, val durationMs: Long = 0, val error: String? = null, val kernelId: String = "exo",
         val rendererRevision: Long = 0, val order: PlaybackOrder = PlaybackOrder.SEQUENTIAL,
         val sleepDeadline: Long = 0L, val nextError: String? = null, val resolvingNext: Boolean = false,
-        val sleepMode: SleepTimerMode = SleepTimerMode.OFF,
-        /** 晚安提示已触发（已暂停）：UI 显示晚安遮罩，点遮罩 dismissGoodnight。 */
-        val goodnight: Boolean = false,
-        /** 晚安淡出进度 0..1：UI 按此压黑遮罩（触发后为 1）。 */
-        val goodnightFade: Float = 0f)
+        val sleepMode: SleepTimerMode = SleepTimerMode.OFF)
 
     companion object {
         const val ACTION_BIND_LOCAL = "dev.yingzhou.app.player.BIND_LOCAL"

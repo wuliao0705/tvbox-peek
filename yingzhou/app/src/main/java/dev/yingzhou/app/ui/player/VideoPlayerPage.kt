@@ -5,10 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -547,26 +544,6 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 progressAlwaysVisible = advanced.progressAlwaysVisible,
                 onTimer = { showTimer = true }, onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
                 onSpeed = { showSpeed = true }, onRatio = { updateDisplay(display.copy(resizeMode = (display.resizeMode + 1) % 3)) })
-            // 晚安淡出遮罩：最后 15 秒随 goodnightFade 渐渐压黑（不拦截触摸，
-            // 还能拖进度/取消定时）；触发后全黑显示晚安，点遮罩关闭提示。
-            // 非全屏只盖视频区，信息区不淡；全屏即整屏。
-            val goodnightAlpha by animateFloatAsState(
-                targetValue = if (session.goodnight) .94f else session.goodnightFade * .85f,
-                animationSpec = tween(600), label = "goodnightFade")
-            if (goodnightAlpha > .01f) Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = goodnightAlpha))
-                    .then(if (session.goodnight)
-                        Modifier.clickable { playback.dismissGoodnight() } else Modifier),
-                contentAlignment = Alignment.Center) {
-                if (session.goodnight) Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("晚安", color = Color.White,
-                        style = MaterialTheme.typography.headlineMedium)
-                    Text("已为你暂停 · 点任意处关闭提示，按播放继续",
-                        color = Color.White.copy(alpha = .75f),
-                        style = MaterialTheme.typography.bodyMedium)
-                }
-            }
         }
         if (!pipFullscreen && !inline) {
             torrentStatus?.let { status ->

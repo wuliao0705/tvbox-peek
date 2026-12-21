@@ -9,16 +9,16 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 视频定时关闭「播完本集」+ 晚安淡出纯规则单测（施工C 2026-12-21）。
- * 服务层拦截/淡出执行靠这些判定：advanceAtEnd 三路汇入后查
- * episodeEndAction，ticker 查 endOfEpisodeRemainMs/goodnightFade。
+ * 视频定时关闭「播完本集后暂停」纯规则单测（施工C 2026-12-21；
+ * 2026-12-21 13:04 用户决定只留播完暂停，不要遮罩与渐淡效果）。
+ * 服务层拦截靠 episodeEndAction：advanceAtEnd 三路汇入后查此判定。
  */
 class SleepTimerEndEpisodeTest {
 
     @Test fun endOfEpisodeInterceptsSequentialAndRepeat() {
         // 设了播完本集且正是绑定集：顺序下一集、单集循环都不放行。
         for (order in PlaybackOrder.entries) {
-            assertEquals(EpisodeEndAction.GOODNIGHT_PAUSE,
+            assertEquals(EpisodeEndAction.SLEEP_PAUSE,
                 PlaybackBehaviorRules.episodeEndAction(
                     order, SleepTimerMode.END_OF_EPISODE, boundEpisodeMatches = true))
         }
@@ -54,29 +54,9 @@ class SleepTimerEndEpisodeTest {
         assertEquals(0L, PlaybackBehaviorRules.endOfEpisodeRemainMs(180_000L, 180_000L))
         assertEquals(0L, PlaybackBehaviorRules.endOfEpisodeRemainMs(200_000L, 180_000L))
         assertEquals(180_000L, PlaybackBehaviorRules.endOfEpisodeRemainMs(-5_000L, 180_000L))
-        // 时长未知（直播/未就绪）不淡出，只在真播完时停。
+        // 时长未知（直播/未就绪）剩余未知，只在真播完时停。
         assertNull(PlaybackBehaviorRules.endOfEpisodeRemainMs(10_000L, 0L))
         assertNull(PlaybackBehaviorRules.endOfEpisodeRemainMs(10_000L, -1L))
-    }
-
-    @Test fun goodnightFadeCurve() {
-        assertEquals(15_000L, PlaybackBehaviorRules.GOODNIGHT_FADE_MS)
-        assertEquals(0f, PlaybackBehaviorRules.goodnightFade(null), 0.001f)
-        assertEquals(0f, PlaybackBehaviorRules.goodnightFade(60_000L), 0.001f)
-        assertEquals(0f, PlaybackBehaviorRules.goodnightFade(15_000L), 0.001f)
-        assertEquals(0.5f, PlaybackBehaviorRules.goodnightFade(7_500L), 0.001f)
-        assertEquals(1f, PlaybackBehaviorRules.goodnightFade(0L), 0.001f)
-        assertEquals(1f, PlaybackBehaviorRules.goodnightFade(-1_000L), 0.001f)
-        // 拖回淡出区外：剩余变大，进度回 0（声音/画面恢复）。
-        assertEquals(0f, PlaybackBehaviorRules.goodnightFade(120_000L), 0.001f)
-    }
-
-    @Test fun goodnightVolumeFactor() {
-        assertEquals(1f, PlaybackBehaviorRules.goodnightVolumeFactor(0f), 0.001f)
-        assertEquals(0.5f, PlaybackBehaviorRules.goodnightVolumeFactor(0.5f), 0.001f)
-        assertEquals(0f, PlaybackBehaviorRules.goodnightVolumeFactor(1f), 0.001f)
-        assertEquals(1f, PlaybackBehaviorRules.goodnightVolumeFactor(-1f), 0.001f)
-        assertEquals(0f, PlaybackBehaviorRules.goodnightVolumeFactor(2f), 0.001f)
     }
 
     @Test fun sleepTimerLabel() {
