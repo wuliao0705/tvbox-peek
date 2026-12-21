@@ -37,6 +37,9 @@ class ReadingShelfStore internal constructor(
     val state: StateFlow<ShelfState> = mutableState.asStateFlow()
 
     init { scope.launch { load() } }
+
+    /** 初读失败/操作失败后手动重读原文件；成功即恢复可写，失败仍保留原文件与错误态。 */
+    fun reload() { scope.launch { load() } }
     suspend fun awaitLoaded() { state.first { it.loaded } }
 
     fun find(sourceId: String, vodId: String): ShelfBook? = synchronized(lock) {

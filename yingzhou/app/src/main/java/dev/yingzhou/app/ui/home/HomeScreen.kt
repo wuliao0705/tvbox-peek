@@ -411,7 +411,8 @@ fun LegacyHomeScreen(
                     onOpenCategory = { c -> vm.openCategory(c.typeId, c.typeName, c.tag) },
                     onRetry = { vm.loadHome(true) },
                 )
-                HomeViewModel.Mode.CATEGORY -> CategoryBody(
+                // 文件夹点开即视频列表，与分类同走 CategoryBody（分页/筛选/重试语义一致）。
+                HomeViewModel.Mode.CATEGORY, HomeViewModel.Mode.FOLDER -> CategoryBody(
                     state = page,
                     grid = grid,
                     filters = filters,
@@ -422,7 +423,7 @@ fun LegacyHomeScreen(
                     onFilterPick = vm::setFilter,
                     onClearFilters = vm::clearFilters,
                     onLoadMore = vm::loadMore,
-                    onRetry = vm::retryCategory,
+                    onRetry = vm::refreshCurrent,
                 )
                 HomeViewModel.Mode.SEARCH -> SearchBody(
                     state = page,

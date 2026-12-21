@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import dev.yingzhou.app.data.getStringSafe
+import dev.yingzhou.app.data.getStringSetSafe
 
 /** Reading-only catalog preferences; never changes the homepage selected-source settings. */
 data class ReadingSourceSettings(val disabled: Set<String> = emptySet(), val order: List<String> = emptyList(), val selectedId: String = "")
@@ -14,9 +16,9 @@ class ReadingSourcePreferences private constructor(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("reading_sources_v1", Context.MODE_PRIVATE)
     private val lock = Any()
     private val mutable = MutableStateFlow(ReadingSourceSettings(
-        prefs.getStringSet("disabled", emptySet()).orEmpty().toSet(),
-        runCatching { val a = JSONArray(prefs.getString("order", "[]")); (0 until a.length()).map { a.getString(it) }.distinct() }.getOrDefault(emptyList()),
-        prefs.getString("selected", "").orEmpty()))
+        prefs.getStringSetSafe("disabled", emptySet()).orEmpty().toSet(),
+        runCatching { val a = JSONArray(prefs.getStringSafe("order", "[]")); (0 until a.length()).map { a.getString(it) }.distinct() }.getOrDefault(emptyList()),
+        prefs.getStringSafe("selected", "").orEmpty()))
     val state: StateFlow<ReadingSourceSettings> = mutable.asStateFlow()
     private suspend fun change(block: (ReadingSourceSettings) -> ReadingSourceSettings) = withContext(Dispatchers.IO) {
         synchronized(lock) {

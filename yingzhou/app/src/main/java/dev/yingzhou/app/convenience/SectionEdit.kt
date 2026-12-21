@@ -96,7 +96,6 @@ object SectionCatalogs {
     const val PAGE_RECOMMEND = "recommend"
     const val PAGE_LIVE_GROUPS = "live_groups"
     const val PAGE_SETTINGS = "settings"
-    const val PAGE_BLOCKS = "blocks"
 
     val HOME = listOf(
         BlockDef("hero", "轮播大图"),
@@ -106,19 +105,15 @@ object SectionCatalogs {
         BlockDef("featured", "为你精选标题"),
     )
 
-    val BLOCKS: List<BlockDef> = emptyList()
-
     val PAGES = listOf(
         PAGE_HOME to "首页板块",
         PAGE_HOME_RAILS to "首页分类横滑",
         PAGE_RECOMMEND to "推荐货架",
         PAGE_LIVE_GROUPS to "直播分组",
-        PAGE_BLOCKS to "积木",
     )
 
     fun catalog(page: String): List<BlockDef> = when (page) {
         PAGE_HOME -> HOME
-        PAGE_BLOCKS -> BLOCKS
         else -> emptyList()
     }
 }

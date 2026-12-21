@@ -37,18 +37,25 @@ internal class DiscoverySnapshotCache(private val dir: File) {
     }
 
     fun read(sourceId: String, category: String, selections: Map<String, String>,
-        nowMs: Long = System.currentTimeMillis()): Snapshot? = try {
-        if (sourceId.isBlank()) null else {
-            val f = file(sourceId, category, selections)
+        nowMs: Long = System.currentTimeMillis()): Snapshot? {
+        if (sourceId.isBlank()) return null
+        val f = file(sourceId, category, selections)
+        return try {
             if (!f.isFile || f.length() == 0L || f.length() > MAX_BYTES) null else {
-                decode(f.readText(Charsets.UTF_8))?.takeIf {
+                val snapshot = decode(f.readText(Charsets.UTF_8))?.takeIf {
                     it.sourceId == sourceId && it.category == category &&
                         it.selections == selections && it.books.isNotEmpty() &&
                         nowMs - it.savedAtMs in 0..MAX_AGE_MS
                 }
+                // 损坏/过期/不匹配的快照删掉重建，不反复读毒缓存
+                if (snapshot == null) f.delete()
+                snapshot
             }
+        } catch (_: Exception) {
+            runCatching { f.delete() }
+            null
         }
-    } catch (_: Exception) { null }
+    }
 
     fun write(snapshot: Snapshot) {
         try {

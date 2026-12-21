@@ -23,17 +23,21 @@ class ReaderTocCache(context: Context) {
         return File(dir, digest.joinToString("") { "%02x".format(it.toInt() and 255) } + ".json")
     }
 
-    fun read(sourceId: String, bookId: String): Entry? = try {
-        if (sourceId.isBlank() || bookId.isBlank()) null else {
-            val f = file(sourceId, bookId)
+    fun read(sourceId: String, bookId: String): Entry? {
+        if (sourceId.isBlank() || bookId.isBlank()) return null
+        val f = file(sourceId, bookId)
+        return try {
             if (!f.isFile || f.length() == 0L || f.length() > MAX_BYTES) null else {
                 val obj = JSONObject(f.readText(Charsets.UTF_8))
                 val playUrl = obj.optString("playUrl")
                 if (playUrl.isBlank()) { f.delete(); null }
                 else Entry(obj.optString("playFrom"), playUrl, obj.optLong("savedAtMs"))
             }
+        } catch (_: Exception) {
+            runCatching { f.delete() }
+            null
         }
-    } catch (_: Exception) { null }
+    }
 
     fun write(sourceId: String, bookId: String, playFrom: String, playUrl: String) {
         try {

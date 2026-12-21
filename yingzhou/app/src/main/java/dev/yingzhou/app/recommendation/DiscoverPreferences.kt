@@ -9,6 +9,9 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getStringSafe
+import dev.yingzhou.app.data.getStringSetSafe
 
 /**
  * 推荐/TMDB 配置存储。
@@ -26,32 +29,32 @@ class DiscoverPreferences(context: Context) {
         // 进程内缓存：read() 在主线程多处调用（进推荐页/点卡/详情），
         // 每次都读文件+AndroidKeyStore 解密 Token；write/clearToken 时失效。
         cachedConfig?.let { return it }
-        val storedApi = prefs.getString("apiBase", TmdbEndpoints.OFFICIAL_API).orEmpty()
-        val storedImage = prefs.getString("imageBase", TmdbEndpoints.OFFICIAL_IMAGE).orEmpty()
+        val storedApi = prefs.getStringSafe("apiBase", TmdbEndpoints.OFFICIAL_API).orEmpty()
+        val storedImage = prefs.getStringSafe("imageBase", TmdbEndpoints.OFFICIAL_IMAGE).orEmpty()
         // 旧版没有代理字段：apiBase 是非官方地址时视为自定义代理，配置不丢。
-        val proxy = if (prefs.contains("proxy")) TmdbEndpoints.proxyOf(prefs.getString("proxy", null))
+        val proxy = if (prefs.contains("proxy")) TmdbEndpoints.proxyOf(prefs.getStringSafe("proxy", null))
         else when (storedApi.trimEnd('/')) {
             "", TmdbEndpoints.OFFICIAL_API -> TmdbProxy.OFFICIAL
             TmdbEndpoints.PROXY1_API -> TmdbProxy.PROXY1
             else -> TmdbProxy.CUSTOM
         }
         return DiscoverConfig(
-            enabled = prefs.getBoolean("enabled", true),
+            enabled = prefs.getBooleanSafe("enabled", true),
             token = readToken(),
             apiBase = storedApi.ifBlank { TmdbEndpoints.OFFICIAL_API },
             imageBase = storedImage.ifBlank { TmdbEndpoints.OFFICIAL_IMAGE },
-            region = prefs.getString("region", "CN").orEmpty().ifBlank { "CN" },
-            inlinePlayer = prefs.getBoolean("inlinePlayer", true),
-            detailInlinePlay = prefs.getBoolean("detailInlinePlay", true),
-            tmdbEnabled = prefs.getBoolean("tmdbEnabled", true),
-            style = TmdbEndpoints.styleOf(prefs.getString("style", null)),
-            sourceMatch = prefs.getBoolean("sourceMatch", true),
+            region = prefs.getStringSafe("region", "CN").orEmpty().ifBlank { "CN" },
+            inlinePlayer = prefs.getBooleanSafe("inlinePlayer", true),
+            detailInlinePlay = prefs.getBooleanSafe("detailInlinePlay", true),
+            tmdbEnabled = prefs.getBooleanSafe("tmdbEnabled", true),
+            style = TmdbEndpoints.styleOf(prefs.getStringSafe("style", null)),
+            sourceMatch = prefs.getBooleanSafe("sourceMatch", true),
             proxy = proxy,
-            proxy2ApiBase = prefs.getString("proxy2ApiBase", "").orEmpty(),
-            proxy2ImageBase = prefs.getString("proxy2ImageBase", "").orEmpty(),
-            customApiBase = prefs.getString("customApiBase", "").orEmpty()
+            proxy2ApiBase = prefs.getStringSafe("proxy2ApiBase", "").orEmpty(),
+            proxy2ImageBase = prefs.getStringSafe("proxy2ImageBase", "").orEmpty(),
+            customApiBase = prefs.getStringSafe("customApiBase", "").orEmpty()
                 .ifBlank { if (proxy == TmdbProxy.CUSTOM) storedApi else "" },
-            customImageBase = prefs.getString("customImageBase", "").orEmpty()
+            customImageBase = prefs.getStringSafe("customImageBase", "").orEmpty()
                 .ifBlank {
                     if (proxy == TmdbProxy.CUSTOM &&
                         storedImage.trimEnd('/') != TmdbEndpoints.OFFICIAL_IMAGE
@@ -113,7 +116,7 @@ class DiscoverPreferences(context: Context) {
     }
 
     private fun readToken(): String = synchronized(TOKEN_LOCK) {
-        val legacy = prefs.getString("token", "").orEmpty().trim()
+        val legacy = prefs.getStringSafe("token", "").orEmpty().trim()
         if (legacy.isNotEmpty()) {
             // 旧版明文迁移：加密落盘成功后立刻删明文；失败也不再回显旧值以外的副本。
             val migrated = runCatching { writeTokenLocked(legacy); true }.getOrDefault(false)
@@ -172,11 +175,11 @@ class DiscoverPreferences(context: Context) {
     )
 
     fun readSourceScope(): SourceScopeSelection = SourceScopeSelection(
-        scope = prefs.getString("sourceScope", "").orEmpty(),
-        groupIds = prefs.getStringSet("sourceScopeGroups", emptySet()).orEmpty().toSet(),
-        sourceIds = prefs.getStringSet("sourceScopeSources", emptySet()).orEmpty().toSet(),
-        singleSourceId = prefs.getString("sourceScopeSingle", "").orEmpty(),
-        quickOnly = prefs.getBoolean("sourceScopeQuick", false),
+        scope = prefs.getStringSafe("sourceScope", "").orEmpty(),
+        groupIds = prefs.getStringSetSafe("sourceScopeGroups", emptySet()).orEmpty().toSet(),
+        sourceIds = prefs.getStringSetSafe("sourceScopeSources", emptySet()).orEmpty().toSet(),
+        singleSourceId = prefs.getStringSafe("sourceScopeSingle", "").orEmpty(),
+        quickOnly = prefs.getBooleanSafe("sourceScopeQuick", false),
     )
 
     fun writeSourceScope(value: SourceScopeSelection) {

@@ -261,12 +261,12 @@ internal object GsonTypeValidator {
 }
 
 inline fun <reified T> Gson.fromJsonObject(json: String?): Result<T> {
-    return kotlin.runCatching {
+    return runCatching<T> {
         if (json == null) {
             throw JsonSyntaxException("解析字符串为空")
         }
         val type = genericType<T>()
-        val parsed = fromJson(json, type)
+        val parsed = fromJson<Any>(json, type)
             ?: throw JsonSyntaxException("解析结果为空")
         GsonTypeValidator.validate(parsed, type)
         @Suppress("UNCHECKED_CAST")
@@ -275,12 +275,12 @@ inline fun <reified T> Gson.fromJsonObject(json: String?): Result<T> {
 }
 
 inline fun <reified T> Gson.fromJsonArray(json: String?): Result<List<T>> {
-    return kotlin.runCatching {
+    return runCatching<List<T>> {
         if (json == null) {
             throw JsonSyntaxException("解析字符串为空")
         }
         val type = TypeToken.getParameterized(List::class.java, genericType<T>()).type
-        val list = fromJson(json, type) as? List<T?>
+        val list = fromJson<Any>(json, type) as? List<T?>
             ?: throw JsonSyntaxException("解析结果为空")
         if (list.contains(null)) {
             throw JsonSyntaxException(
@@ -294,13 +294,13 @@ inline fun <reified T> Gson.fromJsonArray(json: String?): Result<List<T>> {
 }
 
 inline fun <reified T> Gson.fromJsonObject(inputStream: InputStream?): Result<T> {
-    return kotlin.runCatching {
+    return runCatching<T> {
         if (inputStream == null) {
             throw JsonSyntaxException("解析流为空")
         }
         val type = genericType<T>()
         val reader = InputStreamReader(inputStream)
-        val parsed = fromJson(reader, type)
+        val parsed = fromJson<Any>(reader, type)
             ?: throw JsonSyntaxException("解析结果为空")
         GsonTypeValidator.validate(parsed, type)
         @Suppress("UNCHECKED_CAST")
@@ -309,13 +309,13 @@ inline fun <reified T> Gson.fromJsonObject(inputStream: InputStream?): Result<T>
 }
 
 inline fun <reified T> Gson.fromJsonArray(inputStream: InputStream?): Result<List<T>> {
-    return kotlin.runCatching {
+    return runCatching<List<T>> {
         if (inputStream == null) {
             throw JsonSyntaxException("解析流为空")
         }
         val type = TypeToken.getParameterized(List::class.java, genericType<T>()).type
         val reader = InputStreamReader(inputStream)
-        val list = fromJson(reader, type) as? List<T?>
+        val list = fromJson<Any>(reader, type) as? List<T?>
             ?: throw JsonSyntaxException("解析结果为空")
         if (list.contains(null)) {
             throw JsonSyntaxException(
@@ -333,7 +333,7 @@ inline fun <reified T> Gson.fromJsonArray(inputStream: InputStream?): Result<Lis
  * 供缓存/落盘配置读取处使用（调用方拿到 null 后清缓存重建）。
  */
 fun <T> Gson.fromJsonSafe(json: String?, clazz: Class<T>): T? =
-    kotlin.runCatching {
+    runCatching<T?> {
         if (json.isNullOrBlank()) {
             null
         } else {
@@ -342,7 +342,7 @@ fun <T> Gson.fromJsonSafe(json: String?, clazz: Class<T>): T? =
     }.getOrNull()
 
 fun <T> Gson.fromJsonSafe(element: JsonElement?, clazz: Class<T>): T? =
-    kotlin.runCatching {
+    runCatching<T?> {
         if (element == null || element.isJsonNull) {
             null
         } else {
@@ -351,11 +351,11 @@ fun <T> Gson.fromJsonSafe(element: JsonElement?, clazz: Class<T>): T? =
     }.getOrNull()
 
 fun Gson.fromJsonSafe(json: String?, type: Type): Any? =
-    kotlin.runCatching {
+    runCatching<Any?> {
         if (json.isNullOrBlank()) {
             null
         } else {
-            fromJson(json, type)?.also { GsonTypeValidator.validate(it, type) }
+            fromJson<Any>(json, type)?.also { GsonTypeValidator.validate(it, type) }
         }
     }.getOrNull()
 

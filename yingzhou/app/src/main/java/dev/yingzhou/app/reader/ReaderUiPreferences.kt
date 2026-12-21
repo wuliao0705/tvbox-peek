@@ -2,6 +2,9 @@ package dev.yingzhou.app.reader
 
 import android.content.Context
 import dev.yingzhou.app.player.PlaybackItem
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getIntSafe
+import dev.yingzhou.app.data.getStringSafe
 
 /** Reader UI state only. No resolved URLs, original tokens or source payloads are persisted. */
 class ReaderUiPreferences internal constructor(
@@ -13,20 +16,20 @@ class ReaderUiPreferences internal constructor(
         context.applicationContext.getSharedPreferences("reader_progress_v1", Context.MODE_PRIVATE),
     )
     var useAppWallpaper: Boolean
-        get() = prefs.getBoolean("use_app_wallpaper", true)
+        get() = prefs.getBooleanSafe("use_app_wallpaper", true)
         set(value) { prefs.edit().putBoolean("use_app_wallpaper", value).apply() }
     var textPaged: Boolean
-        get() = prefs.getBoolean("text_paged", true)
+        get() = prefs.getBooleanSafe("text_paged", true)
         set(value) { prefs.edit().putBoolean("text_paged", value).apply() }
 
     /** Archive-style reading mode: fast / paragraph-comment / co-read. Source support varies. */
     var readingMode: ReadingMode
-        get() = ReadingMode.from(prefs.getString("reading_mode", null))
+        get() = ReadingMode.from(prefs.getStringSafe("reading_mode", null))
         set(value) { prefs.edit().putString("reading_mode", value.name).apply() }
 
     /** Left discovery filter rail visibility; null means follow the Archive default. */
     var discoveryRail: Boolean?
-        get() = if (prefs.contains("discovery_rail")) prefs.getBoolean("discovery_rail", true) else null
+        get() = if (prefs.contains("discovery_rail")) prefs.getBooleanSafe("discovery_rail", true) else null
         set(value) {
             val edit = prefs.edit()
             if (value == null) edit.remove("discovery_rail") else edit.putBoolean("discovery_rail", value)
@@ -35,11 +38,11 @@ class ReaderUiPreferences internal constructor(
 
     /** 发现页双列书卡开关：跨重启保留，不只活在进程内存里。 */
     var discoveryTwoColumns: Boolean
-        get() = prefs.getBoolean("discovery_two_columns", false)
+        get() = prefs.getBooleanSafe("discovery_two_columns", false)
         set(value) { prefs.edit().putBoolean("discovery_two_columns", value).apply() }
 
     var searchHistory: List<String>
-        get() = parseSearchHistory(prefs.getString("search_history", null))
+        get() = parseSearchHistory(prefs.getStringSafe("search_history", null))
         set(value) { prefs.edit().putString("search_history",
             sanitizeSearchHistory(value).joinToString("\n")).apply() }
 
@@ -53,13 +56,13 @@ class ReaderUiPreferences internal constructor(
         if (legacy.contains("theme")) it else it.copy(theme = 3)
     }
     var daylight: Int
-        get() = prefs.getInt("daylight", 3).takeIf { it in 0..11 && !InkReaderRules.night(it) } ?: 3
+        get() = prefs.getIntSafe("daylight", 3).takeIf { it in 0..11 && !InkReaderRules.night(it) } ?: 3
         set(value) { if (value in 0..11 && !InkReaderRules.night(value)) prefs.edit().putInt("daylight", value).apply() }
     var speed: Int
-        get() = prefs.getInt("scroll_dp", 32).coerceIn(12, 72)
+        get() = prefs.getIntSafe("scroll_dp", 32).coerceIn(12, 72)
         set(value) { prefs.edit().putInt("scroll_dp", value.coerceIn(12, 72)).apply() }
     internal var zones: List<InkAction>
-        get() = InkReaderRules.parseZones(prefs.getString("zones", null)) ?: InkReaderRules.defaultZones
+        get() = InkReaderRules.parseZones(prefs.getStringSafe("zones", null)) ?: InkReaderRules.defaultZones
         set(value) {
             require(value.size == 9 && InkAction.MENU in value)
             prefs.edit().putString("zones", value.joinToString(",") { it.name }).apply()
@@ -69,9 +72,9 @@ class ReaderUiPreferences internal constructor(
         val stable = key(item)
         val old = "text_" + ReadingChapterIdentity.legacyHash(item)
         if (!prefs.contains(stable) && prefs.contains(old)) {
-            prefs.edit().putInt(stable, prefs.getInt(old, 0).coerceAtLeast(0)).putLong("time_$stable", System.currentTimeMillis()).apply()
+            prefs.edit().putInt(stable, prefs.getIntSafe(old, 0).coerceAtLeast(0)).putLong("time_$stable", System.currentTimeMillis()).apply()
         }
-        return if (prefs.contains(stable)) prefs.getInt(stable, 0).coerceAtLeast(0) else null
+        return if (prefs.contains(stable)) prefs.getIntSafe(stable, 0).coerceAtLeast(0) else null
     }
     /** Plain text and DOM anchors have independent destinations. An existing zero is intentional. */
     internal fun migrateChapter(plan: ReadingResumeRules.Migration) {
@@ -79,7 +82,7 @@ class ReaderUiPreferences internal constructor(
         if (keys.isEmpty()) return
         val edit = prefs.edit()
         for (key in keys) {
-            edit.putInt(key.to, prefs.getInt(key.from, 0)).putLong("time_${key.to}", System.currentTimeMillis())
+            edit.putInt(key.to, prefs.getIntSafe(key.from, 0)).putLong("time_${key.to}", System.currentTimeMillis())
         }
         edit.apply()
     }
@@ -95,9 +98,9 @@ class ReaderUiPreferences internal constructor(
         val key = "rich_" + ReadingChapterIdentity.storageHash(item)
         val old = "rich_" + ReadingChapterIdentity.legacyHash(item)
         if (!prefs.contains(key) && prefs.contains(old)) {
-            prefs.edit().putInt(key, prefs.getInt(old, 0).coerceAtLeast(0)).putLong("time_$key", System.currentTimeMillis()).apply()
+            prefs.edit().putInt(key, prefs.getIntSafe(old, 0).coerceAtLeast(0)).putLong("time_$key", System.currentTimeMillis()).apply()
         }
-        return if (prefs.contains(key)) prefs.getInt(key, 0).coerceAtLeast(0) else null
+        return if (prefs.contains(key)) prefs.getIntSafe(key, 0).coerceAtLeast(0) else null
     }
     fun saveRichOffset(item: PlaybackItem, offset: Int) {
         val key = "rich_" + ReadingChapterIdentity.storageHash(item)

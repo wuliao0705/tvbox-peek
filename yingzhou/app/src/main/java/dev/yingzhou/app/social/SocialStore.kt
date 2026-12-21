@@ -3,6 +3,7 @@ package dev.yingzhou.app.social
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.yingzhou.app.data.getStringSafe
 
 // 作者：无聊
 
@@ -13,7 +14,7 @@ class SocialStore(context: Context) {
 
     @Synchronized
     fun list(): List<SocialSubscription> {
-        val arr = runCatching { JSONArray(prefs.getString(KEY, "[]")) }
+        val arr = runCatching { JSONArray(prefs.getStringSafe(KEY, "[]")) }
             .getOrDefault(JSONArray())
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

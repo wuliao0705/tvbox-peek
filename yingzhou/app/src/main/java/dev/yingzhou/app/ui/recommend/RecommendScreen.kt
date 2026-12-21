@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -1554,7 +1555,8 @@ internal fun RecommendDetailScreen(
                                 } else {
                                     Box(Modifier.size(36.dp).clip(YzShape.prowBadge)
                                         .background(if (expanded) yzSelectedBrush(colors.primary)
-                                            else colors.surfaceContainerHigh.copy(alpha = .7f)),
+                                            else SolidColor(colors.surfaceContainerHigh
+                                                .copy(alpha = .7f))),
                                         contentAlignment = Alignment.Center) {
                                         Icon(
                                             dev.yingzhou.app.ui.appGlyph("expand"),

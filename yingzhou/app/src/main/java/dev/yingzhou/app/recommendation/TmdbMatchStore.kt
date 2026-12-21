@@ -1,6 +1,8 @@
 package dev.yingzhou.app.recommendation
 
 import android.content.Context
+import dev.yingzhou.app.data.getStringSafe
+import dev.yingzhou.app.data.getStringSetSafe
 
 /** 手动匹配覆盖：tmdbId>0 指定条目；tmdbId=-1 解除匹配（不再自动匹配）。 */
 data class TmdbMatchOverride(val tmdbId: Int, val mediaType: String = "")
@@ -24,7 +26,7 @@ class TmdbMatchStore(context: Context) {
 
     fun override(sourceId: String, vodId: String): TmdbMatchOverride? {
         if (sourceId.isBlank() || vodId.isBlank()) return null
-        val raw = prefs.getString(key(sourceId, vodId), null) ?: return null
+        val raw = prefs.getStringSafe(key(sourceId, vodId), null) ?: return null
         val parts = raw.split("|")
         val id = parts.getOrNull(0)?.toIntOrNull() ?: return null
         if (id == 0 || id < -1) return null
@@ -42,11 +44,11 @@ class TmdbMatchStore(context: Context) {
     }
 
     fun noPrompt(sourceId: String): Boolean =
-        sourceId.isNotBlank() && prefs.getStringSet("noPrompt", emptySet())?.contains(sourceId) == true
+        sourceId.isNotBlank() && prefs.getStringSetSafe("noPrompt", emptySet())?.contains(sourceId) == true
 
     fun setNoPrompt(sourceId: String) {
         if (sourceId.isBlank()) return
-        val next = (prefs.getStringSet("noPrompt", emptySet()) ?: emptySet()) + sourceId
+        val next = (prefs.getStringSetSafe("noPrompt", emptySet()) ?: emptySet()) + sourceId
         prefs.edit().putStringSet("noPrompt", next).apply()
     }
 }

@@ -20,6 +20,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import io.legado.app.utils.fromJsonSafe
 
 /**
  * 详情补齐抓取：豆瓣 rexxar 公开接口（免 key）+ TMDB（用户配置 token 时）。
@@ -129,17 +130,21 @@ class TitleDetailRepository internal constructor(
 
     private suspend fun readDiskCache(key: String): CacheEntry? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = diskFile(key) ?: return@withContext null
             runCatching {
-                val file = diskFile(key) ?: return@withContext null
                 if (!file.isFile || file.length() > LIMIT) return@withContext null
-                val disk = gson.fromJson(file.readText(), DiskEntry::class.java)
+                val disk = gson.fromJsonSafe(file.readText(), DiskEntry::class.java)
                 val entry = disk?.takeIf { it.version == 1 }?.entry
                 val valid = entry != null &&
                     System.currentTimeMillis() < entry.expiresAtMs &&
                     validExternal(entry.douban) && validExternal(entry.tmdb)
                 if (!valid) file.delete()
                 if (valid) entry else null
-            }.getOrNull()
+            }.getOrElse {
+                // 损坏/旧版结构不兼容的资料缓存删掉重建，不反复读毒缓存
+                runCatching { file.delete() }
+                null
+            }
         }
 
     // 有界后台写入：不阻塞资料返回，同目录临时文件+原子替换防截断，

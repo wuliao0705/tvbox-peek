@@ -1,6 +1,7 @@
 package dev.yingzhou.app.reader
 
 import android.content.Context
+import dev.yingzhou.app.data.getStringSafe
 
 /**
  * 搜索范围持久化：只存全部/分组两态。单源是临时态，
@@ -10,7 +11,7 @@ class SearchScopePreferences(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("reading_search_scope_v1", Context.MODE_PRIVATE)
 
-    fun load(): SearchScope = decodePersistedSearchScope(prefs.getString(KEY, null))
+    fun load(): SearchScope = decodePersistedSearchScope(prefs.getStringSafe(KEY, null))
 
     fun save(scope: SearchScope) {
         val encoded = encodePersistedSearchScope(scope) ?: return

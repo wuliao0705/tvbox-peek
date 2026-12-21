@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.yingzhou.app.data.getStringSafe
 
 /**
  * 批量校验引擎：并发可调、分项开关（搜索校验/发现）、可取消、行内结果
@@ -167,7 +168,7 @@ class SourceCheckStore(context: Context) {
         .getSharedPreferences("source_check_v1", Context.MODE_PRIVATE)
 
     fun load(): Map<String, SourceBatchCheck.Result> =
-        SourceBatchCheck.decode(prefs.getString("results", null))
+        SourceBatchCheck.decode(prefs.getStringSafe("results", null))
 
     fun save(results: Map<String, SourceBatchCheck.Result>) {
         prefs.edit().putString("results", SourceBatchCheck.encode(results.values)).apply()

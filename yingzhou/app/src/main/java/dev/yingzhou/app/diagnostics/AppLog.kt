@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getStringSafe
 
 /** App-owned bounded diagnostics; every storage/export boundary sanitizes again. */
 data class LogEntry(val id: Long, val time: Long, val level: String, val category: String,
@@ -49,9 +51,9 @@ object AppLog {
     @Synchronized fun init(context: Context) {
         if (app != null) return
         app = context.applicationContext
-        _enabled.value = runCatching { context.getSharedPreferences("app-log", Context.MODE_PRIVATE).getBoolean("enabled", true) }.getOrDefault(true)
+        _enabled.value = runCatching { context.getSharedPreferences("app-log", Context.MODE_PRIVATE).getBooleanSafe("enabled", true) }.getOrDefault(true)
         _minLevel.value = runCatching {
-            LogLevel.parse(context.getSharedPreferences("app-log", Context.MODE_PRIVATE).getString("minLevel", "DEBUG") ?: "DEBUG")
+            LogLevel.parse(context.getSharedPreferences("app-log", Context.MODE_PRIVATE).getStringSafe("minLevel", "DEBUG") ?: "DEBUG")
         }.getOrDefault(LogLevel.DEBUG)
         val started = System.currentTimeMillis()
         val previous = runCatching { SessionDiagnostics.start(context.applicationContext, _enabled.value) }.getOrNull()

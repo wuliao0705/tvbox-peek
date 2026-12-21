@@ -3,6 +3,7 @@ package dev.yingzhou.app.wechat
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.yingzhou.app.data.getStringSafe
 
 // 作者：无聊
 
@@ -12,7 +13,7 @@ class WxStore(context: Context) {
         .getSharedPreferences("wx_channels_v1", Context.MODE_PRIVATE)
 
     @Synchronized
-    fun accounts(): List<WxAccount> = decode(prefs.getString(KEY_ACCOUNTS, "[]")) { o ->
+    fun accounts(): List<WxAccount> = decode(prefs.getStringSafe(KEY_ACCOUNTS, "[]")) { o ->
         val biz = o.optString("biz")
         if (biz.isBlank()) null else WxAccount(
             biz, o.optString("name"), o.optString("avatar"), o.optLong("addedAt"),
@@ -39,7 +40,7 @@ class WxStore(context: Context) {
         }
 
     @Synchronized
-    fun articles(): List<WxArticle> = decode(prefs.getString(KEY_ARTICLES, "[]")) { o ->
+    fun articles(): List<WxArticle> = decode(prefs.getStringSafe(KEY_ARTICLES, "[]")) { o ->
         val url = o.optString("url")
         if (url.isBlank()) null else WxArticle(
             ref = WxArticleRef(

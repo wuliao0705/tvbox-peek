@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import dev.yingzhou.app.data.getStringSafe
 
 /**
  * 完整备份档（本地文件）：在安全档（书架+进度+偏好）之上加书源 JSON、
@@ -157,7 +158,7 @@ class FullBackupService(context: Context) {
                 .put("fileName", book.fileName).put("chapters", book.chapters.size)
         }
         FullBackupCodec.assemble(base.exportBackup(), definitions, bookmarks,
-            tools.getString("replace_rules", null).orEmpty(), localBooks,
+            tools.getStringSafe("replace_rules", null).orEmpty(), localBooks,
             System.currentTimeMillis())
     }
 
@@ -197,7 +198,7 @@ class FullBackupService(context: Context) {
             // 本地已有书签的书不覆盖，避免恢复冲掉更新的书签。
             if (!tools.contains(key)) editor.putString(key, value)
         }
-        if (data.replaceRules.isNotBlank() && tools.getString("replace_rules", null).isNullOrBlank())
+        if (data.replaceRules.isNotBlank() && tools.getStringSafe("replace_rules", null).isNullOrBlank())
             editor.putString("replace_rules", data.replaceRules)
         check(editor.commit()) { "书签/替换恢复写入失败；恢复前快照已保留" }
 

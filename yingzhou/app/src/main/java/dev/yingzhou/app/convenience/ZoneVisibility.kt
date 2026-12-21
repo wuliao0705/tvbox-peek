@@ -1,6 +1,7 @@
 package dev.yingzhou.app.convenience
 
 import android.content.Context
+import dev.yingzhou.app.data.getBooleanSafe
 
 /** 专区入口显隐（旧存储）：根区块以 NavTabs.hiddenNav 为准，设置页双写同步到这里，
  * 保证首页直播入口/更多区块等旧读取点一致；TG/网盘只存这里。默认全部显示。 */
@@ -21,7 +22,7 @@ class ZoneVisibilityStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("zone_visibility_v1", Context.MODE_PRIVATE)
 
-    fun visible(zone: String): Boolean = prefs.getBoolean("zone:$zone", true)
+    fun visible(zone: String): Boolean = prefs.getBooleanSafe("zone:$zone", true)
 
     fun setVisible(zone: String, visible: Boolean) {
         prefs.edit().putBoolean("zone:$zone", visible).apply()

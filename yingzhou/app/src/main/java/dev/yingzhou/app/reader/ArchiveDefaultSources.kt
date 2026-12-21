@@ -6,6 +6,7 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
+import dev.yingzhou.app.data.getBooleanSafe
 
 // 作者：无聊
 // 阅读首启空源修复（2026-12-18）：Archive 整套嵌入后首启书源管理为空，
@@ -40,7 +41,7 @@ object ArchiveDefaultSources {
     /** 首启自动导入（后台线程调用；重复调用安全）。返回本次新增数，失败 -1。 */
     fun ensureImported(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_DONE, false)) return 0
+        if (prefs.getBooleanSafe(KEY_DONE, false)) return 0
         synchronized(this) {
             if (running) return 0
             running = true

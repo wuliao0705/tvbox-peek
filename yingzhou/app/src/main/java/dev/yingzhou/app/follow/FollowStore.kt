@@ -3,6 +3,7 @@ package dev.yingzhou.app.follow
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.yingzhou.app.data.getStringSafe
 
 // 作者：无聊
 // 追剧日历持久化：SharedPreferences JSON，无凭据。
@@ -15,7 +16,7 @@ class FollowStore(context: Context) {
     val corrupted: Boolean get() = synchronized(LOCK) { rawArrayLocked() == null }
 
     private fun rawArrayLocked(): JSONArray? {
-        val raw = prefs.getString(KEY, null) ?: return JSONArray()
+        val raw = prefs.getStringSafe(KEY, null) ?: return JSONArray()
         return runCatching { JSONArray(raw) }.getOrElse {
             // 隔离保存损坏原文（只存一次），供恢复/排查，不静默丢弃。
             if (!prefs.contains(KEY_CORRUPT_BACKUP)) {

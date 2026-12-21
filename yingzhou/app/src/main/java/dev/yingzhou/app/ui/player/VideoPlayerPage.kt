@@ -349,11 +349,13 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onDismiss = { showBookmarks = false })
     if (showSubtitleStyle) SubtitleStyleDialog(advanced, updateAdvanced) { showSubtitleStyle = false }
     if (showInformation) PlaybackInformationDialog(item, player) { showInformation = false }
-    trackType?.let { type -> PlaybackTrackDialog(player, type, onChoiceSaved = { saved ->
-        // per-show 记忆：音轨/字幕按剧落盘，视频轨不记（清晰度由自适应决定）。
-        if (type == C.TRACK_TYPE_AUDIO || type == C.TRACK_TYPE_TEXT)
-            behaviorStore.saveTrackChoice(item.sourceId, item.vodId, type == C.TRACK_TYPE_TEXT, saved)
-    }) { trackType = null } }
+    trackType?.let { type -> PlaybackTrackDialog(player, type,
+        onDismiss = { trackType = null },
+        onChoiceSaved = { saved ->
+            // per-show 记忆：音轨/字幕按剧落盘，视频轨不记（清晰度由自适应决定）。
+            if (type == C.TRACK_TYPE_AUDIO || type == C.TRACK_TYPE_TEXT)
+                behaviorStore.saveTrackChoice(item.sourceId, item.vodId, type == C.TRACK_TYPE_TEXT, saved)
+        }) }
     if (showSpeed) PlaybackSpeedDialog(speed, false, onApply = {
         speed = it; prefs.normalSpeed = it; behaviorStore.saveShowSpeed(item.sourceId, item.vodId, it); player.setPlaybackSpeed(it); showSpeed = false
     }, onDismiss = { showSpeed = false })

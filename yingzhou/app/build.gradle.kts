@@ -12,17 +12,20 @@ plugins {
 // 合并资源前删掉 res 下已解码的 .b64；仅 CI 执行，本地构建不动 .b64。
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Resources") }.configureEach {
     doFirst {
-        if (System.getenv("CI") != null) {
-            fileTree("src/main/res") { include("**/*.b64") }.forEach { it.delete() }
+        // CI/Codespace 解码后 .png 已存在，.b64 残留会让资源合并报错；
+        // 仅当解码产物同名存在时才删 .b64，本地未解码时保留源文件。
+        fileTree("src/main/res") { include("**/*.b64") }.forEach { b64 ->
+            val decoded = java.io.File(b64.path.removeSuffix(".b64"))
+            if (decoded.isFile) b64.delete()
         }
     }
 }
 
 android {
     namespace = "dev.yingzhou.app"
-    compileSdk = 36
-    // 使用已安装且已校验的官方Build Tools，避免AGP默认尝试下载35.0.0。
-    buildToolsVersion = "36.0.0"
+    // libmpv 1.5.1 要求 compileSdk 37（Codespace 实测），targetSdk 仍 36 不变。
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "dev.yingzhou.app"
@@ -193,7 +196,12 @@ chaquopy {
             .getOrElse("python3.13"))
         pip {
             // Keep the release's Android cp313/ARM64 dependencies available fully offline.
-            options("--no-index", "--find-links", rootProject.file("../dependencies/wheelhouse").absolutePath)
+            // wheelhouse 仅本地离线构建有；CI/Codespace 无此目录时走在线 pip，
+            // 不再靠构建脚本 sed 删行。
+            val wheelhouse = rootProject.file("../dependencies/wheelhouse")
+            if (wheelhouse.isDirectory) {
+                options("--no-index", "--find-links", wheelhouse.absolutePath)
+            }
             install("requests==2.32.5")
             install("beautifulsoup4==4.14.3")
             install("lxml==5.3.0")
@@ -243,7 +251,12 @@ dependencies {
     implementation("org.mozilla:rhino:1.8.1")
     // 阅读 Archive 整套（GPL-3.0，见 archive/LICENSE）：阅读入口启动其
     // io.legado.app.ui.main.MainActivity，旧阅读代码暂保留不删。
-    implementation(project(":archive"))
+    // archive 的 gsyvideoplayer 传递依赖 io.github.carguo:gsyijkjava 与
+    // ijkplayer-java 同含 tv.danmaku.ijk.media.player.*，assemble 报
+    // duplicate class；映舟 IJK 走 ijkplayer-java，排除 gsyijkjava。
+    implementation(project(":archive")) {
+        exclude(group = "io.github.carguo", module = "gsyijkjava")
+    }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     // 不引 coil-svg：SvgDecoder 从未注册进 ImageLoader（components 只加

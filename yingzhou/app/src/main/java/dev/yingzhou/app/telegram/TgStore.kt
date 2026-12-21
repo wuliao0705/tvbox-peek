@@ -11,6 +11,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import dev.yingzhou.app.data.getStringSafe
 
 /** 频道收藏：普通偏好存频道元数据（无凭据），按最近添加倒序。 */
 class TgChannelStore(context: Context) {
@@ -19,7 +20,7 @@ class TgChannelStore(context: Context) {
 
     @Synchronized
     fun list(): List<TgChannel> {
-        val raw = prefs.getString(KEY, "[]").orEmpty()
+        val raw = prefs.getStringSafe(KEY, "[]").orEmpty()
         val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

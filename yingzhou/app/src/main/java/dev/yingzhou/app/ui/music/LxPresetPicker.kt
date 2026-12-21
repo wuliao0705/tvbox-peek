@@ -34,6 +34,8 @@ import kotlinx.coroutines.withContext
 fun LxPresetPicker(
     store: MusicStore,
     onMessage: (String) -> Unit,
+    // 嵌入式入口（如区块页分段内）已有标题时可隐藏自带头部，隐藏时默认展开列表。
+    showHeader: Boolean = true,
     // onChanged 保持末位供尾随 lambda。
     onChanged: () -> Unit = {},
 ) {
@@ -42,7 +44,7 @@ fun LxPresetPicker(
     var busySlug by remember { mutableStateOf("") }
     var probingSlug by remember { mutableStateOf("") }
     val probeResults = remember { mutableStateMapOf<String, String>() }
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(!showHeader) }
     var selectedSlug by remember { mutableStateOf("") }
 
     fun probePreset(preset: LxSourcePresets.Preset) {
@@ -89,7 +91,7 @@ fun LxPresetPicker(
         }
     }
 
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+    if (showHeader) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text("洛雪音源预置（${LxSourcePresets.valid().size} 条可选）",

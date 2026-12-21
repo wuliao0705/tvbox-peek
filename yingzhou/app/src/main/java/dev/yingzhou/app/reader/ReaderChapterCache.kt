@@ -34,8 +34,9 @@ class ReaderChapterCache(context: Context) {
 
     fun has(item: PlaybackItem): Boolean = file(item).let { it.isFile && it.length() in 1..MAX_BYTES }
 
-    fun read(item: PlaybackItem): ResolvedDocument? = try {
+    fun read(item: PlaybackItem): ResolvedDocument? {
         val f = file(item)
+        return try {
         if (!f.isFile || f.length() == 0L || f.length() > MAX_BYTES) null else {
             val raw = f.readText(Charsets.UTF_8)
             val split = raw.indexOf('\n')
@@ -54,7 +55,11 @@ class ReaderChapterCache(context: Context) {
                 if (isUsable(document) && !isPaywallNotice(document)) document else { f.delete(); null }
             }
         }
-    } catch (_: Exception) { null }
+        } catch (_: Exception) {
+            runCatching { f.delete() }
+            null
+        }
+    }
 
     fun write(item: PlaybackItem, document: ResolvedDocument) {
         try {

@@ -190,8 +190,10 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                         if (danmakuMessage.isNotBlank()) Text(danmakuMessage,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary)
-                        DanmakuSection(danmakuExpanded,
-                            { danmakuExpanded = !danmakuExpanded }) { danmakuMessage = it }
+                        DanmakuSettingsSection(
+                            expanded = danmakuExpanded,
+                            onToggle = { danmakuExpanded = !danmakuExpanded },
+                            onMessage = { message -> danmakuMessage = message })
                     }
                 }
                 "quickimport" -> item(key = "in-quick") {

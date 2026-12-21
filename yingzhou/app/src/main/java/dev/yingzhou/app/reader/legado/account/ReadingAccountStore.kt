@@ -11,6 +11,7 @@ import java.io.RandomAccessFile
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import dev.yingzhou.app.data.getStringSafe
 
 /** Source-scoped private state. Credentials never enter Activity results, exports or logs. */
 object ReadingAccountStore {
@@ -33,7 +34,7 @@ object ReadingAccountStore {
         }
     }
     private val disk get() = SourceAccountDisk(directory, ::key,
-        { name -> prefs.getString(name, null)?.let { Base64.decode(it, Base64.NO_WRAP) } },
+        { name -> prefs.getStringSafe(name, null)?.let { Base64.decode(it, Base64.NO_WRAP) } },
         { name -> check(prefs.edit().remove(name).commit()) { "旧账号存储迁移清理失败" } })
     private fun <T> read(source: String, block: (JSONObject) -> T): T = try { disk.transaction(source, block = block) }
         catch (_: Exception) { throw IllegalStateException("书源账号存储暂时不可读，请重试") }

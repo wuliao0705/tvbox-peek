@@ -32,6 +32,8 @@ import kotlin.math.roundToInt
 // 弹幕聚合设置（设置-工具与插件内嵌）。原「更多区块」页只有音乐音源一节，
 // 与音乐专区「我的」音源管理双入口重复且路由实际不可达（onBlocks 链零引用），
 // 2026-12-19 合并：音源管理只留音乐专区一处，本文件只留弹幕节。
+// 函数名 DanmakuSettingsSection：远端残留 BlocksHubScreen 内有同签名
+// DanmakuSection 定义，改名消除重载冲突与设置页调用歧义（本地无该文件）。
 
 /** 折叠卡：头部整行可点（标题+状态摘要+展开/收起），内容区只在展开时占高。 */
 @Composable
@@ -87,7 +89,7 @@ private fun BlockCard(
 
 
 @Composable
-internal fun DanmakuSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
+internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val store = remember { dev.yingzhou.app.player.DanmakuPrefsStore(context) }
     var prefs by remember { mutableStateOf(store.read()) }

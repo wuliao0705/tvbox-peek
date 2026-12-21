@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import dev.yingzhou.app.data.getStringSafe
 
 // 作者：无聊
 
@@ -23,7 +24,7 @@ class MusicStore(context: Context) {
 
     @Synchronized
     fun list(): List<ImportedPlugin> {
-        val arr = runCatching { JSONArray(prefs.getString(KEY, "[]")) }
+        val arr = runCatching { JSONArray(prefs.getStringSafe(KEY, "[]")) }
             .getOrDefault(JSONArray())
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

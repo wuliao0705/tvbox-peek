@@ -592,6 +592,14 @@ fun YzIconButton(
     selected: Boolean = false,
     tint: Color? = null,
 ) {
+    val c = MaterialTheme.colorScheme
+    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
+    YzIconSeat(description, onClick, modifier, enabled, selected) {
+        SvgIcon(icon, null, Modifier.size(YzIcon.standard),
+            tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
+    }
+}
+
 /** 图标座共享壳：glyph/ImageVector 两版共用一面玻璃，不再各绘一套。 */
 @Composable
 private fun YzIconSeat(
@@ -634,14 +642,6 @@ private fun YzIconSeat(
     ) {
         Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
         content()
-    }
-}
-
-    val c = MaterialTheme.colorScheme
-    val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
-    YzIconSeat(description, onClick, modifier, enabled, selected) {
-        SvgIcon(icon, null, Modifier.size(YzIcon.standard),
-            tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
     }
 }
 
