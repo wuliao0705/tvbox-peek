@@ -11,7 +11,5 @@
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ChengliuDO2"] }
-  ] },
-    { "tag": "v2", "new_sqlite_classes": ["ChengliuDO2"] }
   ]
 }
