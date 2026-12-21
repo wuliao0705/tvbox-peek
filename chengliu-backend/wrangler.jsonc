@@ -3,5 +3,13 @@
   "main": "prod-worker.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
-  "observability": { "enabled": true, "logs": { "enabled": true } }
+  "observability": { "enabled": true, "logs": { "enabled": true } },
+  "durable_objects": {
+    "bindings": [
+      { "name": "CHENGLIU", "class_name": "ChengliuDO2" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ChengliuDO2"] }
+  ]
 }
