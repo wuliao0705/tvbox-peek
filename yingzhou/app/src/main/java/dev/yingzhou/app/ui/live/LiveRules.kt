@@ -28,6 +28,19 @@ data class LiveChannelRow(
     val alternatives: List<Vod> = listOf(vod),
 )
 
+/**
+ * 频道记忆（夜航回望）：上次/上一个频道各存一份，跨进程持久化见 LivePrefs。
+ * vodId 即该频道的播放地址（直播 Vod 的 vodId 就是流地址），切回时可直接播；
+ * 频道身份按「源 + 归一化频道名」判定，同频道换线路不算换频道。
+ */
+data class LiveChannelMemory(
+    val siteId: String,
+    val vodId: String,
+    val name: String,
+    val pic: String = "",
+    val typeName: String = "",
+)
+
 object LiveRules {
 
     /**
@@ -175,6 +188,77 @@ object LiveRules {
 
     /** 节目单可见窗口终点：未播节目最多排到未来 48 小时，避免整份 EPG 全塞进弹窗。 */
     fun programmeWindowEndMs(nowMs: Long): Long = nowMs + 48L * 3_600_000L
+
+    /** 频道记忆键：源内按归一化频道名认频道（湖南卫视HD 与湖南卫视同键）。 */
+    fun channelKey(siteId: String, channelName: String): String =
+        "$siteId|${normalizeName(channelName)}"
+
+    fun sameChannel(a: LiveChannelMemory?, b: LiveChannelMemory?): Boolean =
+        a != null && b != null &&
+            channelKey(a.siteId, a.name) == channelKey(b.siteId, b.name)
+
+    /**
+     * 播放后轮转记忆，返回 (上次, 上一个)：
+     * - 播新频道：旧上次退为上一个；
+     * - 同频道换线路/重播：只更新上次，上一个不动（回望目标不被自己冲掉）；
+     * - 切回上一个再播：两者互换，可来回切换（电视回望键语义）。
+     */
+    fun rotateMemory(
+        last: LiveChannelMemory?, previous: LiveChannelMemory?,
+        played: LiveChannelMemory,
+    ): Pair<LiveChannelMemory, LiveChannelMemory?> = when {
+        sameChannel(last, played) -> played to previous
+        else -> played to last
+    }
+
+    /** 是否有可切回的上一个频道（存在且与上次不是同一频道）。 */
+    fun canReturn(last: LiveChannelMemory?, previous: LiveChannelMemory?): Boolean =
+        previous != null && !sameChannel(last, previous)
+
+    /**
+     * 按频道记上次线路：合并行直点时优先播记住的那条线路；
+     * 记住的线路已不在本行（源更新换址）或未记过时，退到用户实际点的
+     * 那条（fallback，仍在本行才用），再不行回退代表行，不硬播失效地址。
+     * alternatives 顺序不动，选线路弹窗编号稳定。
+     */
+    fun preferredLine(
+        row: LiveChannelRow, rememberedVodId: String, fallbackVodId: String = "",
+    ): Vod = row.alternatives.firstOrNull { it.vodId == rememberedVodId }
+        ?: row.alternatives.firstOrNull { it.vodId == fallbackVodId }
+        ?: row.vod
+
+    // 记忆编解码：字段以单元分隔符拼接，写入前剔除分隔符/换行防串字段；
+    // 解码严格校验字段数与必填项，坏数据返回 null 当无记忆，不崩不冒充。
+    private const val MEMORY_SEP = "\u001F"
+
+    fun encodeMemory(memory: LiveChannelMemory): String =
+        listOf(memory.siteId, memory.vodId, memory.name, memory.pic, memory.typeName)
+            .joinToString(MEMORY_SEP) { it.replace(MEMORY_SEP, "").replace("\n", " ") }
+
+    fun decodeMemory(text: String?): LiveChannelMemory? {
+        val parts = text?.split(MEMORY_SEP) ?: return null
+        if (parts.size != 5) return null
+        val (siteId, vodId, name, pic, typeName) = parts
+        if (siteId.isBlank() || vodId.isBlank() || name.isBlank()) return null
+        return LiveChannelMemory(siteId, vodId, name, pic, typeName)
+    }
+
+    /** 上次线路条目：时间戳 + 线路 vodId（时间戳供容量修剪按旧到新淘汰）。 */
+    fun encodeLineEntry(atMs: Long, vodId: String): String = "$atMs\t$vodId"
+
+    fun decodeLineEntry(text: String?): Pair<Long, String> {
+        val raw = text.orEmpty()
+        val tab = raw.indexOf('\t')
+        if (tab <= 0) return 0L to raw
+        val atMs = raw.substring(0, tab).toLongOrNull() ?: return 0L to raw
+        return atMs to raw.substring(tab + 1)
+    }
+
+    /** 线路记忆容量修剪：超 cap 时返回最旧的待删键（恰在 cap 内不删）。 */
+    fun lineKeysToPrune(entries: Map<String, Long>, cap: Int = 400): List<String> =
+        if (entries.size <= cap) emptyList()
+        else entries.entries.sortedBy { it.value }
+            .take(entries.size - cap).map { it.key }
 
     /** 频道搜索匹配：名称/分组/tvg-id 任一命中，忽略空格与大小写（搜「cctv 1」能中 CCTV-1）。 */
     fun matchesQuery(name: String, group: String, tvgId: String, query: String): Boolean {

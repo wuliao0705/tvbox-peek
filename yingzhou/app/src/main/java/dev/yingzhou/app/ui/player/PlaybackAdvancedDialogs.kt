@@ -21,6 +21,7 @@ import dev.yingzhou.app.player.advanced.PlaybackAdvancedOptions
 import dev.yingzhou.app.player.advanced.PlaybackBehaviorRules
 import dev.yingzhou.app.player.advanced.PlaybackOrder
 import dev.yingzhou.app.player.advanced.SkipSegments
+import dev.yingzhou.app.player.advanced.SleepTimerMode
 import dev.yingzhou.app.player.advanced.SubtitleSizeTiers
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -30,7 +31,8 @@ import kotlin.math.roundToInt
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AdvancedTimerDialog(currentDeadline: Long, onSetMinutes: (Int) -> Unit,
+fun AdvancedTimerDialog(currentDeadline: Long, currentMode: SleepTimerMode,
+    onSetMinutes: (Int) -> Unit, onSetEndOfEpisode: () -> Unit,
     onCancelTimer: () -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("30") }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -41,11 +43,23 @@ fun AdvancedTimerDialog(currentDeadline: Long, onSetMinutes: (Int) -> Unit,
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("定时关闭") }, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(when {
+                currentMode == SleepTimerMode.END_OF_EPISODE ->
+                    "已设置：播完本集后暂停，不自动播放下一集"
                 currentDeadline <= 0L -> "当前未设置定时关闭"
                 PlaybackBehaviorRules.timerRemainingMs(currentDeadline, now) > 0L ->
                     "剩余 ${PlaybackBehaviorRules.timerRemainingLabel(currentDeadline, now)}"
                 else -> "计时已到期"
             })
+            // 播完本集（学 MyDouyin）：点即按当前集设置并关闭对话框，
+            // 与分钟定时互斥；手动切到别的集自动取消。
+            FilledTonalButton(onClick = { onSetEndOfEpisode(); onDismiss() },
+                modifier = Modifier.fillMaxWidth()) {
+                Text(if (currentMode == SleepTimerMode.END_OF_EPISODE)
+                    "已按本集设置 · 播完本集后暂停" else "播完本集后暂停")
+            }
+            Text("最后 15 秒声音与画面渐渐淡出，播完显示晚安提示并暂停；" +
+                "直播或时长未知时不淡出，播完才停。分钟定时到期同样晚安淡出。",
+                style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(15, 30, 60, 90).forEach { value ->
                     FilterChip(selected = minutes == value, onClick = { text = value.toString() }, label = { Text("$value 分钟") })
@@ -55,7 +69,8 @@ fun AdvancedTimerDialog(currentDeadline: Long, onSetMinutes: (Int) -> Unit,
                 singleLine = true, label = { Text("自定义分钟（1～720）") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = minutes == null,
                 supportingText = { if (minutes == null) Text("请输入 1～720 的整数") })
-            if (currentDeadline > 0L) TextButton(onClick = { onCancelTimer(); onDismiss() }) { Text("关闭当前计时") }
+            if (currentDeadline > 0L || currentMode != SleepTimerMode.OFF)
+                TextButton(onClick = { onCancelTimer(); onDismiss() }) { Text("关闭当前计时") }
         }
     }, confirmButton = { TextButton(enabled = minutes != null, onClick = { minutes?.let { onSetMinutes(it); onDismiss() } }) { Text("开始计时") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("返回") } })

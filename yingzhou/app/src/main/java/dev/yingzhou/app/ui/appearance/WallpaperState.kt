@@ -20,6 +20,8 @@ data class AppearanceState(
     val glassEnabled: Boolean = true,
     /** 底部导航隐藏项；发现区块已删除，旧值归一化剔除。 */
     val hiddenNav: Set<String> = emptySet(),
+    /** 评分盲开/防剧透：默认关；开时详情评分与简介蒙雾面遮罩，点按揭示。 */
+    val blindRatingEnabled: Boolean = false,
 ) {
     /** The compositor must always use this path instead of the retained source path. */
     val activeWallpaperPath: String? get() = wallpaperEffectivePath(wallpaperPath, wallpaperEnabled)

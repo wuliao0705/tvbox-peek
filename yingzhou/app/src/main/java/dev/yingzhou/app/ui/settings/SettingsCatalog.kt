@@ -27,7 +27,7 @@ object SettingsCatalog {
         SettingsEntry("player", "playback", "播放器设置", "解码、缓冲、去广告、自动换源与后台播放", "equalizer", "播放器 解码 缓冲 去广告 换源 后台 倍速"),
         SettingsEntry("tmdb", "tools", "TMDB 详情", "资料开关、样式、Token 与代理", "info", "tmdb 详情 海报 评分 token 代理"),
         SettingsEntry("danmaku", "tools", "弹幕设置", "填写弹幕 API 地址、密度与速度", "layers", "弹幕 api 地址 密度 速度 本机"),
-        SettingsEntry("appearance", "appearance", "外观个性化", "主题库、首页布局、显示与区块显隐", "palette", "外观 主题 主题库 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 TG 网盘 强调色 液态玻璃 直播 阅读 音乐"),
+        SettingsEntry("appearance", "appearance", "外观个性化", "主题库、首页布局、显示与区块显隐", "palette", "外观 主题 主题库 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 TG 网盘 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
         SettingsEntry("plugins", "tools", "插件", "安装启用更新 · 沙箱运行", "plug", "插件 plugin 安装"),
         SettingsEntry("quickimport", "tools", "快捷导入", "粘贴自动识别接口/直播/书源/音源/弹幕/备份", "touch", "快捷 导入 粘贴 剪贴板 识别 弹幕 音源 书源"),
         SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "download", "缓存 清理 存储 空间"),

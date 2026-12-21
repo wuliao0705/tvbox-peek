@@ -156,6 +156,51 @@ internal fun AppearanceScreen(nav: StudioNav) {
                     { save { it.copy(fontScale = fontDraft) } }) { fontDraft = it }
                 StudioNote("拖动预览，松手后保存。系统无障碍字号仍然生效。")
             }
+            DisplayRow(4, "评分盲开", if (state.blindRatingEnabled)
+                    "已开启 · 详情评分与简介先蒙住，点按揭示"
+                    else "已关闭 · 详情评分与简介直接显示",
+                dev.yingzhou.app.ui.appGlyph("eye-off")) {
+                val colors = MaterialTheme.colorScheme
+                Row(Modifier.fillMaxWidth()
+                    .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                    .background(dev.yingzhou.app.ui.yzQuietBrush(
+                        colors.surfaceContainerHigh, colors.surfaceContainer))
+                    .border(1.dp, dev.yingzhou.app.ui.yzEdgeBrush(
+                        dev.yingzhou.app.ui.LocalThemeDark.current,
+                        colors.primary, colors.outlineVariant),
+                        dev.yingzhou.app.ui.YzShape.prowControl)
+                    .toggleable(value = state.blindRatingEnabled, role = Role.Switch,
+                        onValueChange = { enabled ->
+                            save { it.copy(blindRatingEnabled = enabled) } })
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("评分盲开 / 防剧透", style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium, color = colors.onSurface)
+                        Text("不被分数带偏、不被简介剧透，想看再点开",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant)
+                    }
+                    Box(Modifier.clip(dev.yingzhou.app.ui.YzShape.prowBadge)
+                        .background(if (state.blindRatingEnabled)
+                            dev.yingzhou.app.ui.yzSelectedBrush(colors.primary)
+                            else Brush.linearGradient(listOf(
+                                colors.surfaceVariant.copy(alpha = .7f),
+                                colors.surfaceVariant.copy(alpha = .45f))))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)) {
+                        Text(if (state.blindRatingEnabled) "开启" else "关闭",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (state.blindRatingEnabled) colors.onPrimary
+                                else colors.onSurfaceVariant, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    YzSwitch(checked = state.blindRatingEnabled, onCheckedChange = null)
+                }
+                StudioNote("开启后详情页评分舱与简介各蒙一层雾面遮罩，分别点按揭示，" +
+                    "揭示后可重新遮住；标题区紧凑分与相关推荐分同样不露。默认关闭。")
+            }
         }
     }
 }

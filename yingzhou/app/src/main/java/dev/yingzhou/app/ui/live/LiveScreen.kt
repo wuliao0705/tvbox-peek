@@ -182,6 +182,9 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
     var mergeLines by remember { mutableStateOf(prefs.mergeLines) }
     var onlyProgramme by remember { mutableStateOf(prefs.onlyProgramme) }
     var searchScope by remember { mutableStateOf(prefs.searchScope) }
+    // 夜航回望记忆（上次/上一个频道）：播放时即时更新，回列表立刻能切回。
+    var lastChannel by remember { mutableStateOf(prefs.lastChannel) }
+    var previousChannel by remember { mutableStateOf(prefs.previousChannel) }
     // 排序/合并/只看节目单默认折叠成一枚摘要 chip，频道列表更早露头。
     var showSort by rememberSaveable { mutableStateOf(false) }
     // EPG「正在播」每 30 秒刷新一次，不用手动刷页。
@@ -363,6 +366,42 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                 LiveRules.naturalCompare(a.row.vod.vodName, b.row.vod.vodName)
             }
         }
+    }
+
+    /**
+     * 直播播放统一入口：先记夜航回望（上次/上一个频道）与按频道上次线路，
+     * 再走原 onPlay 快照通路。recordLine=false 用于节目单等非主动选线入口，
+     * 不冲掉用户选好的线路；回看点播不走这里（不是直播频道，不进回望）。
+     */
+    fun playLive(site: SubscriptionSite, vod: Vod, recordLine: Boolean = true) {
+        val (last, previous) = prefs.recordPlayed(
+            LiveChannelMemory(site.id, vod.vodId, vod.vodName, vod.vodPic,
+                vod.typeName), recordLine)
+        lastChannel = last; previousChannel = previous
+        onPlay(site, vod)
+    }
+
+    /**
+     * 合并行直点优先播该频道上次线路：当前列表里找到同源同频道合并行才替换，
+     * 关合并时逐行是用户明确点的那条、不替换；记住的线路已失效回退原行。
+     */
+    fun preferredVod(site: SubscriptionSite, vod: Vod): Vod {
+        val row = rows.firstOrNull { ownedRow ->
+            ownedRow.owner?.id == site.id && ownedRow.row.lines > 1 &&
+                (ownedRow.row.alternatives.any { it.vodId == vod.vodId } ||
+                    LiveRules.normalizeName(ownedRow.row.vod.vodName) ==
+                        LiveRules.normalizeName(vod.vodName))
+        }?.row ?: return vod
+        return LiveRules.preferredLine(
+            row, prefs.lastLineVodId(site.id, row.vod.vodName), vod.vodId)
+    }
+
+    /** 夜航回望切回/继续：所属源已被删则不播（入口处已隐藏，这里兜底）。 */
+    fun playMemory(memory: LiveChannelMemory) {
+        val site = siteOf(memory.siteId) ?: return
+        val base = Vod(memory.vodId, memory.name, memory.pic,
+            typeName = memory.typeName)
+        playLive(site, preferredVod(site, base))
     }
 
     // 返回分层（与设置搜索同口径）：搜索中先清 query，分组中先回推荐，
@@ -656,6 +695,57 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                         onClick = { animateHeader(1f) })
                 }
             }
+            // 夜航回望条：上一个频道一键切回（与上次互换，可来回切），
+            // 兼「继续上次」；所属源已删/搜索中/源管理页不出现，不占列表。
+            val memoryLast = lastChannel?.takeIf { siteOf(it.siteId) != null }
+            val memoryPrev = previousChannel?.takeIf {
+                siteOf(it.siteId) != null &&
+                    LiveRules.canReturn(memoryLast, it)
+            }
+            if (memoryLast != null && tab != LiveTab.SOURCES && query.isBlank()) {
+                Row(Modifier.fillMaxWidth()
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                        vertical = 4.dp)
+                    .clip(liveBowChip)
+                    .background(dev.yingzhou.app.ui.yzQuietBrush(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        MaterialTheme.colorScheme.surfaceContainer))
+                    .liveGradientBorder(liveBowChip)
+                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(appGlyph(if (memoryPrev != null) "undo" else "history"),
+                        null, Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("夜航回望 · " +
+                            if (memoryPrev != null) "上一个频道" else "上次观看",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
+                        Text((memoryPrev ?: memoryLast).name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        if (memoryPrev != null) Text("上次看 ${memoryLast.name}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (memoryPrev != null) {
+                        dev.yingzhou.app.ui.YzChip("继续上次", selected = false,
+                            icon = "play",
+                            onClick = { playMemory(memoryLast) })
+                        dev.yingzhou.app.ui.YzChip("切回", selected = true,
+                            icon = "undo",
+                            onClick = { playMemory(memoryPrev) })
+                    } else {
+                        dev.yingzhou.app.ui.YzChip("继续播放", selected = true,
+                            icon = "play",
+                            onClick = { playMemory(memoryLast) })
+                    }
+                }
+            }
             when {
                 tab == LiveTab.SOURCES -> LiveSourceManager(
                     sources, current?.third?.id, repo, prefs,
@@ -676,7 +766,9 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                                     LiveRules.normalizeName(it.vodName) ==
                                         LiveRules.normalizeName(displayName)
                                 }
-                                if (vod != null) onPlay(site, vod)
+                                if (vod != null) playLive(
+                                    site, preferredVod(site, vod),
+                                    recordLine = false)
                                 else error = "节目单频道「$displayName」在当前源里没对齐到频道，换个源或搜频道名试试。"
                             }
                         },
@@ -725,7 +817,9 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                     isFavorite = { owner, vod ->
                         owner?.let { library.isFavorite(it.id, vod.vodId) } == true
                     },
-                    onPlay = { owner, vod -> owner?.let { onPlay(it, vod) } },
+                    onPlay = { owner, vod ->
+                        owner?.let { playLive(it, preferredVod(it, vod)) }
+                    },
                     onToggleFavorite = { owner, vod ->
                         owner?.let { site ->
                             if (library.isFavorite(site.id, vod.vodId))
@@ -771,6 +865,10 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             dismissButton = { TextButton(onClick = { confirmClear = null }) { Text("取消") } })
     }
     linesOf?.let { ownedRow ->
+        // 该频道上次线路标出来：直点频道默认播它，选别的会更新记忆。
+        val rememberedLineId = ownedRow.owner?.let {
+            prefs.lastLineVodId(it.id, ownedRow.row.vod.vodName)
+        }.orEmpty()
         AlertDialog(onDismissRequest = { linesOf = null },
             title = { Text("${ownedRow.row.vod.vodName} · 选线路（${ownedRow.row.lines} 条）") },
             text = {
@@ -786,7 +884,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                             .liveGradientBorder(liveBowChip)
                             .clickable {
                                 linesOf = null
-                                ownedRow.owner?.let { onPlay(it, vod) }
+                                ownedRow.owner?.let { playLive(it, vod) }
                             }.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -795,7 +893,9 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                             Column(Modifier.weight(1f)) {
                                 Text("线路 ${index + 1}" +
                                     vod.typeName.takeIf { it.isNotBlank() }
-                                        ?.let { " · $it" }.orEmpty(),
+                                        ?.let { " · $it" }.orEmpty() +
+                                    if (vod.vodId == rememberedLineId)
+                                        " · 上次线路" else "",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold)
                                 // 备注与分组同文时不重复第二行。
@@ -815,7 +915,14 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
     programmeOf?.let { owned ->
         ProgrammeDialog(owned = owned, epg = epg, nowMillis = nowMillis, repo = repo,
             onDismiss = { programmeOf = null },
-            onPlay = { site, playVod -> programmeOf = null; onPlay(site, playVod) })
+            onPlay = { site, playVod, isCatchup ->
+                programmeOf = null
+                // 回看点播不是直播频道，不进夜航回望、不记线路；
+                // 直播进回望且优先上次线路，但不冲掉已选线路记忆。
+                if (isCatchup) onPlay(site, playVod)
+                else playLive(site, preferredVod(site, playVod),
+                    recordLine = false)
+            })
     }
 }
 
@@ -832,7 +939,8 @@ private fun ProgrammeDialog(
     nowMillis: Long,
     repo: LiveSourceRepository,
     onDismiss: () -> Unit,
-    onPlay: (SubscriptionSite, Vod) -> Unit,
+    /** 第三参 isCatchup：回看点播与直播分开，调用方据此决定是否记频道记忆。 */
+    onPlay: (SubscriptionSite, Vod, Boolean) -> Unit,
 ) {
     val vod = owned.vod
     val scope = rememberCoroutineScope()
@@ -908,7 +1016,7 @@ private fun ProgrammeDialog(
                                 .then(if (clickable) Modifier.clickable {
                                     val site = owned.owner ?: return@clickable
                                     if (state == LiveRules.ProgrammeState.LIVE) {
-                                        onPlay(site, vod)
+                                        onPlay(site, vod, false)
                                     } else {
                                         resolving = true; dialogError = ""
                                         scope.launch {
@@ -919,7 +1027,7 @@ private fun ProgrammeDialog(
                                             resolving = false
                                             val catchupVod = result.getOrNull()
                                             when {
-                                                catchupVod != null -> onPlay(site, catchupVod)
+                                                catchupVod != null -> onPlay(site, catchupVod, true)
                                                 result.isFailure -> dialogError =
                                                     dev.yingzhou.app.diagnostics.HumanError.sanitize(
                                                         result.exceptionOrNull()?.message,
@@ -994,7 +1102,7 @@ private fun ProgrammeDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onDismiss) { Text("关闭") }
                 Button(shape = liveBowChip, onClick = {
-                    owned.owner?.let { onPlay(it, vod) }
+                    owned.owner?.let { onPlay(it, vod, false) }
                 }, enabled = owned.owner != null) { Text("播放此频道") }
             }
         })

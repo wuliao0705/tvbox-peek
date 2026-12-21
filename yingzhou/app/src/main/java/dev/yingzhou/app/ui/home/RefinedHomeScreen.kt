@@ -109,15 +109,17 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         if (sections.isNotEmpty()) sectionStore.noteSeen(
             dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME_RAILS, sections.map { it.title })
     }
-    if (!preview) LaunchedEffect(activeType) {
+    if (!preview) LaunchedEffect(activeType, chosen, folderStack.size) {
         // Both category rows and the same hero remain mounted; keep new results reachable.
-        if (activeType.isNotBlank() && grid.firstVisibleItemIndex > 0) grid.scrollToItem(0)
+        if ((activeType.isNotBlank() || folderStack.isNotEmpty()) && grid.firstVisibleItemIndex > 0) grid.scrollToItem(0)
     }
     if (!preview) LaunchedEffect(content) { dev.yingzhou.app.ui.imaging.CoverUrl.prefetch(context, content.take(18).map { it.vodPic }) }
     val homeBlocks = remember { sectionStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME) }
     val railLayout = remember { sectionStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME_RAILS) }
     fun blockShown(key: String) = preview || key !in homeBlocks.hidden
-    val heroShown = blockShown("hero") && layout.heroStyle != "none" && (banners.isNotEmpty() || home is LoadState.Loading || ((mode == HomeViewModel.Mode.CATEGORY || mode == HomeViewModel.Mode.FOLDER) && page is LoadState.Loading))
+    // 切分类/筛选加载中轮播整段收起：旧横幅已在 VM 清空，不留转圈大盒遮挡二级分类行，
+    // 新横幅到达再展开；首页首载同理不占位。
+    val heroShown = blockShown("hero") && layout.heroStyle != "none" && (banners.isNotEmpty() || preview)
     val filtersShown = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty() && filtersVisible
     // Scroll on section changes, never on every slider tick. Each preview owns its own grid.
     if (preview && previewFocus != null) LaunchedEffect(previewFocus, heroShown, filtersShown) {
@@ -270,7 +272,20 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         }
         val state = if (mode == HomeViewModel.Mode.CATEGORY || mode == HomeViewModel.Mode.FOLDER) page else home
         when (state) {
-            is LoadState.Idle, is LoadState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) { LoadingBlock("正在加载片目…", Modifier.height(240.dp)) }
+            is LoadState.Idle, is LoadState.Loading -> {
+                // 骨架卡占位与真卡同构，不用大玻璃遮罩盖住网格（视频反馈）；
+                // 旧内容已由 VM 切 Loading 清空，骨架即新分类的加载态。
+                item(key = "loading-label", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("正在加载片目…", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                items(columns * 3, key = { "skeleton:$it" }) { YzPosterSkeletonCard() }
+            }
             is LoadState.Failure -> item(span = { GridItemSpan(maxLineSpan) }) { ErrorBlock(state.message, state.detail, { if (!preview) vm.refreshCurrent() }, Modifier.heightIn(min = 240.dp)) }
             is LoadState.Success<*> -> {
                 if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyBlock("暂时没有片目", "切换分类、调整筛选或刷新当前站点。", modifier = Modifier.height(240.dp), actionLabel = if (preview) "" else "刷新当前站点", onAction = if (preview) null else ({ vm.refreshCurrent() })) }
@@ -281,7 +296,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     val magazineLead = layout.cardStyle == "magazine" && index % 6 == 0
                     val stagger = if (magazineLead || columns <= 1) 0.dp
                         else ((index % columns) * 9).dp
-                    Box(Modifier.animateItem().padding(top = stagger)) {
+                    Box(Modifier.padding(top = stagger)) { // 不用 animateItem：退出/位移动画会让旧分类卡滞留叠在新内容与分类行上（视频实证）
                         if (d.active || layout.cardStyle in setOf("square", "overlay", "magazine")) {
                             StudioCard(vod, layout, magazineLead, Modifier) { openItem(vod) }
                         } else VodCard(vod, { openItem(vod) })

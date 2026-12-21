@@ -21,6 +21,9 @@ import java.io.IOException
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getFloatSafe
+import dev.yingzhou.app.data.getStringSafe
 
 /** Limits the actual stream, including providers that report an incorrect or unknown size. */
 internal fun copyWallpaperBounded(input: InputStream, output: OutputStream, limit: Long = 20L * 1024 * 1024): Long {
@@ -59,8 +62,8 @@ class AppearanceStore private constructor(context: Context) {
     // A versioned one-time migration distinguishes the old implicit teal default from
     // teal explicitly chosen after this release. Keep all saved dark/light/system choices.
     private fun readPalette(): String {
-        val versioned = prefs.getString("palette_schema", null) == "blue_white_v2"
-        val saved = prefs.getString("palette", null)
+        val versioned = prefs.getStringSafe("palette_schema", null) == "blue_white_v2"
+        val saved = prefs.getStringSafe("palette", null)
         val palette = if (!versioned && (saved == null || saved == "teal")) "ocean" else saved ?: "ocean"
         if (!versioned) runCatching {
             // 初始化在主线程路径上，迁移标记用 apply 异步落盘，不同步等磁盘。
@@ -73,8 +76,8 @@ class AppearanceStore private constructor(context: Context) {
     // 无标记的存量 light 一次性迁到 system 并打标记；之后手动选择
     // （含再选浅色）带标记持久化，重启不回浅色。见 migratedThemeMode。
     private fun readThemeMode(): String {
-        val versioned = prefs.getString("theme_schema", null) == "system_default_v2"
-        val mode = migratedThemeMode(versioned, prefs.getString("theme", null))
+        val versioned = prefs.getStringSafe("theme_schema", null) == "system_default_v2"
+        val mode = migratedThemeMode(versioned, prefs.getStringSafe("theme", null))
         if (!versioned) runCatching {
             prefs.edit().putString("theme", mode)
                 .putString("theme_schema", "system_default_v2").apply()
@@ -83,9 +86,9 @@ class AppearanceStore private constructor(context: Context) {
     }
     // 发现区块已删除：存量 hidden_nav 里的 recommend 归一化剔除。见 NavTabs.migratedHidden。
     private fun readHiddenNav(): Set<String> {
-        val versioned = prefs.getString("hidden_nav_schema", null) == "recommend_hidden_v1"
+        val versioned = prefs.getStringSafe("hidden_nav_schema", null) == "recommend_hidden_v1"
         val hidden = dev.yingzhou.app.ui.NavTabs.migratedHidden(
-            versioned, prefs.getString("hidden_nav", ""))
+            versioned, prefs.getStringSafe("hidden_nav", ""))
         if (!versioned) runCatching {
             prefs.edit()
                 .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(hidden))
@@ -97,25 +100,26 @@ class AppearanceStore private constructor(context: Context) {
     private fun <T> field(default: T, read: () -> T): T = runCatching(read).getOrDefault(default)
     private fun read(): AppearanceState {
         val wallpaperFile = field<File?>(null) {
-            owned(prefs.getString("wallpaper", null))?.takeIf { it.isFile } }
+            owned(prefs.getStringSafe("wallpaper", null))?.takeIf { it.isFile } }
         return AppearanceState(
             themeMode = field("system") { readThemeMode() },
             palette = field("ocean") { readPalette() },
-            fontScale = field(.95f) { prefs.getFloat("font", .95f) },
-            bottomBarStyle = field("liquid") { prefs.getString("bar", "liquid").orEmpty() },
+            fontScale = field(.95f) { prefs.getFloatSafe("font", .95f) },
+            bottomBarStyle = field("liquid") { prefs.getStringSafe("bar", "liquid").orEmpty() },
             wallpaperPath = wallpaperFile?.path,
             wallpaperEnabled = migratedWallpaperEnabled(
                 field(false) { prefs.contains("wallpaper_enabled") },
-                field(false) { prefs.getBoolean("wallpaper_enabled", false) },
+                field(false) { prefs.getBooleanSafe("wallpaper_enabled", false) },
                 wallpaperFile != null),
-            wallpaperOpacity = field(DEFAULT_WALLPAPER_OPACITY) { prefs.getFloat("opacity", DEFAULT_WALLPAPER_OPACITY) },
-            wallpaperBlur = field(DEFAULT_WALLPAPER_BLUR) { prefs.getFloat("blur", DEFAULT_WALLPAPER_BLUR) },
-            wallpaperScrim = field(DEFAULT_WALLPAPER_SCRIM) { prefs.getFloat("scrim", DEFAULT_WALLPAPER_SCRIM) },
-            customLight = field("") { prefs.getString("theme_light", "").orEmpty() },
-            customDark = field("") { prefs.getString("theme_dark", "").orEmpty() },
-            accent = field("") { prefs.getString("accent", "").orEmpty() },
-            glassEnabled = field(true) { prefs.getBoolean("glass", true) },
-            hiddenNav = field(emptySet()) { readHiddenNav() }).normalized()
+            wallpaperOpacity = field(DEFAULT_WALLPAPER_OPACITY) { prefs.getFloatSafe("opacity", DEFAULT_WALLPAPER_OPACITY) },
+            wallpaperBlur = field(DEFAULT_WALLPAPER_BLUR) { prefs.getFloatSafe("blur", DEFAULT_WALLPAPER_BLUR) },
+            wallpaperScrim = field(DEFAULT_WALLPAPER_SCRIM) { prefs.getFloatSafe("scrim", DEFAULT_WALLPAPER_SCRIM) },
+            customLight = field("") { prefs.getStringSafe("theme_light", "").orEmpty() },
+            customDark = field("") { prefs.getStringSafe("theme_dark", "").orEmpty() },
+            accent = field("") { prefs.getStringSafe("accent", "").orEmpty() },
+            glassEnabled = field(true) { prefs.getBooleanSafe("glass", true) },
+            hiddenNav = field(emptySet()) { readHiddenNav() },
+            blindRatingEnabled = field(false) { prefs.getBooleanSafe("blind_rating", false) }).normalized()
     }
     private val current = MutableStateFlow(read())
     val state: StateFlow<AppearanceState> = current.asStateFlow()
@@ -166,7 +170,8 @@ class AppearanceStore private constructor(context: Context) {
                 .putString("theme_light", next.customLight).putString("theme_dark", next.customDark)
                 .putString("accent", next.accent).putBoolean("glass", next.glassEnabled)
                 .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(next.hiddenNav))
-                .putString("hidden_nav_schema", "recommend_hidden_v1").commit()
+                .putString("hidden_nav_schema", "recommend_hidden_v1")
+                .putBoolean("blind_rating", next.blindRatingEnabled).commit()
         }.getOrDefault(false)
         if (saved) persisted = next else current.value = persisted
         return saved

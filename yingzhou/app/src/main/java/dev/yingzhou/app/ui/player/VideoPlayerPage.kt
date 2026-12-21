@@ -5,7 +5,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -305,8 +308,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onDecoder = { showDecoder = true },
         subtitlesAvailable = hasSubtitles, onDismiss = { showFunctions = false },
         advanced = advanced, onAdvanced = updateAdvanced,
-        orderLabel = session.order.label, timerLabel = if (session.sleepDeadline > 0L)
-            PlaybackBehaviorRules.timerRemainingLabel(session.sleepDeadline, android.os.SystemClock.elapsedRealtime()) else "未设置",
+        orderLabel = session.order.label, timerLabel = PlaybackBehaviorRules.sleepTimerLabel(
+            session.sleepMode, session.sleepDeadline, android.os.SystemClock.elapsedRealtime()),
         skipLabel = "片头 ${skip.introSeconds} 秒 / 片尾 ${skip.outroSeconds} 秒",
         onOrder = { showOrder = true }, onTimer = { showTimer = true }, onSkip = { showSkip = true },
         onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
@@ -323,7 +326,9 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             } ?: false
             if (!entered) failure = "画中画未能打开：系统未允许或当前状态不支持，可继续在应用内观看"
         })
-    if (showTimer) AdvancedTimerDialog(session.sleepDeadline, playback::setSleepTimer, playback::cancelSleepTimer) { showTimer = false }
+    if (showTimer) AdvancedTimerDialog(session.sleepDeadline, session.sleepMode,
+        playback::setSleepTimer, playback::setSleepTimerEndOfEpisode,
+        playback::cancelSleepTimer) { showTimer = false }
     if (showOrder) PlaybackOrderDialog(session.order, { playback.setPlaybackOrder(it) }) { showOrder = false }
     if (showSkip) SkipSegmentsDialog(skip, { skip = it; playback.updateSkip(it) }) { showSkip = false }
     if (showBookmarks) VideoBookmarksDialog(
@@ -542,6 +547,26 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 progressAlwaysVisible = advanced.progressAlwaysVisible,
                 onTimer = { showTimer = true }, onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
                 onSpeed = { showSpeed = true }, onRatio = { updateDisplay(display.copy(resizeMode = (display.resizeMode + 1) % 3)) })
+            // 晚安淡出遮罩：最后 15 秒随 goodnightFade 渐渐压黑（不拦截触摸，
+            // 还能拖进度/取消定时）；触发后全黑显示晚安，点遮罩关闭提示。
+            // 非全屏只盖视频区，信息区不淡；全屏即整屏。
+            val goodnightAlpha by animateFloatAsState(
+                targetValue = if (session.goodnight) .94f else session.goodnightFade * .85f,
+                animationSpec = tween(600), label = "goodnightFade")
+            if (goodnightAlpha > .01f) Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = goodnightAlpha))
+                    .then(if (session.goodnight)
+                        Modifier.clickable { playback.dismissGoodnight() } else Modifier),
+                contentAlignment = Alignment.Center) {
+                if (session.goodnight) Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("晚安", color = Color.White,
+                        style = MaterialTheme.typography.headlineMedium)
+                    Text("已为你暂停 · 点任意处关闭提示，按播放继续",
+                        color = Color.White.copy(alpha = .75f),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         if (!pipFullscreen && !inline) {
             torrentStatus?.let { status ->

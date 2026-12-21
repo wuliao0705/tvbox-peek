@@ -349,6 +349,7 @@ internal fun TitleDetailHeader(
             dev.yingzhou.app.recommendation.TmdbStyle.STYLE2
     }
     val badges = if (showExternal) detailRatingBadges(detail.ratings) else emptyList()
+    val blindEnabled = rememberBlindRatingEnabled()
     // 亮度自适应采样对象与头图实际显示同一张（backdrop 优先，无则海报）。
     val headerOnLight = rememberDetailHeaderOnLight(
         detail.backdrop.ifBlank { detail.poster.ifBlank { vod.vodPic } })
@@ -502,7 +503,21 @@ internal fun TitleDetailHeader(
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 // 35：评分大舱收进详情弹层，标题区只留一行紧凑分（点整块看全）。
-                if (onOpenDetail != null && badges.isNotEmpty()) Row(
+                if (onOpenDetail != null && badges.isNotEmpty() && blindEnabled) Row(
+                    Modifier.clip(detailBowChip)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .5f), detailBowChip)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(appGlyph("eye-off"), contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.primary)
+                    Text("评分盲开 · 点详情揭示", fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                }
+                if (onOpenDetail != null && badges.isNotEmpty() && !blindEnabled) Row(
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     badges.forEach { badge ->
                         val accent = ratingAccent(badge.source)
@@ -550,6 +565,8 @@ internal fun TitleDetailHeader(
     // 双评分：豆瓣/TMDB 各自成徽章并标注来源与人数，不合并、不混淆；
     // 无效分（0/超10/NaN）与同源重复在 detailRatingBadges 已过滤。
     if (onOpenDetail == null && badges.isNotEmpty()) {
+      BlindVeil(BlindSection.RATING,
+          identity = vod.vodId + "|" + badges.joinToString(",") { it.source }) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
@@ -569,6 +586,7 @@ internal fun TitleDetailHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+      }
     }
 }
 
@@ -577,6 +595,9 @@ internal fun TitleDetailHeader(
 internal fun DetailRatingBadgesRow(detail: EnrichedTitleDetail) {
     val badges = detailRatingBadges(detail.ratings)
     if (badges.isEmpty()) return
+    BlindVeil(BlindSection.RATING,
+        identity = detail.tmdbId.toString() + "|" + detail.doubanId + "|" +
+            badges.joinToString(",") { it.source }) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         LazyRow(
             contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
@@ -595,6 +616,7 @@ internal fun DetailRatingBadgesRow(detail: EnrichedTitleDetail) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
     }
 }
 
@@ -783,6 +805,7 @@ internal fun DetailOverviewSection(
     // 也会截断且无展开入口，全文看不到）。与 TMDB 页 TmdbExpandableText 同口径。
     var overflowed by remember(overview) { mutableStateOf(false) }
     DetailSectionTitle("简介", "book")
+    BlindVeil(BlindSection.OVERVIEW, identity = overview) {
     Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
         .shadow(8.dp, detailBowCard, clip = false).clip(detailBowCard)
         .background(Brush.linearGradient(listOf(
@@ -812,6 +835,7 @@ internal fun DetailOverviewSection(
                 Modifier.size(16.dp).rotate(if (expanded) 180f else 0f),
             )
         }
+    }
     }
 }
 
@@ -1413,6 +1437,7 @@ internal fun DetailRelatedSection(
         if (showEmpty) DetailEmptySection("相关推荐", emptyHint.ifBlank { "暂无相关推荐。" }, "film")
         return
     }
+    val blindEnabled = rememberBlindRatingEnabled()
     DetailSectionTitle("相关推荐", "film")
     LazyRow(
         contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
@@ -1442,7 +1467,14 @@ internal fun DetailRelatedSection(
                     if (title.year.isNotBlank()) Text(
                         detailYearLabel(title.year), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (title.rating.isNotBlank()) {
+                    if (title.rating.isNotBlank() && blindEnabled) {
+                        // 盲开时相关推荐分也不露（此处不单独揭示，防顺手瞟见）。
+                        Icon(appGlyph("eye-off"), contentDescription = "评分已盲开",
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("盲开", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (title.rating.isNotBlank()) {
                         // 评分带来源（相关推荐来自 TMDB），不与豆瓣分混淆。
                         val provider = detailProviderLabel(title.provider)
                         if (provider.isNotBlank()) Text(
