@@ -1,3 +1,5 @@
+import java.io.File
+
 // 映舟 Yingzhou — 根构建脚本
 // 版本固定策略见 README「版本矩阵」。所有版本均取自官方仓库元数据（2026-12 核对）。
 // 2026-12-17 阅读 Archive 整套嵌入：Kotlin 升至 Archive 的 2.3.10，
@@ -15,20 +17,23 @@ plugins {
     id("com.chaquo.python") version "17.2.0" apply false
 }
 
-// CI 二进制解码残留清理（构建101 archive res/*.b64 失败根治）：
-// 远端 workflow 解码 .github-binaries.txt 后不删 .b64，res/ 下残留
-// *.png.b64 等非法资源文件名。旧修法挂 merge*Resources 的 doFirst，
-// 但 library 的 parse/compile*LibraryResources 会更早直读 res/ 报错，
-// 故改在根脚本配置期（任何任务执行前）统一删 app/archive/modules
-// res/assets 下已解码的 .b64（assets 此前漏清：demo.mp4/阅读背景图/
-// 主题包的 .b64 副本与解码产物双份进包，0.16.23 实测多占约 1.7MB）。
-// 仅 CI 且解码产物存在时删，本地不动 .b64，
-// 解码漏项时保留 .b64 让构建以缺资源形式暴露而非毁掉唯一副本。
-if (System.getenv("CI") != null) {
-    listOf("app", "archive", "modules/book", "modules/rhino").forEach { module ->
-        fileTree("$module/src") { include("**/res/**/*.b64", "**/assets/**/*.b64") }.forEach { b64 ->
-            val decoded = File(b64.path.removeSuffix(".b64"))
-            if (decoded.isFile) b64.delete()
+// 二进制 .b64 解码+残留清理（archive res/*.b64 致 packageDebugResources
+// 失败根治）：仓库以 .b64 存二进制，res/ 下 *.png.b64 是非法资源文件名
+// （须 .xml/.png），library 的 parse/compile*LibraryResources 会在
+// merge*Resources 之前直读 res/ 报错，故必须在根脚本配置期（任何任务
+// 执行前）处理。旧修法仅在 CI 环境变量存在时删已解码的 .b64，
+// Codespace 构建无 CI 标记、且构建脚本的 python 解码块被删后无人解码，
+// 残留 .b64 直接让资源打包失败。现改为无条件：res/assets 下每个 .b64
+// 若解码产物不存在先用 Base64 解码生成，再删 .b64 残留（assets 同理，
+// 避免 .b64 副本与产物双份进包）。仓库里的 .b64 源文件不动，
+// 构建树内的删除可由 git reset 恢复；解码失败则抛错暴露，不静默跳过。
+listOf("app", "archive", "modules/book", "modules/rhino").forEach { module ->
+    fileTree("$module/src") { include("**/res/**/*.b64", "**/assets/**/*.b64") }.forEach { b64 ->
+        val decoded = File(b64.path.removeSuffix(".b64"))
+        if (!decoded.isFile) {
+            decoded.parentFile?.mkdirs()
+            decoded.writeBytes(java.util.Base64.getMimeDecoder().decode(b64.readText()))
         }
+        b64.delete()
     }
 }
