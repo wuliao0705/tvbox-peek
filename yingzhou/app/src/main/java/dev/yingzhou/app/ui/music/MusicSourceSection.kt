@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.YzSwitch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // 作者：无聊
 // 音乐专区音源管理：洛雪 / MusicFree 脚本粘贴、文件、链接导入；
@@ -134,9 +135,8 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold)
                 }
-                Text("MusicFree 负责搜索/榜单/歌单/歌词/取链；" +
-                    "洛雪只负责取链兜底（榜单搜索走内置酷我）。" +
-                    "排序越靠前越先试。只导入自己备好的脚本，只播公开免费内容。",
+                Text("MusicFree 管搜索/榜单/歌词/取链，洛雪只兜底取链；" +
+                    "排序越靠前越先试。只导入自己备好的脚本。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -260,7 +260,7 @@ private fun MusicPluginRow(
 ) {
     val store = repository.store
     // 健康统计变更（检测/播放记账）即时刷新胶囊，不等重进页面。
-    val libraryChanges by repository.library.changes.collectAsState()
+    val libraryChanges by repository.library.changes.collectAsStateWithLifecycle()
     var showVariables by remember(plugin.id) { mutableStateOf(false) }
     var confirmDelete by remember(plugin.id) { mutableStateOf(false) }
     if (confirmDelete) dev.yingzhou.app.ui.YzConfirmDialog(

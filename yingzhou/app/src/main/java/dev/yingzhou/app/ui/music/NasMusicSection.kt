@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -408,7 +410,8 @@ fun NasBrowsePage(
             LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)) {
-                itemsIndexed(currentSongs, key = { _, s -> s.key }) { index, song ->
+                itemsIndexed(currentSongs, key = { _, s -> s.key },
+                    contentType = { _, _ -> "song" }) { index, song ->
                     SongRow(song, repository, player,
                         isCurrent = currentKey == song.key,
                         onPlay = { player.playQueue(currentSongs, index) },
@@ -423,48 +426,45 @@ fun NasBrowsePage(
                     actionLabel = "刷新", onAction = { reload++ },
                     modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp))
             }
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(albums, key = { it.id }) { album ->
-                    Row(Modifier.fillMaxWidth().clip(MusicBowSmall)
+            // 专辑双列封面网格（替旧单列行，与歌单页同骨架语言）。
+            LazyVerticalGrid(GridCells.Fixed(2),
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(
+                    start = YzSpace.page, end = YzSpace.page,
+                    top = 8.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                gridItems(albums, key = { it.id },
+                    contentType = { "nas-album" }) { album ->
+                    Column(Modifier.clip(MusicBowSmall)
                         .clickable(
                             role = androidx.compose.ui.semantics.Role.Button,
                             onClickLabel = "打开专辑${album.title}") {
                             openSongs(album.title) {
                                 repository.nasClient.albumSongs(server, album.id)
                             }
-                        }
-                        .heightIn(min = 70.dp)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(54.dp).clip(MusicBowSmall)
+                        },
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f)
+                            .clip(MusicBowSmall)
                             .background(MaterialTheme.colorScheme
                                 .surfaceContainerHigh)
                             .musicGradientBorder(MusicBowSmall)) {
                             MusicCoverImage(listOf(album.cover), album.title,
-                                Modifier.fillMaxSize()
-                                    .musicCoverFade(album.id),
-                                placeholderSize = 22.dp)
+                                Modifier.fillMaxSize(),
+                                placeholderSize = 34.dp, targetPx = 384)
                         }
-                        Column(Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(album.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
-                            Text(listOf(album.artist,
-                                if (album.songCount > 0) "${album.songCount} 首" else "",
-                                if (album.year > 0) "${album.year}" else "")
-                                .filter { it.isNotBlank() }.joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        SvgIcon("chevron", null, Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme
-                                .onSurfaceVariant)
+                        Text(album.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text(listOf(album.artist,
+                            if (album.songCount > 0) "${album.songCount} 首" else "",
+                            if (album.year > 0) "${album.year}" else "")
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

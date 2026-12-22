@@ -6,9 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -173,15 +176,7 @@ fun LibraryScreen(
         ) {
             // 功能键位置规则（优化16）：低频清空在左、搜索恒最右，
             // 与首页/各页同一肌肉记忆；搜索滑多深都够得着。
-            // 应用内快捷（优化27-C）：历史页一键续播最近一部，不用在列表里找。
-            if (tab == LibraryTab.HISTORY) {
-                history.firstOrNull { !it.isMetadataOnly && it.vodId.isNotBlank() }
-                    ?.let { latest ->
-                        YzIconButton("play",
-                            "继续播放《${latest.vodName}》",
-                            onClick = { onResumePlay(latest.sourceId, latest.vodId) })
-                    }
-            }
+            // 删冗余入口：续播最近一部改由首屏继续观看大卡承担，页头不再摆播放图标。
             if (count > 0) {
                 YzIconButton("delete",
                     if (tab == LibraryTab.HISTORY) "清空观看历史" else "清空收藏",
@@ -267,14 +262,20 @@ private fun HistoryList(
             "打开影片后，可以在这里继续观看。", actionLabel = "去搜索找片", onAction = onOpenSearch)
         return
     }
+    // 继续观看大卡置顶（大升级骨架）：最近可续播一部升横卡，主角从下方列表剔除。
+    val heroIndex = LibraryShelfRules.continueHeroIndex(
+        history.map { it.positionMs }, history.map { it.durationMs })
+    val hero = history.getOrNull(heroIndex)
+    val rest = history.filterIndexed { index, _ -> index != heroIndex }
     if (layout.columns == 1) {
-        // 历史按日期分组（学 xiugou-tv 历史页，只学思路）：500 条平铺找不到
-        // 「昨晚看的那部」，分组头给时间锚点；网格形态保持海报墙不插头。
         val now = System.currentTimeMillis()
-        val grouped = history.groupBy { historyDateGroup(it.updatedAt, now) }
+        val grouped = rest.groupBy { historyDateGroup(it.updatedAt, now) }
         LazyColumn(Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current)) {
+            if (hero != null) item(key = "continue-hero", contentType = "continue-hero") {
+                ContinueHeroCard(hero, onOpenDetail, onResumePlay)
+            }
             var runningIndex = 0
             for ((group, entries) in grouped) {
                 item(key = "history-group:$group", contentType = "history-group") {
@@ -305,7 +306,11 @@ private fun HistoryList(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(history, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, e ->
+            if (hero != null) item(key = "continue-hero", span = { GridItemSpan(maxLineSpan) },
+                contentType = { "continue-hero" }) {
+                ContinueHeroCard(hero, onOpenDetail, onResumePlay)
+            }
+            itemsIndexed(rest, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, e ->
                 Box(Modifier.animateItem()) { HistoryGridItem(e, index, layout.columns, onOpenDetail, onResumePlay, onRemove) }
             }
         }
@@ -444,13 +449,34 @@ private fun FavoritesList(
             onConfirm = { onRemove(target.sourceId, target.vodId); pendingRemove = null },
             onDismiss = { pendingRemove = null })
     }
+    // 收藏分类轨（大升级骨架）：真实类型计数 chips 真筛选，海报墙/列表同口径。
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    val categories = remember(favorites) {
+        LibraryShelfRules.favoriteCategories(favorites.map { it.typeName }) }
+    val shown = LibraryShelfRules.filterFavorites(favorites, category) { it.typeName }
+    Column(Modifier.fillMaxSize()) {
+    if (categories.isNotEmpty()) LazyRow(
+        Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        item(key = "fav-cat-all") {
+            FilterChip(selected = category == null, onClick = { category = null },
+                label = { Text("全部 ${favorites.size}") },
+                modifier = Modifier.heightIn(min = 40.dp))
+        }
+        items(categories, key = { "fav-cat:" + it.first }) { (name, count) ->
+            FilterChip(selected = category == name,
+                onClick = { category = if (category == name) null else name },
+                label = { Text("$name $count") },
+                modifier = Modifier.heightIn(min = 40.dp))
+        }
+    }
     val listMode = layout.columns == 1
     if (listMode) {
         LazyColumn(Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp,
                 bottom = 24.dp + LocalBottomBarClearance.current)) {
-            itemsIndexed(favorites, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
+            itemsIndexed(shown, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
                 Box(Modifier.animateItem()) { FavoriteRow(f, index, onOpenDetail) { _, _ -> pendingRemove = f } }
             }
         }
@@ -461,10 +487,11 @@ private fun FavoritesList(
                 bottom = 24.dp + LocalBottomBarClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            itemsIndexed(favorites, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
+            itemsIndexed(shown, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
                 Box(Modifier.animateItem()) { FavoriteGridItem(f, index, layout.columns, onOpenDetail) { _, _ -> pendingRemove = f } }
             }
         }
+    }
     }
 }
 
@@ -643,5 +670,49 @@ internal fun historyDateGroup(updatedAt: Long, now: Long): String {
         days < 7 -> "本周"
         days < 30 -> "本月"
         else -> "更早"
+    }
+}
+
+/** 继续观看大横卡：海报+片名/集数+进度条+续播主钮，点卡进详情。 */
+@Composable
+private fun ContinueHeroCard(
+    e: LibraryStore.HistoryEntry,
+    onOpenDetail: (String, String) -> Unit,
+    onResumePlay: (String, String) -> Unit,
+) {
+    val fraction = ContinueWatchingRules.fraction(e.positionMs, e.durationMs)
+    Column(Modifier.fillMaxWidth().libBowCard()
+        .clickable { onOpenDetail(e.sourceId, e.vodId) }
+        .padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            YzWakeMark(height = 14.dp)
+            Text("继续观看", style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(historyDateGroup(e.updatedAt, System.currentTimeMillis()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MediaPoster(e.vodPic, e.vodName, Modifier.width(72.dp),
+                dev.yingzhou.app.data.MediaBadges.of(e.vodName))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(e.vodName, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                MediaCaption(listOf(e.episodeName.ifBlank { e.vodRemarks }, e.typeName)
+                    .filter { it.isNotBlank() }.distinct().joinToString(" · "))
+                if (e.positionMs > 0) Text(
+                    ContinueWatchingRules.remainingLabel(e.positionMs, e.durationMs)
+                        ?.let { "$it · ${playbackTime(e.positionMs)} / ${playbackTime(e.durationMs)}" }
+                        ?: "已看至 ${playbackTime(e.positionMs)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            if (ContinueWatchingRules.canResume(e.positionMs, e.durationMs))
+                LibResumePill(e.vodName) { onResumePlay(e.sourceId, e.vodId) }
+        }
+        if (e.positionMs > 0 && e.durationMs > 0) LibProgress(fraction)
     }
 }

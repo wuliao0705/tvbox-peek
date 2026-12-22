@@ -8,11 +8,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,13 +21,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,15 +49,14 @@ import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.SvgIcon
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlinx.coroutines.withContext
 
 // 作者：无聊
-// 歌曲详情（全屏新界面，酷我/酷狗式播放页）：点任意歌曲进来。
-// 封面页=唱片式圆形封面（播放时转动、唱针随播放落下，候选链真显示：
-// 自带/raw picUrl -> 洛雪 pic -> 酷我 -> 占位）+ 歌名歌手 + 当前/下一
-// 歌词行 + 功能行（收藏/歌词/队列/音质切换/歌词设置，只接真功能）；
+// 歌曲详情（全屏播放页）：点任意歌曲进来。
+// 审计重设计：封面氛围溶底全屏 + 方形大封面居中（候选链真显示）+
+// 歌名歌手居中 + 当前歌词居中大字 + 功能行沉底（音效/音质/队列/收藏）；
 // 歌词页（同步滚动、点行跳转、字号/行距/滚动/翻译设置持久化）/ 播放控制。
 // 播放状态一律看 player.state.wantPlay（意图），取链/缓冲期也能暂停。
 // 2026-12-17 层级重做：歌名歌手上置唱片上方、歌词预览收进胶囊面、
@@ -139,18 +130,6 @@ fun MusicSongDetailScreen(
     fun updateLyricSettings(next: LyricSettings) {
         lyricSettings = next.clamped()
         repository.library.lyricSettings = lyricSettings
-    }
-    // 唱片转动：真出声才转，暂停停在当前角度（不回正）。
-    val discAngle = remember { Animatable(0f) }
-    LaunchedEffect(state.wantPlay, state.isPlaying) {
-        if (state.wantPlay && state.isPlaying) {
-            while (true) {
-                discAngle.animateTo(
-                    discAngle.value + 360f,
-                    tween(24_000, easing = LinearEasing),
-                )
-            }
-        }
     }
     val coverCandidates = state.coverCandidates
         .ifEmpty { listOf(song?.cover.orEmpty(), state.coverUrl) }
@@ -323,7 +302,29 @@ fun MusicSongDetailScreen(
                 }
             })
     }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Box(Modifier.fillMaxSize()
+        .background(MaterialTheme.colorScheme.background)) {
+        // 封面氛围溶底全屏：160px 小图放大 + alpha，不做全屏 blur
+        // （旧版 blur(48) 全主体区逐帧合成）；主色染顶、向下溶入背景，
+        // 队列/歌词页 scrim 加重保可读。
+        if (coverCandidates.any { it.isNotBlank() }) {
+            MusicCoverImage(
+                candidates = coverCandidates,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().alpha(0.40f),
+                placeholderIcon = "headphones",
+                placeholderSize = 1.dp,
+                targetPx = 320,
+            )
+        }
+        Box(Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(
+                (coverAccent ?: MaterialTheme.colorScheme
+                    .primaryContainer).copy(alpha = 0.45f),
+                MaterialTheme.colorScheme.background.copy(
+                    alpha = if (showQueue || showLyrics) 0.90f else 0.72f),
+                MaterialTheme.colorScheme.background.copy(alpha = 0.97f),
+            ))))
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
         ) {
@@ -455,180 +456,115 @@ fun MusicSongDetailScreen(
                         settingsOpen = showLyricSettings,
                         modifier = Modifier.fillMaxSize())
                 } else {
-                    // 封面模糊垫底（酷我式氛围底），不回调失败、候选链归唱片那份管。
-                    MusicCoverImage(
-                        candidates = coverCandidates,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize()
-                            .blur(48.dp).alpha(0.32f),
-                        placeholderIcon = "headphones",
-                        placeholderSize = 1.dp,
-                        targetPx = 160,
-                    )
-                    Box(
-                        Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(
-                                // 封面主色染顶（取不到色退主题底色），
-                                // 向下渐入背景保证文字可读。
-                                (coverAccent ?: MaterialTheme.colorScheme
-                                    .primaryContainer).copy(alpha = 0.42f),
-                                MaterialTheme.colorScheme.background
-                                    .copy(alpha = 0.88f),
-                                MaterialTheme.colorScheme.background
-                                    .copy(alpha = 0.96f),
-                            ))),
-                    )
+                    // 封面页（审计重设计）：方形大封面居中、歌名歌手居中、
+                    // 当前歌词居中大字，氛围溶底在根层。删唱片转动、
+                    // 队列编号眉题（进度区状态行已有）与来源/音质/时长
+                    // 标签行（顶栏来源、功能行音质、进度条时长各有一处）。
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val discSize = minOf(maxWidth * 0.78f, maxHeight * 0.54f)
+                    val coverSize = minOf(maxWidth * 0.74f, maxHeight * 0.48f)
                     Column(
                         Modifier.fillMaxSize().padding(horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        // 夜航大字排版：队列编号眉题 + 歌名 30sp 左排，
-                        // 唱片仍居中，文字不再居中小字漂浮。
-                        Column(Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("NO." + (state.index + 1).toString().padStart(2, '0') +
-                                " / " + state.queueSize.toString().padStart(2, '0'),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    letterSpacing = 2.sp),
-                                fontWeight = FontWeight.Black,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = .65f),
-                                maxLines = 1)
-                            Text(song.title,
-                                style = MaterialTheme.typography.headlineMedium
-                                    .copy(fontSize = 30.sp, lineHeight = 34.sp),
-                                fontWeight = FontWeight.Black, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOf(song.artist, song.album)
-                                    .filter { it.isNotBlank() }.joinToString(" · ")
-                                    .ifBlank { "未知歌手" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Box(Modifier.size(coverSize)
+                            .shadow(24.dp, MusicBow, clip = false,
+                                ambientColor = MaterialTheme.colorScheme
+                                    .primary.copy(alpha = .40f),
+                                spotColor = Color.Black.copy(alpha = .45f))
+                            .clip(MusicBow)
+                            .background(Brush.linearGradient(listOf(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                MaterialTheme.colorScheme.tertiaryContainer)))
+                            .musicGradientBorder(MusicBow)) {
+                            MusicCoverImage(
+                                candidates = coverCandidates,
+                                contentDescription = song.title,
+                                modifier = Modifier.fillMaxSize()
+                                    .musicCoverFade(
+                                        coverCandidates.firstOrNull()
+                                            .orEmpty()),
+                                placeholderIcon = "headphones",
+                                placeholderSize = 72.dp,
+                                onCandidateFailed = player::onCoverFailed,
                             )
-                            // 真数据小标签：来源/当前音质/声明最高档/
-                            // 时长，有才显，不编播放量。
-                            val metaTags = listOf(
-                                song.source,
-                                if (state.quality.isNotBlank())
-                                    musicQualityLabel(state.quality) else "",
-                                musicTopQualityLabel(song.qualities)
-                                    .takeIf { it.isNotBlank() &&
-                                        it != musicQualityLabel(
-                                            state.quality) }
-                                    ?.let { "最高 $it" }.orEmpty(),
-                                if (song.durationSec > 0)
-                                    formatDuration(
-                                        song.durationSec * 1000L) else "",
-                            ).filter { it.isNotBlank() }.distinct()
-                            if (metaTags.isNotEmpty()) {
-                                Row(
-                                    Modifier.padding(top = 6.dp),
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(6.dp),
-                                ) {
-                                    metaTags.forEach { tag ->
-                                        Text(tag,
-                                            style = MaterialTheme.typography
-                                                .labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant,
-                                            maxLines = 1,
-                                            modifier = Modifier
-                                                .clip(MusicBowControl)
-                                                .border(1.dp,
-                                                    MaterialTheme.colorScheme
-                                                        .outlineVariant
-                                                        .copy(alpha =
-                                                            dev.yingzhou.app
-                                                                .ui.YzAlpha
-                                                                .hairline),
-                                                    MusicBowControl)
-                                                .padding(horizontal = 8.dp,
-                                                    vertical = 3.dp))
-                                    }
-                                }
-                            }
                         }
-                        Spacer(Modifier.height(16.dp))
-                        VinylDisc(
-                            candidates = coverCandidates,
-                            title = song.title,
-                            angle = { discAngle.value },
-                            playing = state.wantPlay,
-                            onCandidateFailed = player::onCoverFailed,
-                            onClick = { showLyrics = true },
-                            modifier = Modifier.size(discSize),
+                        Spacer(Modifier.height(20.dp))
+                        Text(song.title,
+                            style = MaterialTheme.typography.headlineMedium
+                                .copy(fontSize = 27.sp, lineHeight = 32.sp),
+                            fontWeight = FontWeight.Black, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center)
+                        Text(
+                            listOf(song.artist, song.album)
+                                .filter { it.isNotBlank() }.distinct()
+                                .joinToString(" · ")
+                                .ifBlank { "未知歌手" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
                         val currentLyric = state.lyricLines
                             .getOrNull(state.lyricIndex)
-                        val currentLine = currentLyric?.text.orEmpty()
-                        val nextLine = state.lyricLines
-                            .getOrNull(state.lyricIndex + 1)?.text.orEmpty()
-                        val subLine = when {
-                            lyricSettings.showTranslation &&
-                                !currentLyric?.translation.isNullOrBlank() ->
-                                currentLyric!!.translation
-                            nextLine.isNotBlank() -> nextLine
-                            else -> ""
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        // 歌词两行预览收进胶囊面，点进歌词页。
-                        Box(
-                            Modifier.fillMaxWidth().musicGlassCard(MusicBow)
-                                .clickable { showLyrics = true },
+                        val (currentLine, subLine) = lyricPreview(
+                            current = currentLyric?.text.orEmpty(),
+                            next = state.lyricLines
+                                .getOrNull(state.lyricIndex + 1)
+                                ?.text.orEmpty(),
+                            translation = currentLyric?.translation.orEmpty(),
+                            showTranslation = lyricSettings.showTranslation)
+                        Spacer(Modifier.height(18.dp))
+                        // 歌词居中大字预览，点进歌词页（顶栏分段同去向，
+                        // 封面本身不再叠点击入口）。
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clip(MusicBowControl)
+                                .clickable(role = Role.Button,
+                                    onClickLabel = "打开歌词页") {
+                                    showLyrics = true }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Column(
-                                Modifier.padding(horizontal = 20.dp,
-                                    vertical = 14.dp),
-                                horizontalAlignment =
-                                    Alignment.Start,
-                                verticalArrangement =
-                                    Arrangement.spacedBy(3.dp),
-                            ) {
-                                Text(
-                                    when {
-                                        state.error.isNotBlank() ->
-                                            "这首暂时播不了"
-                                        state.isLoading && !state.wantPlay ->
-                                            "已暂停取链，点播放继续"
-                                        state.isLoading -> "取链中…"
-                                        currentLine.isNotBlank() -> currentLine
-                                        state.lyricLines.isNotEmpty() ->
-                                            "点这里看歌词"
-                                        else -> "暂无歌词"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium
-                                        .copy(fontSize = 19.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Start,
-                                )
-                                Text(
-                                    subLine.ifBlank { " " },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant.copy(alpha = 0.75f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Start,
-                                )
-                            }
+                            Text(
+                                when {
+                                    state.error.isNotBlank() ->
+                                        "这首暂时播不了"
+                                    state.isLoading && !state.wantPlay ->
+                                        "已暂停取链，点播放继续"
+                                    state.isLoading -> "取链中…"
+                                    currentLine.isNotBlank() -> currentLine
+                                    state.lyricLines.isNotEmpty() ->
+                                        "点这里看歌词"
+                                    else -> "暂无歌词"
+                                },
+                                fontSize = 21.sp, lineHeight = 27.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                subLine.ifBlank { " " },
+                                fontSize = 14.5.sp, lineHeight = 19.sp,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                     }
                 }
             }
 
-            // ---- 功能行（优化24 瘦身）：旧五键+均衡行+倍速行三层
-            // 挤压主体。删「歌词」键（顶栏分段/点唱片/歌词胶囊已三处
-            // 入口）、歌词设置移歌词页内、均衡+倍速收「音效」弹层。
+            // ---- 功能行：歌词入口只留顶栏分段+歌词大字预览两处，
+            // 歌词设置在歌词页内、均衡+倍速收「音效」弹层。
             // 左低频→右高频贴拇指：音效 / 音质 / 队列 / 收藏。
             Row(
                 Modifier.fillMaxWidth()
@@ -899,7 +835,8 @@ private fun QueuePage(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(bottom = 12.dp)) {
-            itemsIndexed(queue, key = { _, s -> s.key }) { index, item ->
+            itemsIndexed(queue, key = { _, s -> s.key },
+                contentType = { _, _ -> "song" }) { index, item ->
                 SongRow(item, repository, player,
                     isCurrent = index == currentIndex,
                     onPlay = { player.playAt(index) },
@@ -950,90 +887,6 @@ private fun PlayerFunction(
                     else FontWeight.Medium,
                 color = tint, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/**
- * 唱片：黑胶盘面 + 沟槽圈 + 圆形封面（随播放转动）+ 中心轴孔，
- * 右上唱针播放时落向盘面、暂停抬回。点唱片进歌词页。
- */
-@Composable
-private fun VinylDisc(
-    candidates: List<String>,
-    title: String,
-    angle: () -> Float,
-    playing: Boolean,
-    onCandidateFailed: (String) -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val needleDeg by animateFloatAsState(
-        targetValue = if (playing) -30f else -8f,
-        animationSpec = tween(600),
-        label = "needle",
-    )
-    val armColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val pivotColor = MaterialTheme.colorScheme.surfaceVariant
-    val accent = MaterialTheme.colorScheme.primary
-    Box(modifier.clickable { onClick() }, contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.fillMaxSize()
-                .shadow(28.dp, CircleShape, clip = false,
-                    ambientColor = accent.copy(alpha = .45f),
-                    spotColor = Color.Black.copy(alpha = .55f))
-                .clip(CircleShape)
-                .background(Color(0xFF131318))
-                .graphicsLayer { rotationZ = angle() % 360f },
-            contentAlignment = Alignment.Center,
-        ) {
-            // 沟槽圈
-            listOf(0.96f, 0.88f, 0.80f).forEach { fraction ->
-                Box(
-                    Modifier.fillMaxSize(fraction).clip(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.07f),
-                            CircleShape),
-                )
-            }
-            MusicCoverImage(
-                candidates = candidates,
-                contentDescription = title,
-                modifier = Modifier.fillMaxSize(0.68f).clip(CircleShape)
-                    .musicCoverFade(candidates.firstOrNull().orEmpty())
-                    .background(Brush.linearGradient(listOf(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.secondaryContainer,
-                        MaterialTheme.colorScheme.tertiaryContainer,
-                    ))),
-                placeholderIcon = "headphones",
-                placeholderSize = 72.dp,
-                onCandidateFailed = onCandidateFailed,
-            )
-            // 中心轴孔
-            Box(
-                Modifier.size(26.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.background)
-                    .border(2.dp, Color.White.copy(alpha = 0.25f),
-                        CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(7.dp).clip(CircleShape)
-                    .background(accent))
-            }
-        }
-        // 唱针：右上枢轴，臂端随播放摆向盘面。
-        Canvas(Modifier.fillMaxSize()) {
-            val pivot = Offset(size.width * 0.88f, size.height * 0.05f)
-            val length = size.width * 0.44f
-            val rad = Math.toRadians(needleDeg.toDouble())
-            val tip = Offset(
-                pivot.x + (length * sin(rad)).toFloat(),
-                pivot.y + (length * cos(rad)).toFloat(),
-            )
-            drawLine(armColor, pivot, tip, strokeWidth = 5.dp.toPx())
-            drawCircle(pivotColor, radius = 15.dp.toPx(), center = pivot)
-            drawCircle(accent, radius = 5.dp.toPx(), center = pivot)
-            drawCircle(armColor, radius = 7.dp.toPx(), center = tip)
         }
     }
 }
@@ -1289,6 +1142,8 @@ private fun LyricList(
             itemsIndexed(
                 lyricLines,
                 key = { index, line -> index.toString() + "|" + line.timeMs },
+                contentType = { _, line ->
+                    if (line.text.isBlank()) "lyric-gap" else "lyric" },
             ) { index, line ->
                 val active = index == lyricIndex
                 val distance = if (lyricIndex < 0) 3
@@ -1393,18 +1248,20 @@ private fun rememberCoverAccent(candidates: List<String>): Color? {
                 val bitmap = (drawable as?
                     android.graphics.drawable.BitmapDrawable)?.bitmap
                     ?: return@runCatching null
-                val step = maxOf(1,
-                    minOf(bitmap.width, bitmap.height) / 48)
-                val pixels = ArrayList<Int>()
-                var y = 0
-                while (y < bitmap.height) {
-                    var x = 0
-                    while (x < bitmap.width) {
-                        pixels.add(bitmap.getPixel(x, y)); x += step
+                withContext(Dispatchers.Default) {
+                    val step = maxOf(1,
+                        minOf(bitmap.width, bitmap.height) / 48)
+                    val pixels = ArrayList<Int>()
+                    var y = 0
+                    while (y < bitmap.height) {
+                        var x = 0
+                        while (x < bitmap.width) {
+                            pixels.add(bitmap.getPixel(x, y)); x += step
+                        }
+                        y += step
                     }
-                    y += step
+                    MusicCoverColor.dominant(pixels.toIntArray())
                 }
-                MusicCoverColor.dominant(pixels.toIntArray())
             }.getOrNull()
             if (argb != null) { accent = Color(argb); break }
         }

@@ -6,8 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,15 +30,13 @@ import androidx.media3.common.C
 import dev.yingzhou.app.player.*
 import dev.yingzhou.app.player.advanced.PlaybackOrder
 import dev.yingzhou.app.ui.rememberYzTapHaptic
-import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzPressable
 
 // 作者：无聊
-// 优化07 播放功能区大升级：分段页签+分组船头卡+紧凑行（52dp）+
-// 小开关，弹幕页内嵌链接管理（DanmakuSourcePanel），倍速/定时快捷档
-// 一点即生效。原有功能逐项保留：常用三键、播放/画面/声音字幕/屏显
-// 全部行与开关、弹幕显示设置。竖屏底部弹层（86% 高上限），横屏右侧
-// 面板（420dp 宽），内容滚动不顶满屏。
+// 播放功能区重设计：取消五页签，常用一屏——倍速/比例/弹幕/定时
+// 四宫格在最上（键面显当前值、点按即生效），其余按播放/画面/
+// 声音字幕/屏显/弹幕分组单列滚动，弹幕链接输入在弹幕组首行。
+// 原有功能逐项保留（见各组），竖屏底部弹层、横屏右侧面板。
 
 /** 船头形：左上/右下大圆角、右上/左下收尖，与全 App 夜航同母题。 */
 private fun prowShape(big: Int, small: Int) =
@@ -59,10 +55,11 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     pipSupported: Boolean = false, onPictureInPicture: () -> Unit = {},
     bookmarkLabel: String = "未添加", onBookmarks: () -> Unit = {},
     onSpeedValue: (Float) -> Unit = {}, onTimerMinutes: (Int) -> Unit = {},
-    onTimerEndOfEpisode: () -> Unit = {}) {
-    var tab by remember { mutableIntStateOf(0) }
+    onTimerEndOfEpisode: () -> Unit = {},
+    // 弹幕宫格走播放页 toggleDanmaku 真路径（可见提示+无弹幕时
+    // 当场重载），不只翻 options 开关；未传时回退翻开关。
+    onToggleDanmaku: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
-    val tabs = listOf("播放", "画面", "声音字幕", "屏显", "弹幕")
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(8.dp)) {
             val landscape = maxWidth > maxHeight
@@ -76,7 +73,6 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                     shape = prowShape(26, 12), color = colors.surface,
                     tonalElevation = 3.dp, shadowElevation = 10.dp) {
                     Column {
-                        // 头部：图标座+标题/当前页签+完成键。
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -89,139 +85,143 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             Column(Modifier.weight(1f)) {
                                 Text("播放功能", style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(tabs[tab] + " · 点按即生效",
+                                Text("常用一屏 · 点按即生效",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant, maxLines = 1)
                             }
                             TextButton(onClick = onDismiss) { Text("完成") }
                         }
-                        // 分段页签：等宽胶囊槽，选中主色舱+圆点指示。
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
-                            .clip(prowShape(16, 8))
-                            .background(colors.surfaceContainerHigh.copy(alpha = .6f))
-                            .padding(4.dp).selectableGroup(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            tabs.forEachIndexed { index, label ->
-                                val selected = tab == index
-                                val tabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                                Box(Modifier.weight(1f).clip(prowShape(12, 6))
-                                    .background(if (selected) colors.primary else colors.surface.copy(alpha = 0f))
-                                    .yzPressScale(tabInteraction, .95f)
-                                    .selectable(selected, interactionSource = tabInteraction,
-                                        indication = null, role = Role.Tab, onClick = { tab = index })
-                                    .heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        textAlign = TextAlign.Center, maxLines = 1,
-                                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant)
+                        Column(Modifier.fillMaxWidth().weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .padding(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // 常用四宫格：倍速/比例/弹幕/定时，键面显当前值。
+                            val ratio = options.resizeMode.coerceIn(0, 2)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    QuickTile(dev.yingzhou.app.ui.appGlyph("speed"), "倍速",
+                                        PlaybackSpeedRules.label(speed), onSpeed)
+                                    QuickTile(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例",
+                                        listOf("适应", "裁切填满", "拉伸")[ratio]) {
+                                        onOptions(options.copy(resizeMode = (ratio + 1) % 3))
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    QuickTile(
+                                        if (options.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku")
+                                        else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                                        "弹幕", if (options.showDanmaku) "已开启" else "已关闭") {
+                                        if (onToggleDanmaku != null) onToggleDanmaku()
+                                        else onOptions(options.copy(
+                                            showDanmaku = !options.showDanmaku))
+                                    }
+                                    QuickTile(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭",
+                                        timerLabel, onTimer)
+                                }
+                                Row(Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Shortcut(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", "重新取链", onReload)
+                                    Shortcut(dev.yingzhou.app.ui.appGlyph("info"), "播放信息", "编码码率", onInformation)
+                                    if (pipSupported) Shortcut(dev.yingzhou.app.ui.appGlyph("corner"), "画中画", "小窗续播", onPictureInPicture)
+                                    else Shortcut(dev.yingzhou.app.ui.appGlyph("refresh"), "重载弹幕", "重新匹配", onReloadDanmaku)
                                 }
                             }
-                        }
-                        key(tab) {
-                            Column(Modifier.fillMaxWidth().weight(1f)
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp).padding(bottom = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                when (tab) {
-                                    0 -> {
-                                        FunctionGroup("常用") {
-                                            Row(Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Shortcut(dev.yingzhou.app.ui.appGlyph("refresh"), "重载视频", "重新取链", onReload)
-                                                Shortcut(dev.yingzhou.app.ui.appGlyph("info"), "播放信息", "编码码率", onInformation)
-                                                if (pipSupported) Shortcut(dev.yingzhou.app.ui.appGlyph("corner"), "画中画", "小窗续播", onPictureInPicture)
-                                                else Shortcut(dev.yingzhou.app.ui.appGlyph("danmaku"), "弹幕链接", "换源匹配") { tab = 4 }
-                                            }
-                                        }
-                                        FunctionGroup("播放") {
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", PlaybackSpeedRules.label(speed), onSpeed)
-                                            QuickChips(listOf(.75f, 1f, 1.25f, 1.5f, 2f).map {
-                                                PlaybackSpeedRules.label(it) to (speed == it)
-                                            }) { index -> onSpeedValue(listOf(.75f, 1f, 1.25f, 1.5f, 2f)[index]) }
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("touch"), "长按加速", PlaybackSpeedRules.label(holdSpeed), onHoldSpeed)
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", timerLabel, onTimer)
-                                            QuickChips(listOf("15 分" to false, "30 分" to false, "60 分" to false, "播完本集" to false)) { index ->
-                                                if (index < 3) onTimerMinutes(listOf(15, 30, 60)[index])
-                                                else onTimerEndOfEpisode()
-                                            }
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("fast"), "跳过片头片尾", skipLabel, onSkip)
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("repeat"), "播放顺序", orderLabel, onOrder)
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("bookmark"), "视频书签", bookmarkLabel, onBookmarks)
-                                            // The order dialog can change the service mode independently of the legacy switch.
-                                            val order = PlaybackOrder.entries.firstOrNull { it.label == orderLabel }
-                                            val sequential = if (order == null) autoNext else order == PlaybackOrder.SEQUENTIAL
-                                            FunctionToggle("自动下一集", sequential, onAutoNext, icon = dev.yingzhou.app.ui.appGlyph("next"))
-                                            FunctionToggle("后台播放", advanced.backgroundPlay,
-                                                { onAdvanced(advanced.copy(backgroundPlay = it)) },
-                                                icon = dev.yingzhou.app.ui.appGlyph("headphones"))
-                                            FunctionToggle("失败自动换线", advanced.autoSwitchSource,
-                                                { onAdvanced(advanced.copy(autoSwitchSource = it)) },
-                                                icon = dev.yingzhou.app.ui.appGlyph("globe"))
-                                        }
-                                    }
-                                    1 -> {
-                                        FunctionGroup("画面") {
-                                            val ratio = options.resizeMode.coerceIn(0, 2)
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", listOf("适应", "裁切填满", "拉伸")[ratio]) {
-                                                onOptions(options.copy(resizeMode = (ratio + 1) % 3))
-                                            }
-                                            QuickChips(listOf("适应", "裁切填满", "拉伸").mapIndexed { i, label -> label to (ratio == i) }) { index ->
-                                                onOptions(options.copy(resizeMode = index))
-                                            }
-                                            FunctionToggle("左右翻转", advanced.mirrorX, { onAdvanced(advanced.copy(mirrorX = it)) }, icon = dev.yingzhou.app.ui.appGlyph("mirror"))
-                                            FunctionToggle("上下翻转", advanced.mirrorY, { onAdvanced(advanced.copy(mirrorY = it)) }, icon = dev.yingzhou.app.ui.appGlyph("mirror"), angle = 90f)
-                                        }
-                                        FunctionGroup("视频") {
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("hd"), "视频轨选择") { onTrack(C.TRACK_TYPE_VIDEO) }
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("kernel"), "解码与缓冲", onClick = onDecoder)
-                                        }
-                                    }
-                                    2 -> {
-                                        FunctionGroup("声音") {
-                                            FunctionToggle("听视频", advanced.audioMode, { onAdvanced(advanced.copy(audioMode = it)) }, icon = dev.yingzhou.app.ui.appGlyph("headphones"))
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("equalizer"), "音轨选择") { onTrack(C.TRACK_TYPE_AUDIO) }
-                                        }
-                                        FunctionGroup("字幕") {
-                                            FunctionToggle(if (subtitlesAvailable) "显示字幕" else "无可用字幕轨道", options.showSubtitles,
-                                                { onOptions(options.copy(showSubtitles = it)) }, subtitlesAvailable, dev.yingzhou.app.ui.appGlyph("subtitle"))
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("list"), "字幕选择") { onTrack(C.TRACK_TYPE_TEXT) }
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("font"), "字幕样式", dev.yingzhou.app.player.advanced.SubtitleSizeTiers.label(advanced.subtitleSizeSp), onSubtitleStyle)
-                                        }
-                                    }
-                                    3 -> {
-                                        FunctionGroup("控制栏") {
-                                            FunctionToggle("影片标题", options.showTitle, { onOptions(options.copy(showTitle = it)) }, icon = dev.yingzhou.app.ui.appGlyph("font"))
-                                            FunctionToggle("进度时间", options.showTime, { onOptions(options.copy(showTime = it)) }, icon = dev.yingzhou.app.ui.appGlyph("timer"))
-                                            FunctionToggle("进度条", options.showProgress, { onOptions(options.copy(showProgress = it)) }, icon = dev.yingzhou.app.ui.appGlyph("range"))
-                                            FunctionToggle("底部进度条常显", advanced.progressAlwaysVisible,
-                                                { onAdvanced(advanced.copy(progressAlwaysVisible = it)) }, icon = dev.yingzhou.app.ui.appGlyph("line"))
-                                        }
-                                        FunctionGroup("状态信息") {
-                                            FunctionToggle("分辨率", options.showResolution, { onOptions(options.copy(showResolution = it)) }, icon = dev.yingzhou.app.ui.appGlyph("hd"))
-                                            FunctionToggle("系统时间", options.showClock, { onOptions(options.copy(showClock = it)) }, icon = dev.yingzhou.app.ui.appGlyph("timer"))
-                                            FunctionToggle("电量", options.showBattery, { onOptions(options.copy(showBattery = it)) }, icon = dev.yingzhou.app.ui.appGlyph("battery"))
-                                        }
-                                    }
-                                    else -> {
-                                        FunctionGroup("弹幕来源") {
-                                            DanmakuSourcePanel(
-                                                danmakuStatus = danmakuStatus,
-                                                onApplied = {
-                                                    if (!options.showDanmaku) onOptions(options.copy(showDanmaku = true))
-                                                    onReloadDanmaku()
-                                                },
-                                                onReloadDanmaku = onReloadDanmaku,
-                                            )
-                                            FunctionAction(dev.yingzhou.app.ui.appGlyph("refresh"), "重新加载弹幕", onClick = onReloadDanmaku)
-                                        }
-                                        FunctionGroup("显示与配色") { DanmakuSettings(options, onOptions) }
-                                    }
+                            FunctionGroup("播放") {
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", PlaybackSpeedRules.label(speed), onSpeed)
+                                QuickChips(listOf(.75f, 1f, 1.25f, 1.5f, 2f).map {
+                                    PlaybackSpeedRules.label(it) to (speed == it)
+                                }) { index -> onSpeedValue(listOf(.75f, 1f, 1.25f, 1.5f, 2f)[index]) }
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("touch"), "长按加速", PlaybackSpeedRules.label(holdSpeed), onHoldSpeed)
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("timer"), "定时关闭", timerLabel, onTimer)
+                                QuickChips(listOf("15 分" to false, "30 分" to false, "60 分" to false, "播完本集" to false)) { index ->
+                                    if (index < 3) onTimerMinutes(listOf(15, 30, 60)[index])
+                                    else onTimerEndOfEpisode()
                                 }
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("fast"), "跳过片头片尾", skipLabel, onSkip)
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("repeat"), "播放顺序", orderLabel, onOrder)
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("bookmark"), "视频书签", bookmarkLabel, onBookmarks)
+                                val order = PlaybackOrder.entries.firstOrNull { it.label == orderLabel }
+                                val sequential = if (order == null) autoNext else order == PlaybackOrder.SEQUENTIAL
+                                FunctionToggle("自动下一集", sequential, onAutoNext, icon = dev.yingzhou.app.ui.appGlyph("next"))
+                                FunctionToggle("后台播放", advanced.backgroundPlay,
+                                    { onAdvanced(advanced.copy(backgroundPlay = it)) },
+                                    icon = dev.yingzhou.app.ui.appGlyph("headphones"))
+                                FunctionToggle("失败自动换线", advanced.autoSwitchSource,
+                                    { onAdvanced(advanced.copy(autoSwitchSource = it)) },
+                                    icon = dev.yingzhou.app.ui.appGlyph("globe"))
+                            }
+                            FunctionGroup("画面") {
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("crop"), "画面比例", listOf("适应", "裁切填满", "拉伸")[ratio]) {
+                                    onOptions(options.copy(resizeMode = (ratio + 1) % 3))
+                                }
+                                QuickChips(listOf("适应", "裁切填满", "拉伸").mapIndexed { i, label -> label to (ratio == i) }) { index ->
+                                    onOptions(options.copy(resizeMode = index))
+                                }
+                                FunctionToggle("左右翻转", advanced.mirrorX, { onAdvanced(advanced.copy(mirrorX = it)) }, icon = dev.yingzhou.app.ui.appGlyph("mirror"))
+                                FunctionToggle("上下翻转", advanced.mirrorY, { onAdvanced(advanced.copy(mirrorY = it)) }, icon = dev.yingzhou.app.ui.appGlyph("mirror"), angle = 90f)
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("hd"), "视频轨选择") { onTrack(C.TRACK_TYPE_VIDEO) }
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("kernel"), "解码与缓冲", onClick = onDecoder)
+                            }
+                            FunctionGroup("声音字幕") {
+                                FunctionToggle("听视频", advanced.audioMode, { onAdvanced(advanced.copy(audioMode = it)) }, icon = dev.yingzhou.app.ui.appGlyph("headphones"))
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("equalizer"), "音轨选择") { onTrack(C.TRACK_TYPE_AUDIO) }
+                                FunctionToggle(if (subtitlesAvailable) "显示字幕" else "无可用字幕轨道", options.showSubtitles,
+                                    { onOptions(options.copy(showSubtitles = it)) }, subtitlesAvailable, dev.yingzhou.app.ui.appGlyph("subtitle"))
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("list"), "字幕选择") { onTrack(C.TRACK_TYPE_TEXT) }
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("font"), "字幕样式", dev.yingzhou.app.player.advanced.SubtitleSizeTiers.label(advanced.subtitleSizeSp), onSubtitleStyle)
+                            }
+                            FunctionGroup("屏显") {
+                                FunctionToggle("影片标题", options.showTitle, { onOptions(options.copy(showTitle = it)) }, icon = dev.yingzhou.app.ui.appGlyph("font"))
+                                FunctionToggle("进度时间", options.showTime, { onOptions(options.copy(showTime = it)) }, icon = dev.yingzhou.app.ui.appGlyph("timer"))
+                                FunctionToggle("进度条", options.showProgress, { onOptions(options.copy(showProgress = it)) }, icon = dev.yingzhou.app.ui.appGlyph("range"))
+                                FunctionToggle("底部进度条常显", advanced.progressAlwaysVisible,
+                                    { onAdvanced(advanced.copy(progressAlwaysVisible = it)) }, icon = dev.yingzhou.app.ui.appGlyph("line"))
+                                FunctionToggle("分辨率", options.showResolution, { onOptions(options.copy(showResolution = it)) }, icon = dev.yingzhou.app.ui.appGlyph("hd"))
+                                FunctionToggle("系统时间", options.showClock, { onOptions(options.copy(showClock = it)) }, icon = dev.yingzhou.app.ui.appGlyph("timer"))
+                                FunctionToggle("电量", options.showBattery, { onOptions(options.copy(showBattery = it)) }, icon = dev.yingzhou.app.ui.appGlyph("battery"))
+                            }
+                            FunctionGroup("弹幕") {
+                                // 弹幕链接输入保留在弹幕组首行。
+                                DanmakuSourcePanel(
+                                    danmakuStatus = danmakuStatus,
+                                    onApplied = {
+                                        if (!options.showDanmaku) onOptions(options.copy(showDanmaku = true))
+                                        onReloadDanmaku()
+                                    },
+                                    onReloadDanmaku = onReloadDanmaku,
+                                )
+                                FunctionAction(dev.yingzhou.app.ui.appGlyph("refresh"), "重新加载弹幕", onClick = onReloadDanmaku)
+                                DanmakuSettings(options, onOptions)
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** 常用宫格格：图标+名称+当前值，点按即生效/打开对应设置。 */
+@Composable
+private fun RowScope.QuickTile(icon: ImageVector, label: String, value: String, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.weight(1f).clip(prowShape(16, 7))
+        .background(c.primaryContainer.copy(alpha = .55f))
+        .border(1.dp, c.primary.copy(alpha = .35f), prowShape(16, 7))
+        .yzPressable(onClick = onClick, pressedScale = .96f)
+        .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(icon, null, Modifier.size(22.dp), tint = c.onPrimaryContainer)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                color = c.onSurfaceVariant, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold, color = c.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

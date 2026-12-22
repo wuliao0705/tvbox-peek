@@ -286,6 +286,40 @@ object LiveRules {
         memory != null && siteId != null &&
             channelKey(memory.siteId, memory.name) == channelKey(siteId, channelName)
 
+    /** 直播首屏横幅模式：上次观看优先，其次此刻热播（真 EPG），都没有只显源实况。 */
+    enum class LiveBannerMode { LAST, HOT, SOURCE }
+
+    fun liveBannerMode(hasLast: Boolean, hasHot: Boolean): LiveBannerMode = when {
+        hasLast -> LiveBannerMode.LAST
+        hasHot -> LiveBannerMode.HOT
+        else -> LiveBannerMode.SOURCE
+    }
+
+    /**
+     * 频道行计算是否真的依赖当前时刻：只有「只看有节目单」筛选或
+     * 「节目单优先」排序在频道页生效时才依赖。30 秒 ticker 据此隔离，
+     * 其余情况不重算合并/排序（卡顿审计 ticker 隔离口径）。
+     */
+    fun rowsNeedNow(sort: LiveSort, onlyProgramme: Boolean,
+        hasEpg: Boolean, channelTab: Boolean): Boolean =
+        channelTab && hasEpg && (onlyProgramme || sort == LiveSort.EPG)
+
+    /**
+     * 节目单时间轴「现在」标记插入位：第一条未结束节目之前；
+     * 全部已播完插到末尾，空表为 0。programmes 为 (开始, 结束) 毫秒对，
+     * 调用方保证已按开始时刻排序。
+     */
+    fun timelineMarkerIndex(
+        programmes: List<Pair<Long, Long>>, nowMs: Long,
+    ): Int {
+        val index = programmes.indexOfFirst { it.second > nowMs }
+        return if (index >= 0) index else programmes.size
+    }
+
+    /** 置顶货架截断：收藏置顶一架最多露 limit 个，超出走收藏页签看全量。 */
+    fun <T> shelf(items: List<T>, limit: Int = 12): List<T> =
+        if (limit <= 0) emptyList() else items.take(limit)
+
     /** 频道搜索匹配：名称/分组/tvg-id 任一命中，忽略空格与大小写（搜「cctv 1」能中 CCTV-1）。 */
     fun matchesQuery(name: String, group: String, tvgId: String, query: String): Boolean {
         val q = normalizeName(query)

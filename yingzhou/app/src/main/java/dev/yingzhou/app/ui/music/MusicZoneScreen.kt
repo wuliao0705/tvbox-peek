@@ -53,11 +53,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.YzIconButton
-import dev.yingzhou.app.ui.YzPageHeader
 import dev.yingzhou.app.ui.YzAlpha
 import dev.yingzhou.app.ui.YzElevation
 import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzWakeMark
 import dev.yingzhou.app.ui.appearance.ZoneLoadingRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -91,10 +91,9 @@ internal fun Modifier.musicGlassCard(
     shape: androidx.compose.ui.graphics.Shape = MusicBowCard,
 ): Modifier {
     val c = MaterialTheme.colorScheme
-    return shadow(YzElevation.raised, shape, clip = false,
-            ambientColor = c.primary.copy(alpha = .24f),
-            spotColor = c.primary.copy(alpha = .16f))
-        .clip(shape)
+    // 不画阴影：区块/列表卡靠面色差与渐变描边分层（审计 P0-2 过绘制），
+    // 阴影只留主打卡与悬浮迷你条。
+    return clip(shape)
         .background(dev.yingzhou.app.ui.yzCardBrush(
             c.surfaceContainerHigh, c.surfaceContainer))
         .musicGradientBorder(shape)
@@ -288,6 +287,34 @@ internal fun musicTopQualityLabel(qualities: List<String>): String {
 
 private val QUALITIES = listOf("128k", "192k", "320k", "flac", "flac24bit", "hires")
 
+/** 发现页主打卡模式：榜单首歌优先，其次推荐歌单，都没有显加载/空态主打。 */
+internal enum class MusicHeroMode { CHART_SONG, SHEET, EMPTY }
+
+internal fun musicHeroMode(
+    hasChartSong: Boolean, hasSheet: Boolean,
+): MusicHeroMode = when {
+    hasChartSong -> MusicHeroMode.CHART_SONG
+    hasSheet -> MusicHeroMode.SHEET
+    else -> MusicHeroMode.EMPTY
+}
+
+/** 迷你条进度环分数：时长未知返回 -1（不画环），其余钳制 0..1。 */
+internal fun miniBarProgressFraction(positionMs: Long, durationMs: Long): Float =
+    if (durationMs <= 0L) -1f
+    else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+/**
+ * 播放页歌词预览两行：当前行 + 下一行；开翻译且本行有翻译时
+ * 第二行换翻译。无当前行时两行皆空，由 UI 显状态文案。
+ */
+internal fun lyricPreview(
+    current: String, next: String,
+    translation: String, showTranslation: Boolean,
+): Pair<String, String> = current to when {
+    showTranslation && translation.isNotBlank() -> translation
+    else -> next
+}
+
 // 作者：无聊
 // 音乐专区：独立新界面，有自己的顶栏（返回主界面/搜索/音源快捷）与
 // 底栏四页（发现/榜单/歌单/我的，MusicZoneNav.kt）+ 返回主页，
@@ -377,8 +404,9 @@ fun MusicZoneScreen(
         catch (e: Exception) { discoverNote = "发现页加载失败：" + dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "网络异常") + "，下拉或重进可重试" }
         finally { discoverLoading = false }
     }
-    val recommendSongs = (localRecommend + chartSongs)
-        .distinctBy { it.key }.take(18)
+    val recommendSongs = remember(localRecommend, chartSongs) {
+        (localRecommend + chartSongs).distinctBy { it.key }.take(18)
+    }
     // 每日推荐：无 daily 能力的音源时按当日种子从榜单池稳定抽 30 首
     // （MusicDailyRecommend），本地收藏/历史只在榜单池不足时补位。
     val dailySongs = remember(chartSongs, localRecommend) {
@@ -412,7 +440,6 @@ fun MusicZoneScreen(
             if (!inSubPage) MusicZoneTopBar(
                 tab = tab,
                 onSearch = { clearSubPages(); searchSeed = ""; showSearch = true },
-                onSources = { goSources() },
             )
             if (dev.yingzhou.app.ui.rememberIsOffline()) {
                 dev.yingzhou.app.ui.YzOfflineBanner(
@@ -556,18 +583,11 @@ fun MusicZoneScreen(
                         onGoSources = { goSources() },
                         onReload = { discoverReload++ })
                     tab == MusicZoneTab.LIBRARY -> LibraryTab(
-                        repository, player,
-                        onOpenFavorites = { showFavorites = true },
+                        repository,
                         onOpenPlaylist = { openUserPlaylist = it },
                         onMessage = { message = it })
                     tab == MusicZoneTab.MINE -> MineTab(
                         repository, player,
-                        favoritesCount = favorites.size,
-                        historyCount = history.size,
-                        playlistsCount = userPlaylists.size,
-                        onOpenFavorites = { showFavorites = true },
-                        onOpenHistory = { showHistory = true },
-                        onOpenLibrary = { goTab(MusicZoneTab.LIBRARY) },
                         onOpenNas = { openNas = it },
                         onMessage = { message = it })
                 }
@@ -591,37 +611,30 @@ fun MusicZoneScreen(
 }
 
 /**
- * 专区顶栏：与主页/推荐/HTML/设置同一紧凑 YzPageHeader（优化15/24，
- * 氛围光晕从根层透出），动作收进玻璃圆钮/胶囊；底栏仍是主页同款 dock。
+ * 专区顶栏（审计重设计瘦身）：一行眉题+页签名+搜索键，
+ * 删副题行（与各页内容重复）与音源键（底栏「我的」即音源管理，
+ * 重复入口）；搜索恒最右。标题层级让给发现页主打卡。
  */
 @Composable
 private fun MusicZoneTopBar(
     tab: MusicZoneTab,
     onSearch: () -> Unit,
-    onSources: () -> Unit,
 ) {
-    // 页头标题=当前页签（发现/榜单/歌单/我的），眉题恒「音乐专区」；
-    // 旧版标题恒「音乐」与各页自带标题重复两层。
-    YzPageHeader(
-        title = tab.label,
-        modifier = Modifier.statusBarsPadding(),
-        eyebrow = "音乐专区",
-        subtitle = when (tab) {
-            MusicZoneTab.DISCOVER -> "每日推荐 · 歌单 · 排行榜"
-            MusicZoneTab.CHARTS -> "各音源排行榜"
-            MusicZoneTab.LIBRARY -> "收藏与自建歌单"
-            MusicZoneTab.MINE -> "音源 · 音质 · NAS 曲库"
-        },
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 优化15/16：返回主页只留底栏末位；音源低频靠左、搜索恒最右。
-            // 「我的」页本身就是音源管理，不再重复音源键（19 删冗余）。
-            if (tab != MusicZoneTab.MINE) {
-                YzIconButton("source", "音源管理", onClick = onSources)
-            }
-            YzIconButton("search", "搜索歌曲", onClick = onSearch)
-        }
+    Row(Modifier.fillMaxWidth().statusBarsPadding()
+        .padding(start = YzSpace.page, end = YzSpace.page - 6.dp,
+            top = 10.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        YzWakeMark(height = 18.dp)
+        Text("音乐专区", style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tab.label, fontSize = 20.sp, lineHeight = 24.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-.4).sp, maxLines = 1,
+            modifier = Modifier.weight(1f))
+        YzIconButton("search", "搜索歌曲", onClick = onSearch)
     }
 }
 
@@ -650,51 +663,26 @@ private fun MusicBottomBar(
 }
 
 /**
- * 「我的」页：收藏/最近/自建歌单真计数入口 + 音源管理 + 优先音质。
- * 原「音源」页签内容整体收进来，功能不丢、入口不假。
+ * 「我的」页：音源管理 + NAS 曲库 + 播放偏好。
+ * 旧「我的音乐」收藏/历史/歌单入口卡已删：收藏/历史在发现页
+ * 主打卡三入口、歌单在底栏页签，三处重复入口按删冗余口径收掉。
  */
 @Composable
 private fun MineTab(
     repository: MusicRepository, player: MusicPlayer,
-    favoritesCount: Int, historyCount: Int, playlistsCount: Int,
-    onOpenFavorites: () -> Unit, onOpenHistory: () -> Unit,
-    onOpenLibrary: () -> Unit, onOpenNas: (NasServer) -> Unit,
+    onOpenNas: (NasServer) -> Unit,
     onMessage: (String) -> Unit,
 ) {
-    // 优化24：「我的」页头已由专区页头承担（标题「我的」+副题），
-    // 本页不再重复大标题行；收藏/历史/歌单三入口收进一张玻璃卡
-    // 发丝分隔（去三盒子感），计数右对齐只出现一次。
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MusicBlockTitle("我的音乐")
-                Column(Modifier.fillMaxWidth().musicGlassCard()) {
-                    MineEntryRow("heart-filled", "我的收藏",
-                        favoritesCount, "首", onOpenFavorites)
-                    MineDivider()
-                    MineEntryRow("history", "历史收听",
-                        historyCount, "首", onOpenHistory)
-                    MineDivider()
-                    MineEntryRow("list", "我的歌单",
-                        playlistsCount, "个", onOpenLibrary)
-                }
-            }
-        }
-        item { MusicSourceSection(repository, onMessage) }
-        item { NasMusicSection(repository, onMessage, onOpenNas) }
-        item { PlaybackPreferenceSection(repository, player, onMessage) }
+        item(key = "sources", contentType = "section") {
+            MusicSourceSection(repository, onMessage) }
+        item(key = "nas", contentType = "section") {
+            NasMusicSection(repository, onMessage, onOpenNas) }
+        item(key = "playback-prefs", contentType = "section") {
+            PlaybackPreferenceSection(repository, player, onMessage) }
     }
-}
-
-@Composable
-private fun MineDivider() {
-    Box(Modifier.fillMaxWidth()
-        .padding(start = 70.dp, end = YzSpace.page)
-        .height(1.dp)
-        .background(MaterialTheme.colorScheme.outlineVariant
-            .copy(alpha = YzAlpha.hairline)))
 }
 
 /**
@@ -787,41 +775,6 @@ private fun PlaybackPreferenceSection(
 }
 
 @Composable
-private fun MineEntryRow(
-    icon: String, title: String, count: Int, unit: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "打开$title") {
-                onClick() }
-            .heightIn(min = 64.dp)
-            .padding(horizontal = YzSpace.page, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(Modifier.size(42.dp).clip(MusicBowControl)
-            .background(MaterialTheme.colorScheme.primary
-                .copy(alpha = .10f))
-            .border(1.dp, MaterialTheme.colorScheme.primary
-                .copy(alpha = .40f), MusicBowControl),
-            contentAlignment = Alignment.Center) {
-            SvgIcon(icon, null, Modifier.size(21.dp),
-                tint = MaterialTheme.colorScheme.primary)
-        }
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f), maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        Text("$count $unit",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SvgIcon("chevron", null, Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
 private fun DiscoverTab(
     repository: MusicRepository, player: MusicPlayer,
     groups: List<MusicTopGroup>, sheets: List<MusicPlaylist>,
@@ -841,37 +794,63 @@ private fun DiscoverTab(
     onOpenCharts: () -> Unit = {},
     onOpenSheets: () -> Unit = {},
 ) {
-    val searchWords = remember { repository.library.searchHistory() }
-    val enabledSourceCount = repository.enabledPlugins().size
+    // enabledPlugins 读 prefs 解析 JSON，remember 住不逐重组解析。
+    val enabledSourceCount = remember(repository) {
+        repository.enabledPlugins().size }
     val currentKey = rememberMusicCurrentKey(player)
-    // 优化24 结构重排（学网易云/酷我层级、不照抄）：
-    // 搜索 → 个人三入口（每日/收藏/最近，真计数）→ 今日主打 →
-    // 推荐歌单 → 排行榜速览 → 为你推荐 → 最近播放。
-    // 旧六格快捷行删三格：排行榜=底栏页签、推荐歌单=下方区块、
-    // 音源=页头键+「我的」页，重复入口按 19 口径删（功能都在原处）。
-    // 榜单分组预览行同样删：完整分组在底栏「榜单」页一键可达，
-    // 发现页只留带名次速览，避免与榜单页整页重复。
+    // 审计重设计骨架：今日主打全幅封面卡（播放键压图、三入口并入
+    // 卡下沿）→ 推荐歌单横滑大方卡 → 排行榜速览大名次 →
+    // 为你推荐 → 最近播放。搜索胶囊已删（页头搜索键同一入口，
+    // 最近搜索词在搜索页内）；个人三入口不再独占一张卡。
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        item(key = "search-capsule") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SearchCapsule(
-                    hint = searchWords.firstOrNull()
-                        ?.let { "搜索：$it" } ?: "搜歌曲 / 歌手 / 歌单",
-                    onClick = { onGoSearch("") },
-                )
-                if (searchWords.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(searchWords.take(8), key = { it }) { word ->
-                            MusicChip(word, selected = false,
-                                onClick = { onGoSearch(word) })
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "personal") {
-            PersonalTrio(
+        item(key = "hero", contentType = "hero") {
+            val heroMode = musicHeroMode(
+                chartSongs.isNotEmpty() && chartSheet != null,
+                sheets.isNotEmpty())
+            MusicHeroBanner(
+                eyebrow = when (heroMode) {
+                    MusicHeroMode.CHART_SONG ->
+                        "今日主打 · ${chartSheet!!.title}"
+                    MusicHeroMode.SHEET -> "推荐歌单"
+                    MusicHeroMode.EMPTY -> "今日主打"
+                },
+                title = when (heroMode) {
+                    MusicHeroMode.CHART_SONG -> chartSongs.first().title
+                    MusicHeroMode.SHEET -> sheets.first().title
+                    MusicHeroMode.EMPTY ->
+                        if (loading) "正在为你选歌…" else "暂无主打"
+                },
+                subtitle = when (heroMode) {
+                    MusicHeroMode.CHART_SONG ->
+                        listOf(chartSongs.first().artist,
+                            chartSongs.first().album)
+                            .filter { it.isNotBlank() }.distinct()
+                            .joinToString(" · ")
+                    MusicHeroMode.SHEET ->
+                        listOf(sheets.first().source,
+                            sheets.first().description)
+                            .filter { it.isNotBlank() }.distinct()
+                            .joinToString(" · ")
+                    MusicHeroMode.EMPTY ->
+                        if (enabledSourceCount == 0)
+                            "导入音源后这里会出现今日主打"
+                        else "音源没有返回榜单，可重试或先搜歌"
+                },
+                coverCandidates = when (heroMode) {
+                    MusicHeroMode.CHART_SONG -> listOf(
+                        chartSongs.first().cover,
+                        dev.yingzhou.app.music.MusicCover
+                            .fromRaw(chartSongs.first().raw))
+                    MusicHeroMode.SHEET -> listOf(sheets.first().cover)
+                    MusicHeroMode.EMPTY -> emptyList()
+                },
+                actionLabel = when (heroMode) {
+                    MusicHeroMode.CHART_SONG -> "播放榜单"
+                    MusicHeroMode.SHEET -> "打开歌单"
+                    MusicHeroMode.EMPTY ->
+                        if (enabledSourceCount == 0) "去导入音源" else "重试"
+                },
                 dailyCount = dailySongs.size, loading = loading,
                 favoritesCount = favorites.size,
                 historyCount = history.size,
@@ -883,36 +862,15 @@ private fun DiscoverTab(
                 },
                 onOpenFavorites = onOpenFavorites,
                 onOpenHistory = onOpenHistory,
-            )
-        }
-        // 今日主打横幅：第一张榜的真歌曲（或首个推荐歌单），整卡可播/可开。
-        if (chartSongs.isNotEmpty() && chartSheet != null) {
-            item(key = "hero") {
-                MusicHeroBanner(
-                    eyebrow = "今日主打 · ${chartSheet.title}",
-                    title = chartSongs.first().title,
-                    subtitle = listOf(chartSongs.first().artist,
-                        chartSongs.first().album)
-                        .filter { it.isNotBlank() }.distinct()
-                        .joinToString(" · "),
-                    coverCandidates = listOf(chartSongs.first().cover,
-                        dev.yingzhou.app.music.MusicCover
-                            .fromRaw(chartSongs.first().raw)),
-                    actionLabel = "播放榜单",
-                ) { player.playQueue(chartSongs, 0); onOpenSong() }
-            }
-        } else if (sheets.isNotEmpty()) {
-            item(key = "hero") {
-                val sheet = sheets.first()
-                MusicHeroBanner(
-                    eyebrow = "推荐歌单",
-                    title = sheet.title,
-                    subtitle = listOf(sheet.source, sheet.description)
-                        .filter { it.isNotBlank() }.distinct()
-                        .joinToString(" · "),
-                    coverCandidates = listOf(sheet.cover),
-                    actionLabel = "打开歌单",
-                ) { onOpenSheet(sheet) }
+            ) {
+                when (heroMode) {
+                    MusicHeroMode.CHART_SONG -> {
+                        player.playQueue(chartSongs, 0); onOpenSong() }
+                    MusicHeroMode.SHEET -> onOpenSheet(sheets.first())
+                    MusicHeroMode.EMPTY ->
+                        if (enabledSourceCount == 0) onGoSources()
+                        else onReload()
+                }
             }
         }
         if (note.isNotBlank()) item(key = "note") {
@@ -928,26 +886,24 @@ private fun DiscoverTab(
         if (loading && sheets.isEmpty() && chartSongs.isEmpty()) {
             item(key = "loading") { DiscoverSkeleton() }
         }
-        // 推荐歌单网格：首页预览 6 个，全部进子页。
+        // 推荐歌单横滑大方卡（审计重设计，替旧 3 列小网格预览）。
         if (sheets.isNotEmpty()) {
-            item(key = "sheets-title") {
+            item(key = "sheets-title", contentType = "section-title") {
                 MusicSectionTitle(
                     "推荐歌单", "",
                     actionLabel = if (sheets.size > 6) "全部" else "",
                     onAction = onOpenSheets, index = "01",
                 )
             }
-            items(sheets.take(6).chunked(3),
-                key = { row -> row.joinToString { it.id } }) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEachIndexed { index, sheet ->
-                        Box(Modifier.weight(1f)) {
-                            PlaylistCard(sheet, fill = true, accent = index + 1) {
-                                onOpenSheet(sheet)
-                            }
+            item(key = "sheets-row", contentType = "sheets-row") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(sheets.take(12), key = { it.id },
+                        contentType = { "playlist-card" }) { sheet ->
+                        PlaylistCard(sheet, accent = sheet.id.hashCode(),
+                            cardWidth = 152.dp) {
+                            onOpenSheet(sheet)
                         }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -972,16 +928,6 @@ private fun DiscoverTab(
                             ) {
                                 player.playQueue(chartSongs, index)
                                 onOpenSong()
-                            }
-                        }
-                        if (chartSheet != null) {
-                            Row(Modifier.fillMaxWidth()
-                                .padding(top = 2.dp),
-                                horizontalArrangement =
-                                    Arrangement.Center) {
-                                MusicChip("查看完整榜单",
-                                    selected = false,
-                                    onClick = { onOpenSheet(chartSheet) })
                             }
                         }
                     }
@@ -1051,7 +997,10 @@ private fun DiscoverTab(
     }
 }
 
-/** 个人三入口：一张玻璃卡三等分发丝分隔，真计数在标签下。 */
+/**
+ * 个人三入口（每日/收藏/最近，真计数）：并入主打卡下沿的深色玻璃条，
+ * 不再独占一张卡（审计重设计）。白字压封面 scrim 上。
+ */
 @Composable
 private fun PersonalTrio(
     dailyCount: Int, loading: Boolean,
@@ -1059,8 +1008,9 @@ private fun PersonalTrio(
     onOpenDaily: () -> Unit, onOpenFavorites: () -> Unit,
     onOpenHistory: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().musicGlassCard()
-        .padding(vertical = 6.dp)) {
+    Row(Modifier.fillMaxWidth()
+        .background(MaterialTheme.colorScheme.scrim.copy(alpha = .42f))
+        .padding(vertical = 4.dp)) {
         PersonalCell("calendar", "每日推荐",
             when {
                 dailyCount > 0 -> "今日 $dailyCount 首"
@@ -1078,9 +1028,8 @@ private fun PersonalTrio(
 
 @Composable
 private fun PersonalDivider(modifier: Modifier = Modifier) {
-    Box(modifier.width(1.dp).height(52.dp)
-        .background(MaterialTheme.colorScheme.outlineVariant
-            .copy(alpha = YzAlpha.hairline)))
+    Box(modifier.width(1.dp).height(48.dp)
+        .background(Color.White.copy(alpha = .28f)))
 }
 
 @Composable
@@ -1092,18 +1041,17 @@ private fun PersonalCell(
         modifier.clip(MusicBowControl)
             .semantics { contentDescription = "$label，$sub" }
             .clickable(role = Role.Button) { onClick() }
-            .heightIn(min = 64.dp)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .heightIn(min = 60.dp)
+            .padding(vertical = 7.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        SvgIcon(icon, null, Modifier.size(23.dp),
-            tint = MaterialTheme.colorScheme.primary)
+        SvgIcon(icon, null, Modifier.size(22.dp), tint = Color.White)
         Text(label, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+            fontWeight = FontWeight.Bold, color = Color.White,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(sub, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Color.White.copy(alpha = .82f),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1185,48 +1133,24 @@ private fun MusicSectionTitle(
     }
 }
 
-/** 顶部搜索胶囊：整条可点进搜索页，提示词用最近一次真搜索词。 */
-@Composable
-private fun SearchCapsule(hint: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().musicGlassCard(MusicBowControl)
-            .clickable(role = Role.Button, onClickLabel = "搜索歌曲") {
-                onClick() }
-            .heightIn(min = 54.dp)
-            .padding(start = YzSpace.page, end = 8.dp,
-                top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        SvgIcon("search", null, Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(hint, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f))
-        // 右端玻璃描边座（旧版整面平涂主色「搜索」丸与 10 口径相悖）。
-        Box(Modifier.size(38.dp).clip(MusicBowControl)
-            .background(MaterialTheme.colorScheme.primary
-                .copy(alpha = .10f))
-            .border(1.5.dp, MaterialTheme.colorScheme.primary,
-                MusicBowControl),
-            contentAlignment = Alignment.Center) {
-            SvgIcon("search", null, Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-/** 今日主打横幅：渐变底 + 左文案/播放描边胶囊 + 右封面，数据全真。 */
+/**
+ * 今日主打全幅封面卡（审计重设计）：封面通栏压图（约四成屏高）、
+ * 眉题左上、歌名/歌手/播放键压图下沿，个人三入口并入卡底玻璃条。
+ * 无封面时渐变底+水痕兜底，数据全真不编。
+ */
 @Composable
 private fun MusicHeroBanner(
     eyebrow: String, title: String, subtitle: String,
     coverCandidates: List<String>, actionLabel: String,
+    dailyCount: Int, loading: Boolean,
+    favoritesCount: Int, historyCount: Int,
+    onOpenDaily: () -> Unit, onOpenFavorites: () -> Unit,
+    onOpenHistory: () -> Unit,
     onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     Box(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().height(368.dp)
             .shadow(YzElevation.raised, MusicBow, clip = false,
                 ambientColor = c.primary.copy(alpha = .30f),
                 spotColor = c.primary.copy(alpha = .18f))
@@ -1237,71 +1161,74 @@ private fun MusicHeroBanner(
             .clickable(role = Role.Button, onClickLabel = actionLabel) {
                 onClick() },
     ) {
-        Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(
-            Color.White.copy(alpha = .13f), Color.Transparent,
-            c.primary.copy(alpha = .06f)))))
-        MusicWaterLines(Modifier.fillMaxWidth().height(72.dp)
-            .align(Alignment.BottomEnd), c.onPrimaryContainer)
-        Row(
-            Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(eyebrow, style = MaterialTheme.typography.labelMedium
-                        .copy(letterSpacing = 1.6.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = c.onPrimaryContainer.copy(alpha = 0.75f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (coverCandidates.any { it.isNotBlank() }) {
+            MusicCoverImage(coverCandidates, title,
+                Modifier.fillMaxSize()
+                    .musicCoverFade(coverCandidates.firstOrNull().orEmpty()),
+                placeholderSize = 64.dp, targetPx = 720)
+        } else {
+            MusicWaterLines(Modifier.fillMaxWidth().height(120.dp)
+                .align(Alignment.BottomEnd), c.onPrimaryContainer)
+        }
+        // 溶底 scrim：上轻下重，压图文字可读、封面仍是主体。
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(c.scrim.copy(alpha = .18f), Color.Transparent,
+                c.scrim.copy(alpha = .55f), c.scrim.copy(alpha = .82f)))))
+        Column(Modifier.fillMaxSize()) {
+            Text(eyebrow,
+                style = MaterialTheme.typography.labelMedium
+                    .copy(letterSpacing = 1.6.sp),
+                fontWeight = FontWeight.Bold, color = Color.White,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp, top = 14.dp)
+                    .clip(MusicBowControl)
+                    .background(c.scrim.copy(alpha = .45f))
+                    .border(1.dp, Color.White.copy(alpha = .35f),
+                        MusicBowControl)
+                    .padding(horizontal = 10.dp, vertical = 4.dp))
+            Spacer(Modifier.weight(1f))
+            Column(Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title,
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 24.sp, lineHeight = 28.sp,
-                        letterSpacing = (-.4).sp),
-                    fontWeight = FontWeight.Black,
-                    color = c.onPrimaryContainer,
+                        fontSize = 29.sp, lineHeight = 34.sp,
+                        letterSpacing = (-.5).sp),
+                    fontWeight = FontWeight.Black, color = Color.White,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                        color = c.onPrimaryContainer.copy(alpha = 0.8f),
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = .88f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(
                     Modifier.clip(MusicBowControl)
-                        .background(c.surface.copy(alpha = .38f))
-                        .border(1.5.dp, c.primary, MusicBowControl)
-                        .heightIn(min = 44.dp)
-                        .padding(start = 8.dp, end = 16.dp,
-                            top = 6.dp, bottom = 6.dp),
+                        .background(c.primary)
+                        .heightIn(min = 46.dp)
+                        .padding(start = 10.dp, end = 18.dp,
+                            top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(Modifier.size(30.dp).clip(CircleShape)
-                        .background(c.primary),
+                        .background(c.onPrimary.copy(alpha = .22f)),
                         contentAlignment = Alignment.Center) {
                         SvgIcon("play", null, Modifier.size(14.dp),
                             tint = c.onPrimary)
                     }
                     Text(actionLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = c.onPrimaryContainer)
+                        fontWeight = FontWeight.Bold, color = c.onPrimary)
                 }
+                Spacer(Modifier.height(12.dp))
             }
-            Box(Modifier.size(100.dp)
-                .shadow(YzElevation.raised, MusicBowSmall, clip = false,
-                    ambientColor = Color.Black.copy(alpha = .32f),
-                    spotColor = Color.Black.copy(alpha = .22f))
-                .clip(MusicBowSmall)
-                .background(c.surfaceContainerHigh)
-                .musicGradientBorder(MusicBowSmall),
-                contentAlignment = Alignment.Center) {
-                MusicCoverImage(coverCandidates, title,
-                    Modifier.fillMaxSize()
-                        .musicCoverFade(coverCandidates.firstOrNull().orEmpty()),
-                    placeholderSize = 38.dp)
-            }
+            PersonalTrio(
+                dailyCount = dailyCount, loading = loading,
+                favoritesCount = favoritesCount,
+                historyCount = historyCount,
+                onOpenDaily = onOpenDaily,
+                onOpenFavorites = onOpenFavorites,
+                onOpenHistory = onOpenHistory)
         }
     }
 }
@@ -1333,20 +1260,22 @@ private fun RankedSongRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 大名次数字（审计重设计）：前三名 34sp 立住榜单层级。
         Text(rank.toString().padStart(2, '0'),
-            style = MaterialTheme.typography.headlineSmall
-                .copy(fontSize = 22.sp),
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = if (rank <= 3) 34.sp else 22.sp,
+                lineHeight = if (rank <= 3) 36.sp else 26.sp),
             fontWeight = FontWeight.Black, color = rankColor,
-            modifier = Modifier.width(36.dp))
-        Box(Modifier.size(50.dp).clip(MusicBowSmall)
+            modifier = Modifier.width(if (rank <= 3) 48.dp else 36.dp))
+        Box(Modifier.size(54.dp).clip(MusicBowSmall)
             .background(c.surfaceContainerHigh)
             .musicGradientBorder(MusicBowSmall),
             contentAlignment = Alignment.Center) {
             MusicCoverImage(
                 listOf(song.cover,
                     dev.yingzhou.app.music.MusicCover.fromRaw(song.raw)),
-                song.title, Modifier.fillMaxSize().musicCoverFade(song.key),
-                placeholderSize = 20.dp)
+                song.title, Modifier.fillMaxSize(),
+                placeholderSize = 20.dp, targetPx = 192)
         }
         Column(Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1374,61 +1303,6 @@ private fun RankedSongRow(
         }
         SvgIcon(if (isCurrent) "equalizer" else "play-circle",
             null, Modifier.size(22.dp), tint = c.primary)
-    }
-}
-
-/** 榜单卡行：封面 + 榜名 + 来源/首数/播放量（真数据才显），点开完整榜单。 */
-@Composable
-private fun ChartSheetRow(
-    sheet: MusicPlaylist, accent: Int, onClick: () -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
-    val gradient = when (accent % 3) {
-        0 -> listOf(c.primaryContainer, c.secondaryContainer)
-        1 -> listOf(c.secondaryContainer, c.tertiaryContainer)
-        else -> listOf(c.tertiaryContainer, c.primaryContainer)
-    }
-    Row(
-        Modifier.fillMaxWidth().musicGlassCard()
-            .clickable(role = Role.Button,
-                onClickLabel = "打开${sheet.title}") { onClick() }
-            .heightIn(min = 72.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(52.dp).clip(MusicBowSmall)
-            .musicGradientBorder(MusicBowSmall)
-            .background(Brush.linearGradient(gradient)),
-            contentAlignment = Alignment.Center) {
-            if (sheet.cover.isNotBlank()) {
-                MusicCoverImage(listOf(sheet.cover), sheet.title,
-                    Modifier.fillMaxSize().musicCoverFade(sheet.id),
-                    placeholderSize = 22.dp)
-            } else {
-                SvgIcon("chart", null, Modifier.size(24.dp),
-                    tint = c.onPrimaryContainer)
-            }
-        }
-        Column(Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(sheet.title, style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            val meta = listOf(
-                sheet.source,
-                if (sheet.songCount > 0) "${sheet.songCount} 首" else "",
-                musicPlayCountLabel(sheet.playCount),
-                sheet.description.takeIf { it != sheet.title }.orEmpty(),
-            ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-            if (meta.isNotBlank()) {
-                Text(meta, style = MaterialTheme.typography.bodySmall,
-                    color = c.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        SvgIcon("chevron", null, Modifier.size(18.dp),
-            tint = c.onSurfaceVariant)
     }
 }
 
@@ -1504,16 +1378,24 @@ private fun ChartsPage(
                 MusicChip("重试", selected = true, onClick = onReload)
             }
         }
+        // 每组一条横滑大方卡货架（审计重设计，替旧整列榜单行卡）。
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             groups.forEachIndexed { groupIndex, group ->
-                item(key = "charts-group:$groupIndex:${group.title}") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "charts-group:$groupIndex:${group.title}",
+                    contentType = "chart-group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         MusicBlockTitle(group.title,
                             "${group.items.size} 个榜单")
-                        group.items.forEachIndexed { index, sheet ->
-                            ChartSheetRow(sheet, accent = index) {
-                                onOpenSheet(sheet)
+                        LazyRow(horizontalArrangement =
+                                Arrangement.spacedBy(14.dp)) {
+                            items(group.items, key = { it.id },
+                                contentType = { "chart-card" }) { sheet ->
+                                PlaylistCard(sheet,
+                                    accent = sheet.id.hashCode(),
+                                    cardWidth = 152.dp) {
+                                    onOpenSheet(sheet)
+                                }
                             }
                         }
                     }
@@ -1523,7 +1405,7 @@ private fun ChartsPage(
     }
 }
 
-/** 推荐歌单全部子页：3 列网格，与首页共用同一份 sheets 数据。 */
+/** 推荐歌单全部子页：双列大方卡网格，与首页共用同一份 sheets 数据。 */
 @Composable
 private fun SheetsPage(
     sheets: List<MusicPlaylist>, loading: Boolean,
@@ -1550,17 +1432,19 @@ private fun SheetsPage(
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(sheets.chunked(3),
-                key = { row -> row.joinToString { it.id } }) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEachIndexed { index, sheet ->
+            items(sheets.chunked(2),
+                key = { row -> row.joinToString { it.id } },
+                contentType = { "playlist-row" }) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    row.forEach { sheet ->
                         Box(Modifier.weight(1f)) {
-                            PlaylistCard(sheet, fill = true, accent = index + 1) {
+                            PlaylistCard(sheet, fill = true,
+                                accent = sheet.id.hashCode()) {
                                 onOpenSheet(sheet)
                             }
                         }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -1584,14 +1468,11 @@ private fun RecommendSongCard(
     song: MusicSong, isCurrent: Boolean = false, onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.width(108.dp).clip(MusicBowSmall)
+    Column(Modifier.width(124.dp).clip(MusicBowSmall)
         .clickable(role = Role.Button,
             onClickLabel = "播放${song.title}") { onClick() },
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)
-            .shadow(YzElevation.raised, MusicBowSmall, clip = false,
-                ambientColor = c.primary.copy(alpha = .24f),
-                spotColor = Color.Black.copy(alpha = .24f))
             .clip(MusicBowSmall)
             .background(Brush.linearGradient(listOf(
                 c.primaryContainer, c.tertiaryContainer)))
@@ -1601,8 +1482,8 @@ private fun RecommendSongCard(
             MusicCoverImage(
                 listOf(song.cover,
                     dev.yingzhou.app.music.MusicCover.fromRaw(song.raw)),
-                song.title, Modifier.fillMaxSize().musicCoverFade(song.key),
-                placeholderSize = 34.dp)
+                song.title, Modifier.fillMaxSize(),
+                placeholderSize = 34.dp, targetPx = 384)
             Box(Modifier.align(Alignment.BottomEnd).padding(7.dp)) {
                 CoverBadge(if (isCurrent) "equalizer" else "play",
                     if (isCurrent) "正在播放" else "播放")
@@ -1629,6 +1510,7 @@ private fun RecommendSongCard(
 @Composable
 private fun PlaylistCard(
     sheet: MusicPlaylist, fill: Boolean = false, accent: Int = 0,
+    cardWidth: androidx.compose.ui.unit.Dp = 132.dp,
     onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -1638,23 +1520,20 @@ private fun PlaylistCard(
         else -> listOf(c.tertiaryContainer, c.primaryContainer)
     }
     Column(Modifier.then(if (fill) Modifier.fillMaxWidth()
-            else Modifier.width(132.dp))
+            else Modifier.width(cardWidth))
         .clip(MusicBowSmall)
         .clickable(role = Role.Button,
             onClickLabel = "打开${sheet.title}") { onClick() },
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)
-            .shadow(YzElevation.raised, MusicBowSmall, clip = false,
-                ambientColor = c.primary.copy(alpha = .22f),
-                spotColor = Color.Black.copy(alpha = .22f))
             .clip(MusicBowSmall)
             .background(Brush.linearGradient(gradient))
             .musicGradientBorder(MusicBowSmall),
             contentAlignment = Alignment.Center) {
             if (sheet.cover.isNotBlank()) {
                 MusicCoverImage(listOf(sheet.cover), sheet.title,
-                    Modifier.fillMaxSize().musicCoverFade(sheet.id),
-                    placeholderSize = 28.dp)
+                    Modifier.fillMaxSize(),
+                    placeholderSize = 28.dp, targetPx = 384)
                 Box(Modifier.fillMaxSize()
                     .background(Brush.verticalGradient(listOf(
                         Color.Transparent,
@@ -1753,22 +1632,14 @@ private fun SearchTab(
     Column(Modifier.fillMaxSize().statusBarsPadding()
         .padding(horizontal = YzSpace.page),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.offset(x = (-12).dp)) {
-            YzIconButton("arrow", "返回发现页", onClick = onBack)
-            Column(Modifier.weight(1f)) {
-                Text("搜索歌曲",
-                    style = MaterialTheme.typography.titleLarge
-                        .copy(fontSize = 20.sp),
-                    fontWeight = FontWeight.Black, maxLines = 1)
-                Text("跨已启用音源搜歌曲 / 歌手 / 专辑",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // 返回键与搜索框同行（删旧标题+副题两行，占位文案已说明范围）。
+        Row(Modifier.padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.offset(x = (-12).dp)) {
+                YzIconButton("arrow", "返回发现页", onClick = onBack)
             }
-        }
-        OutlinedTextField(query, { query = it },
+            OutlinedTextField(query, { query = it },
             placeholder = { Text("搜歌曲 / 歌手 / 专辑") },
             leadingIcon = {
                 SvgIcon("search", null, Modifier.size(20.dp),
@@ -1803,8 +1674,11 @@ private fun SearchTab(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth())
-        val history = repository.library.searchHistory()
+            modifier = Modifier.weight(1f))
+        }
+        // 搜索历史 remember：旧版逐重组读 prefs 解析。
+        val history = remember(lastQuery, searched) {
+            repository.library.searchHistory() }
         if (history.isNotEmpty() && results.isEmpty() && !searching) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MusicBlockTitle("最近搜索")
@@ -1891,7 +1765,8 @@ private fun SearchTab(
         LazyColumn(Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
-            itemsIndexed(results, key = { _, song -> song.key }) { index, song ->
+            itemsIndexed(results, key = { _, song -> song.key },
+                contentType = { _, _ -> "song" }) { index, song ->
                 SongRow(song, repository, player,
                     isCurrent = currentKey == song.key,
                     onPlay = { player.playQueue(results, index) },
@@ -1911,8 +1786,8 @@ private fun SearchTab(
 
 @Composable
 private fun LibraryTab(
-    repository: MusicRepository, player: MusicPlayer,
-    onOpenFavorites: () -> Unit, onOpenPlaylist: (UserPlaylist) -> Unit,
+    repository: MusicRepository,
+    onOpenPlaylist: (UserPlaylist) -> Unit,
     onMessage: (String) -> Unit,
 ) {
     // 随本地库变更代次刷新：其他入口收藏/加歌单后本页数量与列表同步。
@@ -1921,54 +1796,10 @@ private fun LibraryTab(
         mutableStateOf(repository.library.playlists()) }
     var showCreate by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
-    val favorites = remember(libraryChanges) { repository.library.favorites() }
+    // 本页只做自建歌单：旧收藏渐变横幅与发现页主打卡三入口同去向，已删。
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            // 收藏主卡：渐变横幅，整卡进收藏列表（与发现页三入口同去向，
-            // 本页是歌单主场保留大卡，发现页只留小入口）。
-            Box(Modifier.fillMaxWidth()
-                .shadow(YzElevation.raised, MusicBow, clip = false,
-                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .32f),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .20f))
-                .clip(MusicBow)
-                .background(Brush.linearGradient(listOf(
-                    MaterialTheme.colorScheme.primaryContainer,
-                    MaterialTheme.colorScheme.secondaryContainer)))
-                .musicGradientBorder(MusicBow)
-                .clickable(role = Role.Button, onClickLabel = "打开我的收藏") { onOpenFavorites() }.padding(16.dp)) {
-                MusicWaterLines(Modifier.fillMaxWidth().height(64.dp)
-                    .align(Alignment.BottomEnd),
-                    MaterialTheme.colorScheme.onPrimaryContainer)
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(50.dp).clip(MusicBowControl)
-                        .background(MaterialTheme.colorScheme.surface
-                            .copy(alpha = .38f))
-                        .border(1.5.dp, MaterialTheme.colorScheme.primary,
-                            MusicBowControl),
-                        contentAlignment = Alignment.Center) {
-                        SvgIcon("heart-filled", null, Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Column(Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("我的收藏",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme
-                                .onPrimaryContainer)
-                        Text("${favorites.size} 首喜欢的歌",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme
-                                .onPrimaryContainer.copy(alpha = 0.8f))
-                    }
-                    SvgIcon("chevron", "打开我的收藏", Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-        }
-        item {
+        item(key = "library-head", contentType = "head") {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
@@ -1980,7 +1811,8 @@ private fun LibraryTab(
                     onClick = { showCreate = true })
             }
         }
-        if (playlists.isEmpty()) item {
+        if (playlists.isEmpty()) item(key = "library-empty",
+            contentType = "empty") {
             InlineEmptyState(
                 "暂无自建歌单", "在歌曲菜单里「加入歌单」，或先新建一个。",
                 icon = dev.yingzhou.app.ui.appGlyph("list"),
@@ -1989,7 +1821,8 @@ private fun LibraryTab(
         }
         // 自建歌单双列封面网格（不再单列长条）。
         items(playlists.chunked(2),
-            key = { row -> row.joinToString { it.id } }) { row ->
+            key = { row -> row.joinToString { it.id } },
+            contentType = { "user-playlist-row" }) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { playlist ->
                     Column(Modifier.weight(1f).clip(MusicBowSmall)
@@ -1998,10 +1831,6 @@ private fun LibraryTab(
                             onOpenPlaylist(playlist) },
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.fillMaxWidth().aspectRatio(1.35f)
-                            .shadow(YzElevation.raised, MusicBowSmall, clip = false,
-                                ambientColor = MaterialTheme.colorScheme.primary
-                                    .copy(alpha = .26f),
-                                spotColor = Color.Black.copy(alpha = .26f))
                             .clip(MusicBowSmall)
                             .background(Brush.linearGradient(listOf(
                                 MaterialTheme.colorScheme
@@ -2014,9 +1843,8 @@ private fun LibraryTab(
                                 MusicCover.collectionCandidates(
                                     null, playlist.songs),
                                 playlist.title,
-                                Modifier.fillMaxSize()
-                                    .musicCoverFade(playlist.id),
-                                placeholderSize = 32.dp)
+                                Modifier.fillMaxSize(),
+                                placeholderSize = 32.dp, targetPx = 512)
                             Box(Modifier.align(Alignment.BottomEnd)
                                 .padding(7.dp)) {
                                 CoverBadge("list", "打开${playlist.title}")
@@ -2070,9 +1898,11 @@ private fun LibraryTab(
 }
 
 
-/** 歌单/榜单详情封面头：渐变底+封面+标题元信息+播放全部。
- *  播放全部=玻璃描边+主色播放圆座（10 口径，不整面平涂）；
- *  返回低频靠左、播放全部拉满右下拇指热区。 */
+/**
+ * 歌单/榜单详情头（审计重设计）：封面通栏压图、返回左上玻璃钮、
+ * 标题/副题/首数压图下沿左、播放全部主色丸右下拇指区。
+ * 无封面时渐变底+水痕兜底。
+ */
 @Composable
 private fun MusicListHero(
     title: String, subtitle: String, count: Int,
@@ -2083,6 +1913,7 @@ private fun MusicListHero(
     val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth()
         .padding(horizontal = YzSpace.page, vertical = 8.dp)
+        .height(196.dp)
         .shadow(YzElevation.raised, MusicBow, clip = false,
             ambientColor = c.primary.copy(alpha = .30f),
             spotColor = c.primary.copy(alpha = .18f))
@@ -2090,96 +1921,73 @@ private fun MusicListHero(
         .background(Brush.linearGradient(listOf(
             c.primaryContainer, c.tertiaryContainer)))
         .musicGradientBorder(MusicBow)) {
-        Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(
-            Color.White.copy(alpha = .12f), Color.Transparent,
-            c.primary.copy(alpha = .06f)))))
-        MusicWaterLines(Modifier.fillMaxWidth().height(68.dp)
-            .align(Alignment.BottomEnd), c.onPrimaryContainer)
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(82.dp)
-                    .shadow(YzElevation.raised, MusicBowSmall, clip = false,
-                        ambientColor = Color.Black.copy(alpha = .32f),
-                        spotColor = Color.Black.copy(alpha = .22f))
-                    .clip(MusicBowSmall)
-                    .background(c.surfaceContainerHigh)
-                    .musicGradientBorder(MusicBowSmall),
-                    contentAlignment = Alignment.Center) {
-                    MusicCoverImage(coverCandidates, title,
-                        Modifier.fillMaxSize()
-                            .musicCoverFade(
-                                coverCandidates.firstOrNull().orEmpty()),
-                        placeholderSize = 32.dp)
-                }
+        if (coverCandidates.any { it.isNotBlank() }) {
+            MusicCoverImage(coverCandidates, title,
+                Modifier.fillMaxSize()
+                    .musicCoverFade(coverCandidates.firstOrNull().orEmpty()),
+                placeholderSize = 48.dp, targetPx = 720)
+        } else {
+            MusicWaterLines(Modifier.fillMaxWidth().height(80.dp)
+                .align(Alignment.BottomEnd), c.onPrimaryContainer)
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(c.scrim.copy(alpha = .22f), Color.Transparent,
+                c.scrim.copy(alpha = .62f), c.scrim.copy(alpha = .85f)))))
+        Column(Modifier.fillMaxSize()
+            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp)) {
+            Box(Modifier.size(42.dp).clip(MusicBowControl)
+                .background(c.scrim.copy(alpha = .45f))
+                .border(1.dp, Color.White.copy(alpha = .35f),
+                    MusicBowControl)
+                .clickable(role = Role.Button, onClickLabel = "返回") {
+                    onBack() },
+                contentAlignment = Alignment.Center) {
+                SvgIcon("arrow", null, Modifier.size(19.dp),
+                    tint = Color.White)
+            }
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(title,
                         style = MaterialTheme.typography.titleLarge
-                            .copy(fontSize = 22.sp, lineHeight = 26.sp),
+                            .copy(fontSize = 23.sp, lineHeight = 28.sp),
                         fontWeight = FontWeight.Black, maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        color = c.onPrimaryContainer)
+                        color = Color.White)
                     if (subtitle.isNotBlank()) {
                         Text(subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = c.onPrimaryContainer.copy(alpha = 0.8f),
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            color = Color.White.copy(alpha = .88f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(countLabel.ifBlank {
                             if (count > 0) "共 $count 首" else "加载中…" },
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = c.primary,
-                        modifier = Modifier.clip(MusicBowControl)
-                            .background(c.surface.copy(alpha = .38f))
-                            .border(1.dp, c.primary.copy(alpha = .55f),
-                                MusicBowControl)
-                            .padding(horizontal = 9.dp, vertical = 3.dp))
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.clip(MusicBowControl)
-                        .clickable(role = Role.Button,
-                            onClickLabel = "返回") { onBack() }
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    SvgIcon("arrow", null, Modifier.size(16.dp),
-                        tint = c.onPrimaryContainer)
-                    Text("返回", color = c.onPrimaryContainer,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold)
+                        fontWeight = FontWeight.Bold, color = Color.White,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (onPlayAll != null) {
-                    Row(Modifier.weight(1f)
-                        .clip(MusicBowControl)
-                        .background(c.surface.copy(alpha = .38f))
-                        .border(1.5.dp, c.primary, MusicBowControl)
+                    Row(Modifier.clip(MusicBowControl)
+                        .background(c.primary)
                         .clickable(role = Role.Button,
                             onClickLabel = "播放全部") { onPlayAll() }
-                        .heightIn(min = 50.dp)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .heightIn(min = 48.dp)
+                        .padding(start = 10.dp, end = 16.dp,
+                            top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center) {
-                        Box(Modifier.size(32.dp).clip(CircleShape)
-                            .background(c.primary),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(30.dp).clip(CircleShape)
+                            .background(c.onPrimary.copy(alpha = .22f)),
                             contentAlignment = Alignment.Center) {
-                            SvgIcon("play", null, Modifier.size(15.dp),
+                            SvgIcon("play", null, Modifier.size(14.dp),
                                 tint = c.onPrimary)
                         }
-                        Spacer(Modifier.width(8.dp))
                         Text("播放全部",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = c.onPrimaryContainer)
+                            color = c.onPrimary, maxLines = 1)
                     }
                 }
             }
@@ -2266,7 +2074,8 @@ private fun SheetDetail(
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
-            itemsIndexed(songs, key = { _, song -> song.key }) { index, song ->
+            itemsIndexed(songs, key = { _, song -> song.key },
+                contentType = { _, _ -> "song" }) { index, song ->
                 SongRow(song, repository, player,
                     isCurrent = currentKey == song.key,
                     onPlay = { player.playQueue(songs, index) },
@@ -2335,7 +2144,8 @@ private fun SongListPage(
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
-            itemsIndexed(visibleSongs, key = { _, song -> song.key }) { index, song ->
+            itemsIndexed(visibleSongs, key = { _, song -> song.key },
+                contentType = { _, _ -> "song" }) { index, song ->
                 SongRow(song, repository, player,
                     isCurrent = currentKey == song.key,
                     onPlay = { player.playQueue(visibleSongs, index) },
@@ -2384,18 +2194,21 @@ fun SongRow(
         }
     }
     // 当前曲的播放意图/封面链单独订阅（distinct 隔离 ticker）：
-    // 旧版直读 player.state.value 快照，暂停/切歌后行内图标不刷新。
-    val currentWantPlay by remember(player, song.key) {
-        player.state.map {
-            it.current?.key == song.key && it.wantPlay
-        }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(false)
-    val currentCovers by remember(player, song.key) {
-        player.state.map {
-            if (it.current?.key == song.key) it.coverCandidates
-            else emptyList()
-        }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(emptyList())
+    // 只有当前行真订阅两条流，其余行零订阅（旧版每行各订两条
+    // map+distinct 流，列表越长流越多）；切到本行时 isCurrent
+    // 翻转即建订阅，暂停/切歌行内图标照常刷新。
+    val currentWantPlay = if (isCurrent) {
+        val wantPlay by remember(player, song.key) {
+            player.state.map { it.wantPlay }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(false)
+        wantPlay
+    } else false
+    val currentCovers = if (isCurrent) {
+        val covers by remember(player, song.key) {
+            player.state.map { it.coverCandidates }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(emptyList())
+        covers
+    } else emptyList()
     Row(Modifier.fillMaxWidth().clip(MusicBowSmall)
         .background(if (isCurrent) c.primary.copy(alpha = .08f)
             else Color.Transparent)
@@ -2419,8 +2232,8 @@ fun SongRow(
                     listOf(song.cover,
                         dev.yingzhou.app.music.MusicCover.fromRaw(song.raw))
                 },
-                song.title, Modifier.fillMaxSize().musicCoverFade(song.key),
-                placeholderSize = 22.dp,
+                song.title, Modifier.fillMaxSize(),
+                placeholderSize = 22.dp, targetPx = 192,
                 onCandidateFailed = if (isCurrent) player::onCoverFailed
                     else null)
             if (isCurrent) {
@@ -2565,27 +2378,33 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
             spotColor = Color.Black.copy(alpha = .26f))
         .clip(MusicBow)
         .background(Brush.linearGradient(listOf(
-            c.primaryContainer.copy(alpha = .55f),
-            c.surfaceContainerHigh.copy(alpha = .97f))))
+            c.primaryContainer.copy(alpha = .92f),
+            c.surfaceContainerHigh.copy(alpha = .98f))))
         .musicGradientBorder(MusicBow)
         .clickable(role = Role.Button,
             onClickLabel = "打开正在播放") { onOpen() }) {
-        Column {
             Row(Modifier.padding(start = 10.dp, end = 8.dp,
-                    top = 8.dp, bottom = 6.dp),
+                    top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                Box(Modifier.size(50.dp).clip(MusicBowSmall)
-                    .background(c.surfaceContainerHighest)
-                    .musicGradientBorder(MusicBowSmall),
+                // 圆形封面 + 进度环（审计重设计，替旧底部发丝线）。
+                Box(Modifier.size(54.dp),
                     contentAlignment = Alignment.Center) {
-                    MusicCoverImage(
-                        ui.coverCandidates.ifEmpty { listOf(song.cover) },
-                        song.title,
-                        Modifier.fillMaxSize().musicCoverFade(song.key),
-                        placeholderIcon = "headphones",
-                        placeholderSize = 20.dp,
-                        onCandidateFailed = player::onCoverFailed)
+                    Box(Modifier.size(46.dp).clip(CircleShape)
+                        .background(c.surfaceContainerHighest)
+                        .border(1.dp, c.outlineVariant
+                            .copy(alpha = YzAlpha.hairline), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        MusicCoverImage(
+                            ui.coverCandidates.ifEmpty { listOf(song.cover) },
+                            song.title,
+                            Modifier.fillMaxSize()
+                                .musicCoverFade(song.key),
+                            placeholderIcon = "headphones",
+                            placeholderSize = 20.dp, targetPx = 192,
+                            onCandidateFailed = player::onCoverFailed)
+                    }
+                    MiniBarProgressRing(player)
                 }
                 Column(Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -2647,35 +2466,41 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
                     SvgIcon("next", "下一首", Modifier.size(22.dp))
                 }
             }
-            MiniBarProgress(player)
-        }
     }
 }
 
-/** 迷你条进度发丝线：唯一订阅 position 的小组合（17 ticker 隔离）。 */
+/**
+ * 迷你条封面进度环：唯一订阅 position 的小组合（ticker 隔离），
+ * 250ms 发射只重画这一圈弧，不重组整条。时长未知不画环。
+ */
 @Composable
-private fun MiniBarProgress(player: MusicPlayer) {
+private fun MiniBarProgressRing(player: MusicPlayer) {
     val progress by remember(player) {
         player.state.map {
-            if (it.durationMs > 0)
-                (it.positionMs.toFloat() / it.durationMs)
-                    .coerceIn(0f, 1f)
-            else -1f
+            miniBarProgressFraction(it.positionMs, it.durationMs)
         }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(-1f)
-    if (progress >= 0f) {
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp).height(2.5.dp)
-                .clip(CircleShape),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.onSurfaceVariant
-                .copy(alpha = .18f),
-        )
-        Spacer(Modifier.height(7.dp))
-    } else {
-        Spacer(Modifier.height(2.dp))
+    if (progress < 0f) return
+    val ringColor = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.onSurfaceVariant
+        .copy(alpha = .25f)
+    Canvas(Modifier.fillMaxSize()) {
+        val stroke = 3.dp.toPx()
+        val inset = stroke / 2f
+        val arcSize = androidx.compose.ui.geometry.Size(
+            size.width - stroke, size.height - stroke)
+        drawArc(trackColor, startAngle = -90f, sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset), size = arcSize,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        if (progress > 0f) drawArc(ringColor, startAngle = -90f,
+            sweepAngle = 360f * progress, useCenter = false,
+            topLeft = Offset(inset, inset), size = arcSize,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }
 
