@@ -28,7 +28,8 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object AssistantStore {
 
-    const val DEFAULT_SERVER_URL = "https://example.invalid"
+    /** 助手后端默认地址（0.4.0 起内置正式域名，设置页仍可改）。 */
+    const val DEFAULT_SERVER_URL = "https://chengliu.hxh053010.ccwu.cc"
 
     private const val PREFS_NAME = "chengliu_assistant"
     private const val KEY_ALIAS = "chengliu_assistant_master"
@@ -63,9 +64,20 @@ object AssistantStore {
 
     // ------------------------------------------------------------------ 基础状态
 
-    /** 助手后端地址，设置页可改。默认是占位地址，未配置前配对/连接都会失败。 */
+    /**
+     * 助手后端地址，设置页可改。未设置时用内置默认 [DEFAULT_SERVER_URL]；
+     * 旧版本存下的占位地址（example.invalid）或空值视为未设置，自动回退默认，
+     * 避免升级后还连着占位域名导致配对/连接一直失败。
+     */
     var serverUrl: String
-        get() = prefs.getString(K_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
+        get() {
+            val stored = prefs.getString(K_SERVER_URL, null)?.trim()?.trimEnd('/')
+            return if (stored.isNullOrEmpty() || stored.contains("example.invalid")) {
+                DEFAULT_SERVER_URL
+            } else {
+                stored
+            }
+        }
         set(value) {
             prefs.edit().putString(K_SERVER_URL, value.trim().trimEnd('/')).apply()
         }

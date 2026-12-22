@@ -19,7 +19,10 @@ public class SubscriptionBean extends Serializable {
     public Boolean deduplication;
     public Boolean updateWhenConnectedOnly;
     public String customUserAgent;
-    public Boolean autoUpdate;
+    // 新订阅默认自动更新（0.4.0 起）。存量订阅序列化里存的是明确的 true/false，
+    // 反序列化会覆盖此初值，用户关掉的不会被重新打开；只有从未存过该字段的
+    // （如分享导入 deserializeFromShare 不带 autoUpdate）才落到默认值 true。
+    public Boolean autoUpdate = true;
     public Integer autoUpdateDelay;
     public Integer lastUpdated;
     public Integer filterMode;
@@ -130,7 +133,7 @@ public class SubscriptionBean extends Serializable {
         if (deduplication == null) deduplication = false;
         if (updateWhenConnectedOnly == null) updateWhenConnectedOnly = false;
         if (customUserAgent == null) customUserAgent = "";
-        if (autoUpdate == null) autoUpdate = false;
+        if (autoUpdate == null) autoUpdate = true;
         if (autoUpdateDelay == null) autoUpdateDelay = 1440;
         if (lastUpdated == null) lastUpdated = 0;
         if (filterMode == null) filterMode = 0;

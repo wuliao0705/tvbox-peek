@@ -15,12 +15,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.security.MessageDigest
 
 /**
@@ -156,11 +165,21 @@ object NodeProbe {
      *         results 每项：{nodeId, profileId, name, success, latencyMs, jitterMs,
      *         lossPct, bandwidthMbps:null, score, consecutiveFails, dead, ts}
      */
+    /** 测速进度回调：done 已完成数、total 总数、result 本节点结果（可为 null 表示阶段推进）。 */
+    fun interface ProgressListener {
+        fun onProgress(done: Int, total: Int, result: JSONObject?)
+    }
+
+    @Volatile
+    var lastProgress: Triple<Int, Int, Boolean> = Triple(0, 0, false)
+        private set
+
     suspend fun probeAll(
         profileIds: List<Long>? = null,
         groupId: Long? = null,
         limit: Int = 0,
-        report: Boolean = true
+        report: Boolean = true,
+        onProgress: ProgressListener? = null
     ): JSONObject {
         val net = networkFingerprint()
         var profiles: List<ProxyEntity> = when {
@@ -183,17 +202,71 @@ object NodeProbe {
                 .put("bandwidthNote", BANDWIDTH_NOTE)
         }
 
-        // 并发度沿用 App 现有连接测试设置（DataStore.connectionTestConcurrent，默认 5），
-        // 分批 chunked，避免同时起太多 TestInstance 把手机打满。
-        val concurrent = DataStore.connectionTestConcurrent.coerceIn(1, 10)
-        val probed = mutableListOf<JSONObject>()
-        for (chunk in profiles.chunked(concurrent)) {
-            val batch = coroutineScope {
-                chunk.map { profile ->
-                    async(Dispatchers.IO) { probeOne(profile) }
-                }.awaitAll()
+        // ---- 测速引擎 v2（2026-12-22 重做，根因见审计）----
+        // 旧：并发 5 分批屏障 × 每节点 3 次完整 URL Test × 3s 超时，
+        //     152 节点含两成死节点就要 3 分钟以上。
+        // 新：流水线（Semaphore 限流、无批屏障）+ 两阶段：
+        //     ① TCPing 快筛：并发 32、超时 1s，死节点快速判死不进 URL Test；
+        //        UDP 类协议 canTCPing=false 直达第二阶段。
+        //     ② URL Test 精测：存活节点只测 1 次、并发 16、超时压到 ≤2s；
+        //        排名前 20 再补测 2 次算中位数/抖动。
+        //     小批量（≤8，含单节点详情）保持 3 次采样口径不变。
+        // 理论上限（152 全死）：TCPing ⌈152/32⌉×1s≈5s；
+        // 152 全活且全超时：5s + ⌈152/16⌉×2s + 补测 ⌈20/10⌉×4s ≈ 33s，
+        // 典型混合场景（半数死、活节点 300ms）约 8–12s。不含实例启停开销，
+        // 真机数字以实测为准。
+        val total = profiles.size
+        val doneCount = AtomicInteger(0)
+        lastProgress = Triple(0, total, true)
+        fun emit(r: JSONObject?) {
+            val d = if (r == null) doneCount.get() else doneCount.incrementAndGet()
+            lastProgress = Triple(d, total, d < total)
+            if (r != null) writeProfileStatus(r)
+            try { onProgress?.onProgress(d, total, r) } catch (e: Exception) { /* UI 回调不拖垮测速 */ }
+        }
+        val probed: List<JSONObject> = try {
+            if (total <= SMALL_BATCH) {
+                pipeline(profiles, SMALL_CONCURRENT) { profile ->
+                    probeOne(profile).also { emit(it) }
+                }
+            } else {
+                // ① TCPing 快筛
+                val dnsCache = ConcurrentHashMap<String, String?>()
+                val tcpResults = pipeline(profiles, TCP_CONCURRENT) { profile ->
+                    tcpPing(profile, dnsCache)
+                }
+                val alive = mutableListOf<ProxyEntity>()
+                val dead = mutableListOf<JSONObject>()
+                profiles.forEachIndexed { i, profile ->
+                    if (tcpResults[i]) alive.add(profile)
+                    else dead.add(deadResult(profile, "tcping_timeout")).also { emit(it) }
+                }
+                // ② URL Test 精测 1 次
+                val urlTimeout = DataStore.connectionTestTimeout.coerceIn(800, 2000)
+                val firstRound = pipeline(alive, URL_CONCURRENT) { profile ->
+                    probeAttempts(profile, attempts = 1, timeoutMs = urlTimeout)
+                }
+                // ③ 前 20 名补测 2 次（中位数/抖动），其余直接出结果
+                val ranked = firstRound.filter { it.getBoolean("success") }
+                    .sortedBy { it.optDouble("latencyMs", Double.MAX_VALUE) }
+                val refineIds = ranked.take(REFINE_TOP).map { it.getLong("profileId") }.toSet()
+                val byId = alive.associateBy { it.id }
+                val refined = pipeline(
+                    firstRound.filter { it.getLong("profileId") in refineIds },
+                    REFINE_CONCURRENT
+                ) { first ->
+                    val profile = byId.getValue(first.getLong("profileId"))
+                    val extra = probeAttempts(profile, attempts = 2, timeoutMs = urlTimeout)
+                    mergeSamples(first, extra)
+                }
+                val refinedById = refined.associateBy { it.getLong("profileId") }
+                val aliveResults = firstRound.map { r ->
+                    (refinedById[r.getLong("profileId")] ?: r).also { emit(it) }
+                }
+                dead + aliveResults
             }
-            probed.addAll(batch)
+        } finally {
+            lastProgress = Triple(doneCount.get(), total, false)
         }
 
         // 更新分榜（累计计数 -> sample -> EMA），与 scoring.mjs ScoreBook.report 同序。
@@ -312,6 +385,160 @@ object NodeProbe {
             out.put("reported", false)
         }
         return out
+    }
+
+
+    private const val SMALL_BATCH = 8
+    private const val SMALL_CONCURRENT = 8
+    private const val TCP_CONCURRENT = 32
+    private const val TCP_TIMEOUT_MS = 1000
+    private const val URL_CONCURRENT = 16
+    private const val REFINE_CONCURRENT = 10
+    private const val REFINE_TOP = 20
+
+    /** 流水线并发：Semaphore 限流，快节点测完立刻补位，无批屏障。取消时不再启动新任务。 */
+    private suspend fun <T, R> pipeline(
+        items: List<T>,
+        concurrent: Int,
+        block: suspend (T) -> R
+    ): List<R> = coroutineScope {
+        val sem = Semaphore(concurrent.coerceAtLeast(1))
+        items.map { item ->
+            async(Dispatchers.IO) {
+                sem.withPermit {
+                    currentCoroutineContext().ensureActive()
+                    block(item)
+                }
+            }
+        }.awaitAll()
+    }
+
+    /** TCPing 快筛：直连节点服务器端口测握手。不能 TCPing 的协议直接放行到 URL Test。 */
+    private fun tcpPing(profile: ProxyEntity, dnsCache: ConcurrentHashMap<String, String?>): Boolean {
+        val bean = try { profile.requireBean() } catch (e: Exception) { return true }
+        if (!bean.canTCPing()) return true
+        val host = bean.serverAddress?.takeIf { it.isNotBlank() } ?: return true
+        val port = bean.serverPort ?: return true
+        val ip = dnsCache.computeIfAbsent(host) {
+            try { InetAddress.getByName(it).hostAddress } catch (e: Exception) { null }
+        } ?: return false
+        var socket: Socket? = null
+        return try {
+            socket = SagerNet.underlyingNetwork?.socketFactory?.createSocket() ?: Socket()
+            socket.soTimeout = TCP_TIMEOUT_MS
+            socket.connect(InetSocketAddress(ip, port), TCP_TIMEOUT_MS)
+            true
+        } catch (e: Exception) {
+            false
+        } finally {
+            try { socket?.close() } catch (e: Exception) { /* ignore */ }
+        }
+    }
+
+    private fun deadResult(profile: ProxyEntity, error: String): JSONObject {
+        val nodeId = AssistantStore.nodeIdOf(profile.id) ?: "profile:${profile.id}"
+        return JSONObject()
+            .put("nodeId", nodeId)
+            .put("profileId", profile.id)
+            .put("name", runCatching { profile.displayName() }.getOrDefault(""))
+            .put("attempts", 1)
+            .put("successCount", 0)
+            .put("success", false)
+            .put("latencyMs", JSONObject.NULL)
+            .put("jitterMs", JSONObject.NULL)
+            .put("lossPct", 100.0)
+            .put("bandwidthMbps", JSONObject.NULL)
+            .put("error", error)
+            .put("ts", System.currentTimeMillis())
+    }
+
+    /** 增量回写节点 status/ping，测速过程中列表实时刷新（旧版测完全部才回写）。 */
+    private fun writeProfileStatus(r: JSONObject) {
+        try {
+            val profile = ProfileManager.getProfile(r.getLong("profileId")) ?: return
+            if (r.getBoolean("success")) {
+                profile.status = 1
+                profile.ping = (r.optDoubleOrNull("latencyMs") ?: 0.0).toInt()
+                profile.error = null
+            } else {
+                profile.status = 3
+                profile.ping = 0
+                profile.error = r.optString("error").ifBlank { "url_test_failed" }
+            }
+            ProfileManager.updateProfile(profile)
+        } catch (e: Exception) { /* 单节点回写失败不拖垮整轮 */ }
+    }
+
+    /** 指定次数 URL Test 采样，口径同 probeOne。 */
+    private suspend fun probeAttempts(
+        profile: ProxyEntity,
+        attempts: Int,
+        timeoutMs: Int? = null
+    ): JSONObject {
+        val latencies = mutableListOf<Int>()
+        var lastError: String? = null
+        repeat(attempts) {
+            try {
+                latencies.add(UrlTest(timeoutMs).doTest(profile))
+            } catch (e: Exception) {
+                lastError = e.message ?: e.javaClass.simpleName
+            }
+        }
+        return buildResult(profile, attempts, latencies, lastError)
+    }
+
+    private fun buildResult(
+        profile: ProxyEntity,
+        attempts: Int,
+        latencies: List<Int>,
+        lastError: String?
+    ): JSONObject {
+        val nodeId = AssistantStore.nodeIdOf(profile.id) ?: "profile:${profile.id}"
+        val r = JSONObject()
+            .put("nodeId", nodeId)
+            .put("profileId", profile.id)
+            .put("name", runCatching { profile.displayName() }.getOrDefault(""))
+            .put("attempts", attempts)
+            .put("successCount", latencies.size)
+            .put("lossPct", round1((attempts - latencies.size) * 100.0 / attempts.coerceAtLeast(1)))
+            .put("bandwidthMbps", JSONObject.NULL)
+            .put("ts", System.currentTimeMillis())
+        if (latencies.isEmpty()) {
+            r.put("success", false)
+            r.put("latencyMs", JSONObject.NULL)
+            r.put("jitterMs", JSONObject.NULL)
+            if (lastError != null) r.put("error", lastError)
+        } else {
+            val sorted = latencies.sorted()
+            val median = if (sorted.size % 2 == 1) {
+                sorted[sorted.size / 2].toDouble()
+            } else {
+                (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0
+            }
+            r.put("success", true)
+            r.put("latencyMs", round1(median))
+            r.put("jitterMs", round1((sorted.last() - sorted.first()).toDouble()))
+            r.put("samplesMs", JSONArray(latencies))
+        }
+        return r
+    }
+
+    /** 首轮 1 次 + 补测 2 次合并为 3 样本口径（中位数/抖动/丢包）。 */
+    private fun mergeSamples(first: JSONObject, extra: JSONObject): JSONObject {
+        val samples = mutableListOf<Int>()
+        first.optJSONArray("samplesMs")?.let { arr ->
+            for (i in 0 until arr.length()) samples.add(arr.optInt(i))
+        }
+        extra.optJSONArray("samplesMs")?.let { arr ->
+            for (i in 0 until arr.length()) samples.add(arr.optInt(i))
+        }
+        val attempts = first.optInt("attempts", 1) + extra.optInt("attempts", 2)
+        val profile = ProfileManager.getProfile(first.getLong("profileId"))
+            ?: return first
+        return buildResult(
+            profile, attempts, samples,
+            extra.optString("error").ifBlank { null }
+        )
     }
 
     /** 单节点连续测 [ATTEMPTS] 次。UrlTest.doTest 成功返回延迟 ms，失败抛异常。 */

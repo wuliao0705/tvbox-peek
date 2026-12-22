@@ -37,7 +37,7 @@ import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.bg.SagerConnection
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ui.MainActivity
-import io.nekohasekai.sagernet.ui.ThemedActivity
+import io.nekohasekai.sagernet.chengliu.ui.ChengliuActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
@@ -218,7 +218,7 @@ fun View.crossFadeFrom(other: View) {
 fun Fragment.snackbar(textId: Int) = (requireActivity() as MainActivity).snackbar(textId)
 fun Fragment.snackbar(text: CharSequence) = (requireActivity() as MainActivity).snackbar(text)
 
-fun ThemedActivity.startFilesForResult(
+fun ChengliuActivity.startFilesForResult(
     launcher: ActivityResultLauncher<String>, input: String
 ) {
     try {
@@ -237,7 +237,7 @@ fun Fragment.startFilesForResult(
     } catch (_: ActivityNotFoundException) {
     } catch (_: SecurityException) {
     }
-    (requireActivity() as ThemedActivity).snackbar(getString(R.string.file_manager_missing)).show()
+    (requireActivity() as ChengliuActivity).snackbar(getString(R.string.file_manager_missing)).show()
 }
 
 fun Fragment.needReload() {
