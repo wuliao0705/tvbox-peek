@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 系统夜间模式下冷启动直接深底，与 values/themes.xml 的中性色启动底对应；
+         其余属性继承 values 里的 Theme.Start 定义。 -->
+    <style name="Theme.Start" parent="Theme.MaterialComponents">
+        <item name="android:windowBackground">@color/cl_bg</item>
+        <item name="android:statusBarColor">@color/cl_bg</item>
+        <item name="android:navigationBarColor">@color/cl_bg</item>
+        <item name="colorPrimary">@android:color/transparent</item>
+        <item name="colorPrimaryDark">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+</resources>

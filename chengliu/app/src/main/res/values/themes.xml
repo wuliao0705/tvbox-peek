@@ -4,7 +4,7 @@
         <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
         <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
         <item name="colorButtonNormal">?colorAccent</item>
-        <!-- 澄流深色色板（与 chengliu-preview.html / chengliu_colors.xml 一致） -->
+        <!-- 澄流深色色板（与 chengliu_colors.xml 一致） -->
         <item name="colorPrimary">@color/cl_accent</item>
         <item name="colorPrimaryDark">@color/cl_bg</item>
         <item name="colorAccent">@color/cl_accent_bright</item>
@@ -75,7 +75,7 @@
         <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
         <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
         <item name="colorButtonNormal">?colorAccent</item>
-        <!-- 澄流深色色板（与 chengliu-preview.html / chengliu_colors.xml 一致） -->
+        <!-- 澄流深色色板（与 chengliu_colors.xml 一致） -->
         <item name="colorPrimary">@color/cl_accent</item>
         <item name="colorPrimaryDark">@color/cl_bg</item>
         <item name="colorAccent">@color/cl_accent_bright</item>
@@ -658,10 +658,12 @@
         <item name="cardElevatedSurfaceColor">@color/card_elevated_verdant_mint</item>
     </style>
 
+    <!-- 冷启动主题：窗口底色用中性色，避免浅色主题冷启动闪黑
+         （系统夜间模式的深底覆盖见 values-night/themes.xml） -->
     <style name="Theme.Start" parent="Theme.MaterialComponents">
-        <item name="android:windowBackground">@color/cl_bg</item>
-        <item name="android:statusBarColor">@color/cl_bg</item>
-        <item name="android:navigationBarColor">@color/cl_bg</item>
+        <item name="android:windowBackground">@color/cl_splash_bg</item>
+        <item name="android:statusBarColor">@color/cl_splash_bg</item>
+        <item name="android:navigationBarColor">@color/cl_splash_bg</item>
         <item name="colorPrimary">@android:color/transparent</item>
         <item name="colorPrimaryDark">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 澄流视觉色板，与 chengliu-preview.html 一致：深底 + 青绿强调。 -->
+<!-- 澄流视觉色板：深底 + 青绿强调（与 ClTheme 深色 token 接近，供 XML 主题/启动窗口用）。 -->
 <resources>
     <color name="cl_bg">#0A1015</color>
     <color name="cl_card">#101922</color>
@@ -12,4 +12,8 @@
     <color name="cl_warn">#F5B84C</color>
     <color name="cl_bad">#F26D6D</color>
     <color name="cl_accent_dark">#173B36</color>
+    <!-- 冷启动窗口底色（中性灰）：启动主题拿不到 App 内的浅/深设置，
+         用深底会让浅色主题冷启动闪黑、用浅底会让深色闪白，中性色两边都不刺眼。
+         系统夜间模式下由 values-night/themes.xml 覆盖为深底。 -->
+    <color name="cl_splash_bg">#78838F</color>
 </resources>
