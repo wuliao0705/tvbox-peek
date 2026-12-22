@@ -41,6 +41,27 @@ object DanmakuMatcher {
         return null
     }
 
+    /**
+     * 匹配查询的标题变体（保序去重）：清洗后原题优先，再去掉季后缀。
+     * 短剧源标题常带「第十六季」，弹幕库可能只索引剧名本体或
+     * 「剧名 第16季」，只查一种写法会整集未匹配（如万妖图录传
+     * 第十六季）。变体只用于查询，候选打分仍按原题+集号防挂错季。
+     */
+    fun titleVariants(raw: String): List<String> {
+        val cleaned = cleanTitle(raw).ifBlank { raw.trim() }
+        val season = seasonNumber(cleaned)
+        val noSeason = cleaned
+            .replace(Regex("""第\s*[零一二三四五六七八九十百两\d]+\s*季"""), " ")
+            .replace(Regex("""(?i)\bS\d{1,2}\b"""), " ")
+            .replace(Regex("""\s+"""), " ").trim()
+        val variants = mutableListOf(cleaned)
+        if (season != null && noSeason.isNotBlank()) {
+            variants += "$noSeason 第${season}季"
+            variants += noSeason
+        }
+        return variants.filter { it.isNotBlank() }.distinct()
+    }
+
     /** 季号：S02 / 第2季 / 第二季；无则 null。 */
     fun seasonNumber(raw: String): Int? {
         Regex("""(?i)S(\d{1,2})\s*E\d""").find(raw)

@@ -55,10 +55,13 @@ object DanmakuTrackAllocator {
         fixed: Boolean = false,
         fixedDurationMs: Long = 3_000L,
         gapPx: Float = 48f,
+        // 只看前 laneCount 条轨：调用方传数组 backed list + 轨数，
+        // 不为每条新弹幕 take() 拷贝一份轨道表（onDraw 热路径）。
+        laneCount: Int = flights.size,
     ): Int {
         var best = -1
         var bestEarliest = Long.MAX_VALUE
-        for (lane in flights.indices) {
+        for (lane in 0 until laneCount.coerceIn(0, flights.size)) {
             val earliest = if (fixed) {
                 val prev = flights[lane]
                 if (prev == null) nowMs else prev.startMs + fixedDurationMs.coerceAtLeast(0L)

@@ -14,7 +14,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** Put above the root tab bar. Clicking title returns to the exact active source/episode. */
 @Composable
 fun PlaybackMiniPlayer(onOpen: (PlaybackItem) -> Unit, modifier: Modifier = Modifier) {
-    val state by PlaybackService.state.collectAsStateWithLifecycle()
+    // 优化23：迷你条不读进度，订抹进度去重流（初值同口径抹过）。
+    val state by PlaybackService.uiState.collectAsStateWithLifecycle(
+        initialValue = PlaybackStateRules.withoutProgress(PlaybackService.state.value))
     val item = state.item ?: return
     val context = LocalContext.current
     Surface(modifier.fillMaxWidth(), tonalElevation = 4.dp) {

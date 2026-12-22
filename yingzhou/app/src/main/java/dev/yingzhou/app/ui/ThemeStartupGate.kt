@@ -84,7 +84,7 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 YzTonalButton("跳过恢复，以默认外观进入", onClick = { skipped = true })
             } else {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                YzLoadingSpinner()
                 Spacer(Modifier.height(YzSpace.cardPadding))
                 Text("正在准备外观…", style = MaterialTheme.typography.bodyMedium)
             }

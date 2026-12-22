@@ -42,7 +42,9 @@ fun Modifier.yzPressScale(
     // 系统关动画（移除动画）时形变停：反馈改靠面色/描边等静态变化，不强迫动效。
     val reducedMotion = rememberYzReducedMotion()
     // 按下快跟手、松手慢回弹，不对称才有弹性（时长走 YzMotion 令牌）。
-    val scale by animateFloatAsState(
+    // 优化17：缩放值只在图层阶段读。此前 `by` 在组合阶段读，调用方
+    // （选集格/按键行）每次按压动画逐帧整块重组。
+    val scaleState = animateFloatAsState(
         targetValue = when {
             reducedMotion -> 1f
             pressed -> pressedScale
@@ -53,6 +55,7 @@ fun Modifier.yzPressScale(
         label = "yzPressScale",
     )
     return this.graphicsLayer {
+        val scale = scaleState.value
         scaleX = scale
         scaleY = scale
         // 透明度随收缩联动：缩得越多越透；焦点放大不透（浮起要更实）。

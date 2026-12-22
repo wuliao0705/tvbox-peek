@@ -32,8 +32,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 70
-        versionName = "0.16.36"
+        versionCode = 71
+        versionName = "0.16.37"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         androidResources {
@@ -177,6 +177,19 @@ android {
             excludes += "/META-INF/*.version"
             excludes += "/META-INF/INDEX.LIST"
             excludes += "DebugProbesKt.bin"
+            // 26-A 包体积：依赖 jar 里的非运行时文件（0.16.23 包实测
+            // 合计压缩约 94KB）。protobuf 的 .proto 定义、sora/tm4e
+            // 带的 Eclipse 注解 .java 源码、Rhino 的法语消息、以及
+            // LICENSE/CHANGES/README 类文本运行时都不读。注意
+            // META-INF/services、nanohttpd 的 mimetypes.properties、
+            // kotlin/*.kotlin_builtins 是运行时要读的，不在此列。
+            excludes += "google/protobuf/*.proto"
+            excludes += "src/**/*.java"
+            excludes += "org/mozilla/javascript/resources/Messages_fr.properties"
+            excludes += "/META-INF/CHANGES*"
+            excludes += "/META-INF/README*"
+            excludes += "/META-INF/**/LICENSE*"
+            excludes += "/META-INF/native-image/**"
         }
     }
 }

@@ -48,6 +48,8 @@ class DiscoverPreferences(context: Context) {
             detailInlinePlay = prefs.getBooleanSafe("detailInlinePlay", true),
             tmdbEnabled = prefs.getBooleanSafe("tmdbEnabled", true),
             style = TmdbEndpoints.styleOf(prefs.getStringSafe("style", null)),
+            detailStyle = TmdbEndpoints.detailStyleOf(
+                prefs.getStringSafe("detailStyle", null)),
             sourceMatch = prefs.getBooleanSafe("sourceMatch", true),
             proxy = proxy,
             proxy2ApiBase = prefs.getStringSafe("proxy2ApiBase", "").orEmpty(),
@@ -95,6 +97,7 @@ class DiscoverPreferences(context: Context) {
             .putBoolean("detailInlinePlay", synced.detailInlinePlay)
             .putBoolean("tmdbEnabled", synced.tmdbEnabled)
             .putString("style", synced.style.name)
+            .putString("detailStyle", synced.detailStyle.name)
             .putBoolean("sourceMatch", synced.sourceMatch)
             .putString("proxy", synced.proxy.name)
             .putString("proxy2ApiBase", synced.proxy2ApiBase)
@@ -103,6 +106,45 @@ class DiscoverPreferences(context: Context) {
             .putString("customImageBase", synced.customImageBase)
             .apply()
         cachedConfig = synced.copy(token = config.token.trim())
+    }
+
+    /**
+     * 优化03：详情页内快捷切换形式时单独落盘，不走整表 write
+     * （避免顺带重写 Token/代理）；进程内缓存同步更新，下次进详情沿用。
+     */
+    fun writeDetailStyle(style: DetailStyle) {
+        prefs.edit().putString("detailStyle", style.name).apply()
+        cachedConfig = cachedConfig?.copy(detailStyle = style)
+    }
+
+    /**
+     * 开关/样式即时落盘（与 writeDetailStyle 同口径）：设置页点选即生效，
+     * 不等整表「保存设置」——旧版只改草稿，状态舱显示已开、实际没落盘，
+     * 退出页面即丢。单字段写不顺带重写 Token/代理/地区草稿。
+     */
+    fun writeTmdbEnabled(value: Boolean) {
+        prefs.edit().putBoolean("tmdbEnabled", value).apply()
+        cachedConfig = cachedConfig?.copy(tmdbEnabled = value)
+    }
+
+    fun writeDetailInlinePlay(value: Boolean) {
+        prefs.edit().putBoolean("detailInlinePlay", value).apply()
+        cachedConfig = cachedConfig?.copy(detailInlinePlay = value)
+    }
+
+    fun writeInlinePlayer(value: Boolean) {
+        prefs.edit().putBoolean("inlinePlayer", value).apply()
+        cachedConfig = cachedConfig?.copy(inlinePlayer = value)
+    }
+
+    fun writeEnabled(value: Boolean) {
+        prefs.edit().putBoolean("enabled", value).apply()
+        cachedConfig = cachedConfig?.copy(enabled = value)
+    }
+
+    fun writeStyle(style: TmdbStyle) {
+        prefs.edit().putString("style", style.name).apply()
+        cachedConfig = cachedConfig?.copy(style = style)
     }
 
     /** 是否已保存 Token（只报有无，永不回显内容）。 */

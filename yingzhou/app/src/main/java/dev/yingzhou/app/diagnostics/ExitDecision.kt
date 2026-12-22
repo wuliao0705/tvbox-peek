@@ -12,8 +12,15 @@ internal data class ExitReport(val title: String, val level: String, val detail:
 internal fun matchExit(mark: SessionMark, until: Long, history: List<SystemExit>): SystemExit? =
     history.filter { (mark.pid == 0 || it.pid == mark.pid) && it.at in mark.started..until }.maxByOrNull { it.at }
 
+// REASON_SIGNALED(2) 的 status 是信号号：致命信号与 CRASH_NATIVE 同级，
+// 不能因为系统没归到 reason=5 就误判成「正常终止」。
+internal val FATAL_SIGNALS = mapOf(
+    4 to "SIGILL", 6 to "SIGABRT", 7 to "SIGBUS", 8 to "SIGFPE", 11 to "SIGSEGV",
+)
+
 internal fun reviewExit(mark: SessionMark, exit: SystemExit?, unavailable: String): ExitReport {
     val fatal = mark.crash.isNotBlank()
+    val fatalSignal = if (exit?.reason == 2) FATAL_SIGNALS[exit.status] else null
     val cause = when {
         fatal && mark.crash.lineSequence().any {
             it == "java.lang.OutOfMemoryError" || it == "根因 · java.lang.OutOfMemoryError" || it == "附带异常 · java.lang.OutOfMemoryError"
@@ -21,7 +28,7 @@ internal fun reviewExit(mark: SessionMark, exit: SystemExit?, unavailable: Strin
         fatal -> "应用未捕获异常"
         else -> when (exit?.reason) {
             1 -> "进程主动退出"
-            2 -> "进程收到终止信号"
+            2 -> if (fatalSignal != null) "原生崩溃（$fatalSignal）" else "进程收到终止信号"
             3 -> "系统低内存回收"
             4 -> "应用崩溃"
             5 -> "原生崩溃"
@@ -39,7 +46,7 @@ internal fun reviewExit(mark: SessionMark, exit: SystemExit?, unavailable: Strin
         }
     }
     val level = when {
-        fatal || exit?.reason in setOf(4, 5, 6, 7) -> "ERROR"
+        fatal || fatalSignal != null || exit?.reason in setOf(4, 5, 6, 7) -> "ERROR"
         exit?.reason in setOf(1, 8, 10, 11, 15, 16) -> "INFO"
         else -> "WARN"
     }

@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.detail
 
+import dev.yingzhou.app.ui.yzPressable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,8 +96,8 @@ internal fun BlindVeil(
             ) {
                 Row(
                     Modifier.clip(RoundedCornerShape(50))
-                        .clickable(role = Role.Button,
-                            onClickLabel = "重新遮住${section.label}") { revealed = false }
+                        .yzPressable(onClick = { revealed = false }, pressedScale = .95f,
+                            onClickLabel = "重新遮住${section.label}")
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -132,8 +134,8 @@ internal fun BlindVeil(
                     colors.primary.copy(alpha = .55f),
                     colors.primary.copy(alpha = .12f),
                 )), shape)
-                .clickable(role = Role.Button,
-                    onClickLabel = "揭示${section.label}") { revealed = true }
+                .yzPressable(onClick = { revealed = true }, pressedScale = .985f,
+                    onClickLabel = "揭示${section.label}")
                 .clearAndSetSemantics {
                     contentDescription = "${blindVeilTitle(section)}，点按揭示"
                 }

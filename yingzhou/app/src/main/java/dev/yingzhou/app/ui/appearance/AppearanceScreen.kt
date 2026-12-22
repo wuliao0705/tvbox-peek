@@ -16,8 +16,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,9 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.yingzhou.app.ui.settings.StudioFrame
 import dev.yingzhou.app.ui.yzPressScale
-import dev.yingzhou.app.ui.settings.StudioNav
 import dev.yingzhou.app.ui.settings.StudioNote
 import dev.yingzhou.app.ui.settings.StudioSlider
 import dev.yingzhou.app.ui.settings.StudioSwitch
@@ -40,35 +36,41 @@ import kotlin.math.roundToInt
 private val modes = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色", "schedule" to "定时")
 private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
 
-/** Typography and color-mode controls. Wallpaper display is disabled
- * app-wide; its stored configuration is retained but has no UI here. */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+/**
+ * 外观设置分组（优化14）：「显示与阅读」子页已拆掉，日夜/强调色/玻璃/
+ * 字号/盲开全部上顶层外观页按心智分组一拨即变，不再钻子页猜位置。
+ * Wallpaper display is disabled app-wide; stored config retained, no UI.
+ */
+private class AppearanceSaver(
+    val state: AppearanceState,
+    val save: ((AppearanceState) -> AppearanceState) -> Unit,
+)
+
 @Composable
-internal fun AppearanceScreen(nav: StudioNav) {
+private fun rememberAppearanceSaver(snack: SnackbarHostState): AppearanceSaver {
     val context = LocalContext.current
     val store = remember(context) { AppearanceStore.get(context) }
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
-    val snack = remember { SnackbarHostState() }
-    var fontDraft by remember(state.fontScale) { mutableFloatStateOf(state.fontScale) }
-    val mode = modes.indexOfFirst { it.first == state.themeMode }.coerceAtLeast(0)
-    val finishPreview: () -> Unit = {
+    DisposableEffect(store) { onDispose { store.persistPreviewAsync() } }
+    return AppearanceSaver(state) { transform ->
+        store.preview(transform)
         scope.launch {
             if (!withContext(Dispatchers.IO) { store.persistPreview() })
                 snack.showSnackbar("外观保存失败，已恢复上次设置")
         }
     }
-    fun save(transform: (AppearanceState) -> AppearanceState) {
-        store.preview(transform)
-        finishPreview()
-    }
-    DisposableEffect(store) { onDispose { store.persistPreviewAsync() } }
-    StudioFrame(nav, snack) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
-            .padding(top = dev.yingzhou.app.ui.YzSpace.rowGap,
-                bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
+}
+
+/** 主题与日夜组：日夜模式 + 强调色（顶层直达，切日夜不用钻子页）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AppearanceThemeSection(snack: SnackbarHostState) {
+    val saver = rememberAppearanceSaver(snack)
+    val state = saver.state
+    val save = saver.save
+    val mode = modes.indexOfFirst { it.first == state.themeMode }.coerceAtLeast(0)
+    Column(verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
             DisplayRow(0, "日夜模式", "${modes[mode].second} · 主题/阅读/底栏一起适配",
                 dev.yingzhou.app.ui.appGlyph("contrast")) {
                 StudioSwitch(modes.map { it.second }, mode) { index ->
@@ -91,7 +93,19 @@ internal fun AppearanceScreen(nav: StudioNav) {
                 }
                 StudioNote("强调色覆盖按钮、选中态与底栏高亮，主题其余配色保留。")
             }
-            DisplayRow(2, "液态玻璃", if (state.glassEnabled) "已开启 · 底栏玻璃质感" else "已关闭 · 实色极简底栏",
+    }
+}
+
+/** 字号 · 玻璃 · 防剧透组：液态玻璃 + 字体大小 + 评分盲开。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
+    val saver = rememberAppearanceSaver(snack)
+    val state = saver.state
+    val save = saver.save
+    var fontDraft by remember(state.fontScale) { mutableFloatStateOf(state.fontScale) }
+    Column(verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
+            DisplayRow(2, "液态玻璃", if (state.glassEnabled) "已开启 · 底栏液态玻璃" else "已关闭 · 实色极简底栏",
                 dev.yingzhou.app.ui.appGlyph("layers")) {
                 val colors = MaterialTheme.colorScheme
                 Row(Modifier.fillMaxWidth()
@@ -201,7 +215,6 @@ internal fun AppearanceScreen(nav: StudioNav) {
                 StudioNote("开启后详情页评分舱与简介各蒙一层雾面遮罩，分别点按揭示，" +
                     "揭示后可重新遮住；标题区紧凑分与相关推荐分同样不露。默认关闭。")
             }
-        }
     }
 }
 

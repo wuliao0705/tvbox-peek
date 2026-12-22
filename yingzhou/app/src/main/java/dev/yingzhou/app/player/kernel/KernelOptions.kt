@@ -58,6 +58,24 @@ class KernelOptionsStore(context: Context) {
         .putBoolean("focus", value.audioFocus).putString("buffer", value.buffer.name)
         .putString("loudness", value.loudness.name).apply() }
 }
+/** 场景预设（优化13）：一次套用解码+缓冲+自动换源+去广告四项；
+ *  手动改任一项后组合不再与任一预设一致，界面呈现「自定义组合」，
+ *  不假装仍在预设内。后台播放/音频焦点/内核不在预设范围内。 */
+data class ScenePreset(val name: String, val tagline: String,
+    val decoder: DecoderMode, val buffer: BufferPreset)
+object ScenePresets {
+    val all = listOf(
+        ScenePreset("均衡推荐", "日常首选，起播与稳定兼顾", DecoderMode.AUTO, BufferPreset.BALANCED),
+        ScenePreset("弱网稳定", "网络波动时少卡顿，起播稍慢", DecoderMode.AUTO, BufferPreset.STABLE),
+        ScenePreset("快速起播", "稳定网络秒开，缓冲余量小", DecoderMode.HARDWARE, BufferPreset.QUICK),
+    )
+    /** 当前组合命中的预设；四项全一致才算命中，否则 null（自定义组合）。 */
+    fun match(decoder: DecoderMode, buffer: BufferPreset,
+        autoSwitchSource: Boolean, adFilter: Boolean): ScenePreset? =
+        if (!autoSwitchSource || !adFilter) null
+        else all.firstOrNull { it.decoder == decoder && it.buffer == buffer }
+}
+
 data class KernelCapability(val id: String, val title: String, val available: Boolean, val detail: String)
 object KernelRegistry {
     /** 三内核：Exo 默认，IJK / MPV 设置可选，失败由 Service 回滚/回退 Exo。 */

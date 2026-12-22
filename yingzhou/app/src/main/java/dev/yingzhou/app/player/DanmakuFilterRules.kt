@@ -45,31 +45,39 @@ object DanmakuFilterRules {
         val keywords = rules.blockedKeywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val allowed = rules.allowedKeywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val patterns = rules.blockedPatterns.mapNotNull { runCatching { Regex(it) }.getOrNull() }
-        val lastSeen = HashMap<String, Long>()
-        return comments.filter { comment ->
+        // 优化22吸收（AkDanmaku/Kazumi 重复合并思路）：窗口内重复弹幕不再
+        // 静默丢弃，合并计数拼到保留条尾部「×N」，既防刷屏又看得见热度。
+        val kept = ArrayList<DanmakuComment>()
+        val counts = ArrayList<Int>()
+        val anchor = HashMap<String, Pair<Long, Int>>() // 归一文本 -> (保留条时间, kept 下标)
+        for (comment in comments) {
             val text = comment.text.trim()
-            if (text.isEmpty()) return@filter false
+            if (text.isEmpty()) continue
             val lower = text.lowercase()
-            if (allowed.any { it in lower }) return@filter keepDedupe(text, comment.timeMs, rules, lastSeen)
-            if (comment.mode in rules.blockedModes) return@filter false
-            if (rules.maxLength > 0 && text.length > rules.maxLength) return@filter false
-            if (keywords.any { it in lower }) return@filter false
-            if (patterns.any { it.containsMatchIn(text) }) return@filter false
-            keepDedupe(text, comment.timeMs, rules, lastSeen)
+            if (allowed.none { it in lower }) {
+                if (comment.mode in rules.blockedModes) continue
+                if (rules.maxLength > 0 && text.length > rules.maxLength) continue
+                if (keywords.any { it in lower }) continue
+                if (patterns.any { it.containsMatchIn(text) }) continue
+            }
+            if (rules.dedupeWindowMs > 0L) {
+                val key = lower.replace(MERGE_NOISE, "")
+                val hit = anchor[key]
+                if (hit != null && comment.timeMs - hit.first < rules.dedupeWindowMs &&
+                    comment.timeMs >= hit.first) {
+                    counts[hit.second] = counts[hit.second] + 1
+                    continue
+                }
+                anchor[key] = comment.timeMs to kept.size
+            }
+            kept += comment
+            counts += 1
+        }
+        if (counts.all { it <= 1 }) return kept
+        return kept.mapIndexed { i, c ->
+            if (counts[i] > 1) c.copy(text = "${c.text.trim()} ×${counts[i]}") else c
         }
     }
 
-    private fun keepDedupe(
-        text: String,
-        timeMs: Long,
-        rules: Rules,
-        lastSeen: MutableMap<String, Long>,
-    ): Boolean {
-        if (rules.dedupeWindowMs <= 0L) return true
-        val key = text.lowercase()
-        val last = lastSeen[key]
-        if (last != null && timeMs - last < rules.dedupeWindowMs) return false
-        lastSeen[key] = timeMs
-        return true
-    }
+    private val MERGE_NOISE = Regex("[\\s，。！？!?~～、,.…]+")
 }

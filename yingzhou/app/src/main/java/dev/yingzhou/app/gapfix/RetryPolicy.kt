@@ -42,7 +42,7 @@ object RetryPolicy {
             Failure.PARSE -> return Decision(false, 0, "内容解析失败，换源而非重试")
             else -> Unit
         }
-        if (failure == Failure.HTTP_429 && retryAfterMs > 0) {
+        if ((failure == Failure.HTTP_429 || failure == Failure.HTTP_5XX) && retryAfterMs > 0) {
             return Decision(true, retryAfterMs.coerceAtMost(MAX_DELAY_MS), "按服务端 Retry-After 等待")
         }
         // 指数退避：800 / 1600 / 3200…，加 0–50% 确定性抖动防多区块同步重试。
@@ -59,5 +59,23 @@ object RetryPolicy {
         code in 500..599 -> Failure.HTTP_5XX
         code in 400..499 -> Failure.HTTP_4XX
         else -> Failure.UNKNOWN
+    }
+
+    /**
+     * Retry-After 头解析（优化27-C）：秒数或 HTTP 日期两种形态，
+     * 解析不出/已过期返回 0（走普通退避），上限钳 MAX_DELAY_MS。
+     */
+    fun parseRetryAfterMs(header: String?, nowMs: Long): Long {
+        val value = header?.trim().orEmpty()
+        if (value.isEmpty()) return 0
+        value.toLongOrNull()?.let { seconds ->
+            return if (seconds <= 0) 0 else (seconds * 1000).coerceAtMost(MAX_DELAY_MS)
+        }
+        val dateMs = runCatching {
+            java.time.ZonedDateTime.parse(
+                value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                .toInstant().toEpochMilli()
+        }.getOrNull() ?: return 0
+        return (dateMs - nowMs).coerceIn(0, MAX_DELAY_MS)
     }
 }

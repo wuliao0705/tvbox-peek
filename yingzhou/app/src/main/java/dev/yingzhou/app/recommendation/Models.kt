@@ -48,6 +48,8 @@ data class DiscoverConfig(
     val tmdbEnabled: Boolean = true,
     /** 推荐货架样式（样式一海报卡 / 样式二横版大图卡）。 */
     val style: TmdbStyle = TmdbStyle.STYLE2,
+    /** TMDB 详情形式（优化03：夜航版现版默认 / 沉浸版；与货架样式无关）。 */
+    val detailStyle: DetailStyle = DetailStyle.NIGHT_VOYAGE,
     /**
      * 旧「站源匹配」开关的存档字段：推荐已不自动搜索（打开详情只载资料，
      * 点「找源播放」才按所选范围找源），此字段不再驱动任何行为、设置页也不再展示，

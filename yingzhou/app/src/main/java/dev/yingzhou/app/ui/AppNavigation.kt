@@ -93,7 +93,6 @@ fun RefinedNavHost() {
     val musicPlayer = remember(context) {
         dev.yingzhou.app.music.MusicPlayer(context, musicRepository)
     }
-    val musicState by musicPlayer.state.collectAsState()
     val local = AppGraph.content.local
     val localState by local.state.collectAsState()
     val navigationStyle = LocalThemeNavigation.current
@@ -219,12 +218,42 @@ fun RefinedNavHost() {
             } catch (e: Exception) { error = dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "记录恢复失败，请重新选择站源") }
         }
     }
+    // 统一入口（优化27-C）：桌面长按快捷/深链/应用内快捷投递，落真实页面。
+    val entryRequest by dev.yingzhou.app.convenience.AppEntry.pending.collectAsState()
+    LaunchedEffect(entryRequest) {
+        val request = entryRequest ?: return@LaunchedEffect
+        dev.yingzhou.app.convenience.AppEntry.consumed()
+        when (request) {
+            dev.yingzhou.app.convenience.AppEntry.Request.Continue -> {
+                val latest = AppGraph.library.history()
+                    .firstOrNull { !it.isMetadataOnly && it.vodId.isNotBlank() }
+                if (latest != null) openRecorded(latest.sourceId, latest.vodId, true)
+                else {
+                    push(UiRoute.Library(LibraryTab.HISTORY))
+                    error = "还没有可继续播放的记录，先在首页选一部开始看，之后长按桌面图标就能一键续播"
+                }
+            }
+            is dev.yingzhou.app.convenience.AppEntry.Request.Search -> {
+                if (request.keyword.isNotBlank())
+                    searchVm.updateForm(searchVm.form.value.copy(keyword = request.keyword))
+                push(UiRoute.Search)
+            }
+            dev.yingzhou.app.convenience.AppEntry.Request.Reading -> openZone(RootTab.READING)
+            dev.yingzhou.app.convenience.AppEntry.Request.Live -> openZone(RootTab.LIVE)
+            dev.yingzhou.app.convenience.AppEntry.Request.History ->
+                push(UiRoute.Library(LibraryTab.HISTORY))
+            dev.yingzhou.app.convenience.AppEntry.Request.Favorites ->
+                push(UiRoute.Library(LibraryTab.FAVORITES))
+        }
+    }
     BackHandler(enabled = route != null || tab != RootTab.HOME || showPush || showSites) {
         when { showPush -> showPush = false; showSites -> showSites = false; route != null -> pop()
             else -> { navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME } }
     }
-    if (error.isNotBlank()) AlertDialog(onDismissRequest = { error = "" }, title = { Text("操作未完成") },
-        text = { Text(error) }, confirmButton = { TextButton(onClick = { error = "" }) { Text("关闭") } })
+    if (error.isNotBlank()) YzConfirmDialog(
+        title = "操作未完成", body = error,
+        confirmLabel = "关闭", cancelLabel = "",
+        onConfirm = { error = "" }, onDismiss = { error = "" })
     if (showPush) PushPlaySheet(onDismiss = { showPush = false },
         onImportInterface = { url -> showPush = false; push(UiRoute.Interfaces(url)) })
     if (showSites) SitePicker(onDismiss = { showSites = false }, onSelected = { showSites = false; reload++ },
@@ -276,12 +305,16 @@ fun RefinedNavHost() {
                         onExit = { navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME })
                 }
                 if (route == null && tab == RootTab.SETTINGS) YzPageEnter(navMotion, navInteracted) {
+                    // 22轮35：设置根页补状态保持，与首页/短剧/直播/音乐同口径
+                    // （旧版切走再回，设置页滚动/展开态全丢）。
+                    holder.SaveableStateProvider("settings") {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
                         onLogs = { push(UiRoute.Logs) },
                         onHomeTheme = { push(UiRoute.HomeTheme) },
                         onPlugins = { push(UiRoute.Plugins) },
                         onQuickImportInterfaces = { url -> push(UiRoute.Interfaces(url)) })
+                    }
                 }
                 route?.let { current -> key(current) {
                     DestinationScope {
@@ -345,7 +378,8 @@ fun RefinedNavHost() {
                                 UiRoute.Search -> SearchScreen(onBack = pop, vm = searchVm,
                                     onOpenSourceResult = { result -> openVod(result.vod, result) },
                                     onStartResults = { push(UiRoute.SearchResults) },
-                                    onOpenDiscover = { push(UiRoute.Discover) })
+                                    onOpenDiscover = { push(UiRoute.Discover) },
+                                    onOpenInterfaces = { push(UiRoute.Interfaces()) })
                                 UiRoute.SearchResults -> SearchResultsScreen(vm = searchVm, onBack = pop,
                                     onOpenSourceResult = { result -> openVod(result.vod, result) })
                                 UiRoute.Discover -> dev.yingzhou.app.ui.recommend.RecommendScreen(
@@ -359,7 +393,8 @@ fun RefinedNavHost() {
                                 UiRoute.Plugins -> PluginManagerScreen(pop)
                                 is UiRoute.Library -> LibraryScreen(current.tab,
                                     { source, id -> openRecorded(source, id, false) },
-                                    { source, id -> openRecorded(source, id, true) })
+                                    { source, id -> openRecorded(source, id, true) },
+                                    onOpenSearch = { push(UiRoute.Search) })
                             }
                         }
                         }
@@ -387,92 +422,118 @@ fun RefinedNavHost() {
             }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),
                 navigationStyle, rootFive = true, hiddenRoot = hiddenNav)
         }
-        // ---- 悬浮小圆框：听歌（退出音乐专区）+ 听书（退出阅读页）----
-        // 显隐口径见 AudioOrbRules.visible；视频播放页隐藏、退出自动回来。
-        val speech = dev.yingzhou.app.ui.reader.ReaderSpeechSession
-        val speechController = speech.controller
-        val speechPlaying = speechController?.playing == true
-        val speechPosition = speechController?.position ?: 0
-        val speechLength = speechController?.textLength ?: 0
-        // 听书在专区外读完：释放会话，小圆框随之消失。
-        LaunchedEffect(speech.detached, speechPlaying, speechPosition, speechLength) {
-            if (speech.detached && speechController?.finished == true) speech.release()
-        }
-        val onPlayerRoute = route is UiRoute.Player
-        val musicOrbVisible = dev.yingzhou.app.ui.floating.AudioOrbRules.visible(
-            hasContent = musicState.current != null,
-            inOwnZone = route == null && tab == RootTab.MUSIC,
-            onPlayerRoute = onPlayerRoute,
-        )
-        val speechOrbVisible = dev.yingzhou.app.ui.floating.AudioOrbRules.visible(
-            hasContent = speech.detached && speechController?.hasContent == true,
-            inOwnZone = false,
-            onPlayerRoute = onPlayerRoute,
-        )
-        if (musicOrbVisible) {
-            val song = musicState.current!!
-            dev.yingzhou.app.ui.floating.FloatingAudioOrb(
-                content = dev.yingzhou.app.ui.floating.AudioOrbContent(
-                    kind = dev.yingzhou.app.ui.floating.AudioOrbKind.MUSIC,
-                    title = song.title,
-                    subtitle = song.artist.ifBlank { song.album },
-                    cover = song.cover.ifBlank { musicState.coverUrl },
-                    // 以播放意图为准：取链/缓冲期 isPlaying=false，
-                    // 显示已暂停会让暂停看起来无效。
-                    playing = dev.yingzhou.app.ui.floating.AudioOrbRules
-                        .effectivePlaying(musicState.isPlaying, musicState.wantPlay),
-                    loading = musicState.isLoading && musicState.wantPlay,
-                    progress = dev.yingzhou.app.ui.floating.AudioOrbRules.progress(
-                        musicState.positionMs, musicState.durationMs),
-                    progressLabel = if (musicState.durationMs > 0)
-                        "${dev.yingzhou.app.ui.floating.AudioOrbRules.timeLabel(musicState.positionMs)} / " +
-                            dev.yingzhou.app.ui.floating.AudioOrbRules.timeLabel(musicState.durationMs)
-                        else "",
-                    error = musicState.error,
-                ),
-                stackIndex = 0,
-                onToggle = { musicPlayer.togglePlay() },
-                onClose = { musicPlayer.stop() },
-                onReturnZone = { openZone(RootTab.MUSIC) },
-                onNext = { musicPlayer.next() },
-                onPrevious = { musicPlayer.previous() },
-            )
-        }
-        if (speechOrbVisible) {
-            dev.yingzhou.app.ui.floating.FloatingAudioOrb(
-                content = dev.yingzhou.app.ui.floating.AudioOrbContent(
-                    kind = dev.yingzhou.app.ui.floating.AudioOrbKind.SPEECH,
-                    title = speech.bookTitle.ifBlank { "听书" },
-                    subtitle = speech.chapterTitle,
-                    playing = speechPlaying,
-                    progress = dev.yingzhou.app.ui.floating.AudioOrbRules.speechProgress(
-                        speechPosition, speechLength),
-                    progressLabel = if (speechLength > 0)
-                        "本章 $speechPosition / $speechLength 字" else "",
-                ),
-                stackIndex = if (musicOrbVisible) 1 else 0,
-                onToggle = { speech.toggle() },
-                onClose = { speech.release() },
-                onReturnZone = {
-                    val vodId = speech.vodId
-                    if (vodId.isBlank()) {
-                        route = null; stack = emptyList(); openArchiveReading()
-                    } else scope.launch {
-                        try {
-                            restoreBrowsingSource(speech.sourceId); reload++
-                            stack = emptyList()
-                            route = UiRoute.Player(vodId, speech.groupIndex,
-                                speech.episodeIndex)
-                        } catch (e: Exception) {
-                            error = dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "回阅读专区失败，请从书架重新打开")
-                        }
+        // 优化17：悬浮圆框隔离为子组合（见 FloatingOrbs）。音乐进度每
+        // 250ms 发射全量状态，此前在导航根 collect，当前页（首页网格/
+        // 详情/播放页）被拖着每秒重组 4 次，滑动一卡一卡。
+        FloatingOrbs(
+            musicPlayer = musicPlayer,
+            inMusicZone = route == null && tab == RootTab.MUSIC,
+            onPlayerRoute = route is UiRoute.Player,
+            onReturnMusic = { openZone(RootTab.MUSIC) },
+            onReturnSpeech = {
+                val speech = dev.yingzhou.app.ui.reader.ReaderSpeechSession
+                val vodId = speech.vodId
+                if (vodId.isBlank()) {
+                    route = null; stack = emptyList(); openArchiveReading()
+                } else scope.launch {
+                    try {
+                        restoreBrowsingSource(speech.sourceId); reload++
+                        stack = emptyList()
+                        route = UiRoute.Player(vodId, speech.groupIndex,
+                            speech.episodeIndex)
+                    } catch (e: Exception) {
+                        error = dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "回阅读专区失败，请从书架重新打开")
                     }
-                },
-            )
+                }
+            },
+        )
         }
         }
         }
-        }
+    }
+}
+
+/**
+ * 悬浮小圆框宿主（听歌/听书）：独立组合只为隔离高频状态——音乐进度
+ * 250ms 一发射、听书位置随朗读推进，读它们的只有圆框自己，
+ * 不再拖导航根与当前页一起重组（优化17）。
+ */
+@Composable
+private fun FloatingOrbs(
+    musicPlayer: dev.yingzhou.app.music.MusicPlayer,
+    inMusicZone: Boolean,
+    onPlayerRoute: Boolean,
+    onReturnMusic: () -> Unit,
+    onReturnSpeech: () -> Unit,
+) {
+    val musicState by musicPlayer.state.collectAsState()
+    // ---- 悬浮小圆框：听歌（退出音乐专区）+ 听书（退出阅读页）----
+    // 显隐口径见 AudioOrbRules.visible；视频播放页隐藏、退出自动回来。
+    val speech = dev.yingzhou.app.ui.reader.ReaderSpeechSession
+    val speechController = speech.controller
+    val speechPlaying = speechController?.playing == true
+    val speechPosition = speechController?.position ?: 0
+    val speechLength = speechController?.textLength ?: 0
+    // 听书在专区外读完：释放会话，小圆框随之消失。
+    LaunchedEffect(speech.detached, speechPlaying, speechPosition, speechLength) {
+        if (speech.detached && speechController?.finished == true) speech.release()
+    }
+    val musicOrbVisible = dev.yingzhou.app.ui.floating.AudioOrbRules.visible(
+        hasContent = musicState.current != null,
+        inOwnZone = inMusicZone,
+        onPlayerRoute = onPlayerRoute,
+    )
+    val speechOrbVisible = dev.yingzhou.app.ui.floating.AudioOrbRules.visible(
+        hasContent = speech.detached && speechController?.hasContent == true,
+        inOwnZone = false,
+        onPlayerRoute = onPlayerRoute,
+    )
+    if (musicOrbVisible) {
+        val song = musicState.current!!
+        dev.yingzhou.app.ui.floating.FloatingAudioOrb(
+            content = dev.yingzhou.app.ui.floating.AudioOrbContent(
+                kind = dev.yingzhou.app.ui.floating.AudioOrbKind.MUSIC,
+                title = song.title,
+                subtitle = song.artist.ifBlank { song.album },
+                cover = song.cover.ifBlank { musicState.coverUrl },
+                // 以播放意图为准：取链/缓冲期 isPlaying=false，
+                // 显示已暂停会让暂停看起来无效。
+                playing = dev.yingzhou.app.ui.floating.AudioOrbRules
+                    .effectivePlaying(musicState.isPlaying, musicState.wantPlay),
+                loading = musicState.isLoading && musicState.wantPlay,
+                progress = dev.yingzhou.app.ui.floating.AudioOrbRules.progress(
+                    musicState.positionMs, musicState.durationMs),
+                progressLabel = if (musicState.durationMs > 0)
+                    "${dev.yingzhou.app.ui.floating.AudioOrbRules.timeLabel(musicState.positionMs)} / " +
+                        dev.yingzhou.app.ui.floating.AudioOrbRules.timeLabel(musicState.durationMs)
+                    else "",
+                error = musicState.error,
+            ),
+            stackIndex = 0,
+            onToggle = { musicPlayer.togglePlay() },
+            onClose = { musicPlayer.stop() },
+            onReturnZone = onReturnMusic,
+            onNext = { musicPlayer.next() },
+            onPrevious = { musicPlayer.previous() },
+        )
+    }
+    if (speechOrbVisible) {
+        dev.yingzhou.app.ui.floating.FloatingAudioOrb(
+            content = dev.yingzhou.app.ui.floating.AudioOrbContent(
+                kind = dev.yingzhou.app.ui.floating.AudioOrbKind.SPEECH,
+                title = speech.bookTitle.ifBlank { "听书" },
+                subtitle = speech.chapterTitle,
+                playing = speechPlaying,
+                progress = dev.yingzhou.app.ui.floating.AudioOrbRules.speechProgress(
+                    speechPosition, speechLength),
+                progressLabel = if (speechLength > 0)
+                    "本章 $speechPosition / $speechLength 字" else "",
+            ),
+            stackIndex = if (musicOrbVisible) 1 else 0,
+            onToggle = { speech.toggle() },
+            onClose = { speech.release() },
+            onReturnZone = onReturnSpeech,
+        )
     }
 }
 

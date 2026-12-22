@@ -29,7 +29,18 @@ data class ThemeDraft(
     val version: String = "1.0.0",
     val tone: String = "inherit",          // inherit/white/ice
     val borderWidthDp: Float = 0.5f,
+    // 首页字号与全局字号是两个字段；null=跟随全局（旧草稿行为）。
+    val homeFontScale: Float? = null,
+    // 以现有主题为底改时原样保留 home.detail（轮播/卡片/标签细节），
+    // 制作界面不逐项编辑它，但保存绝不能把它悄悄抹掉。
+    val detailJson: String? = null,
+    // 壁纸显示参数保留；图片本体不进草稿（sourceHadWallpaper 提醒用户另行打包）。
+    val wallpaperOpacity: Float = 0.78f,
+    val wallpaperBlur: Float = 4f,
+    val wallpaperScrim: Float = 0.12f,
+    val sourceHadWallpaper: Boolean = false,
 ) {
+    val effectiveHomeFontScale: Float get() = homeFontScale ?: fontScale
     fun toJson(): String {
         fun colors(map: Map<String, String>): JSONObject {
             val obj = JSONObject()
@@ -47,12 +58,24 @@ data class ThemeDraft(
                 .put("fontScale", scale(fontScale.coerceIn(.85f, 1.15f))).put("navigation", navigation))
             .put("colors", JSONObject().put("light", colors(light)).put("dark", colors(dark)))
             .put("home", JSONObject().put("schemaVersion", 2).put("id", "custom")
-                .put("heroStyle", heroStyle).put("heroHeightDp", heroHeightDp)
+                .put("heroStyle", heroStyle).put("heroHeightDp", heroHeightDp.coerceIn(140, 460))
                 .put("accentRole", "primary").put("filterStyle", filterStyle)
                 .put("cardStyle", cardStyle).put("toolbarStyle", "pill-scroll")
-                .put("gridColumns", gridColumns).put("radiusDp", radiusDp)
-                .put("tone", tone).put("fontScale", scale(fontScale.coerceIn(.9f, 1.1f)))
-                .put("borderWidthDp", scale(borderWidthDp.coerceIn(0f, 1f))))
+                .put("gridColumns", gridColumns.coerceIn(2, 4)).put("radiusDp", radiusDp.coerceIn(8, 20))
+                .put("tone", tone).put("fontScale", scale(effectiveHomeFontScale.coerceIn(.9f, 1.1f)))
+                .put("borderWidthDp", scale(borderWidthDp.coerceIn(0f, 1f)))
+                .apply {
+                    detailJson?.let { raw ->
+                        runCatching { JSONObject(raw) }.getOrNull()
+                            ?.takeIf { it.length() > 0 }?.let { put("detail", it) }
+                    }
+                })
+            .apply {
+                if (sourceHadWallpaper) put("wallpaper", JSONObject()
+                    .put("opacity", scale(wallpaperOpacity.coerceIn(0f, 1f)))
+                    .put("blurDp", scale(wallpaperBlur.coerceIn(0f, 32f)))
+                    .put("scrim", scale(wallpaperScrim.coerceIn(0f, .85f))))
+            }
             .toString(2)
     }
 
@@ -108,6 +131,41 @@ data class ThemeDraft(
         return copy(id = newId, name = (name.removeSuffix(" 副本") + " 副本").take(48))
     }
 
+    /**
+     * 一键修正对比度：只动文字色（on*），向黑/白方向混到达标，
+     * 不动用户选的主色/背景。达不到 4.5 时取黑白中更优者。
+     */
+    fun fixContrast(): ThemeDraft {
+        fun fixSet(map: Map<String, String>): Map<String, String> {
+            var out = map
+            listOf("onBackground" to "background", "onSurface" to "surface",
+                "onSurfaceVariant" to "surfaceVariant",
+                "onPrimaryContainer" to "primaryContainer").forEach { (fg, bg) ->
+                val f = out[fg]; val b = out[bg]
+                if (f != null && b != null && contrastRatio(f, b) < 4.5)
+                    out = out + (fg to legibleMix(f, b, 4.5))
+            }
+            val p = out["primary"]; val onP = out["onPrimary"]
+            if (p != null && onP != null && contrastRatio(onP, p) < 3.0)
+                out = out + ("onPrimary" to legibleMix(onP, p, 3.0))
+            return out
+        }
+        return copy(light = fixSet(light), dark = fixSet(dark))
+    }
+
+    /**
+     * 深浅双套同步：用当前套的主色种子生成另一套完整配色
+     * （同色相、明暗翻转），免得只调了浅色、切深色还是默认蓝。
+     */
+    fun deriveOtherMode(fromDark: Boolean): ThemeDraft {
+        val source = if (fromDark) dark else light
+        val seed = normalizeHex(source["primary"] ?: "#0B6BCB") ?: "#0B6BCB"
+        val seedArgb = 0xFF000000L or seed.substring(1).toLong(16)
+        val generated = ThemePaletteResolver.fromSeed(seedArgb, dark = !fromDark)
+            .mapValues { (_, v) -> "#%06X".format(java.util.Locale.ROOT, v and 0xFFFFFF) }
+        return if (fromDark) copy(light = generated) else copy(dark = generated)
+    }
+
     /** 全量校验：返回错误文案，null 表示可保存。 */
     fun validate(): String? = runCatching {
         ThemeManifest.parse(toJson().toByteArray(Charsets.UTF_8)); null
@@ -132,6 +190,13 @@ data class ThemeDraft(
             val variant = map["surfaceVariant"]; val onVariant = map["onSurfaceVariant"]
             if (variant != null && onVariant != null && contrastRatio(variant, onVariant) < 4.5) {
                 warnings += "${label}次级文字对比度不足"
+            }
+            val container = map["primaryContainer"]; val onContainer = map["onPrimaryContainer"]
+            if (container != null && onContainer != null && contrastRatio(container, onContainer) < 4.5) {
+                warnings += "${label}选中态文字与选中底对比度不足"
+            }
+            if (bg != null && primary != null && contrastRatio(bg, primary) < 3.0) {
+                warnings += "${label}主色与背景太接近，选中态可能看不出"
             }
         }
         return warnings
@@ -183,6 +248,30 @@ data class ThemeDraft(
         fun bestInk(background: String): String =
             if (contrastRatio("#FFFFFF", background) >= contrastRatio("#111111", background)) "#FFFFFF" else "#111111"
 
+        /** 把 fg 向黑或白混到对 bg 达标；两方向都达不到取更优。 */
+        fun legibleMix(fg: String, bg: String, minimum: Double): String {
+            if (contrastRatio(fg, bg) >= minimum) return normalizeHex(fg) ?: fg
+            fun towards(target: String): String {
+                var lo = 0.0; var hi = 1.0
+                repeat(24) {
+                    val mid = (lo + hi) / 2
+                    if (contrastRatio(mixHex(fg, target, mid), bg) >= minimum) hi = mid else lo = mid
+                }
+                return mixHex(fg, target, hi)
+            }
+            val darkened = towards("#000000"); val lightened = towards("#FFFFFF")
+            return listOf(darkened, lightened)
+                .maxByOrNull { contrastRatio(it, bg) } ?: fg
+        }
+
+        /** 由名称生成合法 ID 建议（中文名退化为 my-theme-序号）。 */
+        fun suggestedId(name: String, salt: Int): String {
+            val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-")
+                .trim('-').take(40).trimEnd('-')
+            val base = if (slug.length >= 3 && slug.first().isLetter()) slug else "my-theme"
+            return "$base-${(salt and 0xFFFF).toString(36)}".take(64)
+        }
+
         fun contrastRatio(a: String, b: String): Double {
             fun luminance(raw: String): Double {
                 val hex = normalizeHex(raw) ?: return 0.0
@@ -206,9 +295,13 @@ data class ThemeDraft(
                 fontScale = m.fontScale, heroStyle = m.home.heroStyle,
                 cardStyle = m.home.cardStyle, filterStyle = m.home.filterStyle,
                 gridColumns = m.home.gridColumns, radiusDp = m.home.radiusDp,
-                heroHeightDp = m.home.heroHeightDp.coerceIn(140, 360),
+                heroHeightDp = m.home.heroHeightDp.coerceIn(140, 460),
                 light = DEFAULT_LIGHT + hex(m.light), dark = DEFAULT_DARK + hex(m.dark),
                 version = m.version, tone = m.home.tone, borderWidthDp = m.home.borderWidthDp,
+                homeFontScale = m.home.fontScale,
+                detailJson = m.home.detail.json().takeIf { it.length() > 0 }?.toString(),
+                wallpaperOpacity = m.wallpaperOpacity, wallpaperBlur = m.wallpaperBlur,
+                wallpaperScrim = m.wallpaperScrim, sourceHadWallpaper = m.wallpaper != null,
             )
         }
     }

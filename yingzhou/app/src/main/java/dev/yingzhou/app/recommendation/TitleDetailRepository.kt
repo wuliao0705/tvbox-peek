@@ -272,11 +272,22 @@ class TitleDetailRepository internal constructor(
     }
 
 
-    /** 手动匹配候选：真实 TMDB 搜索结果（电影/剧集），失败返回空不编造。 */
-    suspend fun searchTmdbCandidates(query: String): List<TmdbCandidate> {
-        if (!config.tmdbActive || query.isBlank()) return emptyList()
-        return safe {
-            kotlinx.coroutines.withTimeoutOrNull(8_000) {
+    /** 手动匹配结果：候选与失败原因分开（22轮30），不把未配置/超时/网络失败说成没搜到。 */
+    data class CandidateSearch(
+        val candidates: List<TmdbCandidate> = emptyList(),
+        val error: String = "",
+    )
+
+    /** 手动匹配候选：真实 TMDB 搜索结果（电影/剧集），失败带原因不编造。 */
+    suspend fun searchTmdbCandidates(query: String): CandidateSearch {
+        if (query.isBlank()) return CandidateSearch()
+        if (!config.tmdbActive) return CandidateSearch(error = when {
+            !config.enabled -> "推荐资料已关闭，开启后再手动匹配 TMDB。"
+            !config.tmdbEnabled -> "TMDB 已关闭，在设置里开启后再手动匹配。"
+            else -> "还没配置 TMDB Token，在设置里填好后再手动匹配。"
+        })
+        return try {
+            val rows = kotlinx.coroutines.withTimeoutOrNull(8_000) {
                 val search = obj(tmdb("/3/search/multi",
                     mapOf("query" to query.trim().take(120), "include_adult" to "false")))
                 search.rows("results").mapNotNull { row ->
@@ -300,7 +311,13 @@ class TitleDetailRepository internal constructor(
                     )
                 }.take(20)
             }
-        } ?: emptyList()
+            if (rows == null) CandidateSearch(error = "TMDB 搜索超时，检查网络后重试。")
+            else CandidateSearch(candidates = rows)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            CandidateSearch(error = "TMDB 搜索失败，检查网络或 Token 后重试。")
+        }
     }
 
     private suspend fun fetchTmdbById(id: Int, mediaType: String): ExternalDetail? {

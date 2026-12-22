@@ -4,7 +4,10 @@ package dev.yingzhou.app.plugin
 // 映舟插件清单规范 yz-plugin v1：借鉴 JieBuDiao idj1 的 manifest+单脚本思路（GPL 只学架构），
 // 统一 TVBox/书源/音源/助眠/视频插件的身份、类型、能力与完整性校验。
 
-enum class YzPluginType { VIDEO, SHORTDRAMA, COMIC, LIVE, MUSIC, NOVEL, AUDIOBOOK, SLEEP }
+enum class YzPluginType { VIDEO, SHORTDRAMA, COMIC, LIVE, MUSIC, NOVEL, AUDIOBOOK, SLEEP, TOOL, FEATURE }
+
+/** UI 插槽声明（优化25）：插件把入口挂到宿主的哪个位置。 */
+data class PluginSlotDecl(val slot: String, val title: String, val icon: String = "plug", val order: Int = 100)
 
 data class YzPluginManifest(
     val schema: Int = 1,
@@ -23,12 +26,40 @@ data class YzPluginManifest(
     val secretKeys: List<String> = emptyList(),
     val updateUrl: String = "",
     val integrity: Map<String, String> = emptyMap(),
+    // 优化25 自由插件地基：能力权限与 UI 插槽声明。旧包无此字段=遗留包，
+    // 运行时按 network+storage 兼容（UI 明示），新包必须显式声明。
+    val description: String = "",
+    val permissions: Set<String> = emptySet(),
+    val networkDomains: List<String> = emptyList(),
+    val slots: List<PluginSlotDecl> = emptyList(),
+    /** 签名预留位（base64），本轮不验签、只透传保存，规格见插件系统规格文档。 */
+    val signature: String = "",
 )
 
 object YzPluginManifestRules {
     private val ID_RE = Regex("""^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$""")
     private val VERSION_RE = Regex("""^\d+\.\d+\.\d+$""")
     private val GROUP_RE = Regex("""^[a-z0-9_-]{1,32}$""")
+    private val DOMAIN_RE = Regex("""^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$""")
+
+    /** 受控能力权限：宿主只开放这些，插件拿不到系统权限。 */
+    val KNOWN_PERMISSIONS = setOf("network", "storage", "playback", "reading", "notify")
+    /** 危险权限：安装时逐项明示确认。 */
+    val DANGEROUS_PERMISSIONS = setOf("network", "notify")
+    val KNOWN_SLOTS = setOf("bottom_bar", "home_card", "settings", "player_action", "search_source")
+
+    fun permissionLabel(p: String): String = when (p) {
+        "network" -> "访问网络（仅声明域名）"; "storage" -> "插件私有存储"
+        "playback" -> "调用播放"; "reading" -> "调用阅读"; "notify" -> "发送通知"
+        else -> p
+    }
+    fun slotLabel(slot: String): String = when (slot) {
+        "bottom_bar" -> "底栏区块"; "home_card" -> "首页卡片"; "settings" -> "设置项"
+        "player_action" -> "播放器功能"; "search_source" -> "搜索来源"; else -> slot
+    }
+    /** 实际生效权限：旧包未声明按遗留兼容 network+storage。 */
+    fun effectivePermissions(m: YzPluginManifest): Set<String> =
+        if (m.permissions.isEmpty()) setOf("network", "storage") else m.permissions
 
     /** 各类型最低能力：缺了装了也用不了，直接拒装并说明。 */
     fun requiredCapabilities(type: YzPluginType): Set<String> = when (type) {
@@ -38,6 +69,8 @@ object YzPluginManifestRules {
         YzPluginType.NOVEL -> setOf("detail", "chapters", "content")
         YzPluginType.MUSIC, YzPluginType.AUDIOBOOK, YzPluginType.SLEEP ->
             setOf("search", "play")
+        // 功能型插件（如阅读插件）：宿主点插槽入口时调 open() 拿页面描述。
+        YzPluginType.TOOL, YzPluginType.FEATURE -> setOf("open")
     }
 
     fun validate(m: YzPluginManifest, appVersion: String): List<String> {
@@ -70,6 +103,18 @@ object YzPluginManifestRules {
                 m.updateUrl.any { it.isWhitespace() }))
             errors += "update.url 必须为有效 https 地址"
         if (m.secretKeys.any { it !in m.settingKeys }) errors += "secret 必须是已声明的 setting"
+        val unknownPerms = m.permissions - KNOWN_PERMISSIONS
+        if (unknownPerms.isNotEmpty()) errors += "未知权限: ${unknownPerms.sorted().joinToString()}"
+        if ("network" !in m.permissions && m.networkDomains.isNotEmpty())
+            errors += "声明 networkDomains 必须同时声明 network 权限"
+        if (m.networkDomains.any { !DOMAIN_RE.matches(it) }) errors += "networkDomains 须为域名"
+        if (m.slots.size > 8) errors += "插槽最多 8 个"
+        m.slots.forEach { slot ->
+            if (slot.slot !in KNOWN_SLOTS) errors += "未知插槽: ${slot.slot}"
+            if (slot.title.isBlank() || slot.title.length > 12) errors += "插槽标题须为 1-12 字"
+        }
+        if (m.slots.map { it.slot }.distinct().size != m.slots.size) errors += "同一插槽只能声明一次"
+        if (m.description.length > 200) errors += "description 最多 200 字"
         return errors
     }
 

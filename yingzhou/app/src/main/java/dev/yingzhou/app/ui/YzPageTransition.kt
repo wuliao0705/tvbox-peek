@@ -66,6 +66,16 @@ object YzPageMotionRules {
     fun startScale(motion: YzNavMotion, reducedMotion: Boolean): Float =
         if (!reducedMotion && motion == YzNavMotion.FADE_THROUGH)
             fadeThroughStartScale else 1f
+
+    /**
+     * 入场起始不透明度（优化09）：旧页入场时已卸载、页面底又是透明
+     * Surface，alpha 从 0 起会整页半透明透出底图，与录屏帧混合成
+     * 「重影叠加」。起始抬到 .55 保留淡入信号，不再透底叠字。
+     */
+    const val startAlpha = .55f
+
+    fun alphaAt(progress: Float): Float =
+        startAlpha + (1f - startAlpha) * progress.coerceIn(0f, 1f)
 }
 
 /**
@@ -102,7 +112,7 @@ fun YzPageEnter(
     Box(
         Modifier.fillMaxSize().graphicsLayer {
             val p = progress.value
-            alpha = p
+            alpha = YzPageMotionRules.alphaAt(p)
             translationX = (1f - p) * offsetPx
             val scale = startScale + (1f - startScale) * p
             scaleX = scale

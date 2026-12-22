@@ -74,7 +74,13 @@ class RuleSourceRepository(private val subscriptions: SubscriptionRepository) {
                 XyqEngine(rule, configBase, fetch)
             }
         }
-        if (cache.size >= 32) cache.clear()
+        // 优化23：满额先清过期条目，仍满才全清。旧版一到 32 直接
+        // clear()，其余 31 个热引擎陪葬，下一轮逐站重建（含规则拉取）。
+        if (cache.size >= 32) {
+            val now = System.currentTimeMillis()
+            cache.entries.removeAll { now >= it.value.expiresAtMs }
+            if (cache.size >= 32) cache.clear()
+        }
         cache[cacheKey] = CachedEngine(engine, System.currentTimeMillis() + CACHE_TTL_MS)
         return engine
     }

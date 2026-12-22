@@ -104,9 +104,11 @@ object LogDiagnose {
         val stats = LogStats.of(rows)
         val hints = mutableListOf<String>()
         rows.lastOrNull { it.category == "上次退出" }?.let { exit ->
-            hints += if (exit.levelEnum() == LogLevel.ERROR)
-                "上次退出异常：${exit.title}（点「上次退出」看详情）"
-            else "上次退出正常：${exit.title}"
+            hints += when (exit.levelEnum()) {
+                LogLevel.ERROR -> "上次退出异常：${exit.title}（点「上次退出」看详情）"
+                LogLevel.WARN -> "上次退出需留意：${exit.title}（点「上次退出」看详情）"
+                else -> "上次退出正常：${exit.title}"
+            }
         }
         if (stats.errors == 0 && stats.warnings == 0) {
             hints += "本批 ${stats.total} 条无警告与错误，运行平稳。"

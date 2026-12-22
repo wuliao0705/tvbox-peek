@@ -171,6 +171,8 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
         val detail=if(cause is LinkageError || cause is ClassNotFoundException) cause.message.orEmpty().replace(Regex("https?://\\S+"),"[URL]").take(300) else cause.javaClass.simpleName
         // 人话原因：Guard 类 jar 常校验宿主包名/签名，过不了要明说而不是只报 load 失败。
         val human=when {
+            // 宿主侧已翻成人话的错误（如返回网页/无法解析）原样透传，不再盖成泛泛的 JAR 失败。
+            cause is YingzhouException -> cause.message.orEmpty()
             cause is ClassNotFoundException || cause is NoClassDefFoundError ->
                 "spider 类 ${site.api} 不在 JAR 里，接口与 JAR 版本可能对不上，请更新接口"
             cause is UnsatisfiedLinkError ->

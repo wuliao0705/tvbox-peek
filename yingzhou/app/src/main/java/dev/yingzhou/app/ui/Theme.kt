@@ -251,8 +251,11 @@ fun YingzhouTheme(
     // 内置主题（0.95）不改变用户字号。
     val themeFontScale = ((selected?.fontScale ?: 0.95f) / 0.95f).coerceIn(.85f, 1.2f)
     // Preserve Android accessibility scaling; this is a bounded user multiplier, not a replacement.
+    // 优化26-B：三乘数复合封顶（A11yPolicy.effectiveFontScale），系统大字号
+    // 不被 App/主题再叠一层撑爆固定高布局；系统档本身永不被压低。
     val scaledDensity = remember(density, appearance.fontScale, themeFontScale) {
-        Density(density.density, density.fontScale * appearance.fontScale * themeFontScale)
+        Density(density.density, dev.yingzhou.app.gapfix.A11yPolicy.effectiveFontScale(
+            density.fontScale, appearance.fontScale, themeFontScale))
     }
     // 主题圆角全 App 生效：以 YzRadius 阶梯为基准整体平移，
     // M3 shapes 五档全船头化（见 yzShapes），原生 Card/Dialog
@@ -266,8 +269,11 @@ fun YingzhouTheme(
         LocalPanelAlpha provides 1f,
         LocalWallpaperActive provides wallpaper) {
         CompositionLocalProvider(LocalTextStyle provides type.bodyMedium) {
+        // 优化17：shapes 缓存。此前每次主题根重组都新建 Shapes 实例，
+        // 读 shapes 的 M3 组件全树跟着重组（外观状态一发射就全页抖一下）。
+        val shapes = remember(radius) { yzShapes(radius) }
         MaterialTheme(colorScheme = colors, typography = type,
-            shapes = yzShapes(radius), content = content)
+            shapes = shapes, content = content)
         }
     }
 }

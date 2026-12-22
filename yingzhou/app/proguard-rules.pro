@@ -1,12 +1,21 @@
 # 映舟 release R8 规则（2026-12-18 卡顿+包体积施工首启用）。
-# 策略：只收缩+优化、不混淆（-dontobfuscate）。本 App 反射面极大
-# （Rhino 书源 JS 调 Java、Chaquopy Python 桥、jar 猫源外部 dex、
-# libtorrent 反射、WebView JS 桥、Gson 模型），类名/成员名一旦改名
-# 多处静默失效且难查；不混淆时名字全保留，风险只剩"反射-only
-# 类/成员被收缩删掉"，下面逐项 keep。体积收益主要来自删未用
-# 库代码（72k 类里 compose/media3/camera/hutool/miuix 等大头），
-# 混淆的增量收益等真机验稳后再评估开启。
--dontobfuscate
+# 策略（2026-12-22 优化26-A 包体积专项更新）：收缩+优化+限定范围
+# 混淆。本 App 反射面极大（Rhino 书源 JS 调 Java、Chaquopy Python
+# 桥、jar 猫源外部 dex、libtorrent 反射、WebView JS 桥、Gson
+# 模型），自有代码的类名/成员名一旦改名多处静默失效且难查，故
+# 自有包（映舟/Archive/书模块/Rhino 模块/猫源 Spider 接口）用
+# -keepnames 全保留名字（仍参与收缩删未用代码，只是不改名）；
+# 第三方库类名改短名省 dex 字符串池，各库自带 consumer 规则与
+# 下面逐项 keep（jsoup/hutool/okhttp/gsy/rhino 等书源 JS 可达面
+# 在 archive/proguard-rules.pro 整包保留）兜底反射面。
+# 待构建+真机验证重点：书源 JS 规则、jar 猫源、py 源、三内核
+# 切换、阅读打开/换源、网盘登录；若出现改名相关静默失效，
+# 回退只需在此加回 -dontobfuscate 一行。
+-keepnames class dev.yingzhou.app.** { *; }
+-keepnames class io.legado.app.** { *; }
+-keepnames class me.ag2s.** { *; }
+-keepnames class com.script.** { *; }
+-keepnames class com.github.catvod.** { *; }
 -dontwarn org.slf4j.**
 -dontwarn org.checkerframework.**
 -dontwarn com.google.errorprone.**

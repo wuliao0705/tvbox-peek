@@ -1,5 +1,8 @@
 package dev.yingzhou.app.ui
 
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -383,7 +386,11 @@ fun YzSectionHeader(
 fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null, enabled: Boolean = true, icon: String? = null) {
     val c = MaterialTheme.colorScheme
-    val ink = if (selected) c.onPrimary else c.onSurfaceVariant
+    // 优化23：选中切换字/图标色交叉淡入（与底栏选中同节奏），形状切换
+    // 保持瞬时——船头形本身就是选中信号，形状动画反而糊掉信号。
+    val ink by animateColorAsState(
+        if (selected) c.onPrimary else c.onSurfaceVariant,
+        YzMotion.selection(rememberYzReducedMotion()), label = "yzChipInk")
     // 夜航签名：选中切船头形、未选中留胶囊，形状本身就是选中信号；
     // 左缘大圆角侧多留内边距，右缘切角侧收紧，文字视觉居中。
     val shape = if (selected) YzShape.prowControl else RoundedCornerShape(YzRadius.chip)
@@ -529,6 +536,15 @@ fun YzTextTabs(
         labels.forEachIndexed { index, label ->
             val active = index == selected
             val tabSource = remember(index) { MutableInteractionSource() }
+            // 优化23：下划线左锚生长/收缩 + 字色交叉，切换页签有方向感，
+            // 不再旧线消失、新线凭空出现。
+            val reducedMotion = rememberYzReducedMotion()
+            val ink by animateColorAsState(
+                if (active) c.onSurface else c.onSurfaceVariant,
+                YzMotion.selection(reducedMotion), label = "yzTabInk")
+            val wake by animateFloatAsState(
+                if (active) 1f else 0f,
+                YzMotion.selection(reducedMotion), label = "yzTabWake")
             Box(
                 Modifier.heightIn(min = YzIcon.touch).yzPressScale(tabSource, .96f)
                     .clip(YzShape.prowControl)
@@ -543,11 +559,12 @@ fun YzTextTabs(
                     maxLines = 1,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    color = if (active) c.onSurface else c.onSurfaceVariant,
+                    color = ink,
                 )
                 // 航迹下划线：左锚起笔、向右渐隐拖尾（船行水痕），不再居中对称小胶囊。
-                if (active) Box(
-                    Modifier.align(Alignment.BottomStart).width(34.dp).height(4.dp)
+                if (wake > 0f) Box(
+                    Modifier.align(Alignment.BottomStart)
+                        .width((34f * wake).dp).height(4.dp).alpha(wake)
                         .shadow(5.dp, YzShape.prowBadge, clip = false,
                             ambientColor = c.primary.copy(alpha = YzAlpha.glow),
                             spotColor = c.primary.copy(alpha = YzAlpha.glow))
@@ -770,37 +787,50 @@ fun YzSegmented(
         labels.forEachIndexed { index, label ->
             val active = index == selected
             val segSource = remember(index) { MutableInteractionSource() }
+            // 优化23：选中面交叉淡入淡出 + 字色交叉 + 阴影生长，段间切换
+            // 不再硬跳（此前只有底栏选中透镜有动画，分段/chip/页签全瞬时）。
+            val reducedMotion = rememberYzReducedMotion()
+            val face by animateFloatAsState(
+                if (active) 1f else 0f,
+                YzMotion.selection(reducedMotion), label = "yzSegFace")
+            val ink by animateColorAsState(
+                if (active) c.onPrimary else c.onSurfaceVariant,
+                YzMotion.selection(reducedMotion), label = "yzSegInk")
+            val glow by animateDpAsState(
+                if (active) YzElevation.selected else 0.dp,
+                YzMotion.selection(reducedMotion), label = "yzSegGlow")
             Box(
                 Modifier.then(if (fillWidth) Modifier.weight(1f) else Modifier)
                     .yzPressScale(segSource, .96f)
                     .heightIn(min = YzIcon.touch)
-                    .then(if (active) Modifier.shadow(YzElevation.selected,
-                        YzShape.prowControl, clip = false,
+                    .shadow(glow, YzShape.prowControl, clip = false,
                         ambientColor = c.primary.copy(alpha = YzAlpha.glow),
-                        spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
+                        spotColor = c.primary.copy(alpha = YzAlpha.glow))
                     .clip(YzShape.prowControl)
-                    .then(if (active) Modifier.background(yzSelectedBrush(c.primary))
-                        .border(1.dp, yzSelectedEdgeBrush(c.primary),
-                            YzShape.prowControl) else Modifier)
                     .selectable(active, interactionSource = segSource,
                         indication = null, role = Role.RadioButton,
                         onClick = { onSelect(index) })
                     .padding(start = 14.dp, end = 12.dp, top = YzSpace.itemGap, bottom = YzSpace.itemGap),
                 contentAlignment = Alignment.Center,
             ) {
+                if (face > 0f) Box(
+                    Modifier.matchParentSize().alpha(face)
+                        .background(yzSelectedBrush(c.primary))
+                        .border(1.dp, yzSelectedEdgeBrush(c.primary),
+                            YzShape.prowControl),
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     icons.getOrNull(index)?.let { glyph ->
-                        SvgIcon(glyph, null, Modifier.size(16.dp),
-                            tint = if (active) c.onPrimary else c.onSurfaceVariant)
+                        SvgIcon(glyph, null, Modifier.size(16.dp), tint = ink)
                     }
                     Text(
                         label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) c.onPrimary else c.onSurfaceVariant,
+                        color = ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

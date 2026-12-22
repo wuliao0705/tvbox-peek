@@ -205,7 +205,10 @@ class DiscoverRepository internal constructor(
         }
     }
 
-    data class SearchPage(val items: List<DiscoverTitle>, val hasMore: Boolean)
+    data class SearchPage(val items: List<DiscoverTitle>, val hasMore: Boolean,
+        // 22轮25：实际尝试的来源全部失败（豆瓣失败且 TMDB 未配/也失败）。
+        // 与「搜到了但没匹配」分开，UI 不再冒充没有找到。
+        val failed: Boolean = false)
 
     suspend fun search(query: String): List<DiscoverTitle> = searchPage(query, 0).items
 
@@ -226,23 +229,28 @@ class DiscoverRepository internal constructor(
             val tmdbResult = async {
                 isolatedPage { tmdbPage(q, page) }
             }
-            val (doubanItems, doubanMore) = douban.await()
-            val (tmdbItems, tmdbMore) = tmdbResult.await()
+            val (doubanItems, doubanMore, doubanFailed) = douban.await()
+            val (tmdbItems, tmdbMore, tmdbFailed) = tmdbResult.await()
             currentCoroutineContext().ensureActive()
-            SearchPage(mergeSearchResults(doubanItems, tmdbItems), doubanMore || tmdbMore)
+            // TMDB 未配置时 tmdbPage 直接回空且不算失败：此时豆瓣失败
+            // 即全失败；TMDB 已配置则两边都失败才算全失败。
+            val failed = doubanFailed && (!config.tmdbActive || tmdbFailed)
+            SearchPage(mergeSearchResults(doubanItems, tmdbItems),
+                doubanMore || tmdbMore, failed = failed)
         }
     }
 
     private suspend fun isolatedPage(
         block: suspend () -> Pair<List<DiscoverTitle>, Boolean>,
-    ): Pair<List<DiscoverTitle>, Boolean> {
+    ): Triple<List<DiscoverTitle>, Boolean, Boolean> {
         return try {
-            block()
+            val (items, more) = block()
+            Triple(items, more, false)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            emptyList<DiscoverTitle>() to false
+            Triple(emptyList(), false, true)
         }
     }
 

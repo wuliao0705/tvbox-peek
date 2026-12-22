@@ -111,7 +111,10 @@ internal object SubscriptionFormats {
             require(urls.length() in 1..5000) { "线路数须为1至5000" }
             val lines = (0 until urls.length()).mapNotNull { i ->
                 try {
-                    val item = urls.optJSONObject(i) ?: error("线路不是对象")
+                    // 线路条目字符串形态 {"urls":["https://…"]} 同样打捞。
+                    val item = urls.optJSONObject(i)
+                        ?: (urls.opt(i) as? String)?.let { JSONObject().put("url", it) }
+                        ?: error("线路不是对象")
                     val raw = (item.opt("url") as? String)?.trim().orEmpty()
                     require(raw.isNotBlank())
                     val url = SubscriptionParser.resolve(origin, raw)
@@ -145,7 +148,10 @@ internal object SubscriptionFormats {
             require(array.length() <= 5000) { "直播站点过多" }
             for (i in 0 until array.length()) {
                 try {
-                    val live = array.optJSONObject(i) ?: error("直播站点不是对象")
+                    // 直播条目字符串形态 {"lives":["https://…m3u"]} 同样打捞。
+                    val live = array.optJSONObject(i)
+                        ?: (array.opt(i) as? String)?.let { JSONObject().put("url", it) }
+                        ?: error("直播站点不是对象")
                     val channels = live.optJSONArray("channels")
                     val site = JSONObject(live.toString()).put("key", "live-$i").put("type", 99)
                         .put("name", live.optString("name").ifBlank { "直播${i + 1}" })
@@ -217,8 +223,8 @@ internal object SubscriptionFormats {
                 (0 until cmsList.length()).any { cmsList.optJSONObject(it)?.has("vod_id") == true })
             val m3u = clean.startsWith("#EXTM3U", true) || clean.startsWith("#EXTINF:", true)
             val txt = !m3u && clean.lineSequence().any { line ->
-                val split = line.indexOfAny(charArrayOf(',', '，'))
-                split > 0 && line.substring(split + 1).trim().let { it.equals("#genre#", true) || it.startsWith("http://", true) || it.startsWith("https://", true) }
+                // 频道名含逗号时按 txtNameValue 口径找地址逗号。
+                txtNameValue(line)?.second?.let { it.equals("#genre#", true) || it.startsWith("http://", true) || it.startsWith("https://", true) } == true
             }
             val path = runCatching { URI(SubscriptionUrls.normalize(origin) ?: origin).path }
                 .getOrNull().orEmpty().lowercase()
@@ -284,8 +290,8 @@ internal object SubscriptionFormats {
         for (raw in text.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith('#')) continue
-            val comma = line.indexOfAny(charArrayOf(',', '，'))
-            val value = if (comma >= 0 && !line.startsWith("http://", true) && !line.startsWith("https://", true)) line.substring(comma + 1).trim() else line
+            val split = txtNameValue(line)
+            val value = if (split != null && !line.startsWith("http://", true) && !line.startsWith("https://", true)) split.second else line
             if (value.equals("#genre#", true)) continue
             val link = value.substringBefore('|').substringBefore('#')
             val uri = runCatching { URI(SubscriptionParser.resolve(origin, link)) }.getOrNull() ?: continue

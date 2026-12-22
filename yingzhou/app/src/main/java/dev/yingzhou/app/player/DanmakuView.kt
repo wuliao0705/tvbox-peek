@@ -62,8 +62,13 @@ class DanmakuView(context: Context) : View(context) {
     private val ink = DanmakuInk()
     private var player: Player? = null
     private var comments: List<DanmakuComment> = emptyList()
+    // 上次 submit 的原始列表引用：sanitize 后存的是新列表，
+    // 拿 comments 与入参比引用永远不等，AndroidView update
+    // 每随父级重组跑一次就把最多 2 万条弹幕在主线程重映射+重排序。
+    private var submittedSource: List<DanmakuComment>? = null
     private val active = ArrayList<Flight>()
     private val laneFlights = arrayOfNulls<DanmakuTrackAllocator.Flight>(16)
+    private val laneFlightList = laneFlights.asList()
     private var index = 0
     private var lastTime = -1L
     private var options = PlaybackDisplayOptions()
@@ -111,11 +116,13 @@ class DanmakuView(context: Context) : View(context) {
         if (isAttachedToWindow) player?.removeListener(listener)
         player = null
         comments = emptyList()
+        submittedSource = null
         restart()
     }
 
     fun submit(value: List<DanmakuComment>) {
-        if (comments === value) return
+        if (submittedSource === value) return
+        submittedSource = value
         // D-D25：负时间钳 0 并排序，reset() 的二分查找依赖时间有序，
         // 乱序源会让弹幕整段错位/丢失。
         comments = DanmakuDetailRules.sanitizeTimeline(
@@ -198,8 +205,9 @@ class DanmakuView(context: Context) : View(context) {
             val w = ink.measure(comment.text)
             // 轨道防追尾：长弹幕更快，只等尾巴进屏会追尾重叠（DanmakuTrackAllocator）。
             val lane = DanmakuTrackAllocator.chooseLane(
-                laneFlights.take(lanes), now, w, width.toFloat(), lifespan,
+                laneFlightList, now, w, width.toFloat(), lifespan,
                 fixed = comment.mode == 4 || comment.mode == 5,
+                laneCount = lanes,
             )
             if (lane < 0) continue
             val flight = Flight(comment, lane, now, w, ink.gradient(w, options))

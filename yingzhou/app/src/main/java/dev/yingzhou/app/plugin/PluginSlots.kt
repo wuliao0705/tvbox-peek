@@ -1,0 +1,43 @@
+package dev.yingzhou.app.plugin
+
+// 作者：无聊
+// 优化25 UI 插槽注册表：启用插件的插槽声明汇总成宿主可渲染的入口。
+// 停用即消失、卸载即消失；同插槽多插件按 order→名称稳定排序，
+// bottom_bar 限额防底栏挤爆（超额的进溢出，宿主只渲染前 N 个）。
+
+data class PluginSlotEntry(
+    val pluginId: String,
+    val pluginName: String,
+    val slot: String,
+    val title: String,
+    val icon: String,
+    val order: Int,
+)
+
+object PluginSlots {
+    /** 各插槽宿主渲染上限；超出部分保留在注册表但不渲染（管理页可见计数）。 */
+    val SLOT_LIMITS = mapOf(
+        "bottom_bar" to 2, "home_card" to 6, "settings" to 8,
+        "player_action" to 4, "search_source" to 8,
+    )
+
+    fun resolve(plugins: List<InstalledPlugin>): Map<String, List<PluginSlotEntry>> =
+        plugins.filter { it.enabled }
+            .flatMap { plugin ->
+                plugin.manifest.slots.map { decl ->
+                    PluginSlotEntry(plugin.manifest.id, plugin.manifest.name,
+                        decl.slot, decl.title, decl.icon, decl.order)
+                }
+            }
+            .groupBy { it.slot }
+            .mapValues { (_, entries) ->
+                entries.sortedWith(compareBy({ it.order }, { it.pluginName }, { it.pluginId }))
+            }
+
+    /** 宿主实际渲染的条目（套限额）。 */
+    fun visible(plugins: List<InstalledPlugin>, slot: String): List<PluginSlotEntry> =
+        resolve(plugins)[slot].orEmpty().take(SLOT_LIMITS[slot] ?: 8)
+
+    fun totalCount(plugins: List<InstalledPlugin>): Int =
+        resolve(plugins).values.sumOf { it.size }
+}

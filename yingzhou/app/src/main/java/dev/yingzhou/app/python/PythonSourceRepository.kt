@@ -116,21 +116,25 @@ class PythonSourceRepository(private val bridge: PythonBridge) {
             "playerContent", path, extend,
             extra = mapOf("flag" to flag, "id" to id)
         )
-        // header 可能是 JSON 字符串（咕噜 py 实测），与 jar 出口同口径解析。
-        val header = dev.yingzhou.app.subscription.SubscriptionParser.headers(data.opt("header"))
+        // 与 jar/T4 同口径归一（PlayerResultRules）：parse=true/"1"/jx、
+        // url 数组/playUrl、header+headers 双写、subtitle 数组此前在 py
+        // 出口被 optString/optInt 丢弃，表现为「py 源播放不了/无字幕」。
+        val rules = dev.yingzhou.app.subscription.PlayerResultRules
+        val header = rules.headers(data)
         val sourceKey = PythonBridge.sourceKey(path)
-        val normalized = bridge.normalizeProxyUrl(data.optString("url"), sourceKey)
+        val normalized = bridge.normalizeProxyUrl(rules.playUrl(data), sourceKey)
+        val format = rules.format(data)
         val mediaUrl = if (normalized.startsWith("http") && (normalized.substringBefore('?').endsWith(".m3u8", true) ||
                 dev.yingzhou.app.player.PlaybackChainRules.isPhpHlsEndpoint(normalized) || header.isNotEmpty()))
-            bridge.relayUrl(normalized, header, data.optString("format")) else normalized
+            bridge.relayUrl(normalized, header, format) else normalized
         return PlayerData(
             url = mediaUrl,
-            parse = data.optInt("parse", 0),
+            parse = rules.parseFlag(data),
             header = header,
-            format = data.optString("format"),
-            subtitle = bridge.normalizeProxyUrl(data.optString("subtitle", data.optString("subt")), sourceKey),
-            danmaku = bridge.normalizeProxyUrl(data.optString("danmaku"), sourceKey),
-            contentType = data.optString("contentType", data.optString("content_type")),
+            format = format,
+            subtitle = bridge.normalizeProxyUrl(rules.subtitle(data), sourceKey),
+            danmaku = bridge.normalizeProxyUrl(rules.firstString(data, "danmaku", "danmu"), sourceKey),
+            contentType = rules.firstString(data, "contentType", "content_type"),
         )
     }
 

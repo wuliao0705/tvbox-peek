@@ -13,10 +13,12 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import dev.yingzhou.app.data.getStringSafe
 
 /** Files are private immutable packages; importing never applies a theme. */
 data class LibraryTheme(val key: String, val manifest: ThemeManifest, val folder: File)
-data class ThemeLibraryState(val themes: List<LibraryTheme> = emptyList(), val active: String = "", val loaded: Boolean = false)
+data class ThemeLibraryState(val themes: List<LibraryTheme> = emptyList(), val active: String = "",
+    val loaded: Boolean = false, val corruptCount: Int = 0)
 class ThemeLibrary private constructor(context: Context) {
     private val retiredBuiltinIds = setOf("studio.mist", "studio.film", "studio.paper", "studio.tide",
         "studio.neon", "studio.grove", "studio.orbit", "studio.vinyl")
@@ -25,7 +27,8 @@ class ThemeLibrary private constructor(context: Context) {
     // 必须按名/id 清理落盘副本，用户自制主题（非 yingzhou.* 内置命名空间）不动。
     private val keptBuiltinIds = setOf("yingzhou.mist-white", "yingzhou.disc-shelf",
         "yingzhou.midnight", "yingzhou.celadon-study", "yingzhou.neon-market",
-        "yingzhou.paper-cinema", "yingzhou.deepsea-radio")
+        "yingzhou.paper-cinema", "yingzhou.deepsea-radio",
+        "yingzhou.crimson-premiere", "yingzhou.peach-mist")
     private val retiredBuiltinNames = setOf("八号放映厅", "橘园午后", "环星漫游", "纸鹤来信", "逐浪蓝潮")
     private fun isRetiredBuiltin(theme: LibraryTheme): Boolean =
         theme.manifest.id in retiredBuiltinIds || theme.manifest.name in retiredBuiltinNames ||
@@ -62,19 +65,27 @@ class ThemeLibrary private constructor(context: Context) {
         // Some Android versions only log rename failures from finishWrite.
         check(target.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() } == text) { "主题文件保存失败" }
     }
-    private fun installed(): List<LibraryTheme> = checkNotNull(folder.listFiles()) { "主题目录读取失败" }
-        .filter { it.isDirectory && it.name.startsWith("theme-") }.mapNotNull { dir ->
-            runCatching {
-                check(dir.canonicalFile == File(folder.canonicalFile, dir.name))
-                val manifestFile = File(dir, "theme.json")
-                check(manifestFile.length() in 1..MAX_MANIFEST_BYTES) { "主题清单大小异常" }
-                LibraryTheme(dir.name, ThemeManifest.parse(manifestFile.readBytes()), dir)
-            }.getOrNull()
-        }.sortedBy { it.manifest.name }
+    @Volatile private var corruptInstalled = 0
+    private fun installed(): List<LibraryTheme> {
+        var corrupt = 0
+        val items = checkNotNull(folder.listFiles()) { "主题目录读取失败" }
+            .filter { it.isDirectory && it.name.startsWith("theme-") }.mapNotNull { dir ->
+                runCatching {
+                    check(dir.canonicalFile == File(folder.canonicalFile, dir.name))
+                    val manifestFile = File(dir, "theme.json")
+                    check(manifestFile.length() in 1..MAX_MANIFEST_BYTES) { "主题清单大小异常" }
+                    LibraryTheme(dir.name, ThemeManifest.parse(manifestFile.readBytes()), dir)
+                }.onFailure { corrupt++ }.getOrNull()
+            }.sortedBy { it.manifest.name }
+        // 损坏的落盘主题不再静默消失：计数进状态，界面明说跳过了几个。
+        corruptInstalled = corrupt
+        return items
+    }
 
-    private fun active() = runCatching { prefs.getString("active", "") }.getOrNull().orEmpty()
+    private fun active() = runCatching { prefs.getStringSafe("active", "") }.getOrNull().orEmpty()
     private fun publish(items: List<LibraryTheme>) {
-        mutable.value = ThemeLibraryState(items, active().takeIf { key -> items.any { it.key == key } }.orEmpty(), true)
+        mutable.value = ThemeLibraryState(items, active().takeIf { key -> items.any { it.key == key } }.orEmpty(),
+            true, corruptInstalled)
     }
     suspend fun awaitLoaded() { initialized.await() }
     suspend fun retryRecovery() = withContext(Dispatchers.IO) { mutex.withLock {
@@ -85,6 +96,13 @@ class ThemeLibrary private constructor(context: Context) {
         val bytes = app.contentResolver.openInputStream(uri)?.use { ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE) }
             ?: error("主题文件读取失败")
         importContents(ThemeArchive.read(bytes))
+    }
+    suspend fun importText(text: String): LibraryTheme = withContext(Dispatchers.IO) {
+        awaitLoaded()
+        val trimmed = text.trim()
+        require(trimmed.isNotEmpty()) { "剪贴板是空的，先复制主题 JSON 再粘贴导入" }
+        require(trimmed.length <= ThemeManifest.MAX_MANIFEST) { "粘贴内容超过 256 KiB，不像单个主题 JSON" }
+        importContents(ThemeArchive.read(trimmed.toByteArray(Charsets.UTF_8)))
     }
     suspend fun importContents(contents: ThemeArchive.Contents): LibraryTheme = withContext(Dispatchers.IO) {
         awaitLoaded(); install(ThemeArchive.validate(contents), builtin = false)
@@ -129,7 +147,8 @@ class ThemeLibrary private constructor(context: Context) {
             item
         } catch (e: Exception) { dir.deleteRecursively(); throw e }
     }
-    suspend fun installBuiltins(): Unit = withContext(Dispatchers.IO) {
+    /** 返回未能载入的内置主题数（0=全部就绪），界面据此提示重试而非装作无事。 */
+    suspend fun installBuiltins(): Int = withContext(Dispatchers.IO) {
         awaitLoaded()
         // Retired builtins: purge already-installed copies (assets 已删不等于
         // 手机上落盘副本消失）。当前套用的若是被删主题，一并恢复默认布局。
@@ -147,6 +166,7 @@ class ThemeLibrary private constructor(context: Context) {
         }
         // CI 解码后是 .yzpack；本地/未解码包里是 .yzpack.b64，两种都认，
         // 否则本地构建的主题库会空无一物。单个内置损坏不拖垮其余内置。
+        var failed = 0
         for (name in app.assets.list("themes").orEmpty()
             .filter { it.endsWith(".yztheme") || it.endsWith(".yzpack") || it.endsWith(".yzpack.b64") }) {
             currentCoroutineContext().ensureActive()
@@ -158,8 +178,9 @@ class ThemeLibrary private constructor(context: Context) {
                     android.util.Base64.decode(raw, android.util.Base64.DEFAULT) else raw
                 val contents = ThemeArchive.read(bytes)
                 if (contents.manifest.id in keptBuiltinIds) install(contents, builtin = true)
-            }
+            }.onFailure { if (it is CancellationException) throw it; failed++ }
         }
+        failed
     }
 
     // v2 deliberately contains no appearance data or paths to personal files.
@@ -255,7 +276,9 @@ class ThemeLibrary private constructor(context: Context) {
         val discardUndo = undoPoint(state.value.themes)?.second?.key == key
         check(item.folder.deleteRecursively()) { "主题文件删除失败" }
         publish(state.value.themes - item)
-        if (discardUndo) clear(undo)
+        // 主题已删掉：撤销点清理失败只留一个失效撤销（selection 会丢弃悬空 key），
+        // 不该反过来报「删除失败」让用户以为还在。
+        if (discardUndo) runCatching { clear(undo) }
     } }
 
     private fun writePackage(target: Uri, manifest: ThemeManifest, item: LibraryTheme?) {
@@ -270,7 +293,8 @@ class ThemeLibrary private constructor(context: Context) {
         val item = entry(key)
         writePackage(target, item.manifest, item)
     } }
-    suspend fun exportCurrent(target: Uri) = withContext(Dispatchers.IO) { awaitLoaded(); mutex.withLock {
+    /** 当前配置清单（套用主题+当前布局，或外观设置拼装），文件/剪贴板导出共用。 */
+    suspend fun currentManifest(): ThemeManifest = withContext(Dispatchers.IO) { awaitLoaded(); mutex.withLock {
         ready()
         // Only package assets are shareable. With no selection export the layout, not a personal photo.
         val item = state.value.themes.firstOrNull { it.key == state.value.active }
@@ -301,8 +325,17 @@ class ThemeLibrary private constructor(context: Context) {
             j.put("wallpaper", JSONObject().put("opacity", scale(appearance.wallpaperOpacity))
                 .put("blurDp", scale(appearance.wallpaperBlur)).put("scrim", scale(appearance.wallpaperScrim)))
         }
-        writePackage(target, ThemeManifest.parse(j.toString().toByteArray()), item)
+        ThemeManifest.parse(j.toString().toByteArray())
     } }
+    suspend fun exportCurrent(target: Uri) = withContext(Dispatchers.IO) {
+        val manifest = currentManifest()
+        mutex.withLock {
+            val item = state.value.themes.firstOrNull { it.key == state.value.active }
+            writePackage(target, manifest, item)
+        }
+    }
+    /** 当前配置 JSON 文本（剪贴板分享）；带壁纸图片的主题仍需导出 .yzpack 文件。 */
+    suspend fun exportCurrentJson(): String = currentManifest().original
     companion object {
         private const val MAX_SNAPSHOT_CHARS = 2 * 1024 * 1024
         private const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024

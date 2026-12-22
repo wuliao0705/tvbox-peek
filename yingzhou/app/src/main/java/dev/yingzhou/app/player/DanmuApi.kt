@@ -18,7 +18,37 @@ import java.net.URLEncoder
  */
 object DanmuApi {
 
+    /** 本机 danmu-api-android 默认地址：未配置时播放页以此兜底尝试，
+     *  设置页一键连接也填它。不推荐/不预置任何公共实例。 */
+    const val LOCAL_BASE = "http://127.0.0.1:9321"
+
     data class Candidate(val name: String, val url: String, val score: Int = 0)
+
+    /**
+     * 加载失败原因人话化（纯逻辑可单测）：旧链路把连接被拒/401/超时
+     * 全吞成空表，状态只写「未匹配到」，用户无从判断是服务没启动
+     * 还是真没弹幕。base 只用于判本机/远程，不回显 TOKEN 路径。
+     */
+    fun describeFailure(e: Throwable, base: String): String {
+        val msg = e.message.orEmpty()
+        val local = normalizeBase(base).let {
+            it.contains("127.0.0.1") || it.contains("localhost")
+        }
+        return when {
+            e is java.net.ConnectException && local ->
+                "连不上本机弹幕服务：先打开 danmu-api-android 点启动，再点「重新加载弹幕」"
+            e is java.net.ConnectException -> "连不上弹幕服务：检查地址与服务是否启动"
+            e is java.net.UnknownHostException -> "弹幕服务域名解析失败：检查地址或网络"
+            e is java.net.SocketTimeoutException -> "弹幕服务响应超时：服务忙或网络慢，稍后重载"
+            "HTTP 401" in msg || "HTTP 403" in msg ->
+                "弹幕服务拒绝（401/403）：TOKEN 不对，地址后加 /你的TOKEN"
+            "HTTP 404" in msg -> "弹幕接口不存在（404）：地址多了或少了 TOKEN 路径"
+            Regex("""HTTP (\d{3})""").find(msg) != null ->
+                "弹幕服务返回 HTTP ${Regex("""HTTP (\d{3})""").find(msg)!!.groupValues[1]}，稍后重载"
+            msg.contains("超过 4 MiB") -> "弹幕文件过大（超过 4 MiB），已放弃加载"
+            else -> "弹幕加载失败：${msg.ifBlank { e.javaClass.simpleName }}"
+        }
+    }
 
     /**
      * 用户填入地址的协议（学 xiugou-tv 自定义接口自动识别思路自研）：

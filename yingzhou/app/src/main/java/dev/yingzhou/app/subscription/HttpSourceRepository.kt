@@ -37,15 +37,24 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
             } catch (e: Exception) {
                 throw YingzhouException("CMS XML 解析失败", e.javaClass.simpleName)
             }
-            else -> JSONObject(SubscriptionCodec.decode(bytes))
+            // 运行时响应容错与配置层同口径：JSONP/注释/尾逗号/顶层数组/
+            // 字符串化 JSON 都打捞，空/HTML 给人话，不甩 JSONException。
+            else -> TvBoxJson.parseWireJson(SubscriptionCodec.decode(bytes))
         }
         }
     }
+
+    /** 相对封面/播放地址按接口地址解析；猫源未展开占位站 api 是 md5 地址，
+     *  相对地址的真实基准是本机 Node 服务，此时不解析免得指错主机。 */
+    private fun normalizer(site: SubscriptionSite): (String) -> String =
+        if (site.kind == AdapterKind.CAT_NODE && "/spider/" !in site.api) ({ it })
+        else ({ value -> TvBoxJson.resolveRelative(site.api, value) })
     // TvBoxJson 解析统一在 IO 线程：request 只保证取数/JSON 壳在 IO，
     // 旧版模型解析回落调用方（多为 Main），大列表直接掉帧。
     suspend fun home(site: SubscriptionSite): HomeData = withContext(Dispatchers.IO) {
         TvBoxJson.home(request(site,
-            if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) mapOf("filter" to "true") else emptyMap(), emptyMap()))
+            if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) mapOf("filter" to "true") else emptyMap(), emptyMap()),
+            normalizer(site))
     }
     suspend fun category(site: SubscriptionSite, tid: String, page: Int, filters: Map<String, String>): PageData {
         val pg = page.coerceAtLeast(1)
@@ -60,25 +69,26 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
             // CMS 筛选此前被丢弃：选了年份/地区列表不变。MacCMS 以同名参数接收。
             cleanFilters.forEach { (k, v) -> if (k !in p) p[k] = v }
         }
-        return withContext(Dispatchers.IO) { TvBoxJson.page(request(site, p), pg, tid) }
+        return withContext(Dispatchers.IO) { TvBoxJson.page(request(site, p), pg, tid, normalizer(site)) }
     }
     suspend fun detail(site: SubscriptionSite, id: String): Vod? = withContext(Dispatchers.IO) {
         TvBoxJson.list(request(site, mapOf("ac" to "detail", "ids" to id),
-            mapOf("ac" to "videolist", "ids" to id))).firstOrNull()
+            mapOf("ac" to "videolist", "ids" to id)), normalizer(site)).firstOrNull()
     }
     suspend fun search(site: SubscriptionSite, key: String, page: Int): PageData {
         val pg = page.coerceAtLeast(1)
         return withContext(Dispatchers.IO) {
             TvBoxJson.page(request(site, mapOf("wd" to key, "pg" to pg.toString()),
-                mapOf("ac" to "videolist", "wd" to key, "pg" to pg.toString())), pg)
+                mapOf("ac" to "videolist", "wd" to key, "pg" to pg.toString())), pg,
+                normalize = normalizer(site))
         }
     }
     suspend fun player(site: SubscriptionSite, flag: String, id: String): PlayerData =
         if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE)
             withContext(Dispatchers.IO) {
-                TvBoxJson.player(request(site, mapOf("play" to id, "flag" to flag)))
+                TvBoxJson.player(request(site, mapOf("play" to id, "flag" to flag)), normalizer(site))
             }
-        else PlayerData(url = id, header = site.headers)
+        else PlayerData(url = normalizer(site)(id), header = site.headers)
 }
 
 class LiveSourceRepository(private val subscriptions: SubscriptionRepository) {

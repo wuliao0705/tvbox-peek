@@ -33,7 +33,19 @@ class LibraryStore(context: Context) {
         val updatedAt: Long = 0,
         /** TVBox vod_tag 快照：folder 条目从历史点开仍进文件夹列表。末尾字段兼容旧数据。 */
         val vodTag: String = "",
-    )
+    ) {
+        /**
+         * 仅详情元数据、从未真正播放：打开详情时 recordHistory 写的就是这种
+         * （集地址/集名空、进度与时长均为 0，线路/集号是默认值 0/0）。
+         * 这类记录的 groupIndex/episodeIndex 不是用户选的坐标，恢复续播/
+         * 自动起播时不得采用，否则会抢占默认最优线路、跳到第 0 线第 0 集。
+         * 旧数据同为 0/0+空字段，一并兼容；真播放过的记录必有集地址或
+         * 集名或进度/时长其一，不会被误判。
+         */
+        val isMetadataOnly: Boolean
+            get() = episodeUrl.isBlank() && episodeName.isBlank() &&
+                positionMs <= 0L && durationMs <= 0L
+    }
 
     /** 收藏记录。 */
     data class FavoriteEntry(

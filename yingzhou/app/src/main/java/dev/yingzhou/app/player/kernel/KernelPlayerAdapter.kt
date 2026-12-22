@@ -47,6 +47,11 @@ class KernelPlayerAdapter(
     @Volatile var metadata: MediaMetadata = MediaMetadata.EMPTY
     @Volatile var firstFrame: Boolean = false
 
+    // TextureView 路径自建的 Surface 包装由本层持有：换面/解绑时先通知
+    // 内核切走，再 release 旧包装。只建不放会泄漏 native window 引用，
+    // 旧 SurfaceTexture 销毁后内核仍可能对失效窗口出帧（原生崩溃源之一）。
+    private var ownedSurface: Surface? = null
+
     fun refresh() {
         if (Looper.myLooper() == Looper.getMainLooper()) invalidateState()
         else android.os.Handler(Looper.getMainLooper()).post { invalidateState() }
@@ -123,20 +128,25 @@ class KernelPlayerAdapter(
     }
 
     override fun handleSetVideoOutput(videoOutput: Any): ListenableFuture<*> {
-        onSurface(
-            when (videoOutput) {
-                is Surface -> videoOutput
-                is SurfaceHolder -> videoOutput.surface
-                is SurfaceView -> videoOutput.holder.surface
-                is TextureView -> videoOutput.surfaceTexture?.let { Surface(it) }
-                else -> null
-            }
-        )
+        val owned = (videoOutput as? TextureView)?.surfaceTexture?.let { Surface(it) }
+        val surface = owned ?: when (videoOutput) {
+            is Surface -> videoOutput
+            is SurfaceHolder -> videoOutput.surface
+            is SurfaceView -> videoOutput.holder.surface
+            else -> null
+        }
+        onSurface(surface?.takeIf { it.isValid })
+        if (ownedSurface !== owned) {
+            ownedSurface?.release()
+            ownedSurface = owned
+        }
         return Futures.immediateVoidFuture()
     }
 
     override fun handleClearVideoOutput(videoOutput: Any?): ListenableFuture<*> {
         onSurface(null)
+        ownedSurface?.release()
+        ownedSurface = null
         return Futures.immediateVoidFuture()
     }
 }

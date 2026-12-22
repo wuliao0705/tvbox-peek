@@ -217,7 +217,9 @@ class MusicJsEngine(context: Context) {
             val deferred = CompletableDeferred<Unit>()
             ready = deferred
             val shim = withContext(Dispatchers.IO) {
-                appContext.assets.open("music/music-shim.js").bufferedReader().readText()
+                // 22轮新扫：assets 流用完即关。
+                appContext.assets.open("music/music-shim.js")
+                    .bufferedReader().use { it.readText() }
             }
             withContext(Dispatchers.Main) {
                 val view = WebView(appContext)

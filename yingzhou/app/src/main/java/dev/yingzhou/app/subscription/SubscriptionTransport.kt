@@ -42,16 +42,22 @@ class SubscriptionTransport(
         class Done(val download: SubscriptionDownload) : HopOutcome
     }
 
-    private fun httpFailure(code: Int) = SubscriptionFailure("HTTP", "HTTP_$code", when (code) {
+    private fun httpFailure(code: Int, retryAfterHeader: String? = null): SubscriptionFailure {
+        val retryAfterMs = dev.yingzhou.app.gapfix.RetryPolicy
+            .parseRetryAfterMs(retryAfterHeader, System.currentTimeMillis())
+        return SubscriptionFailure("HTTP", "HTTP_$code", when (code) {
         // 403 多为站方按 UA/出口拦截（clun 真机双 403、服务端可拉实证），
         // 不是授权问题；UA 梯队重试后仍拒才走到这里。
         401 -> "服务端要求授权（401），该地址可能需要登录或令牌，请换公开地址"
         403, 406, 412 -> "疑似站方拦截（$code），已换请求方式重试仍被拒，可换网络或稍后重试"
         404 -> "配置不存在（404），请检查地址是否完整，中文文件名不要漏"
-        429 -> "请求过于频繁，请稍后重试"
+        429 -> if (retryAfterMs > 0)
+            "请求过于频繁，服务端要求约 ${(retryAfterMs + 999) / 1000} 秒后再试"
+            else "请求过于频繁，请稍后重试"
         in 500..599 -> "对方站点出错（$code），请稍后重试或换个接口"
         else -> "服务端返回HTTP $code，请稍后重试"
-    })
+        }, retryAfterMs = retryAfterMs)
+    }
 
     fun download(url: String, headers: Map<String, String>, limit: Int): SubscriptionDownload {
         val started = System.nanoTime()
@@ -87,14 +93,28 @@ class SubscriptionTransport(
                 val retryable = reason.code in setOf("TIMEOUT", "CONNECTION", "TLS_CONNECTION") || httpCode == 429 || (httpCode != null && httpCode in 500..599)
                 val uaRetryable = httpCode != null && httpCode in setOf(403, 406, 412) && !callerUa &&
                     uaIndex < UA_LADDER.lastIndex
-                val backoffMs = if (uaRetryable) 300L else if (attempt == 0) 600L else 1500L
-                if ((uaRetryable || (retryable && attempt < 2)) &&
+                // 退避走统一 RetryPolicy（优化27-C）：指数退避+确定性抖动，
+                // 429/5xx 尊重服务端 Retry-After；UA 梯队仍快速轮换。
+                val policy = dev.yingzhou.app.gapfix.RetryPolicy
+                val decision = policy.decide(
+                    failure = when {
+                        httpCode != null -> policy.fromHttpCode(httpCode)
+                        reason.code == "TIMEOUT" -> policy.Failure.TIMEOUT
+                        else -> policy.Failure.CONNECTION_RESET
+                    },
+                    attempt = attempt + 1,
+                    retryAfterMs = reason.retryAfterMs,
+                    seed = url.hashCode(),
+                )
+                val backoffMs = if (uaRetryable) 300L else decision.delayMs
+                if ((uaRetryable || (retryable && decision.retry && attempt < 2)) &&
                     deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(backoffMs + 2000)) {
                     if (uaRetryable) uaIndex++ else attempt++
                     dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载重试", level = "WARN",
                         method = "GET", url = url, status = httpCode ?: 0,
                         detail = "${reason.code}，${backoffMs}ms 后重试" +
-                            if (uaRetryable) "（换 UA 梯队第 $uaIndex 级）" else "（第 $attempt 次）")
+                            if (uaRetryable) "（换 UA 梯队第 $uaIndex 级）"
+                            else "（第 $attempt 次，${decision.reason}）")
                     try { Thread.sleep(backoffMs) } catch (interrupted: InterruptedException) {
                         Thread.currentThread().interrupt()
                         throw CancellationException("下载已取消")
@@ -186,7 +206,8 @@ class SubscriptionTransport(
                         ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
                     return resolveRedirect(target, location, hop)
                 }
-                if (!response.isSuccessful) throw httpFailure(response.code)
+                if (!response.isSuccessful)
+                    throw httpFailure(response.code, response.header("Retry-After"))
                 phase.set("读取")
                 val body = response.body ?: throw SubscriptionFailure("读取", "EMPTY", "响应没有正文")
                 if (body.contentLength() > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")

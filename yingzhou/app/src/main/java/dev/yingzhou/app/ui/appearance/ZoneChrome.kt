@@ -14,15 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,11 +101,11 @@ fun ZoneHeaderPill(label: String, icon: String, onClick: () -> Unit) {
         onClick = onClick, shape = shape,
         color = colors.surfaceContainerHigh.copy(alpha = .55f),
         contentColor = colors.onSurface,
-        modifier = Modifier.heightIn(min = 48.dp)
+        modifier = Modifier.heightIn(min = 44.dp)
             .border(1.dp, colors.outlineVariant.copy(alpha = .55f), shape),
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -120,9 +118,9 @@ fun ZoneHeaderPill(label: String, icon: String, onClick: () -> Unit) {
 }
 
 /**
- * 专区子页头：YzPageHeader + 右侧动作槽 + 返回胶囊。
- * eyebrow 写所属专区（如「设置」），标题层级与主页/推荐/HTML 一致；
- * onBack 为空时不显示返回（根页）。actions 在返回胶囊左侧。
+ * 专区子页头：紧凑 YzPageHeader（优化15），返回改左置图标钮
+ * （与系统返回手势同侧，不再右侧大胶囊占宽），动作贴右缘。
+ * onBack 为空时不显示返回（根页）。backLabel 作无障碍描述保留。
  */
 @Composable
 fun ZoneSubHeader(
@@ -131,24 +129,29 @@ fun ZoneSubHeader(
     eyebrow: String = "",
     onBack: (() -> Unit)? = null,
     backLabel: String = "返回",
+    collapseFraction: Float = 0f,
     actions: @Composable () -> Unit = {},
 ) {
-    YzPageHeader(title, subtitle, eyebrow = eyebrow) {
+    YzPageHeader(
+        title, subtitle, eyebrow = eyebrow, collapseFraction = collapseFraction,
+        leading = {
+            if (onBack != null) dev.yingzhou.app.ui.YzIconButton("arrow", backLabel, onBack)
+        },
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            actions()
-            if (onBack != null) ZoneHeaderPill(backLabel, "arrow", onBack)
-        }
+        ) { actions() }
     }
 }
 
 /**
- * 统一空/错/载状态：玻璃光晕圆（84dp）+ 标题 + 说明 + 主/次行动。
- * busy=true 时圆内转加载圈且不显示按钮（加载态与空态同形不跳版）；
- * error=true 时光晕与图标走 error 色。嵌在列表尾部或整页居中都可用，
- * 整页时由调用方给 fillMaxSize 并居中，本组件只管自身排版。
+ * 统一空/错/载状态（优化21 与 CommonUi 状态面对齐）：同一张玻璃状态卡、
+ * 同一船头图标座（76dp prowSeat）、整宽主行动 + 弱次行动，不再自绘
+ * 84dp 光晕圆 + 裸 M3 Button 与 EmptyBlock 两套面。
+ * busy=true 时座内转加载圈且不显示按钮（加载态与空态同形不跳版）；
+ * error=true 时座与图标走 error 色。深色舞台（短剧）靠当前 colorScheme
+ * 自适应。嵌在列表尾部或整页居中都可用，整页由调用方居中。
  */
 @Composable
 fun ZoneEmptyState(
@@ -165,48 +168,69 @@ fun ZoneEmptyState(
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (error) colors.error else colors.primary
-    Column(
-        modifier.fillMaxWidth()
-            .padding(horizontal = 36.dp, vertical = 40.dp)
+    Box(
+        modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 24.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(84.dp).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(
-                    accent.copy(alpha = .20f),
-                    colors.surfaceContainerHigh.copy(alpha = .35f),
-                )))
-                .border(1.dp, colors.outlineVariant.copy(alpha = .55f), CircleShape),
-            contentAlignment = Alignment.Center,
+        dev.yingzhou.app.ui.YzGlassCard(
+            Modifier.fillMaxWidth().widthIn(max = 420.dp),
+            contentPadding = YzSpace.statePadding, elevated = true,
         ) {
-            if (busy) CircularProgressIndicator(
-                Modifier.size(30.dp), color = accent, strokeWidth = 2.5.dp)
-            else Icon(icon, null, Modifier.size(34.dp), tint = accent)
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
-        )
-        if (hint.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                hint, style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
-            )
-        }
-        if (!busy && actionLabel.isNotBlank() && onAction != null) {
-            Spacer(Modifier.height(20.dp))
-            Button(
-                onClick = onAction, modifier = Modifier.heightIn(min = 50.dp),
-                shape = RoundedCornerShape(YzRadius.chip),
-            ) { Text(actionLabel, fontWeight = FontWeight.SemiBold) }
-        }
-        if (!busy && secondaryLabel.isNotBlank() && onSecondary != null) {
-            TextButton(onClick = onSecondary, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(secondaryLabel)
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(76.dp)
+                        .shadow(YzElevation.raised, dev.yingzhou.app.ui.YzShape.prowSeat,
+                            clip = false,
+                            ambientColor = accent.copy(alpha = YzAlpha.glow),
+                            spotColor = accent.copy(alpha = YzAlpha.glow))
+                        .clip(dev.yingzhou.app.ui.YzShape.prowSeat)
+                        .background(Brush.radialGradient(listOf(
+                            accent.copy(alpha = .26f), accent.copy(alpha = .07f))))
+                        .border(1.dp, dev.yingzhou.app.ui.yzEdgeBrush(
+                            dev.yingzhou.app.ui.LocalThemeDark.current, accent,
+                            colors.outlineVariant),
+                            dev.yingzhou.app.ui.YzShape.prowSeat),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(58.dp)
+                            .clip(dev.yingzhou.app.ui.YzShape.prowSeat)
+                            .border(1.dp, accent.copy(alpha = .28f),
+                                dev.yingzhou.app.ui.YzShape.prowSeat)
+                            .background(dev.yingzhou.app.ui.yzSheenBrush(
+                                dev.yingzhou.app.ui.LocalThemeDark.current)),
+                    )
+                    if (busy) CircularProgressIndicator(
+                        Modifier.size(28.dp), color = accent, strokeWidth = 2.5.dp,
+                        trackColor = accent.copy(alpha = .16f))
+                    else Icon(icon, null, Modifier.size(30.dp), tint = accent)
+                }
+                Spacer(Modifier.height(YzSpace.cardGap))
+                Text(
+                    title, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (hint.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        hint, style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                }
+                if (!busy && actionLabel.isNotBlank() && onAction != null) {
+                    Spacer(Modifier.height(YzSpace.heroGap))
+                    dev.yingzhou.app.ui.YzPrimaryButton(
+                        actionLabel, onAction, Modifier.fillMaxWidth())
+                }
+                if (!busy && secondaryLabel.isNotBlank() && onSecondary != null) {
+                    Spacer(Modifier.height(4.dp))
+                    dev.yingzhou.app.ui.YzGhostButton(secondaryLabel, onSecondary)
+                }
             }
         }
     }

@@ -17,7 +17,13 @@ import java.util.concurrent.TimeUnit
 
 object PluginRuntime {
     private const val TIMEOUT_MS = 15_000L
-    private const val MAX_HTTP_BYTES = 2 * 1024 * 1024
+    private const val MAX_HTTP_BYTES = PluginGuardRules.MAX_OUTPUT_BYTES
+
+    // 优化28：单插件并发上限 + 连续失败计数（进程内；停用落盘由调用方回调完成）。
+    private val permits = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Semaphore>()
+    private val consecutiveFailures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    fun consecutiveFailureCount(pluginId: String): Int = consecutiveFailures[pluginId] ?: 0
 
     private class Limit : RuntimeException("插件执行超时")
 
@@ -27,7 +33,7 @@ object PluginRuntime {
             languageVersion = Context.VERSION_ES6
             setClassShutter { false }
             instructionObserverThreshold = 10_000
-            maximumInterpreterStackDepth = 1000
+            maximumInterpreterStackDepth = PluginGuardRules.MAX_JS_STACK_DEPTH
         }
         override fun observeInstructionCount(cx: Context, instructionCount: Int) {
             if (Thread.currentThread().isInterrupted || System.nanoTime() > deadlineNanos) throw Limit()
@@ -97,21 +103,46 @@ object PluginRuntime {
         kv: MutableMap<String, String>,
         onKvChanged: (Map<String, String>) -> Unit,
         settings: Map<String, String> = emptyMap(),
+        onAutoDisable: ((String) -> Unit)? = null,
     ): String {
         require(plugin.enabled) { "插件已禁用" }
         require(capability in plugin.manifest.capabilities) { "插件未声明能力 $capability" }
-        if (!plugin.manifest.entry.endsWith(".py"))
-            return call(plugin, script, capability, argsJson, kv, onKvChanged, settings)
-        val data = dev.yingzhou.app.AppGraph.pythonBridge.call("plugin.call", mapOf(
-            "script" to script, "capability" to capability, "argsJson" to argsJson,
-            "kv" to kv.toMap(), "settings" to settings,
-        ))
-        data.optJSONObject("kv")?.let { obj ->
-            kv.clear()
-            obj.keys().forEach { k -> kv[k.take(64)] = obj.optString(k).take(4096) }
-            onKvChanged(kv)
+        // 优化28 并发上限：同插件最多 2 个调用在跑，超限直接拒绝不排队。
+        val permit = permits.getOrPut(plugin.manifest.id) {
+            java.util.concurrent.Semaphore(PluginGuardRules.MAX_CONCURRENT_PER_PLUGIN)
         }
-        return data.optString("result")
+        require(permit.tryAcquire()) { "插件正在忙（并发上限 ${PluginGuardRules.MAX_CONCURRENT_PER_PLUGIN}），稍后再试" }
+        try {
+            val result = if (!plugin.manifest.entry.endsWith(".py")) {
+                call(plugin, script, capability, argsJson, kv, onKvChanged, settings)
+            } else {
+                val data = dev.yingzhou.app.AppGraph.pythonBridge.call("plugin.call", mapOf(
+                    "script" to script, "capability" to capability, "argsJson" to argsJson,
+                    "kv" to kv.toMap(), "settings" to settings,
+                ))
+                data.optJSONObject("kv")?.let { obj ->
+                    kv.clear()
+                    obj.keys().asSequence().take(PluginGuardRules.MAX_KV_KEYS)
+                        .forEach { k -> kv[k.take(64)] = obj.optString(k).take(4096) }
+                    onKvChanged(kv)
+                }
+                data.optString("result")
+            }
+            // 优化28 输出上限 JS/Python 同口径（字节）；Python 路径此前无上限。
+            require(PluginGuardRules.outputWithinLimit(result)) { "插件返回过大（超过 2 MiB）" }
+            consecutiveFailures.remove(plugin.manifest.id)
+            return result
+        } catch (e: Exception) {
+            // 优化28 连续失败自动停用：计数达上限回调调用方落盘停用，成功清零（见上）。
+            if (e !is kotlinx.coroutines.CancellationException) {
+                val count = (consecutiveFailures[plugin.manifest.id] ?: 0) + 1
+                consecutiveFailures[plugin.manifest.id] = count
+                if (PluginGuardRules.shouldAutoDisable(count)) onAutoDisable?.invoke(plugin.manifest.id)
+            }
+            throw e
+        } finally {
+            permit.release()
+        }
     }
 
     fun call(
@@ -133,9 +164,22 @@ object PluginRuntime {
             val yz = cx.newObject(scope)
             ScriptableObject.putProperty(yz, "httpGet", object : org.mozilla.javascript.BaseFunction() {
                 override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
-                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any =
-                    httpGet(Context.toString(args.getOrNull(0)),
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
+                    // 优化25 权限执行：未声明 network 直接拒；声明了域名只许访问声明域名。
+                    require("network" in YzPluginManifestRules.effectivePermissions(plugin.manifest)) {
+                        "插件未声明 network 权限"
+                    }
+                    val url = Context.toString(args.getOrNull(0))
+                    val domains = plugin.manifest.networkDomains
+                    if (domains.isNotEmpty()) {
+                        val host = runCatching { URI(url).host?.lowercase() }.getOrNull().orEmpty()
+                        require(domains.any { host == it || host.endsWith(".$it") }) {
+                            "插件只能访问声明域名：${domains.joinToString()}"
+                        }
+                    }
+                    return httpGet(url,
                         args.getOrNull(1)?.let { Context.toString(it) } ?: "")
+                }
             })
             ScriptableObject.putProperty(yz, "log", object : org.mozilla.javascript.BaseFunction() {
                 override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
@@ -149,13 +193,22 @@ object PluginRuntime {
             ScriptableObject.putProperty(storage, "get", object : org.mozilla.javascript.BaseFunction() {
                 override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
                     thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any =
-                    kv[Context.toString(args.getOrNull(0))] ?: org.mozilla.javascript.Undefined.instance
+                    if ("storage" in YzPluginManifestRules.effectivePermissions(plugin.manifest))
+                        kv[Context.toString(args.getOrNull(0))]
+                            ?: org.mozilla.javascript.Undefined.instance
+                    else org.mozilla.javascript.Undefined.instance
             })
             ScriptableObject.putProperty(storage, "set", object : org.mozilla.javascript.BaseFunction() {
                 override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
                     thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
-                    kv[Context.toString(args.getOrNull(0)).take(64)] =
-                        Context.toString(args.getOrNull(1)).take(4096)
+                    require("storage" in YzPluginManifestRules.effectivePermissions(plugin.manifest)) {
+                        "插件未声明 storage 权限"
+                    }
+                    val key = Context.toString(args.getOrNull(0)).take(64)
+                    require(key in kv || kv.size < PluginGuardRules.MAX_KV_KEYS) {
+                        "插件存储已满（最多 ${PluginGuardRules.MAX_KV_KEYS} 键）"
+                    }
+                    kv[key] = Context.toString(args.getOrNull(1)).take(4096)
                     onKvChanged(kv)
                     return org.mozilla.javascript.Undefined.instance
                 }

@@ -47,6 +47,19 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
                 updateUrl = json.optJSONObject("update")?.optString("url")?.trim()
                     ?: json.optString("updateUrl").trim(),
                 integrity = integrity,
+                description = json.optString("description").trim(),
+                permissions = strings("permissions").map { it.trim().lowercase() }.toSet(),
+                networkDomains = strings("networkDomains").map { it.trim().lowercase() },
+                slots = json.optJSONArray("slots")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                        PluginSlotDecl(o.optString("slot").trim().lowercase(),
+                            o.optString("title").trim(),
+                            o.optString("icon", "plug").trim().ifBlank { "plug" },
+                            o.optInt("order", 100))
+                    }
+                } ?: emptyList(),
+                signature = json.optString("signature").trim(),
             )
         }
 
@@ -61,6 +74,13 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
             .put("secrets", JSONArray(m.secretKeys))
             .put("update", JSONObject().put("url", m.updateUrl))
             .put("integrity", JSONObject(m.integrity))
+            .put("description", m.description)
+            .put("permissions", JSONArray(m.permissions.sorted()))
+            .put("networkDomains", JSONArray(m.networkDomains))
+            .put("slots", JSONArray(m.slots.map { slot -> JSONObject()
+                .put("slot", slot.slot).put("title", slot.title)
+                .put("icon", slot.icon).put("order", slot.order) }))
+            .put("signature", m.signature)
 
         /** 解析并校验；appVersion 用于 minAppVersion 检查。失败抛 IllegalArgumentException 中文说明。 */
         fun read(bytes: ByteArray, appVersion: String): PluginPackage {

@@ -105,8 +105,14 @@ internal class ImportBatch(val rows: List<ImportRecord>, val duplicates: Int, va
 /** Parse one source at a time, keeping unknown properties, numbers, nulls and JS as data. */
 internal fun parseReadingJson(input: String): ImportBatch {
     require(input.length <= IMPORT_BYTES && input.encodeToByteArray(throwOnInvalidSequence = true).size <= IMPORT_BYTES) { IMPORT_LIMIT }
-    val text = input.trimStart { it.isWhitespace() || it == '\uFEFF' }
-    require(text.startsWith('{') || text.startsWith('[')) { "请提供阅读书源 JSON 对象或数组，不能是网页或脚本" }
+    val rawText = input.trimStart { it.isWhitespace() || it == '\uFEFF' }
+    require(rawText.startsWith('{') || rawText.startsWith('[')) { "请提供阅读书源 JSON 对象或数组，不能是网页或脚本" }
+    // 书源合集常带 // 注释与尾逗号：严格解析前先按配置层口径清洗
+    // （字符串感知，不动规则里的 URL/正则）；清洗失败回退原文，
+    // 由严格解析给出原有报错。重复字段等结构校验不受影响。
+    val text = runCatching {
+        dev.yingzhou.app.subscription.SubscriptionDocument.clean(rawText)
+    }.getOrDefault(rawText)
     val reader = JsonReader(text.reader()).apply { strictness = Strictness.STRICT }
     val rows = linkedMapOf<String, ImportRecord>()
     var count = 0

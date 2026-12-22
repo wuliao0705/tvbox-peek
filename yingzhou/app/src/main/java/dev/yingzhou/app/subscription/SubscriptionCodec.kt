@@ -159,10 +159,9 @@ object SubscriptionCodec {
         if ("var rule" in head || "__jsEvalReturn" in head || "module.exports" in head ||
             Regex("(?m)^\\s*rule\\s*=\\s*\\{").containsMatchIn(head)) return true
         return t.lineSequence().take(50).any { line ->
-            val split = line.indexOfAny(charArrayOf(',', '，'))
-            split > 0 && line.substring(split + 1).trim().let {
+            txtNameValue(line)?.second?.let {
                 it.startsWith("http://", true) || it.startsWith("https://", true)
-            }
+            } == true
         }
     }
 

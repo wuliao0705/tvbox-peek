@@ -18,6 +18,8 @@ enum class SmartKind(val label: String) {
     TG_CHANNEL("TG 频道"),
     CLOUD_SHARE("网盘分享"),
     VIDEO_LINK("视频直链"),
+    SHARE_TITLE("映舟分享 · 剧目"),
+    SHARE_INVALID("映舟口令无法识别"),
     UNKNOWN("未识别"),
 }
 
@@ -31,6 +33,29 @@ object SmartImport {
         val text = raw.trim()
         if (text.isBlank()) return emptyList()
         val hits = mutableListOf<SmartHit>()
+
+        // 映舟分享口令优先（优化27-C）：坏口令明示原因并停在这里，
+        // 不回退成普通链接/接口误导用户导入错东西。
+        when (val decoded = YzShareCode.decodeFromText(text)) {
+            is YzShareCode.Decoded.Ok -> {
+                when (val payload = decoded.payload) {
+                    is YzShareCode.Payload.Title -> hits += SmartHit(
+                        SmartKind.SHARE_TITLE, payload.name,
+                        listOf(payload.remarks, payload.typeName)
+                            .filter { it.isNotBlank() }.joinToString(" · ")
+                            .ifBlank { "按片名跨源搜索找片" })
+                    is YzShareCode.Payload.Interface -> hits += SmartHit(
+                        SmartKind.INTERFACE, payload.url,
+                        "映舟分享口令 · 接口" +
+                            payload.label.takeIf { it.isNotBlank() }
+                                ?.let { "「$it」" }.orEmpty())
+                }
+                return hits
+            }
+            is YzShareCode.Decoded.Invalid ->
+                return listOf(SmartHit(SmartKind.SHARE_INVALID, "", decoded.reason))
+            YzShareCode.Decoded.None -> Unit
+        }
 
         MAGNET.find(text)?.let { hits += SmartHit(SmartKind.MAGNET, it.value, "推送播放磁力") }
 

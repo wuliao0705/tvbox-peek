@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -123,7 +122,7 @@ fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier, f
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.primary)
+                YzLoadingSpinner(size = YzSpinnerSize.inline)
                 Spacer(Modifier.width(YzSpace.itemGap))
                 Text(text, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
@@ -135,10 +134,7 @@ fun LoadingBlock(text: String = "加载中…", modifier: Modifier = Modifier, f
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             YzStateSeatShell(c.primary) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp, color = c.primary,
-                    trackColor = c.primary.copy(alpha = .16f),
-                )
+                YzLoadingSpinner()
             }
             Spacer(Modifier.height(YzSpace.cardGap))
             Text(
@@ -238,6 +234,11 @@ fun InlineEmptyState(
 ) {
     val c = MaterialTheme.colorScheme
     YzGlassCard(modifier.fillMaxWidth(), contentPadding = YzSpace.cardPadding) {
+        // 22轮20：窄卡且有行动按钮时按钮下移整行，说明不再被压成窄列。
+        BoxWithConstraints {
+        val narrowAction = maxWidth < 340.dp &&
+            actionLabel.isNotBlank() && onAction != null
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
@@ -268,9 +269,15 @@ fun InlineEmptyState(
                     color = c.onSurfaceVariant,
                 )
             }
-            if (actionLabel.isNotBlank() && onAction != null) {
+            if (!narrowAction && actionLabel.isNotBlank() && onAction != null) {
                 YzTonalButton(actionLabel, onAction)
             }
+        }
+        if (narrowAction) Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End) {
+            YzTonalButton(actionLabel, onAction!!)
+        }
+        }
         }
     }
 }

@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         if (PythonImportIntents.isDelivery(intent)) {
             val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
             if (!fromHistory && !PythonImportIntents.wasConsumed(intent)) receiveImport(intent)
-        } else PlaybackNavigation.handleIntent(intent)
+        } else { PlaybackNavigation.handleIntent(intent); handleEntryLink(intent) }
         enableEdgeToEdge()
         setContent {
             dev.yingzhou.app.ui.ThemeStartupGate {
@@ -78,6 +78,13 @@ class MainActivity : ComponentActivity() {
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
                 isInPictureInPictureMode)
         dev.yingzhou.app.diagnostics.SessionDiagnostics.lifecycle("进入前台")
+        // 桌面长按「继续播放」标题跟最近一部真实历史走（优化27-C）。
+        runCatching {
+            val latest = AppGraph.library.history()
+                .firstOrNull { !it.isMetadataOnly && it.vodName.isNotBlank() }
+            dev.yingzhou.app.convenience.AppShortcuts
+                .publishContinue(this, latest?.vodName)
+        }
     }
 
     override fun onStop() {
@@ -95,7 +102,20 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (PythonImportIntents.isDelivery(intent)) receiveImport(intent)
-        else PlaybackNavigation.handleIntent(intent)
+        else { PlaybackNavigation.handleIntent(intent); handleEntryLink(intent) }
+    }
+
+    /** 深链/桌面快捷（优化27-C）：解析后投 AppEntry 总线，导航根消费；
+     *  动作不认识明示，不静默当普通打开。 */
+    private fun handleEntryLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        val entry = dev.yingzhou.app.convenience.AppEntry
+        if (!entry.isDeepLink(data.scheme, data.host)) return
+        val request = entry.parseDeepLink(data.scheme, data.host, data.path, data.query)
+        if (request != null) entry.request(request)
+        else android.widget.Toast.makeText(this,
+            "这个映舟链接的动作本版不认识，请升级映舟或检查链接是否完整",
+            android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun receiveImport(delivery: Intent) {

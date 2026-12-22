@@ -21,7 +21,20 @@ object LegadoStore {
     val revision: StateFlow<Long> = changes.asStateFlow()
     private var cache: Map<String, ImportRecord>? = null
 
-    private fun load() = cache ?: disk.load().also { cache = it }
+    // 22轮24：档案损坏不再静默冒充「没导入」——损坏原因透传给 UI
+    // 横幅（ReadingHub catalogError），成功读到即清。
+    private val corruptionState = MutableStateFlow<String?>(null)
+    val corruption: StateFlow<String?> = corruptionState.asStateFlow()
+
+    private fun load(): Map<String, ImportRecord> {
+        cache?.let { return it }
+        return try {
+            disk.load().also { cache = it; corruptionState.value = null }
+        } catch (e: ImportArchiveException) {
+            corruptionState.value = e.message ?: "本地 JSON 书源库异常"
+            throw e
+        }
+    }
     private suspend fun <T> locked(block: suspend () -> T) = withContext(Dispatchers.IO) {
         mutex.withLock { block() }
     }

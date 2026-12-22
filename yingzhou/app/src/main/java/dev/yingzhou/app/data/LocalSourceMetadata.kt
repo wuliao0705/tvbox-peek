@@ -11,22 +11,50 @@ internal class LocalSourceMetadata {
     var state = LocalSourceState()
     val tombstones = linkedSetOf<String>()
 
+    /**
+     * 损坏/不认识的单条记录原文（优化23 隔离）：一条坏记录（新版枚举、
+     * 字段缺失、身份重复）不再拖垮全部自定义源；坏条跳过但原文随每次
+     * 落盘原样保留，不被后续正常写入永久覆盖，升级/恢复后仍可抢救。
+     */
+    private val quarantined = mutableListOf<Any>()
+    val quarantinedCount: Int get() = quarantined.size
+
     fun read(text: String) {
         val root = JSONObject(text)
         require(root.getInt("version") == 1) { "自定义源元数据版本不支持" }
         val records = root.getJSONArray("entries")
-        val entries = (0 until records.length()).map { LocalSourceJson.decode(records.getJSONObject(it)) }
-        require(entries.map { it.id }.distinct().size == entries.size) { "自定义源身份冲突" }
+        val entries = mutableListOf<LocalSource>()
+        val seenIds = mutableSetOf<String>()
+        quarantined.clear()
+        for (i in 0 until records.length()) {
+            val raw = records.opt(i)
+            val decoded = (raw as? JSONObject)?.let {
+                runCatching { LocalSourceJson.decode(it) }.getOrNull()
+            }
+            // 解不出或身份与已保留条目重复：隔离原文，其余源照常可用。
+            if (decoded == null || !seenIds.add(decoded.id)) {
+                if (raw != null && raw != JSONObject.NULL) quarantined.add(raw)
+            } else entries.add(decoded)
+        }
         val deleted = root.optJSONArray("tombstones") ?: JSONArray()
         tombstones.clear()
-        repeat(deleted.length()) { tombstones.add(deleted.getString(it)) }
+        repeat(deleted.length()) {
+            (deleted.opt(it) as? String)?.let { tombstone -> tombstones.add(tombstone) }
+        }
         val selected = root.optString("selectedId").takeIf { id -> entries.any { it.id == id } }.orEmpty()
-        state = LocalSourceState(entries, root.optString("groupName", "我的自定义源"), selected, true)
+        val warning = if (quarantined.isEmpty()) "" else
+            "有 ${quarantined.size} 条自定义源记录损坏或不被当前版本认识，已隔离保留原文，" +
+                "其余站源可正常使用；升级或恢复备份后重启可再尝试读取。"
+        state = LocalSourceState(entries, root.optString("groupName", "我的自定义源"),
+            selected, true, warning = warning)
     }
     // Version 1's existing array order is the sort order. Never sort records here or on read/migrate.
     fun json(next: LocalSourceState = state, deleted: Set<String> = tombstones): String = JSONObject().apply {
         put("version", 1); put("groupName", next.groupName); put("selectedId", next.selectedId)
-        put("entries", JSONArray().apply { next.entries.forEach { put(LocalSourceJson.encode(it)) } })
+        put("entries", JSONArray().apply {
+            next.entries.forEach { put(LocalSourceJson.encode(it)) }
+            quarantined.forEach { put(it) }
+        })
         put("tombstones", JSONArray(deleted.toList()))
     }.toString()
 

@@ -51,47 +51,15 @@ const val RULE_PC_UA =
 const val RULE_MOBILE_UA =
     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
-/** JSONC 容错：去字符串外的 // 与 /* */ 注释、尾逗号，再交给 JSONObject。 */
+/** JSONC 容错：去字符串外的 // 与 /* */ 注释、尾逗号，再交给 JSONObject。
+ *  复用配置层清洗（双/单引号字符串感知）；旧版尾逗号正则不分字符串内外，
+ *  规则值里出现「,}」会被误删逗号改坏规则。 */
 fun parseRuleJson(text: String): JSONObject {
-    val cleaned = stripJsonComments(text).replace(Regex(",\\s*([}\\]])"), "$1")
     return try {
-        JSONObject(cleaned)
+        JSONObject(dev.yingzhou.app.subscription.SubscriptionDocument.clean(text))
     } catch (_: Exception) {
         ruleFail("规则文件不是有效的 JSON，无法按规则运行")
     }
-}
-
-private fun stripJsonComments(text: String): String {
-    val out = StringBuilder(text.length)
-    var i = 0
-    var inString = false
-    var escaped = false
-    while (i < text.length) {
-        val c = text[i]
-        if (inString) {
-            out.append(c)
-            when {
-                escaped -> escaped = false
-                c == '\\' -> escaped = true
-                c == '"' -> inString = false
-            }
-            i++
-            continue
-        }
-        when {
-            c == '"' -> { inString = true; out.append(c); i++ }
-            c == '/' && i + 1 < text.length && text[i + 1] == '/' -> {
-                while (i < text.length && text[i] != '\n') i++
-            }
-            c == '/' && i + 1 < text.length && text[i + 1] == '*' -> {
-                i += 2
-                while (i + 1 < text.length && !(text[i] == '*' && text[i + 1] == '/')) i++
-                i = minOf(i + 2, text.length)
-            }
-            else -> { out.append(c); i++ }
-        }
-    }
-    return out.toString()
 }
 
 /**

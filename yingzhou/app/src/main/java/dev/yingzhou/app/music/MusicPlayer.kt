@@ -724,7 +724,9 @@ class MusicPlayer(
         equalizerFailedSessionId = 0
         playerOrNull?.release()
         playerOrNull = null
-        if (httpClientDelegate.isInitialized()) httpClient.dispatcher.cancelAll()
+        // 优化23：httpClient 派生自 SharedHttp，dispatcher 全 App 共享，
+        // cancelAll 会误杀图片/接口在途异步请求；音乐分片随 player
+        // release 自行收尾，不清共享调度器（同 ExoKernel 口径）。
     }
 
     private companion object {

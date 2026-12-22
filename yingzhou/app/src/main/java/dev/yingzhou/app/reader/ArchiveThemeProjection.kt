@@ -111,7 +111,25 @@ object ArchiveThemeProjection {
         entries["bookInfoBackgroundImage$suffix"] = ""
         entries["panelBackgroundImage$suffix"] = ""
         entries["panelBorderColor$suffix"] = ""
+        // 正文跟随色（17）：Archive 正文底/字色在 readConfig 预设里，
+        // 此前不投影导致夜航紫外壳配出厂灰底（#3C3F43）正文。投影只写
+        // 目标色，Archive 侧仅当当前预设仍是出厂色时才替换，用户自选
+        // 正文色/背景图不被覆盖。日间向纸色靠拢护眼，夜间在主题底上
+        // 再压深一档（深而不灰、保留主题色相），字色向底色柔化防眩光。
+        val readBg = if (night) {
+            blend(scheme.background, 0xFF000000, 0.18f)
+        } else {
+            blend(scheme.background, 0xFFF6EFE0, 0.45f)
+        }
+        val readText = blend(scheme.onSurface, readBg.toArgb().toLong(), if (night) 0.14f else 0.08f)
+        entries["yzReadBg$suffix"] = readBg.hex()
+        entries["yzReadText$suffix"] = readText.hex()
+        entries["yzReadAccent$suffix"] = scheme.primary.hex()
     }
+
+    private fun blend(color: Color, target: Long, amount: Float): Color = Color(
+        dev.yingzhou.app.ui.appearance.blendInk(color.toArgb().toLong(), target, amount).toInt()
+    )
 
     private fun Color.hex(): String =
         String.format(Locale.ROOT, "#%08X", toArgb())

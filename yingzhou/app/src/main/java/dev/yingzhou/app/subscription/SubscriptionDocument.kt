@@ -27,16 +27,19 @@ object SubscriptionDocument {
     fun clean(text: String): String {
         val input = text.trimStart().removePrefix("\uFEFF").trim()
         val out = StringBuilder(input.length)
-        var quote = false; var escaped = false; var i = 0
+        // JSON5 单引号字符串同样是字符串：org.json 能读，但旧清洗只认双引号，
+        // 单引号里的 https:// 会被当 // 注释吞掉整行。quote 记录当前引号字符。
+        var quote: Char? = null; var escaped = false; var i = 0
         while (i < input.length) {
             val c = input[i]
-            if (quote) {
+            val open = quote
+            if (open != null) {
                 out.append(c)
-                if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') quote = false
+                if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == open) quote = null
                 i++; continue
             }
             when {
-                c == '"' -> { quote = true; out.append(c); i++ }
+                c == '"' || c == '\'' -> { quote = c; out.append(c); i++ }
                 c == '/' && input.getOrNull(i + 1) == '/' -> {
                     i += 2; while (i < input.length && input[i] != '\n') i++
                     out.append('\n')
@@ -48,13 +51,14 @@ object SubscriptionDocument {
                 else -> { out.append(c); i++ }
             }
         }
-        val stripped = out.toString(); out.setLength(0); quote = false; escaped = false; i = 0
+        val stripped = out.toString(); out.setLength(0); quote = null; escaped = false; i = 0
         while (i < stripped.length) {
             val c = stripped[i]
-            if (quote) {
+            val open = quote
+            if (open != null) {
                 out.append(c)
-                if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') quote = false
-            } else if (c == '"') { quote = true; out.append(c) }
+                if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == open) quote = null
+            } else if (c == '"' || c == '\'') { quote = c; out.append(c) }
             else if (c == ',') {
                 var next = i + 1; while (next < stripped.length && stripped[next].isWhitespace()) next++
                 if (stripped.getOrNull(next) != '}' && stripped.getOrNull(next) != ']') out.append(c)

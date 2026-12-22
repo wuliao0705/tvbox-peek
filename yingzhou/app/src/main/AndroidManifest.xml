@@ -84,6 +84,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 桌面长按快捷（优化27-C）：继续播放/搜索/阅读/直播 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <!-- 深链 yingzhou://open/<动作>：快捷与外部分享链接共用 -->
+            <intent-filter android:label="在映舟打开">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="yingzhou" android:host="open" />
+            </intent-filter>
             <intent-filter android:label="导入到映舟">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

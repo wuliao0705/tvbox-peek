@@ -21,6 +21,10 @@ object NetworkEnv {
         val dataSaver: Boolean = false,
         val batteryPercent: Int = -1,
         val charging: Boolean = false,
+        /** 弱网提示用（优化27-C）：系统验证能上网 / 需网页认证 / 下行带宽估计。 */
+        val validated: Boolean = true,
+        val captivePortal: Boolean = false,
+        val downstreamKbps: Int = 0,
     )
 
     /** 纯分类（单测覆盖）：无网 > 计量 > Wi-Fi/非计量。 */
@@ -41,6 +45,9 @@ object NetworkEnv {
         val app = context.applicationContext
         var network = PreloadPolicy.Network.UNKNOWN
         var dataSaver = false
+        var validated = true
+        var captivePortal = false
+        var downstreamKbps = 0
         runCatching {
             val cm = app.getSystemService(ConnectivityManager::class.java)
             val active = cm?.activeNetwork
@@ -52,6 +59,13 @@ object NetworkEnv {
             )
             dataSaver = cm?.restrictBackgroundStatus ==
                 ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+            // 无 caps 时不误报未验证；有 caps 才认验证/认证/带宽信号。
+            if (caps != null) {
+                validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                captivePortal = caps.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                downstreamKbps = caps.linkDownstreamBandwidthKbps
+            }
         }
         var battery = -1
         var charging = false
@@ -64,6 +78,7 @@ object NetworkEnv {
             charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                 status == BatteryManager.BATTERY_STATUS_FULL
         }
-        return Snapshot(network, dataSaver, battery, charging)
+        return Snapshot(network, dataSaver, battery, charging,
+            validated, captivePortal, downstreamKbps)
     }
 }

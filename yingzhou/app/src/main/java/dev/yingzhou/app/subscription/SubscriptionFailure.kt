@@ -14,6 +14,8 @@ class SubscriptionFailure(
     /** 异常类名链，只供日志/诊断，绝不进用户可见 message（23 条实证）。 */
     val rootCause: String = "",
     val diagnosticId: String = UUID.randomUUID().toString().take(8),
+    /** 服务端 Retry-After 换算毫秒（429/5xx，优化27-C）；0=无此头。 */
+    val retryAfterMs: Long = 0,
 ) : Exception("$stage · $code：$explanation（诊断号 $diagnosticId）") {
     companion object {
         fun from(error: Exception, stage: String): SubscriptionFailure {

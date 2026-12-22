@@ -24,6 +24,9 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
     override val id: String = "ijk"
     private val appContext = context.applicationContext
     private var released = false
+    // native 未 prepared 前禁止 start/seek/setSpeed：旧版 ijk 在未就绪状态
+    // 调 start 会把 ffplayer 状态机打乱，表现为播放中途 SIGSEGV/SIGBUS。
+    @Volatile private var prepared = false
     private var resumeMs = 0L
     private var surface: Surface? = null
 
@@ -32,37 +35,51 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
         onSeek = { seekTo(it) },
         onStop = { stop() },
         onRelease = { release() },
-        onSpeed = { runCatching { player.setSpeed(it) } },
+        onSpeed = { if (prepared && !released) runCatching { player.setSpeed(it) } },
         onSurface = { attachSurface(it) },
         positionSupplier = { positionMs },
     )
 
-    private val player: IjkMediaPlayer = IjkMediaPlayer().apply {
+    private val player: IjkMediaPlayer = IjkMediaPlayer().also { applyOptions(it) }
+
+    /**
+     * 构造期与每次 reset 后都要设：ijk 的 reset 会重建 native 播放器，
+     * 旧 option 是否保留在 0.8.8 上不可靠，prepare 里 reset 后重设一遍，
+     * 保证硬解/缓冲档与构造期一致，不静默退回默认档。
+     */
+    private fun applyOptions(player: IjkMediaPlayer) {
         // 硬解开关跟随解码策略；软解优先时关 MediaCodec。
         val hw = options.decoderMode != dev.yingzhou.app.player.kernel.DecoderMode.SOFTWARE
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", if (hw) 1 else 0)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 1)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "opensles", 0)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "overlay-format", IjkMediaPlayer.SDL_FCC_RV32.toLong())
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", if (hw) 1 else 0)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 1)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "opensles", 0)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "overlay-format", IjkMediaPlayer.SDL_FCC_RV32.toLong())
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0)
         // 弱网/直播：探测与缓冲收紧，边下边播不整集下载。
-        setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 1024 * 1024)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", 1_000_000)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 1024 * 1024)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", 1_000_000)
         // 直播关 packet-buffering 等待：有数据就出画追边缘（对齐 Exo 直播档
         // 约 500ms 起播）；点播保留 1 防起播即卡。max-buffer-size 15MB 已是上限档。
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", if (options.live) 0 else 1)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 15 * 1024 * 1024)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", 2)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1)
-        setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 10_000_000)
-        setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", if (options.live) 0 else 1)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 15 * 1024 * 1024)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", 2)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 10_000_000)
+        player.setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
+        // 硬解分辨率变化（HLS 自适应切码率/切集分辨率不同）必须开：
+        // 官方 demo 默认开启，缺失时 mediacodec 在分辨率变化点原生崩溃。
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER,
+            "mediacodec-handle-resolution-change", 1)
     }
 
     init {
         player.setOnPreparedListener {
+            if (released) return@setOnPreparedListener
+            prepared = true
             adapter.durationMs = player.duration.coerceAtLeast(0)
             adapter.kernelPlaybackState = Player.STATE_READY
+            if (adapter.speed != 1f) runCatching { player.setSpeed(adapter.speed) }
             if (resumeMs > 0) player.seekTo(resumeMs)
             if (adapter.kernelPlayWhenReady) player.start()
             adapter.refresh()
@@ -96,6 +113,7 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
             adapter.refresh()
         }
         player.setOnErrorListener { _, what, extra ->
+            prepared = false
             adapter.error = PlaybackException(
                 "IJK 播放失败（$what/$extra）", null, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
             )
@@ -132,9 +150,12 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
             .setMediaMetadata(adapter.metadata).build()
         val headers = PlaybackChainRules.normalizeHeaders(data.url, data.header)
         PlaybackDiskCache.cancelPreloads()
+        prepared = false
         runCatching { player.stop() }
         player.reset()
-        surface?.let { player.setSurface(it) }
+        applyOptions(player)
+        // Surface 已销毁（isValid=false）绝不能再喂给 native，渲染线程会段错误。
+        surface?.takeIf { it.isValid }?.let { player.setSurface(it) }
         // IJK 用 headers map 带 UA/Referer；无 UA 时补默认 UA 防 CDN 403。
         val withUa = if (headers.keys.any { it.equals("user-agent", true) }) headers
             else headers + ("User-Agent" to ExoKernel.USER_AGENT)
@@ -147,32 +168,43 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
     override fun exoPlayer(): Player = adapter
 
     override fun attachSurface(surface: Surface?) {
-        this.surface = surface
-        runCatching { player.setSurface(surface) }
+        if (released) return
+        // 无效 Surface 按解绑处理，不把已销毁的 native window 交给 ijk。
+        val valid = surface?.takeIf { it.isValid }
+        this.surface = valid
+        runCatching { player.setSurface(valid) }
     }
 
     override fun setSubtitlesEnabled(enabled: Boolean): Boolean = false
 
     override fun play() {
+        if (released) return
         adapter.kernelPlayWhenReady = true
-        runCatching { if (!player.isPlaying) player.start() }
+        // 未 prepared 只记意图，onPrepared 里再 start（start-on-prepared=0）。
+        if (prepared) runCatching { if (!player.isPlaying) player.start() }
         adapter.refresh()
     }
 
     override fun pause() {
+        if (released) return
         adapter.kernelPlayWhenReady = false
-        runCatching { if (player.isPlaying) player.pause() }
+        if (prepared) runCatching { if (player.isPlaying) player.pause() }
         adapter.refresh()
     }
 
     override fun seekTo(positionMs: Long) {
         val dur = durationMs
         val target = if (dur > 0) positionMs.coerceIn(0, dur) else positionMs.coerceAtLeast(0)
+        if (released) return
+        // 未 prepared 的 seek 记为续播位，prepared 后统一跳，不提前碰 native。
+        if (!prepared) { resumeMs = target; return }
         runCatching { player.seekTo(target) }
         adapter.refresh()
     }
 
     override fun stop() {
+        if (released) return
+        prepared = false
         adapter.kernelPlayWhenReady = false
         adapter.kernelPlaybackState = Player.STATE_IDLE
         adapter.kernelMediaItem = null
@@ -183,7 +215,19 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
     override fun release() {
         if (released) return
         released = true
+        prepared = false
         listener = null
+        // 先解绑 Surface 再停/释放，避免渲染线程对已释放实例出帧；
+        // 回调全部摘掉，release 后不再有监听器碰 native。
+        runCatching { player.setSurface(null) }
+        surface = null
+        player.setOnPreparedListener(null)
+        player.setOnInfoListener(null)
+        player.setOnBufferingUpdateListener(null)
+        player.setOnVideoSizeChangedListener(null)
+        player.setOnCompletionListener(null)
+        player.setOnErrorListener(null)
+        player.setOnSeekCompleteListener(null)
         runCatching { player.stop() }
         runCatching { player.release() }
     }

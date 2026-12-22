@@ -13,14 +13,56 @@ import dev.yingzhou.app.data.getStringSafe
 data class DanmakuConfig(val name: String, val base: String, val addedAt: Long = 0L)
 
 object DanmakuConfigs {
-    /** 归一化：地址合法、按 base 去重保序、名字为空用 host。 */
+    /** 历史链接上限：面板/设置共用同一份历史，超限丢最旧。 */
+    const val MAX_HISTORY = 12
+
+    /** 输入校验结果：ok 时 base 为归一化地址；失败 error 必须具体可操作，不静默。 */
+    data class InputCheck(val ok: Boolean, val base: String = "", val error: String = "",
+        val protocolLabel: String = "")
+
+    fun protocolLabel(base: String): String = when (DanmuApi.detectProtocol(base)) {
+        DanmuApi.Protocol.DANMU_API -> "弹幕服务 · 按片名集号自动匹配"
+        DanmuApi.Protocol.DIRECT_XML -> "直链 XML · 单集文件，不按片名匹配"
+        DanmuApi.Protocol.DIRECT_JSON -> "直链 JSON · 单集文件，不按片名匹配"
+    }
+
+    /** 历史/状态展示名：只露主机与有无路径段，不回显 TOKEN 全文。 */
+    fun displayLabel(base: String): String {
+        val host = hostOf(base)
+        val path = base.substringAfter("://").substringAfter('/', "")
+        return if (path.isBlank()) host else "$host/…"
+    }
+
+    /**
+     * 面板/设置共用的输入校验：整段分享文本先抽链接；裸本机地址补
+     * http、裸公网域名补 https（normalizeServiceInput 既有口径）；
+     * 非 http(s) 协议、主机不合法都给具体原因。
+     */
+    fun validateInput(raw: String): InputCheck {
+        val text = raw.trim()
+        if (text.isBlank()) return InputCheck(false,
+            error = "地址为空：粘贴弹幕服务链接，或点「一键连接本机」")
+        val scheme = Regex("""^([a-zA-Z][a-zA-Z0-9+.-]*)://""").find(text)?.groupValues?.get(1)?.lowercase()
+        if (scheme != null && scheme != "http" && scheme != "https")
+            return InputCheck(false, error = "只支持 http/https 链接，当前是 $scheme://")
+        val candidate = if (text.any { it.isWhitespace() }) {
+            extractBases(text).firstOrNull()
+                ?: return InputCheck(false, error = "没从这段文字里找到弹幕链接，检查是否复制完整")
+        } else text
+        val base = DanmuApi.normalizeServiceInput(candidate)
+        if (base.isBlank()) return InputCheck(false,
+            error = "地址不合法：需要完整域名或本机地址，如 https://example.com/TOKEN 或 127.0.0.1:9321")
+        return InputCheck(true, base = base, protocolLabel = protocolLabel(base))
+    }
+
+    /** 归一化：地址合法、按 base 去重保序、名字为空用 host、历史封顶。 */
     fun normalize(items: List<DanmakuConfig>): List<DanmakuConfig> {
         val seen = HashSet<String>()
         return items.mapNotNull { item ->
             val base = DanmuApi.normalizeServiceInput(item.base)
             if (base.isBlank() || !seen.add(base)) null
             else item.copy(base = base, name = item.name.trim().ifBlank { hostOf(base) })
-        }
+        }.take(MAX_HISTORY)
     }
 
     fun hostOf(base: String): String =
@@ -90,6 +132,9 @@ class DanmakuConfigStore(context: Context) {
         if (list().none { it.base == normalizedBase }) return
         save(list(), normalizedBase)
     }
+
+    /** 清除全部历史与启用地址（面板/设置共用）；播放页未配置时仍兜底本机口。 */
+    fun clearAll() = save(emptyList(), "")
 
     fun remove(base: String) {
         val items = list().filterNot { it.base == DanmuApi.normalizeServiceInput(base) }

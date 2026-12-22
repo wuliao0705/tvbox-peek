@@ -19,6 +19,21 @@ enum class TmdbProxy { OFFICIAL, PROXY1, PROXY2, CUSTOM }
 /** 推荐货架样式：样式一竖版海报卡，样式二横版大图卡（截图同款，默认）。 */
 enum class TmdbStyle { STYLE1, STYLE2 }
 
+/**
+ * 优化03：TMDB 详情页形式（与推荐货架 [TmdbStyle] 是两回事，不要混）。
+ * 用户定方向搞多个形式可切换：现版保留为夜航版（默认，不擅自换），
+ * 新增沉浸版（半屏 backdrop+集卡行上首屏）；架构预留第三种，
+ * 以后加枚举值 + 呈现分支即可，持久化按 name 存、未知值回落夜航版。
+ */
+enum class DetailStyle(val label: String, val hint: String) {
+    NIGHT_VOYAGE("夜航版", "现在的样子：海报标题卡+选集一行"),
+    IMMERSIVE("沉浸版", "半屏背景大图+评分简介集卡上首屏"),
+    ;
+
+    /** 详情页快捷切换：按枚举顺序轮换（两种即互换，加第三种自动轮转）。 */
+    fun next(): DetailStyle = entries[(ordinal + 1) % entries.size]
+}
+
 object TmdbEndpoints {
     const val OFFICIAL_API = "https://api.themoviedb.org"
     const val PROXY1_API = "https://api.tmdb.org"
@@ -31,6 +46,10 @@ object TmdbEndpoints {
 
     fun styleOf(name: String?): TmdbStyle =
         TmdbStyle.entries.firstOrNull { it.name == name } ?: TmdbStyle.STYLE2
+
+    /** 详情形式解析：未知/空值回落夜航版（现版默认），旧存档无此键不受影响。 */
+    fun detailStyleOf(name: String?): DetailStyle =
+        DetailStyle.entries.firstOrNull { it.name == name } ?: DetailStyle.NIGHT_VOYAGE
 
     /**
      * 规范化用户填写的代理/接口地址：无协议头自动补 https://，去掉末尾斜杠；

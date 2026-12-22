@@ -67,10 +67,19 @@ object DanmakuRepository {
         }
         val url = DanmuApi.searchAnimeUrl(base, "test")
         if (url.isBlank()) return ProbeResult(false, "地址不合法")
+        val local = DanmuApi.normalizeBase(base).let {
+            it.contains("127.0.0.1") || it.contains("localhost")
+        }
         val start = System.currentTimeMillis()
         return try {
-            val body = withTimeoutOrNull(8_000) { fetchText(url, emptyMap()) }
-                ?: return ProbeResult(false, "连接超时：服务没启动或端口不对（本机默认 9321）")
+            // 探活走搜索接口会触发服务端现查上游，公网实例冷启动常超
+            // 旧版 8 秒预算被误报超时；放宽到 20 秒（探活是用户手动
+            // 动作，等得起），超时文案按本机/公网分开，不再拿本机
+            // 端口话术误导公网地址。
+            val body = withTimeoutOrNull(20_000) { fetchText(url, emptyMap()) }
+                ?: return ProbeResult(false, if (local)
+                    "连接超时：本机服务没启动或端口不对（默认 9321），先打开 danmu-api-android 点启动"
+                else "连接超时：公网弹幕实例 20 秒无响应，可能已失效/被拦截/网络不通，可换本机服务")
             val count = DanmuApi.parseSearchAnime(body).size
             val looksJson = body.trimStart().startsWith("{")
             if (looksJson) ProbeResult(true, "连接成功 · ${System.currentTimeMillis()-start}ms · 搜索接口正常", System.currentTimeMillis()-start)
@@ -78,81 +87,146 @@ object DanmakuRepository {
         } catch (e: Exception) {
             val msg = e.message.orEmpty()
             ProbeResult(false, when {
-                "HTTP 401" in msg || "HTTP 403" in msg -> "服务拒绝（${msg.substringAfter("HTTP ")}）：TOKEN 不对，地址后加 /你的TOKEN"
+                "HTTP 401" in msg -> "服务拒绝（401）：TOKEN 不对，地址后加 /你的TOKEN"
+                "HTTP 403" in msg -> "服务拒绝（403）：TOKEN 不对，或站点拦截了请求（防爬/地区限制）"
                 "HTTP 404" in msg -> "接口不存在（404）：地址多了或少了 TOKEN 路径"
-                e is java.net.ConnectException -> "连接被拒绝：danmu-api-android 服务没启动，先打开它点启动"
-                e is java.net.UnknownHostException -> "域名解析失败：公共实例可能已失效，换一条或用本机服务"
-                else -> "连接失败：${msg.ifBlank { e.javaClass.simpleName }}"
+                e is java.net.ConnectException && local -> "连接被拒绝：danmu-api-android 服务没启动，先打开它点启动"
+                e is java.net.ConnectException -> "连接被拒绝：公网实例未监听或已失效，换一条或用本机服务"
+                e is java.net.UnknownHostException -> "域名解析失败：实例域名可能已失效，换一条或用本机服务"
+                e is java.net.SocketTimeoutException -> "连接超时：实例响应太慢，稍后再探或换本机服务"
+                else -> DanmuApi.describeFailure(e, base)
             })
         }
     }
+
+    /** 服务匹配结果：失败原因必须透传，旧链路全吞成空表，
+     *  状态误报「未匹配到」，用户分不清服务没启动与真没弹幕。 */
+    data class ServiceResult(
+        val comments: List<DanmakuComment>,
+        val failure: String? = null,
+        val candidateCount: Int = 0,
+    )
 
     suspend fun loadFromService(
         base: String,
         title: String,
         episode: String,
         budgetMs: Long = DanmakuStabilityRules.SERVICE_BUDGET_MS,
-    ): List<DanmakuComment> {
+    ): List<DanmakuComment> = loadFromServiceResult(base, title, episode, budgetMs).comments
+
+    suspend fun loadFromServiceResult(
+        base: String,
+        title: String,
+        episode: String,
+        budgetMs: Long = DanmakuStabilityRules.SERVICE_BUDGET_MS,
+    ): ServiceResult {
         // 直链协议：用户填的是单集弹幕文件/接口，原样拉取，不做片名匹配
         // （换集仍是这份弹幕，探活文案已明示；解析 xml/json 自动识别）。
         val input = DanmuApi.normalizeServiceInput(base)
         if (input.isNotBlank() && DanmuApi.detectProtocol(input) != DanmuApi.Protocol.DANMU_API) {
-            return load(input, emptyMap(), budgetMs)
+            return try {
+                val comments = load(input, emptyMap(), budgetMs)
+                if (comments.isNotEmpty()) ServiceResult(comments)
+                else ServiceResult(comments, "直链弹幕为空或解析不出弹幕，检查直链地址")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { ServiceResult(emptyList(), DanmuApi.describeFailure(e, base)) }
         }
-        val query = DanmuApi.fongmiUrl(base, DanmakuMatcher.cleanTitle(title).ifBlank { title }, episode)
-        if (query.isBlank()) return emptyList()
+        if (DanmuApi.normalizeBase(base).isBlank() || title.isBlank())
+            return ServiceResult(emptyList(), "弹幕服务地址不合法，请在设置里检查")
         // 候选查询 + 最多 3 条候选拉取共享一个总预算：旧逻辑每条各自
         // connect10s+read15s 串行，最坏 ~100 秒状态卡在「加载中」。
         // 自动加载传 AUTO_BUDGET_MS（18s/轮 + 3/8/20s 三轮重试，后轮
         // 命中上游缓存）；手动重载用默认 45s 全预算。
-        // 未匹配到/超时一律返回空表静默，状态只进功能面板，不弹窗挡播放。
+        // 失败不弹窗挡播放，但原因进功能面板状态+诊断日志，不再静默。
         return withTimeoutOrNull(budgetMs) {
-            val candidates = DanmuApi.parseCandidates(fetchText(query, emptyMap()), title, episode)
-            for (candidate in candidates.take(3)) {
+            var lastError: String? = null
+            var candidateCount = 0
+            var candidateEmpty = false
+            // 标题变体逐个查：短剧带季后缀时弹幕库索引写法不一，
+            // 原题查不到再查「剧名 第N季」与剧名本体。
+            for (variant in DanmakuMatcher.titleVariants(title)) {
                 ensureActive()
-                val url = PlaybackChainRules.resolveCandidateUrl(base, candidate.url)
-                if (url.isBlank()) continue
-                val comments = try {
-                    load(url, emptyMap(), budgetMs)
-                } catch (e: CancellationException) {
-                    // 旧 runCatching 会吞取消：切集/超时后仍继续试下一条候选，
-                    // 迟到结果可能串到新一集。取消必须原样上抛。
-                    throw e
-                } catch (e: Exception) {
-                    emptyList()
+                val candidates = try {
+                    DanmuApi.parseCandidates(
+                        fetchText(DanmuApi.fongmiUrl(base, variant, episode), emptyMap()),
+                        title, episode)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    lastError = DanmuApi.describeFailure(e, base)
+                    // 连不上/被拒换标题变体也不会好，直接停查走失败透传。
+                    if (e is java.net.ConnectException ||
+                        e.message.orEmpty().let { "HTTP 401" in it || "HTTP 403" in it }) break
+                    continue
                 }
-                if (comments.isNotEmpty()) return@withTimeoutOrNull comments
+                if (candidates.isEmpty()) continue
+                candidateCount = candidates.size
+                for (candidate in candidates.take(3)) {
+                    ensureActive()
+                    val url = PlaybackChainRules.resolveCandidateUrl(base, candidate.url)
+                    if (url.isBlank()) continue
+                    val comments = try {
+                        load(url, emptyMap(), budgetMs)
+                    } catch (e: CancellationException) {
+                        // 旧 runCatching 会吞取消：切集/超时后仍继续试下一条候选，
+                        // 迟到结果可能串到新一集。取消必须原样上抛。
+                        throw e
+                    } catch (e: Exception) {
+                        lastError = DanmuApi.describeFailure(e, base)
+                        emptyList()
+                    }
+                    if (comments.isNotEmpty())
+                        return@withTimeoutOrNull ServiceResult(comments, candidateCount = candidateCount)
+                    candidateEmpty = true
+                }
+                break // 已按此标题写法匹配到候选，不再换变体重复查
             }
             // fongmi 无候选时走 dandan 链兜底：search -> bangumi -> comment。
             // 不用 runCatching：它会吞 CancellationException，换集/新搜索
             // 作废旧重试链时在途请求还会继续跑、迟到结果串台。
-            try {
-                val clean = DanmakuMatcher.cleanTitle(title).ifBlank { title }
-                val animes = DanmuApi.parseSearchAnime(
-                    fetchText(DanmuApi.searchAnimeUrl(base, clean), emptyMap()))
-                for ((animeId, _) in animes.take(3)) {
-                    val eps = DanmuApi.parseBangumiEpisodes(
-                        fetchText(DanmuApi.bangumiUrl(base, animeId), emptyMap()))
-                    // 只在正片组匹配：预告/花絮等非正片分集先剔除再按集号/
-                    // 正片组序号挑集，防同集号预告顶替、组首预告令序号错位。
-                    val ep = DanmakuMatcher.pickEpisode(eps, episode)
-                    if (ep != null) {
-                        val comments = load(DanmuApi.commentUrl(base, ep.first), emptyMap(), budgetMs)
-                        if (comments.isNotEmpty()) return@withTimeoutOrNull comments
+            if (candidateCount == 0 && lastError == null) try {
+                for (variant in DanmakuMatcher.titleVariants(title)) {
+                    ensureActive()
+                    val animes = DanmuApi.parseSearchAnime(
+                        fetchText(DanmuApi.searchAnimeUrl(base, variant), emptyMap()))
+                    if (animes.isEmpty()) continue
+                    for ((animeId, _) in animes.take(3)) {
+                        val eps = DanmuApi.parseBangumiEpisodes(
+                            fetchText(DanmuApi.bangumiUrl(base, animeId), emptyMap()))
+                        // 只在正片组匹配：预告/花絮等非正片分集先剔除再按集号/
+                        // 正片组序号挑集，防同集号预告顶替、组首预告令序号错位。
+                        val ep = DanmakuMatcher.pickEpisode(eps, episode)
+                        if (ep != null) {
+                            candidateCount++
+                            val comments = load(DanmuApi.commentUrl(base, ep.first), emptyMap(), budgetMs)
+                            if (comments.isNotEmpty())
+                                return@withTimeoutOrNull ServiceResult(comments, candidateCount = candidateCount)
+                            candidateEmpty = true
+                        }
                     }
+                    break
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // dandan 兜底失败静默，状态只进功能面板。
+                lastError = DanmuApi.describeFailure(e, base)
             }
-            emptyList()
-        } ?: emptyList()
+            ServiceResult(emptyList(), when {
+                candidateEmpty -> "匹配到弹幕候选但本集无弹幕数据（或解析为空），可换集/稍后重载"
+                lastError != null -> lastError
+                else -> "弹幕服务未匹配到本集弹幕（片名/集数对不上或弹幕库暂无）"
+            }, candidateCount)
+        } ?: ServiceResult(emptyList(),
+            "弹幕服务响应超时（${budgetMs / 1000} 秒）：本机服务首次匹配较慢，可点「重新加载弹幕」再试")
     }
 
     private suspend fun fetchText(url: String, headers: Map<String, String>): String = withContext(Dispatchers.IO) {
         require(url.startsWith("http://") || url.startsWith("https://")) { "弹幕地址应为 HTTP(S)" }
         val request = Request.Builder().url(url)
+        // 公网弹幕实例多在 CDN/WAF 后，OkHttp 默认 UA（okhttp/x）
+        // 易被拦截或拖慢到超时（真机探活公网实例超时、浏览器却正常
+        // 的实证）；默认带浏览器 UA+Accept，来源自带头可覆盖。
+        request.header("User-Agent", ExoKernel.USER_AGENT)
+        request.header("Accept", "application/json, text/xml, */*")
         headers.forEach { (name, value) ->
             if (DanmakuStabilityRules.headerAllowed(name, value)) request.header(name, value)
         }

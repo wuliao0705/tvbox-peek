@@ -31,21 +31,51 @@ object PlaybackSource {
     private const val RESOLVE_CACHE_TTL_MS = 5 * 60 * 1000L
     private val cacheableKinds = setOf("CMS", "T4", "LIVE")
 
-    private fun resolveCacheKey(sourceId: String, kind: String, flag: String, token: String) =
-        listOf(sourceId, kind, flag, token).joinToString("|")
+    /**
+     * 优化23：缓存键带配置指纹（extend + 站点 api/headers 的哈希）。
+     * 旧键只有 sourceId/kind/flag/token：接口更新或网盘凭据分发变化后
+     * 5 分钟内仍命中旧直链/旧头，表现为「更新了接口还是播不了」。
+     * extend 可能含凭据，键里只存哈希不存原文。
+     */
+    internal fun resolveCacheKey(
+        sourceId: String, kind: String, flag: String, token: String,
+        extend: String = "", siteApi: String = "",
+        siteHeaders: Map<String, String> = emptyMap(),
+    ): String {
+        val fingerprint = dev.yingzhou.app.subscription.SubscriptionParser.hash(
+            extend + "|" + siteApi + "|" +
+                siteHeaders.toSortedMap().entries.joinToString(",") { "${it.key}=${it.value}" },
+        ).take(16)
+        return listOf(sourceId, kind, flag, token, fingerprint).joinToString("|")
+    }
 
-    private fun cachedResolve(sourceId: String, kind: String, flag: String, token: String): PlayerData? {
+    private fun cacheKeyOf(
+        sourceId: String, kind: String, flag: String, token: String,
+        extend: String, site: dev.yingzhou.app.subscription.SubscriptionSite?,
+    ): String = resolveCacheKey(
+        sourceId, kind, flag, token, extend,
+        site?.api.orEmpty(), site?.headers.orEmpty(),
+    )
+
+    private fun cachedResolve(
+        sourceId: String, kind: String, flag: String, token: String,
+        extend: String, site: dev.yingzhou.app.subscription.SubscriptionSite?,
+    ): PlayerData? {
         if (kind !in cacheableKinds) return null
         return synchronized(resolveCache) {
-            resolveCache[resolveCacheKey(sourceId, kind, flag, token)]
+            resolveCache[cacheKeyOf(sourceId, kind, flag, token, extend, site)]
                 ?.takeIf { System.currentTimeMillis() - it.atMs < RESOLVE_CACHE_TTL_MS }?.data
         }
     }
 
-    private fun storeResolve(sourceId: String, kind: String, flag: String, token: String, data: PlayerData) {
+    private fun storeResolve(
+        sourceId: String, kind: String, flag: String, token: String,
+        extend: String, site: dev.yingzhou.app.subscription.SubscriptionSite?,
+        data: PlayerData,
+    ) {
         if (kind !in cacheableKinds || data.parse != 0 || !data.url.startsWith("http")) return
         synchronized(resolveCache) {
-            resolveCache[resolveCacheKey(sourceId, kind, flag, token)] =
+            resolveCache[cacheKeyOf(sourceId, kind, flag, token, extend, site)] =
                 ResolveEntry(data, System.currentTimeMillis())
         }
     }
@@ -76,7 +106,7 @@ object PlaybackSource {
             AppGraph.settings.applicationContext, token)
         if (kind == "TG") return dev.yingzhou.app.telegram.TgPlayback.resolveToken(sourceId, token)
         if (pythonPath.isBlank()) {
-            cachedResolve(sourceId, kind, flag, token)?.let { return it }
+            cachedResolve(sourceId, kind, flag, token, extend, site)?.let { return it }
             val repo = AppGraph.content
             val data = when (kind) {
                 "CMS", "LIVE" -> PlayerData(url = token, header = site?.headers.orEmpty())
@@ -86,7 +116,9 @@ object PlaybackSource {
                 "UNSUPPORTED" -> throw YingzhouException("该源类型暂不支持运行")
                 else -> throw YingzhouException("尚未配置可播放数据源")
             }
-            return finish(data, site, flag).also { storeResolve(sourceId, kind, flag, token, it) }
+            return finish(data, site, flag).also {
+                storeResolve(sourceId, kind, flag, token, extend, site, it)
+            }
         }
         val path = pythonPath
         val bridge = AppGraph.pythonBridge

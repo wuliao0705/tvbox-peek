@@ -2,6 +2,8 @@ package dev.yingzhou.app.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
@@ -23,9 +25,12 @@ import dev.yingzhou.app.MainActivity
 import dev.yingzhou.app.data.IncognitoMode
 import dev.yingzhou.app.data.LibraryStore
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** The only active renderer owner. Activity/view destruction never stops this service. */
 @OptIn(UnstableApi::class)
@@ -251,6 +256,8 @@ class PlaybackService : MediaSessionService() {
         // 身份判定（同集重载保留、切到别的集取消），选集失败旧集还在播
         // 时定时不被误杀。
         manualSelection = true
+        // 手动重选（含同集重试）给内核回退链一次新机会，不被旧闩锁永久挡住。
+        fallbackIdentity = null; fallbackTried.clear(); viaFallback = false
         cancelNext()
         publish()
     }
@@ -295,6 +302,16 @@ class PlaybackService : MediaSessionService() {
     // 当前 IJK 是杜比自动切的（非用户手动）：下一集先回首选内核再判定，
     // 不让一集杜比把整季粘在 IJK 上丢 Exo 起播优势。手动换核清此标。
     private var dolbyAutoSwitched = false
+    // 内核自动回退链（优化23）：本集已试内核集合防来回循环；当前内核由
+    // 自动回退到达时下一集回首选（同杜比口径），手动选集清链重新判定。
+    private var fallbackIdentity: PlaybackIdentity? = null
+    private val fallbackTried = mutableSetOf<String>()
+    private var viaFallback = false
+    private var fallbackAutoSwitched = false
+    // 断网恢复自动重试（优化23）：一次性网络回调 + 有界等待，武装按集闩锁。
+    private var regainCallback: ConnectivityManager.NetworkCallback? = null
+    private var regainTimeoutJob: Job? = null
+    private var regainArmedIdentity: PlaybackIdentity? = null
 
     inner class LocalBinder : Binder() { val service: PlaybackService get() = this@PlaybackService }
 
@@ -391,6 +408,7 @@ class PlaybackService : MediaSessionService() {
         playGeneration++
         networkRetryJob?.cancel(); networkRetryJob = null
         networkRetriedIdentity = null
+        disarmNetworkRegain(); regainArmedIdentity = null
         endStallWatch(recordRecovery = false)
         finishSwitch()
         if (nextJob != null) cancelNext()
@@ -487,34 +505,42 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) {
                 if (kernel !== target || destroyed) return
                 cancelNext()
-                // 15 断线重连：网络类错误自动重试一次（同集同位置），
-                // 第二次失败走原错误提示，不无限重试。
                 val item = current
-                val networkError = error.errorCode in setOf(
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-                )
-                if (networkError && item != null && rollback == null &&
-                    networkRetriedIdentity != item.identity) {
-                    networkRetriedIdentity = item.identity
-                    val generation = playGeneration
-                    val targetKernel = kernel
-                    trace("网络错误自动重试", text = error.javaClass.simpleName)
-                    networkRetryJob?.cancel()
-                    networkRetryJob = scope.launch {
-                        delay(1_000)
-                        if (!destroyed && generation == playGeneration &&
-                            current === item && kernel === targetKernel && rollback == null &&
-                            kernel.exoPlayer().playWhenReady) {
-                            guarded("自动重试失败") {
-                                kernel.prepare(item.data, item.identity.toString(),
-                                    item.title, item.episodeName, kernel.positionMs)
-                                kernel.play()
+                if (item != null && rollback == null) {
+                    // 网络类错误：在线瞬时故障即时重试一次；确证离线武装
+                    // 一次性恢复监听（错误照常发布，诊断/手动重试不被挡）。
+                    val offline = NetworkEnv.read(this@PlaybackService).network ==
+                        PreloadPolicy.Network.OFFLINE
+                    when (NetworkRecoveryRules.next(error.errorCodeName, offline,
+                        networkRetriedIdentity == item.identity)) {
+                        NetworkRecoveryRules.Next.IMMEDIATE_RETRY -> {
+                            networkRetriedIdentity = item.identity
+                            val generation = playGeneration
+                            val targetKernel = kernel
+                            trace("网络错误自动重试", text = error.javaClass.simpleName)
+                            networkRetryJob?.cancel()
+                            networkRetryJob = scope.launch {
+                                delay(1_000)
+                                if (!destroyed && generation == playGeneration &&
+                                    current === item && kernel === targetKernel && rollback == null &&
+                                    kernel.exoPlayer().playWhenReady) {
+                                    guarded("自动重试失败") {
+                                        kernel.prepare(item.data, item.identity.toString(),
+                                            item.title, item.episodeName, kernel.positionMs)
+                                        kernel.play()
+                                    }
+                                    publish()
+                                }
                             }
-                            publish()
+                            return
+                        }
+                        NetworkRecoveryRules.Next.ARM_REGAIN -> armNetworkRegain(item)
+                        NetworkRecoveryRules.Next.NONE -> {
+                            // 解码/格式类错误：自动换内核再试（有界链，见
+                            // KernelFallbackRules）；成功则不发布错误打断用户。
+                            if (tryKernelFallback(error, item)) return
                         }
                     }
-                    return
                 }
                 endStallWatch(recordRecovery = false)
                 trace("播放内核错误", text = error.javaClass.simpleName, level = "ERROR")
@@ -524,6 +550,7 @@ class PlaybackService : MediaSessionService() {
                 if (kernel !== target || destroyed || transitioning) return
                 if (state == Player.STATE_READY) {
                     finishSwitch(); trace("播放器就绪")
+                    disarmNetworkRegain() // 已播起来（含手动重试成功），恢复监听退场。
                     dev.yingzhou.app.diagnostics.PerfTrace.end(
                         "playback-start", perfPlayToken, "播放器就绪",
                         "第 ${(current?.episodeIndex ?: 0) + 1} 集")
@@ -579,8 +606,9 @@ class PlaybackService : MediaSessionService() {
         if (rollback != null || destroyed) return
         val live = LiveDolbyRules.isLiveSourceKind(item.sourceKind)
         val preferred = KernelOptionsStore(this).read().preferredKernel
-        val restorePreferred = dolbyAutoSwitched &&
-            dolbySwitchedIdentity != item.identity && kernel.id != preferred
+        val restorePreferred = (dolbyAutoSwitched || fallbackAutoSwitched) &&
+            dolbySwitchedIdentity != item.identity && fallbackIdentity != item.identity &&
+            kernel.id != preferred
         val targetId = if (restorePreferred) preferred else kernel.id
         if (live == kernelLiveProfile && targetId == kernel.id) return
         val key = "$targetId:$live"
@@ -595,7 +623,9 @@ class PlaybackService : MediaSessionService() {
             old.release()
             kernelLiveProfile = live
             liveProfileFailedKey = null
-            if (restorePreferred) dolbyAutoSwitched = false
+            if (restorePreferred) {
+                dolbyAutoSwitched = false; fallbackAutoSwitched = false; viaFallback = false
+            }
             trace(if (live) "直播缓冲档" else "点播缓冲档", text = targetId)
         } catch (_: Throwable) {
             if (kernel !== old) rebind(old)
@@ -655,6 +685,101 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun toast(message: String) {
+        guarded("播放提示失败") {
+            android.widget.Toast.makeText(this, message,
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /**
+     * 内核自动回退（优化23）：解码/格式类错误按 KernelFallbackRules 有界链
+     * 换内核同集同位再试；提示走 Toast+日志不进 PlaybackState.error
+     * （同杜比口径，避免播放页恢复误判）。新内核再失败经 rollback 恢复
+     * 原内核并发布错误，播放页重试/换线照常接手。返回是否已接管错误。
+     */
+    private fun tryKernelFallback(error: PlaybackException, item: PlaybackItem): Boolean {
+        if (destroyed || transitioning || sleepExpired) return false
+        if (fallbackIdentity != item.identity) {
+            fallbackIdentity = item.identity; fallbackTried.clear(); viaFallback = false
+        }
+        val preferred = KernelOptionsStore(this).read().preferredKernel
+        val available = KernelRegistry.capabilities(this)
+            .filter { it.available }.map { it.id }.toSet()
+        val next = KernelFallbackRules.decide(error.errorCodeName, kernel.id,
+            preferred, viaFallback, fallbackTried, available) ?: return false
+        fallbackTried += kernel.id; fallbackTried += next
+        trace("内核自动回退", text = "${kernel.id}->$next ${error.errorCodeName}", level = "WARN")
+        return switchKernel(next, fromFallback = true).fold(
+            onSuccess = {
+                viaFallback = true; fallbackAutoSwitched = true
+                toast("当前内核解不了这个编码，已自动切换 " +
+                    "${KernelFallbackRules.displayName(next)} 内核")
+                true
+            },
+            onFailure = {
+                trace("内核自动回退失败", text = it.javaClass.simpleName, level = "WARN")
+                false
+            },
+        )
+    }
+
+    /**
+     * 断网恢复自动重试武装（优化23）：一次性默认网络回调，网络回来同集
+     * 同位重试一次；等待有界（ARM_TIMEOUT_MS），切集/停止/播起来即注销。
+     * 每集只武装一次，恢复后仍失败走原错误诊断与手动重试，不循环。
+     */
+    private fun armNetworkRegain(item: PlaybackItem) {
+        if (regainArmedIdentity == item.identity || regainCallback != null) return
+        val cm = runCatching {
+            getSystemService(ConnectivityManager::class.java)
+        }.getOrNull() ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch {
+                    delay(NetworkRecoveryRules.REGAIN_DELAY_MS)
+                    val fire = rollback == null && NetworkRecoveryRules.shouldFire(
+                        sameEpisode = current === item,
+                        playWhenReady = kernel.exoPlayer().playWhenReady,
+                        hasError = kernel.exoPlayer().playerError != null,
+                        destroyed = destroyed, transitioning = transitioning,
+                        sleepExpired = sleepExpired)
+                    disarmNetworkRegain()
+                    if (!fire) return@launch
+                    trace("网络恢复自动重试")
+                    guarded("网络恢复重试失败") {
+                        kernel.prepare(item.data, item.identity.toString(),
+                            item.title, item.episodeName, kernel.positionMs)
+                        kernel.play()
+                    }
+                    toast("网络已恢复，已自动重试播放")
+                    publish()
+                }
+            }
+        }
+        regainCallback = callback
+        val registered = runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess
+        if (!registered) { regainCallback = null; return }
+        regainArmedIdentity = item.identity
+        trace("断网等待恢复自动重试", level = "WARN")
+        toast("网络已断开，恢复后将自动重试播放")
+        regainTimeoutJob?.cancel()
+        regainTimeoutJob = scope.launch {
+            delay(NetworkRecoveryRules.ARM_TIMEOUT_MS)
+            disarmNetworkRegain()
+        }
+    }
+
+    private fun disarmNetworkRegain() {
+        regainTimeoutJob?.cancel(); regainTimeoutJob = null
+        val callback = regainCallback ?: return
+        regainCallback = null
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callback)
+        }
+    }
+
     /** Starts prepare synchronously. Async failure/timeout restores the exact original item. */
     fun applyPlaybackOptions(): Result<Unit> =
         switchKernel(KernelOptionsStore(this).read().preferredKernel, true)
@@ -666,12 +791,14 @@ class PlaybackService : MediaSessionService() {
             }
 
     fun switchKernel(id: String, recreate: Boolean = false,
-        fromDolbyAuto: Boolean = false): Result<Unit> = runCatching {
+        fromDolbyAuto: Boolean = false, fromFallback: Boolean = false): Result<Unit> = runCatching {
         check(!destroyed) { "播放服务已停止" }
         check(android.os.Looper.myLooper() == mainLooper) { "请在主线程切换内核" }
         val targetId = if (id == "exo-media3") "exo" else id
-        // 手动/设置换核清杜比自动标：之后不自动回首选，尊重用户当下选择。
-        if (!fromDolbyAuto) dolbyAutoSwitched = false
+        // 手动/设置换核清自动标：之后不自动回首选，尊重用户当下选择。
+        if (!fromDolbyAuto && !fromFallback) {
+            dolbyAutoSwitched = false; fallbackAutoSwitched = false; viaFallback = false
+        }
         if (kernel.id == targetId && !recreate) return@runCatching
         check(rollback == null) { "内核正在准备，请稍后重试" }
         // 换核不丢直播档：直播中手动/自动切 IJK/MPV 仍走直播小缓冲。
@@ -964,6 +1091,7 @@ class PlaybackService : MediaSessionService() {
         sleepEpisodeIdentity = null
         playGeneration++
         networkRetryJob?.cancel(); networkRetryJob = null
+        disarmNetworkRegain(); regainArmedIdentity = null
         endStallWatch(recordRecovery = false)
         cancelNext()
         saveProgress()
@@ -984,6 +1112,7 @@ class PlaybackService : MediaSessionService() {
     private fun shutdown() {
         if (destroyed) return
         destroyed = true
+        disarmNetworkRegain()
         scope.cancel()
         finishSwitch()
         serviceListener?.let { kernel.exoPlayer().removeListener(it) }
@@ -1024,5 +1153,15 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_OPEN = "dev.yingzhou.app.player.OPEN"
         private val _state = MutableStateFlow(PlaybackState())
         val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+        /**
+         * UI 订阅流（优化23）：抹掉每 500ms 变的 position/duration 并去重。
+         * 不读进度的页面（播放页/迷你条）订这个，不再被进度节拍整页重组；
+         * 读进度的（短剧进度条）仍订 [state]。初值用 [state] 的当前值
+         * 经 [PlaybackStateRules.withoutProgress] 抹过后传入 collectAsState。
+         */
+        val uiState: Flow<PlaybackState> = _state
+            .map { PlaybackStateRules.withoutProgress(it) }
+            .distinctUntilChanged()
     }
 }

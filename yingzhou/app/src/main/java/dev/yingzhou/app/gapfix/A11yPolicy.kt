@@ -55,6 +55,21 @@ object A11yPolicy {
         return (baseColumns - drop).coerceAtLeast(1)
     }
 
+    /**
+     * 有效字号缩放 = 系统 × App 字号 × 主题字号，但复合封顶（优化26-B）：
+     * 三者此前无上限相乘，系统 2.0 × App 1.30 × 主题 1.20 ≈ 3.1 倍，
+     * 固定高卡片/底栏/页头全被撑爆。封顶口径不压系统无障碍档：
+     * 上限 = max(系统档, 1.6)，即系统已放大时 App/主题不再叠加放大，
+     * 系统正常时 App+主题合力最多 1.6 倍；用户主动调小（乘数 <1）照常生效。
+     * 入参非有限/非正回退 1.0，避免坏主题把全 App 字号打没。
+     */
+    fun effectiveFontScale(system: Float, app: Float, theme: Float): Float {
+        fun sane(v: Float) = if (v.isFinite() && v > 0f) v else 1f
+        val sys = sane(system)
+        val product = sys * sane(app) * sane(theme)
+        return product.coerceAtMost(maxOf(sys, 1.6f))
+    }
+
     /** 最小触控目标 48dp：图标按钮实际尺寸不足时应补 padding 到此值。 */
     const val MIN_TOUCH_DP = 48
     fun touchPaddingDp(contentDp: Int): Int =

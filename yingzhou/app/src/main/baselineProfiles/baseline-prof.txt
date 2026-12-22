@@ -22,3 +22,9 @@ HSPLdev/yingzhou/app/data/SettingsStore;
 HSPLdev/yingzhou/app/data/LibraryStore;
 HSPLdev/yingzhou/app/diagnostics/AppLog;
 HSPLdev/yingzhou/app/ui/ThemeStartupGateKt;
+# 2026-12-22 优化23 速度性能线补：AppGraph.init 首帧装配的内容/订阅
+# 仓库与共享 HTTP 底座、导航根（类级规则，真机全量 profile 后替换）。
+HSPLdev/yingzhou/app/data/ContentRepository;
+HSPLdev/yingzhou/app/subscription/SubscriptionRepository;
+HSPLdev/yingzhou/app/net/SharedHttp;
+HSPLdev/yingzhou/app/ui/AppNavigationKt;

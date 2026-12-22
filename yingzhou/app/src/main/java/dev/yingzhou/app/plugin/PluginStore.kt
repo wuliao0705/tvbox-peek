@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import dev.yingzhou.app.data.getStringSafe
 
 // 作者：无聊
 // 插件存储：filesDir/plugins/<id>/{manifest.json,main.js}，索引存 SharedPreferences。
@@ -22,7 +23,7 @@ class PluginStore(context: Context) {
     private val prefs = app.getSharedPreferences("yingzhou_plugins", Context.MODE_PRIVATE)
 
     fun list(): List<InstalledPlugin> {
-        val raw = prefs.getString(KEY_INDEX, "[]") ?: "[]"
+        val raw = prefs.getStringSafe(KEY_INDEX, "[]") ?: "[]"
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -45,6 +46,18 @@ class PluginStore(context: Context) {
                 "已安装 ${existing.manifest.version}，新包 ${pkg.manifest.version} 不是升级"
             }
         }
+        // 优化25 版本回退：覆盖前把旧版整目录备份（只留一份），更新翻车可一键回退。
+        if (existing != null) {
+            val backup = File(root, ".backup-" + pkg.manifest.id)
+            backup.deleteRecursively()
+            File(root, pkg.manifest.id).copyRecursively(backup, overwrite = true)
+            prefs.edit().putString("backup:" + pkg.manifest.id,
+                JSONObject().put("manifest",
+                    PluginPackage.manifestJson(existing.manifest).toString())
+                    .put("enabled", existing.enabled)
+                    .put("installedAt", existing.installedAt)
+                    .put("sha256", existing.scriptSha256).toString()).apply()
+        }
         val dir = File(root, pkg.manifest.id).apply { mkdirs() }
         check(dir.canonicalFile.parentFile == root.canonicalFile) { "插件目录无效" }
         File(dir, "manifest.json").writeText(
@@ -56,13 +69,41 @@ class PluginStore(context: Context) {
         return item
     }
 
+    fun hasBackup(id: String): Boolean =
+        prefs.contains("backup:$id") && File(root, ".backup-$id").isDirectory
+
+    /** 回退到上一版本（与当前版互换，再回退即还原）。无备份返回 null。 */
+    fun rollback(id: String): InstalledPlugin? {
+        val raw = prefs.getStringSafe("backup:$id", null) ?: return null
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val backupDir = File(root, ".backup-$id")
+        if (!backupDir.isDirectory) return null
+        val current = get(id)
+        val swap = File(root, ".swap-$id"); swap.deleteRecursively()
+        File(root, id).copyRecursively(swap, overwrite = true)
+        File(root, id).deleteRecursively()
+        backupDir.copyRecursively(File(root, id), overwrite = true)
+        backupDir.deleteRecursively()
+        swap.copyRecursively(backupDir, overwrite = true); swap.deleteRecursively()
+        val restored = InstalledPlugin(
+            PluginPackage.parseManifest(JSONObject(o.optString("manifest"))),
+            o.optBoolean("enabled", true), o.optLong("installedAt"), o.optString("sha256"))
+        if (current != null) prefs.edit().putString("backup:$id",
+            JSONObject().put("manifest", PluginPackage.manifestJson(current.manifest).toString())
+                .put("enabled", current.enabled).put("installedAt", current.installedAt)
+                .put("sha256", current.scriptSha256).toString()).apply()
+        save(list().filterNot { it.manifest.id == id } + restored)
+        return restored
+    }
+
     fun setEnabled(id: String, enabled: Boolean) =
         save(list().map { if (it.manifest.id == id) it.copy(enabled = enabled) else it })
 
     fun remove(id: String) {
         File(root, id).deleteRecursively()
         save(list().filterNot { it.manifest.id == id })
-        prefs.edit().remove("kv:$id").apply()
+        File(root, ".backup-$id").deleteRecursively()
+        prefs.edit().remove("kv:$id").remove("backup:$id").apply()
     }
 
     fun scriptText(id: String): String {
@@ -76,7 +117,7 @@ class PluginStore(context: Context) {
 
     /** 插件私有 KV（非 secret）；secret 由宿主加密层单独管。 */
     fun kv(id: String): MutableMap<String, String> {
-        val obj = runCatching { JSONObject(prefs.getString("kv:$id", "{}") ?: "{}") }
+        val obj = runCatching { JSONObject(prefs.getStringSafe("kv:$id", "{}") ?: "{}") }
             .getOrNull() ?: JSONObject()
         return obj.keys().asSequence().associateWith { obj.optString(it) }.toMutableMap()
     }
@@ -89,7 +130,7 @@ class PluginStore(context: Context) {
 
     private fun scriptFile(id: String): File {
         val item = runCatching {
-            val raw = JSONArray(prefs.getString(KEY_INDEX, "[]") ?: "[]")
+            val raw = JSONArray(prefs.getStringSafe(KEY_INDEX, "[]") ?: "[]")
             (0 until raw.length()).firstNotNullOfOrNull { i ->
                 val o = raw.optJSONObject(i) ?: return@firstNotNullOfOrNull null
                 val m = PluginPackage.parseManifest(JSONObject(o.optString("manifest")))

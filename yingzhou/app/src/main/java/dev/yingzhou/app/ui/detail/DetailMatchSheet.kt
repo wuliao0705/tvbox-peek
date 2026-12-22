@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.detail
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -55,9 +58,14 @@ internal fun TmdbUnmatchedSheet(
     onManualSearch: () -> Unit,
     onNoPromptSource: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onSkip) {
+    ModalBottomSheet(onDismissRequest = onSkip, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
+        // 小高屏（横屏/分屏/大字体）限高+滚动，三个按钮都可达不被裁。
+        val maxSheetHeight =
+            (LocalConfiguration.current.screenHeightDp * 0.85f).dp
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(max = maxSheetHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("未找到匹配", style = MaterialTheme.typography.titleLarge,
@@ -93,13 +101,17 @@ internal fun TmdbManualMatchDialog(
     var loading by remember(initialQuery) { mutableStateOf(false) }
     var searched by remember(initialQuery) { mutableStateOf(false) }
     var candidates by remember(initialQuery) { mutableStateOf<List<TmdbCandidate>>(emptyList()) }
+    var searchError by remember(initialQuery) { mutableStateOf("") }
 
     val search: () -> Unit = {
         if (!loading && query.isNotBlank()) {
             loading = true
             scope.launch {
                 try {
-                    candidates = TitleDetailRepository(context).searchTmdbCandidates(query)
+                    val result = TitleDetailRepository(context)
+                        .searchTmdbCandidates(query)
+                    candidates = result.candidates
+                    searchError = result.error
                     searched = true
                 } finally {
                     loading = false
@@ -133,7 +145,9 @@ internal fun TmdbManualMatchDialog(
                         horizontalArrangement = Arrangement.Center,
                     ) { CircularProgressIndicator(Modifier.size(28.dp)) }
                     searched && candidates.isEmpty() -> Text(
-                        "没有搜到候选条目，换个片名再试，或跳过使用原生详情。",
+                        searchError.ifBlank {
+                            "没有搜到候选条目，换个片名再试，或跳过使用原生详情。"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -28,7 +28,9 @@ class DanmakuPrefsStore(context: Context) {
             blockedModes = prefs.getStringSafe("filterModes", "").orEmpty()
                 .split(',').mapNotNull { it.trim().toIntOrNull() }.toSet(),
             maxLength = prefs.getIntSafe("filterMaxLength", 0),
-            dedupeWindowMs = prefs.getLongSafe("filterDedupeMs", 0L),
+            // 优化22：重复合并默认开（3 秒窗口）。此前无任何 UI 写过此键，
+            // 默认 0 等于功能不存在；用户可在弹幕页关，关后写入 0 不再被默认覆盖。
+            dedupeWindowMs = prefs.getLongSafe("filterDedupeMs", 3_000L),
         ),
     ).normalized()
 

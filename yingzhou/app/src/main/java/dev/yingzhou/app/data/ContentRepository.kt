@@ -128,6 +128,24 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
                 pageCache[key] = PageEntry(result, System.currentTimeMillis())
             }
             return result
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // 弱网/离线兜底（优化27-C）：非显式刷新时，30 分钟内的旧列表
+            // 先给用户看（横幅会说明网络状态），不白屏；显式刷新失败
+            // 必须如实报错，不拿旧数据冒充刷新成功。
+            if (!force) synchronized(pageCache) {
+                pageCache[key]?.takeIf {
+                    System.currentTimeMillis() - it.atMs < STALE_CACHE_MS
+                }?.let { stale ->
+                    dev.yingzhou.app.diagnostics.AppLog.record(
+                        "缓存", "列表回退旧缓存", level = "WARN",
+                        detail = "新请求失败，展示 ${(
+                            System.currentTimeMillis() - stale.atMs) / 1000} 秒前的列表")
+                    return stale.data
+                }
+            }
+            throw failure
         } finally {
             synchronized(pageInFlight) {
                 if (pageInFlight[key] === deferred && deferred.isCompleted) pageInFlight.remove(key)
@@ -185,8 +203,12 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
 
     suspend fun detail(vodId: String): Vod? {
         val kind = requireSource()
+        // 优化23：键带源指纹（接口签名/源文件版本/extend 哈希，与列表
+        // 缓存 pageKey 同口径）。旧键只有站点 id：接口更新换了 api/ext
+        // 后 3 分钟内仍回旧详情（旧选集 token），点播拿过期地址。
         val cacheKey = listOf(
             kind.name,
+            settings.sourceFingerprint(),
             settings.activeSubscriptionSiteId,
             settings.activeInterfaceId,
             settings.activeCustomSourceId,
@@ -217,6 +239,17 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
                 detailCache[cacheKey] = DetailEntry(vod, System.currentTimeMillis())
             }
             return vod
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // 弱网兜底同列表：30 分钟内旧详情先展示，选集 token 过期
+            // 由取址失败换线兜底；无旧缓存如实抛错。
+            synchronized(detailCache) {
+                detailCache[cacheKey]?.takeIf {
+                    System.currentTimeMillis() - it.atMs < STALE_CACHE_MS
+                }?.let { return it.vod }
+            }
+            throw failure
         } finally {
             synchronized(detailInFlight) {
                 if (detailInFlight[cacheKey] === deferred && deferred.isCompleted) {
@@ -238,5 +271,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     private companion object {
         const val DETAIL_CACHE_TTL_MS = 3 * 60 * 1000L
         const val PAGE_CACHE_TTL_MS = 60 * 1000L
+        /** 失败回退旧缓存的最大年龄（优化27-C）。 */
+        const val STALE_CACHE_MS = 30 * 60 * 1000L
     }
 }

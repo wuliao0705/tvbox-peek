@@ -1,7 +1,9 @@
 package dev.yingzhou.app.ui
 
 import android.provider.Settings
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.tween
@@ -63,6 +65,14 @@ object YzMotion {
     /** 原地变化规格：short 档 + 标准缓动。 */
     fun <T> inPlace(durationMs: Int = short3): TweenSpec<T> =
         tween(durationMs, easing = standardEasing)
+
+    /**
+     * 选中态切换规格（分段/chip/页签/选项行共用）：short4 原地交叉，
+     * 与底栏选中透镜滑动同节奏感；系统关动画时直接落位（snap），
+     * 选中信息靠形状/描边/字重静态承载，不靠动效。
+     */
+    fun <T> selection(reducedMotion: Boolean): AnimationSpec<T> =
+        if (reducedMotion) snap() else inPlace(short4)
 
     /** 系统动画缩放为 0 即用户明确关动画，装饰动效停（纯函数便于单测）。 */
     fun isReducedMotion(animatorDurationScale: Float): Boolean =

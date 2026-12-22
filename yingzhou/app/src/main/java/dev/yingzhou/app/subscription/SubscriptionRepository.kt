@@ -29,6 +29,8 @@ data class SubscriptionState(
     val loaded: Boolean = false,
     /** 历史配置快照（更新/回滚前自动存，见 ConfigImportPreflightRules）。 */
     val history: List<ConfigSnapshotMeta> = emptyList(),
+    /** 索引损坏隔离提示（优化23）：丢了几条/原文件已备份，不静默少接口。 */
+    val indexWarning: String = "",
 )
 
 /** 历史配置快照元信息；完整 raw 存 subscriptions/history/<snapshotId>.json。 */
@@ -64,8 +66,33 @@ class SubscriptionRepository(private val context: Context, private val settings:
     }
     suspend fun awaitLoaded() { loaded.await() }
     fun all(): List<SubscriptionConfig> = _state.value.configs
-    fun sites(): List<SubscriptionSite> = all().flatMap { it.sites }
-    fun site(id: String = settings.activeSubscriptionSiteId): SubscriptionSite? = sites().firstOrNull { it.id == id }
+
+    // 优化23：站点表/索引按 configs 列表引用缓存。旧版 sites() 每次
+    // flatMap 全部接口的全部站点，site() 再线性找——首页组合里
+    // selectedSite() 每帧重组都付一遍（接口多时数百站点）。
+    // publish 换新 configs 引用即自动失效；并发重建无害（结果等价）。
+    @Volatile private var sitesCache: Pair<List<SubscriptionConfig>, List<SubscriptionSite>>? = null
+    @Volatile private var siteIndexCache: Pair<List<SubscriptionConfig>, Map<String, SubscriptionSite>>? = null
+
+    fun sites(): List<SubscriptionSite> {
+        val configs = all()
+        sitesCache?.takeIf { it.first === configs }?.let { return it.second }
+        val sites = configs.flatMap { it.sites }
+        sitesCache = configs to sites
+        return sites
+    }
+
+    fun site(id: String = settings.activeSubscriptionSiteId): SubscriptionSite? {
+        val configs = all()
+        val index = siteIndexCache?.takeIf { it.first === configs }?.second ?: run {
+            // 重复 id 保留先出现者，与旧 firstOrNull 口径一致。
+            val built = LinkedHashMap<String, SubscriptionSite>()
+            for (site in sites()) built.putIfAbsent(site.id, site)
+            siteIndexCache = configs to built
+            built
+        }
+        return index[id]
+    }
     fun config(site: SubscriptionSite): SubscriptionConfig =
         all().firstOrNull { it.id == site.groupId && it.sites.any { child -> child === site } }
             ?: owners[site] ?: all().firstOrNull { it.id == site.groupId } ?: throw YingzhouException("接口已不存在")
@@ -118,7 +145,12 @@ class SubscriptionRepository(private val context: Context, private val settings:
     }
     private fun persistAsync() { scope.launch { loaded.await(); mutex.withLock { persistLatest() } } }
     suspend fun flush() { awaitLoaded(); mutex.withLock { persistLatest() } }
-    private fun persistLatest() { val s = synchronized(guard) { _state.value }; writeIndex(s) }
+    private fun persistLatest() {
+        // 索引损坏时后台快照回写会把子集状态盖掉原索引、接口永久丢失；
+        // 只有用户显式增删改（直走 writeIndex）才允许覆盖，原文件已有 .bak。
+        if (indexDamaged) return
+        val s = synchronized(guard) { _state.value }; writeIndex(s)
+    }
 
     suspend fun importUrl(url: String, label: String = ""): SubscriptionConfig {
         awaitLoaded()
@@ -418,6 +450,16 @@ class SubscriptionRepository(private val context: Context, private val settings:
             .put("safeDiagnostics", 1)
         atomic(index, json.toString().toByteArray())
     }
+    /** 损坏索引备份：只留最近 3 份，防每次启动损坏都复制一份无限累积。 */
+    private fun backupDamagedIndex() {
+        runCatching {
+            index.copyTo(File(dir, "index.json.bak-${System.currentTimeMillis()}"))
+            dir.listFiles { f -> f.name.startsWith("index.json.bak-") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(3)?.forEach { it.delete() }
+        }
+    }
+
     private fun readIndex(): SubscriptionState {
         if (!index.exists()) return SubscriptionState(revision = settings.subscriptionRevision, loaded = true)
         return try {
@@ -440,10 +482,14 @@ class SubscriptionRepository(private val context: Context, private val settings:
                 refs[id] = ref
                 c.copy(id = id, sites = c.sites.map { it.copy(id = "sub:$id:${SubscriptionParser.hash(it.key).take(20)}", groupId = id) })
             }.getOrNull() }
-            if (configs.size < entries.length()) {
+            val indexWarning = if (configs.size < entries.length()) {
                 indexDamaged = true
-                runCatching { index.copyTo(File(dir, "index.json.bak-${System.currentTimeMillis()}")) }
-            }
+                backupDamagedIndex()
+                "接口索引有 ${entries.length() - configs.size} 条记录损坏已隔离，" +
+                    "其余 ${configs.size} 个接口可正常使用；原索引已备份，" +
+                    "重新导入或更新损坏的接口后重启即可恢复。"
+            } else ""
+
             payloads = refs
             val last = root.optJSONObject("lastChildren")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty().toMutableMap()
             val selected = if (legacy) settings.activeSubscriptionSiteId else root.optString("selectedSiteId")
@@ -464,11 +510,14 @@ class SubscriptionRepository(private val context: Context, private val settings:
             if (group != ConfigRecentUseRules.LOCAL_ID && group !in lastUsed)
                 lastUsed = ConfigRecentUseRules.touched(lastUsed, group, System.currentTimeMillis())
             SubscriptionState(configs, group, child?.id.orEmpty(), last, lastUsed, errors,
-                maxOf(root.optLong("revision"), settings.subscriptionRevision), true)
+                maxOf(root.optLong("revision"), settings.subscriptionRevision), true,
+                indexWarning = indexWarning)
         } catch (_: Exception) {
             indexDamaged = true
-            runCatching { index.copyTo(File(dir, "index.json.bak-${System.currentTimeMillis()}")) }
-            SubscriptionState(revision = settings.subscriptionRevision, loaded = true)
+            backupDamagedIndex()
+            SubscriptionState(revision = settings.subscriptionRevision, loaded = true,
+                indexWarning = "接口索引文件损坏，暂时读不到已导入接口；原文件已备份保留，" +
+                    "重新导入接口或恢复备份后重启即可恢复，自定义源不受影响。")
         }
     }
     suspend fun jarFile(site: SubscriptionSite): File = withContext(Dispatchers.IO) {

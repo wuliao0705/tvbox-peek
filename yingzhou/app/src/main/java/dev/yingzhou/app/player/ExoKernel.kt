@@ -34,8 +34,10 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         .connectTimeout(6, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .readTimeout(20, TimeUnit.SECONDS)
-        // 连接池复用：同 CDN 主机切集/换线免重复 TLS 握手。
-        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+        // 优化23：不再自建连接池。用 SharedHttp 的共享池，详情/下一集
+        // 头部预载（PlaybackDiskCache 同走共享池）握好的 TLS 连接，
+        // 起播首分片直接复用；旧版自建 8 条池，预载与播放各握各的，
+        // 首帧前白付一次同 CDN 主机的 TLS 握手。
         .followRedirects(true)
         .build()
 
@@ -215,8 +217,10 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
         player.release()
-        httpClient.dispatcher.cancelAll()
-        httpClient.connectionPool.evictAll()
+        // 优化23：httpClient 派生自 SharedHttp，dispatcher/连接池是全 App
+        // 共享的。旧版 release 时 cancelAll+evictAll 会误杀图片/接口的
+        // 在途异步请求并清空共享连接（切内核/停播后海报与接口全冷）。
+        // 分片同步请求随 player.release 由加载线程自行收尾，不在此清共享池。
     }
 
     override val positionMs: Long get() = player.currentPosition.coerceAtLeast(0L)

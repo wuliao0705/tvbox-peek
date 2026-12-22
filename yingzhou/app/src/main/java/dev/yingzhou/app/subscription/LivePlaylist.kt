@@ -210,11 +210,11 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
                             group = genreColon.groupValues[1].trim().ifBlank { DEFAULT_GROUP }
                             continue
                         }
-                        val comma = line.indexOfAny(charArrayOf(',', '，'))
-                        val txt = pending == null && comma >= 0 && !line.startsWith("http://", true) &&
+                        val split = txtNameValue(line)
+                        val txt = pending == null && split != null && !line.startsWith("http://", true) &&
                             !line.startsWith("https://", true) && !line.startsWith("//")
-                        val value = if (txt) line.substring(comma + 1).trim() else line
-                        var title = if (txt) line.take(comma).trim() else pending?.name.orEmpty()
+                        val value = if (txt) split!!.second else line
+                        var title = if (txt) split!!.first else pending?.name.orEmpty()
                         // 分组：频道名,url —— 全角冒号前为分组
                         if (txt && '：' in title) {
                             val g = title.substringBefore('：').trim()
@@ -257,6 +257,24 @@ internal class LivePlaylist private constructor(private val byUrl: Map<String, C
 private data class Info(val name: String = "", val group: String = "", val logo: String = "", val tvgId: String = "",
     val headers: Map<String, String> = emptyMap(),
     val catchup: LiveCatchupResolver.Spec = LiveCatchupResolver.Spec())
+
+/**
+ * TXT 直播行「频道名,地址」拆分：频道名本身含逗号时（CCTV-1,综合,http://…）
+ * 按首个逗号切会把「综合,http://…」当地址整频道丢失。优先找其后是
+ * scheme/#genre# 的逗号；都找不到（相对地址）回退首个逗号。
+ */
+internal fun txtNameValue(line: String): Pair<String, String>? {
+    var first = -1
+    for (i in line.indices) {
+        if (line[i] != ',' && line[i] != '，') continue
+        if (first < 0) first = i
+        val rest = line.substring(i + 1).trim()
+        if (rest.equals("#genre#", true) || rest.startsWith("//") ||
+            Regex("(?i)^(https?|rtsp|rtmp|udp|rtp)://").containsMatchIn(rest))
+            return line.take(i).trim() to rest
+    }
+    return if (first >= 0) line.take(first).trim() to line.substring(first + 1).trim() else null
+}
 
 internal fun canonicalHeader(key: String): String = when (key.trim().lowercase()) {
     "user-agent", "ua" -> "User-Agent"

@@ -23,6 +23,8 @@ data class LocalSource(
 data class LocalSourceState(
     val entries: List<LocalSource> = emptyList(), val groupName: String = "我的自定义源",
     val selectedId: String = "", val loaded: Boolean = false, val error: String = "",
+    /** 非阻塞警告（如单条记录损坏已隔离）：与 error 不同，不禁用增删改。 */
+    val warning: String = "",
 ) {
     /** A complete permutation only: stale, partial, unknown and duplicate ids are rejected together. */
     fun reordered(ids: List<String>): LocalSourceState {

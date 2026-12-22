@@ -42,6 +42,20 @@ object OfflineRules {
 
     /** 横幅文案：说清现状 + 已保存内容可用 + 恢复后怎么办，不编造缓存承诺。 */
     fun bannerText(): String = "当前无网络 · 已保存的内容仍可看，恢复网络后点重试或刷新"
+
+    /** 弱网具体化（优化27-C）：离线/需认证/未验证/低带宽分开说，
+     *  正常与未知返回 null 不提示。判定在 gapfix.WeakNetworkRules。 */
+    fun noticeText(snapshot: NetworkEnv.Snapshot): String? {
+        val rules = dev.yingzhou.app.gapfix.WeakNetworkRules
+        val notice = rules.notice(
+            offline = shouldShow(snapshot.network),
+            captivePortal = snapshot.captivePortal,
+            validated = snapshot.validated,
+            downstreamKbps = snapshot.downstreamKbps,
+            known = snapshot.network != PreloadPolicy.Network.UNKNOWN,
+        ) ?: return null
+        return rules.bannerText(notice, snapshot.downstreamKbps)
+    }
 }
 
 /**
@@ -50,18 +64,25 @@ object OfflineRules {
  * 回退为仅初值，绝不崩。页面离开即注销，不泄漏。
  */
 @Composable
-fun rememberIsOffline(): Boolean {
+fun rememberIsOffline(): Boolean =
+    OfflineRules.shouldShow(rememberNetworkSnapshot().network)
+
+/** 当前网络提示文案（离线/弱网/需认证），正常为 null。 */
+@Composable
+fun rememberNetworkNotice(): String? =
+    OfflineRules.noticeText(rememberNetworkSnapshot())
+
+@Composable
+private fun rememberNetworkSnapshot(): NetworkEnv.Snapshot {
     val context = LocalContext.current.applicationContext
-    var offline by remember(context) {
-        mutableStateOf(OfflineRules.shouldShow(NetworkEnv.read(context).network))
-    }
+    var snapshot by remember(context) { mutableStateOf(NetworkEnv.read(context)) }
     DisposableEffect(context) {
         val cm = runCatching {
             context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         }.getOrNull()
         if (cm == null) return@DisposableEffect onDispose { }
         fun refresh() {
-            offline = OfflineRules.shouldShow(NetworkEnv.read(context).network)
+            snapshot = NetworkEnv.read(context)
         }
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = refresh()
@@ -75,17 +96,18 @@ fun rememberIsOffline(): Boolean {
         if (registered) refresh()
         onDispose { if (registered) runCatching { cm.unregisterNetworkCallback(callback) } }
     }
-    return offline
+    return snapshot
 }
 
 /**
- * 离线横幅：调用方先 `val offline = rememberIsOffline()` 再条件渲染，
- * 在线时零占位（不留空距）。只提示不拦截：本地/已保存内容照常操作，
- * 各页原有重试/刷新入口在恢复网络后即为下一步。
+ * 网络横幅：调用方以 rememberNetworkNotice() 非空（或旧 rememberIsOffline）
+ * 条件渲染，在线正常时零占位。文案随离线/弱网/需认证具体化；
+ * 只提示不拦截：本地/已保存内容照常操作。
  */
 @Composable
 fun YzOfflineBanner(modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
+    val text = rememberNetworkNotice() ?: OfflineRules.bannerText()
     Row(
         modifier.fillMaxWidth()
             .clip(YzShape.prowControl)
@@ -99,7 +121,7 @@ fun YzOfflineBanner(modifier: Modifier = Modifier) {
         Icon(appGlyph("cloud-off"), contentDescription = null,
             modifier = Modifier.size(YzIcon.standard), tint = c.error)
         Text(
-            OfflineRules.bannerText(),
+            text,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = c.onErrorContainer,

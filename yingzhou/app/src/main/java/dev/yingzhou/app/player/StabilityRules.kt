@@ -151,3 +151,127 @@ object DanmakuStabilityRules {
     private val HEADER_NAME_CHARS: Set<Char> =
         (('a'..'z') + ('A'..'Z') + ('0'..'9') + "!#$%&'*+-.^_`|~".toList()).toSet()
 }
+
+/**
+ * 内核自动回退链（优化23 稳定性）：解码/格式类错误换内核可能解开
+ * （Exo 解不了的编码 IJK/MPV 常能解，反之亦然），网络/HTTP/DRM 类
+ * 换内核无用、归线路恢复管，不在此抢。
+ *
+ * 链有界：同一集每个内核最多试一次（调用方维护 tried 集合，
+ * 手动选集清零）；只从「用户首选内核」或「本集已由自动回退到达的
+ * 内核」继续回退，用户手动切到的内核失败不擅自再切，尊重手动选择。
+ * 回退失败由 PlaybackService 既有 rollback 恢复原内核并发布原错误，
+ * 播放页同线重试/换线恢复照常接手，不静默。
+ */
+object KernelFallbackRules {
+    /** 全部内核 id（与 KernelRegistry.normalize 口径一致）。 */
+    val ALL: List<String> = listOf("exo", "ijk", "mpv")
+
+    private val KERNEL_CLASS_ERRORS = setOf(
+        "ERROR_CODE_DECODER_INIT_FAILED",
+        "ERROR_CODE_DECODER_QUERY_FAILED",
+        "ERROR_CODE_DECODING_FAILED",
+        "ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES",
+        "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED",
+        "ERROR_CODE_AUDIO_TRACK_INIT_FAILED",
+        "ERROR_CODE_AUDIO_TRACK_WRITE_FAILED",
+        "ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED",
+        "ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED",
+        "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED",
+    )
+
+    fun isKernelClassError(errorCodeName: String): Boolean =
+        errorCodeName in KERNEL_CLASS_ERRORS
+
+    /**
+     * 下一个可试内核：Exo 失败先 IJK（兼容面广）再 MPV；
+     * IJK/MPV 失败先回 Exo（起播与系统解码最稳）再另一个。
+     * 已试过/不可用（库未就绪）跳过；无可试返回 null 表示链尽头。
+     */
+    fun nextKernel(currentId: String, tried: Set<String>, available: Set<String>): String? {
+        val preference = when (currentId) {
+            "exo" -> listOf("ijk", "mpv")
+            "ijk" -> listOf("exo", "mpv")
+            "mpv" -> listOf("exo", "ijk")
+            else -> listOf("exo", "ijk", "mpv")
+        }
+        return preference.firstOrNull { it != currentId && it !in tried && it in available }
+    }
+
+    /**
+     * 是否启动/继续自动回退。
+     * @param currentId 当前失败内核；[preferredId] 用户首选；
+     * @param viaFallback 本集当前内核是否由自动回退到达；
+     * @param tried 本集已试内核（含当前）；[available] 本机可用内核。
+     */
+    fun decide(
+        errorCodeName: String,
+        currentId: String,
+        preferredId: String,
+        viaFallback: Boolean,
+        tried: Set<String>,
+        available: Set<String>,
+    ): String? {
+        if (!isKernelClassError(errorCodeName)) return null
+        if (currentId != preferredId && !viaFallback) return null
+        return nextKernel(currentId, tried + currentId, available)
+    }
+
+    fun displayName(id: String): String = when (id) {
+        "ijk" -> "IJK"
+        "mpv" -> "MPV"
+        else -> "Exo"
+    }
+}
+
+/**
+ * 断网恢复自动重试（优化23 稳定性）：网络类错误先同线即时重试一次
+ * （PlaybackService 既有）；仍失败或确证离线时武装一次性网络恢复监听，
+ * 网络回来自动同集同位重试一次。等待有界、只触发一次、用户已暂停/
+ * 已切集/已手动重试成功则不触发——绝不自己出声、绝不无限重试。
+ * 失败全程有具体提示（武装时与恢复时各 Toast 一次，错误诊断照常发布）。
+ */
+object NetworkRecoveryRules {
+    /** 武装后最长等待：超过视为用户已离开本集，注销监听。 */
+    const val ARM_TIMEOUT_MS = 5 * 60_000L
+
+    /** 网络恢复后稍等再重试，给 DNS/路由就绪留时间。 */
+    const val REGAIN_DELAY_MS = 800L
+
+    private val NETWORK_ERRORS = setOf(
+        "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED",
+        "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT",
+    )
+
+    fun isNetworkError(errorCodeName: String): Boolean =
+        errorCodeName in NETWORK_ERRORS
+
+    /**
+     * 错误发生时下一步：确证离线时即时重试必失败，直接武装等恢复；
+     * 在线瞬时故障先即时重试一次，第二次仍网络错才武装。
+     */
+    enum class Next { IMMEDIATE_RETRY, ARM_REGAIN, NONE }
+
+    fun next(errorCodeName: String, offline: Boolean, immediateRetried: Boolean): Next = when {
+        !isNetworkError(errorCodeName) -> Next.NONE
+        // 确证离线（含即时重试期间掉网）：等网络恢复再重试。
+        offline -> Next.ARM_REGAIN
+        !immediateRetried -> Next.IMMEDIATE_RETRY
+        // 在线仍连不上多半是源站问题，归播放页重试/换线恢复，不在此空等。
+        else -> Next.NONE
+    }
+
+    /**
+     * 网络恢复回调触发时是否真重试：同集、用户没暂停、仍有错误、
+     * 服务未销毁/不在换核过渡/未定时暂停，全部满足才重试。
+     */
+    fun shouldFire(
+        sameEpisode: Boolean,
+        playWhenReady: Boolean,
+        hasError: Boolean,
+        destroyed: Boolean,
+        transitioning: Boolean,
+        sleepExpired: Boolean,
+    ): Boolean = sameEpisode && playWhenReady && hasError &&
+        !destroyed && !transitioning && !sleepExpired
+}

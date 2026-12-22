@@ -18,13 +18,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
@@ -51,36 +53,43 @@ fun YzSkeletonBar(
 ) {
     val c = MaterialTheme.colorScheme
     val reduced = rememberYzReducedMotion()
-    val base = Brush.linearGradient(listOf(
-        c.surfaceContainerHigh.copy(alpha = .90f),
-        c.surfaceVariant.copy(alpha = .55f),
-        c.surfaceContainerHigh.copy(alpha = .75f)))
-    Box(modifier.clip(shape).background(base)) {
-        if (yzSkeletonShimmerAllowed(reduced)) {
-            val transition = rememberInfiniteTransition(label = "yz-skeleton")
-            val progress by transition.animateFloat(
-                initialValue = 0f, targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    tween(YzMotion.long4 * 2, easing = LinearEasing),
-                    RepeatMode.Restart),
-                label = "yz-skeleton-sweep",
-            )
-            val sweep = yzSkeletonSweep(progress)
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            c.primary.copy(alpha = 0f),
-                            c.primary.copy(alpha = .14f),
-                            c.primary.copy(alpha = 0f),
-                        ),
-                        start = Offset(sweep * 400f, 0f),
-                        end = Offset((sweep + 1f) * 400f, 200f),
-                    ),
-                ),
-            )
-        }
+    val base = remember(c.surfaceContainerHigh, c.surfaceVariant) {
+        Brush.linearGradient(listOf(
+            c.surfaceContainerHigh.copy(alpha = .90f),
+            c.surfaceVariant.copy(alpha = .55f),
+            c.surfaceContainerHigh.copy(alpha = .75f)))
     }
+    if (!yzSkeletonShimmerAllowed(reduced)) {
+        Box(modifier.clip(shape).background(base))
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "yz-skeleton")
+    // 优化17：动画值只在绘制阶段读。此前 `by` 在组合阶段读，每条骨架条
+    // （海报卡 3 条、首页骨架墙 27 条）逐帧重组+新建渐变，加载期正是最卡时。
+    // 光带渐变只建一次，绘制时平移画布扫过，零逐帧分配、零重组。
+    val progress = transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(YzMotion.long4 * 2, easing = LinearEasing),
+            RepeatMode.Restart),
+        label = "yz-skeleton-sweep",
+    )
+    val sweepBrush = remember(c.primary) {
+        Brush.linearGradient(
+            colors = listOf(
+                c.primary.copy(alpha = 0f),
+                c.primary.copy(alpha = .14f),
+                c.primary.copy(alpha = 0f),
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(400f, 200f),
+        )
+    }
+    Box(modifier.clip(shape).background(base).drawWithContent {
+        drawContent()
+        val sweep = yzSkeletonSweep(progress.value)
+        translate(left = sweep * 400f) { drawRect(sweepBrush) }
+    })
 }
 
 /**

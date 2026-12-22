@@ -20,7 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -118,7 +121,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     BoxWithConstraints(modifier.fillMaxWidth()
         // 两侧挖孔/曲面屏安全区：dock 居中后仍避开 displayCutout，两侧对称留边。
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-        .padding(start = 12.dp, end = 12.dp, bottom = NavLift.dp), contentAlignment = Alignment.Center) {
+        .padding(start = YzChromeSpec.dockSideDp.dp, end = YzChromeSpec.dockSideDp.dp, bottom = NavLift.dp), contentAlignment = Alignment.Center) {
         val scale = LocalDensity.current.fontScale
         val baseCell = navDockCellDp(maxWidth.value, items.size, scale)
         // 频率加权格宽：总宽按权重和放大（高频键真实变宽），超可用宽时等比收窄不溢出。
@@ -135,10 +138,12 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         val selectableLast = if (drama || reading || music) items.lastIndex - 1 else items.lastIndex
         val index = selectedIndex.coerceIn(0, selectableLast)
         val targetX = cellWidths.take(index).fold(0.dp) { acc, w -> acc + w }
-        val x by animateDpAsState(targetX,
+        // 优化17：选中指示器动画值只在布局阶段读（offset/layout lambda）。
+        // 此前 `by` 在组合阶段读，切页弹簧逐帧重组整个底栏，与新页入场抢帧。
+        val xState = animateDpAsState(targetX,
             if (reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 520f),
             label = "navSelection")
-        val selWidth by animateDpAsState(cellWidths[index],
+        val selWidthState = animateDpAsState(cellWidths[index],
             if (reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 520f),
             label = "navSelectionWidth")
         val lift = if (style == "minimal") spec.elevationDp else spec.elevationDp + 8
@@ -151,7 +156,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
             .border(1.dp, yzEdgeBrush(dark, c.primary, c.outlineVariant), shape)
             .padding(horizontal = 4.dp, vertical = spec.insetDp.dp)) {
             if (style == "minimal") Box(Modifier.align(Alignment.BottomStart)
-                .offset(x + (selWidth - 22.dp) / 2)
+                .offset { IntOffset((xState.value + (selWidthState.value - 22.dp) / 2).roundToPx(), 0) }
                 .width(22.dp).height(3.dp)
                 .shadow(5.dp, YzShape.prowBadge, clip = false,
                     ambientColor = c.primary.copy(alpha = YzAlpha.glow),
@@ -159,7 +164,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 .clip(YzShape.prowBadge)
                 .background(Brush.horizontalGradient(
                     listOf(c.primary, c.tertiary.copy(alpha = .30f)))))
-            else if (style == "frosted") Box(Modifier.offset(x).width(selWidth).fillMaxHeight()
+            else if (style == "frosted") Box(Modifier.offset { IntOffset(xState.value.roundToPx(), 0) }.navAnimatedWidth(selWidthState).fillMaxHeight()
                 .padding(horizontal = 3.dp)
                 .shadow(YzElevation.selected, YzShape.prowControl, clip = false,
                     ambientColor = c.primary.copy(alpha = YzAlpha.glow),
@@ -171,12 +176,12 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                     c.primary.copy(alpha = treat.selectedContainerAlpha * .72f))))
                 .border(1.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowControl))
             else {
-                NavigationGlassSelection(Modifier.offset(x).width(selWidth).fillMaxHeight().padding(horizontal = 3.dp),
+                NavigationGlassSelection(Modifier.offset { IntOffset(xState.value.roundToPx(), 0) }.navAnimatedWidth(selWidthState).fillMaxHeight().padding(horizontal = 3.dp),
                     tint = c.primary, dark = dark,
-                    motion = if (cellWidths[index].value > 0f)
-                        ((targetX - x).value / cellWidths[index].value).coerceIn(-1f, 1f) else 0f)
+                    motion = { if (cellWidths[index].value > 0f)
+                        ((targetX - xState.value).value / cellWidths[index].value).coerceIn(-1f, 1f) else 0f })
                 // 选中船头描边：玻璃透镜外再套签名形边框，选中位形状可读。
-                Box(Modifier.offset(x).width(selWidth).fillMaxHeight()
+                Box(Modifier.offset { IntOffset(xState.value.roundToPx(), 0) }.navAnimatedWidth(selWidthState).fillMaxHeight()
                     .padding(horizontal = 3.dp)
                     .border(1.dp, c.primary.copy(alpha = if (dark) .42f else .34f),
                         YzShape.prowControl))
@@ -208,45 +213,6 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 items.forEachIndexed { itemIndex, (_, title, name) ->
                     val returnHome = itemIndex == items.lastIndex && (drama || reading || music)
                     val selected = !returnHome && itemIndex == index
-                    val color by animateColorAsState(
-                        if (selected) c.primary else c.onSurface.copy(alpha = treat.unselectedAlpha),
-                        label = "navInk")
-                    val displayTitle = if (returnHome && drama) "返回" else title
-                    val glyphName = if (returnHome) "arrow"
-                        else if (selected && "$name-filled" in YingzhouGlyphs.names) "$name-filled" else name
-                    val glyphScale by animateFloatAsState(if (selected) 1.12f else 1f,
-                        if (reducedMotion) snap() else spring(dampingRatio = .8f, stiffness = 520f),
-                        label = "navGlyph")
-                    // 按压反馈：整格弹性收缩（与选中放大叠加），手指落点有回应。
-                    val itemSource = remember(itemIndex) { MutableInteractionSource() }
-                    val itemPressed by itemSource.collectIsPressedAsState()
-                    // 焦点态（遥控/键盘）：落点格浮起+主色环，与选中指示器分开认，
-                    // 此前底栏无焦点视觉、遥控盲走（审计缺口）。
-                    val itemFocused by itemSource.collectIsFocusedAsState()
-                    val itemScale by animateFloatAsState(
-                        when { itemPressed && !reducedMotion -> .90f; itemFocused && !reducedMotion -> 1.04f; else -> 1f },
-                        if (reducedMotion) snap() else spring(dampingRatio = .62f, stiffness = 640f),
-                        label = "navPress")
-                    // 紧凑竖排：图标上、标签下、航迹线托底（预留高，切换不跳动）。
-                    val slot: @Composable () -> Unit = {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Icon(appGlyph(glyphName), null,
-                                Modifier.size(YzIcon.standard).scale(glyphScale), tint = color)
-                            Text(displayTitle, color = color,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    shadow = null,
-                                    letterSpacing = if (selected) .6.sp else .2.sp),
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1)
-                            Box(Modifier.width(20.dp).height(3.dp)
-                                .clip(YzShape.prowBadge)
-                                .then(if (selected && style != "minimal")
-                                    Modifier.background(Brush.horizontalGradient(
-                                        listOf(c.primary, c.tertiary.copy(alpha = .25f))))
-                                    else Modifier))
-                        }
-                    }
                     // 「返回主页」是退出动作不是页签：斜切水痕分隔与前键分开，
                     // 贴右缘拇指落点，避免误触当页签又方便逃生。
                     if (returnHome) Box(Modifier.width(2.dp).fillMaxHeight(.52f)
@@ -256,25 +222,104 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                             Color.Transparent,
                             c.outlineVariant.copy(alpha = (treat.borderAlpha + .18f).coerceAtMost(1f)),
                             Color.Transparent))))
-                    Box(Modifier.width(if (returnHome) cellWidths[itemIndex] - 2.dp
-                            else cellWidths[itemIndex]).fillMaxHeight()
-                        .scale(itemScale)
-                        .clip(YzShape.prowControl)
-                        .then(if (itemFocused) Modifier.border(2.dp, c.primary,
-                            YzShape.prowControl) else Modifier)
-                        .semantics { contentDescription = if (returnHome) "返回主页" else title }
-                        // R9：返回主页用 Role.Button 且无 selected 语义，
-                        // 读屏不会报「已选中页签」；真页签仍 Role.Tab+selected。
-                        .then(if (returnHome) Modifier.clickable(
-                            interactionSource = itemSource, indication = null,
-                            role = Role.Button, onClick = { onSelect(itemIndex) })
-                        else Modifier.selectable(selected = selected,
-                            interactionSource = itemSource,
-                            indication = null, role = Role.Tab,
-                            onClick = { onSelect(itemIndex) })),
-                        contentAlignment = Alignment.Center) { slot() }
+                    // 优化17：每格独立组合，颜色/缩放动画只重组本格，
+                    // 不再拖整个底栏逐帧重组。
+                    GlassNavItem(
+                        title = title,
+                        displayTitle = if (returnHome && drama) "返回" else title,
+                        glyphName = if (returnHome) "arrow"
+                            else if (selected && "$name-filled" in YingzhouGlyphs.names) "$name-filled" else name,
+                        selected = selected,
+                        returnHome = returnHome,
+                        width = if (returnHome) cellWidths[itemIndex] - 2.dp else cellWidths[itemIndex],
+                        style = style,
+                        reducedMotion = reducedMotion,
+                        unselectedAlpha = treat.unselectedAlpha,
+                        onClick = { onSelect(itemIndex) },
+                    )
                 }
             }
+        }
+    }
+}
+
+/** 选中指示器动画宽：只在测量阶段读动画值，不逐帧重组（优化17）。 */
+private fun Modifier.navAnimatedWidth(state: State<Dp>): Modifier = layout { measurable, constraints ->
+    val width = state.value.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = width, maxWidth = width))
+    layout(width, placeable.height) { placeable.place(0, 0) }
+}
+
+/**
+ * 底栏单格（优化17 从 GlassBottomBar 抽出）：颜色/图标缩放/按压缩放
+ * 动画在本格组合内读，逐帧只重组本格；缩放值再下沉图层阶段。
+ */
+@Composable
+private fun GlassNavItem(
+    title: String,
+    displayTitle: String,
+    glyphName: String,
+    selected: Boolean,
+    returnHome: Boolean,
+    width: Dp,
+    style: String,
+    reducedMotion: Boolean,
+    unselectedAlpha: Float,
+    onClick: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    val color by animateColorAsState(
+        if (selected) c.primary else c.onSurface.copy(alpha = unselectedAlpha),
+        label = "navInk")
+    val glyphScale = animateFloatAsState(if (selected) 1.12f else 1f,
+        if (reducedMotion) snap() else spring(dampingRatio = .8f, stiffness = 520f),
+        label = "navGlyph")
+    // 按压反馈：整格弹性收缩（与选中放大叠加），手指落点有回应。
+    val itemSource = remember { MutableInteractionSource() }
+    val itemPressed by itemSource.collectIsPressedAsState()
+    // 焦点态（遥控/键盘）：落点格浮起+主色环，与选中指示器分开认。
+    val itemFocused by itemSource.collectIsFocusedAsState()
+    val itemScale = animateFloatAsState(
+        when { itemPressed && !reducedMotion -> .90f; itemFocused && !reducedMotion -> 1.04f; else -> 1f },
+        if (reducedMotion) snap() else spring(dampingRatio = .62f, stiffness = 640f),
+        label = "navPress")
+    Box(Modifier.width(width).fillMaxHeight()
+        .graphicsLayer { scaleX = itemScale.value; scaleY = itemScale.value }
+        .clip(YzShape.prowControl)
+        .then(if (itemFocused) Modifier.border(2.dp, c.primary,
+            YzShape.prowControl) else Modifier)
+        .semantics { contentDescription = if (returnHome) "返回主页" else title }
+        // R9：返回主页用 Role.Button 且无 selected 语义，
+        // 读屏不会报「已选中页签」；真页签仍 Role.Tab+selected。
+        .then(if (returnHome) Modifier.clickable(
+            interactionSource = itemSource, indication = null,
+            role = Role.Button, onClick = onClick)
+        else Modifier.selectable(selected = selected,
+            interactionSource = itemSource,
+            indication = null, role = Role.Tab,
+            onClick = onClick)),
+        contentAlignment = Alignment.Center) {
+        // 紧凑竖排：图标上、标签下、航迹线托底（预留高，切换不跳动）。
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(appGlyph(glyphName), null,
+                Modifier.size(YzChromeSpec.dockIconDp.dp).graphicsLayer {
+                    scaleX = glyphScale.value; scaleY = glyphScale.value
+                }, tint = color)
+            Text(displayTitle, color = color,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    shadow = null,
+                    letterSpacing = if (selected) .6.sp else .2.sp),
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Box(Modifier.width(20.dp).height(3.dp)
+                .clip(YzShape.prowBadge)
+                .then(if (selected && style != "minimal")
+                    Modifier.background(Brush.horizontalGradient(
+                        listOf(c.primary, c.tertiary.copy(alpha = .25f))))
+                    else Modifier))
         }
     }
 }

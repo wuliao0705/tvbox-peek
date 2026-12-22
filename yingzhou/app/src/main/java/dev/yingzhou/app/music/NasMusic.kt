@@ -1,4 +1,5 @@
 package dev.yingzhou.app.music
+import dev.yingzhou.app.data.getStringSafe
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
@@ -274,7 +275,8 @@ class NasMusicStore(context: Context, private val library: MusicLibraryStore) {
 
     @Synchronized fun servers(): List<NasServer> {
         val arr = runCatching {
-            JSONArray(prefs.getString(KEY_SERVERS, "[]"))
+            // 类型损坏时裸 getString 抛 ClassCast 会拖垮 NAS 列表，安全读回退空表。
+            JSONArray(prefs.getStringSafe(KEY_SERVERS, "[]"))
         }.getOrDefault(JSONArray())
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

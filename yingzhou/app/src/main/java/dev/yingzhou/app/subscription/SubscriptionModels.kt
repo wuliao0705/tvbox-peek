@@ -184,13 +184,44 @@ object SubscriptionParser {
     fun headers(value: Any?): Map<String, String> {
         // header 三形态：对象 / JSON 字符串 / 原始行串 "User-Agent: x\r\nReferer: y"
         // （py spider 与部分配置常用行串，此前整串丢弃表现为播放 403）。
+        // 值类型混写：数组取首个、数字转文本、对象丢弃（旧版 optString
+        // 把数组/对象变成 JSON 文本塞进请求头，服务端直接 400/403）。
+        fun textOf(raw: Any?): String? = when (raw) {
+            null, JSONObject.NULL -> null
+            is String -> raw
+            is Number, is Boolean -> raw.toString()
+            is org.json.JSONArray -> (0 until raw.length())
+                .firstNotNullOfOrNull { textOf(raw.opt(it)) }
+            else -> null
+        }
+        fun objectHeaders(obj: JSONObject): Map<String, String> =
+            obj.keys().asSequence().mapNotNull { key ->
+                textOf(obj.opt(key))?.let { key to it }
+            }.toMap()
         val raw: Map<String, String> = when (value) {
-            is JSONObject -> value.keys().asSequence().associateWith { value.optString(it) }
-            is org.json.JSONArray -> (0 until value.length())
-                .mapNotNull { value.optString(it).takeIf { s -> ':' in s } }
-                .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+            is JSONObject -> objectHeaders(value)
+            // 数组形态三写："K: V" 行 / {"name":"K","value":"V"} / ["K","V"]。
+            is org.json.JSONArray -> (0 until value.length()).mapNotNull { i ->
+                when (val entry = value.opt(i)) {
+                    is String -> entry.takeIf { ':' in it }?.let {
+                        it.substringBefore(':').trim() to it.substringAfter(':').trim() }
+                    is JSONObject -> {
+                        val name = listOf("name", "key", "k")
+                            .firstNotNullOfOrNull { textOf(entry.opt(it))?.takeIf { v -> v.isNotBlank() } }
+                        val headerValue = listOf("value", "val", "v")
+                            .firstNotNullOfOrNull { textOf(entry.opt(it)) }
+                        if (name != null && headerValue != null) name.trim() to headerValue else null
+                    }
+                    is org.json.JSONArray -> {
+                        val name = textOf(entry.opt(0))?.trim()
+                        val headerValue = textOf(entry.opt(1))
+                        if (!name.isNullOrBlank() && headerValue != null) name to headerValue else null
+                    }
+                    else -> null
+                }
+            }.toMap()
             is String -> runCatching { JSONObject(value) }.getOrNull()?.let { obj ->
-                obj.keys().asSequence().associateWith { obj.optString(it) }
+                objectHeaders(obj)
             } ?: value.lineSequence().map { it.trim() }.filter { ':' in it }
                 .associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
             else -> return emptyMap()
@@ -237,6 +268,10 @@ object SubscriptionParser {
             type == 4 -> AdapterKind.T4
             // type=3 是本地脚本/JAR 槽位：HTTP 地址按 JS 脚本源识别，不再 UNKNOWN 丢站
             type == 3 && http -> AdapterKind.JAVASCRIPT
+            // type 缺失/未知但地址是 MacCMS 经典形态（api.php/provide/vod）：
+            // 按 CMS JSON 跑总比 UNKNOWN 整站不可用强；显式 type 已在上面优先。
+            http && ("/provide/vod" in path || path.endsWith("api.php") ||
+                "/api.php/" in path) -> AdapterKind.CMS_JSON
             path.endsWith(".xml") -> AdapterKind.CMS_XML
             else -> AdapterKind.UNKNOWN
         }
