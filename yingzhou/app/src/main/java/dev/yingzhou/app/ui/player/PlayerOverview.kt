@@ -7,21 +7,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,7 +28,7 @@ import dev.yingzhou.app.recommendation.EnrichedTitleDetail
 import dev.yingzhou.app.ui.detail.BlindSection
 import dev.yingzhou.app.ui.detail.BlindVeil
 import dev.yingzhou.app.ui.detail.DetailOverviewSection
-import dev.yingzhou.app.ui.detail.TitleDetailHeader
+import dev.yingzhou.app.ui.detail.SiteEpisodeCardSection
 import dev.yingzhou.app.ui.detail.TitleDetailSections
 import dev.yingzhou.app.ui.detail.detailRatingBadges
 import dev.yingzhou.app.ui.detail.detailRatingText
@@ -42,45 +37,40 @@ import dev.yingzhou.app.ui.detail.ratingAccent
 internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
 /**
- * 播放页信息区（豆瓣样式详情与播放同页）：
- * 大图头图 + 海报标题评分 → 播放源/选集 → 简介/演员/剧照/预告/短评/相关推荐。
- * detail 先为站点数据、外部补齐到达后替换；补齐失败不影响选集与播放。
+ * 播放下半区单流（与详情同一骨架）：横幅大图+标题元信息/评分 →
+ * 本集卡 → 线路 → 选集集卡横滑 → 详情区块 → 推荐货架。
+ * detail 先为站点数据、外部补齐到达后替换；未匹配/短剧同骨架、
+ * 外部数据缺位留空，补齐失败不影响选集与播放。
  */
 @Composable
 internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, group: Int, episode: Int,
     onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit,
     onSearchTitle: (String) -> Unit = {},
-    onOpenDetail: () -> Unit = {},
     onPerson: ((dev.yingzhou.app.recommendation.CastMember) -> Unit)? = null,
+    recommendations: PlayerRecommendations = PlayerRecommendations(),
+    recommendationOpening: Boolean = false,
+    onRetryRecommendations: () -> Unit = {},
+    onLoadMoreRecommendations: () -> Unit = {},
+    onOpenRecommendation: (Vod) -> Unit = {},
     modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val sourceName = dev.yingzhou.app.data.FriendlySourceName.of(
         item.subscriptionSite?.name?.takeIf { it.isNotBlank() } ?: item.pythonPath,
         item.sourceKind.ifBlank { "自定义源" })
-    // 优化09：独立播放页（关内联/历史续播/直播直达）下半区与详情页
-    // 同一套呈现——评分进首屏、简介/演职/剧照/预告/短评进滚动区，
-    // 不再只藏 ⓘ 弹层；线路/选集仍全页各一处，不与详情重复。
-    // 详情补齐由 PlayerInfoPane 并行加载（rememberTitleDetail），
-    // 不串起播链；未匹配/跳过类目只留简介，不硬凑评分演职。
-    val context = LocalContext.current.applicationContext
-    val detailStyle = remember(context) {
-        dev.yingzhou.app.recommendation.DiscoverPreferences(context).read().detailStyle
-    }
+    // 外部数据门只管评分/详情区块显隐，骨架恒定（沉浸唯一骨架，
+    // 不再读 detailStyle 分夜航/沉浸两套下半区）。
     val showExternal = detail.tmdbId > 0 &&
         !dev.yingzhou.app.recommendation.TitleDetailRules.shouldSkipTmdbMatch(
             item.vod.typeName, item.vod.vodClass,
             item.vod.contentType, item.vod.vodRemarks)
-    val immersive = detailStyle ==
-        dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE && showExternal
     val badges = if (showExternal) detailRatingBadges(detail.ratings) else emptyList()
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
         item(key = "now") {
             Column(Modifier.fillMaxWidth()) {
-                // 沉浸版：背景横幅+大标题压下沿，与详情页沉浸头图同语言；
-                // 夜航版：紧凑标题行。视频在上方，下方不重复大播放键。
-                val banner = if (immersive) {
-                    detail.backdrop.ifBlank { detail.poster.ifBlank { item.vod.vodPic } }
-                } else ""
+                // 背景横幅+大标题压下沿，与详情页沉浸头图同骨架；
+                // 视频在上方，下方不重复大播放键。无图时只留标题行。
+                val banner = detail.backdrop.ifBlank {
+                    detail.poster.ifBlank { item.vod.vodPic } }
                 if (banner.isNotBlank()) {
                     Box(Modifier.fillMaxWidth().height(118.dp)) {
                         AsyncImage(banner, null, contentScale = ContentScale.Crop,
@@ -142,8 +132,12 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
-                // 07：剧照+简介整卡可点开详情弹层（i 键保留）。
-                .clickable(role = Role.Button, onClickLabel = "查看详情") { onOpenDetail() }
+                // 整卡点按展开/收起本集简介；详情区块就在下方单流，
+                // 不再另开 ⓘ 弹层重复一份。
+                .clickable(role = Role.Button,
+                    onClickLabel = if (overviewExpanded) "收起简介" else "展开简介") {
+                    overviewExpanded = !overviewExpanded
+                }
                 .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (info.stillUrl.isNotBlank()) AsyncImage(info.stillUrl, "本集剧照",
                     contentScale = ContentScale.Crop,
@@ -162,18 +156,15 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = if (overviewExpanded) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
-                        // 07：简介文字可点展开/收起（内层点击优先于整卡）。
-                        modifier = Modifier.padding(top = 3.dp)
-                            .minimumInteractiveComponentSize()
-                            .clickable(role = Role.Button,
-                                onClickLabel = if (overviewExpanded) "收起简介" else "展开简介") {
-                                overviewExpanded = !overviewExpanded
-                            })
+                        modifier = Modifier.padding(top = 3.dp))
                 }
             }
         }
         if (item.groups.size > 1) item(key = "sources") {
-            // 07：顺序 片名→简介卡→播放源→选集。
+            Text("线路", Modifier.padding(
+                    start = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 2.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             PlayerSourceRow(item.groups, group, { target ->
                 val urls = item.groups.getOrNull(target)?.episodes?.map { it.url }.orEmpty()
                 dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(urls, episode)
@@ -181,64 +172,34 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
             })
         }
         item(key = "episodes") {
-            // 选集新布局：分段横滑（每段 30 集）+ 本段紧凑 chip 横滑，
-            // 单集也只是小 chip，不再是大按钮（用户反馈旧版没变样）。
-            var segment by remember(group, episodes.size) {
-                mutableIntStateOf(EpisodeLayoutRules.segmentOf(episode))
-            }
-            LaunchedEffect(group, episode) {
-                segment = EpisodeLayoutRules.segmentOf(episode)
-            }
-            val range = EpisodeLayoutRules.segmentRange(episodes.size, segment)
-            Row(Modifier.fillMaxWidth().padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("选集", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    Text("共 ${episodes.size} 集" + episodes.getOrNull(episode)?.let { " · 正在播放 ${it.name}" }.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                TextButton(onClick = onAllEpisodes, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)) { Text("全部选集", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
-            }
-            EpisodeSegmentRow(episodes.size, segment) { segment = it }
-            if (episodes.isEmpty()) Box(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)) {
-                dev.yingzhou.app.ui.InlineEmptyState("该线路暂无选集", "换一条线路，或在全部选集里看看其他来源。",
-                    icon = dev.yingzhou.app.ui.appGlyph("list"))
-            } else {
-                val chipRow = rememberLazyListState()
-                LaunchedEffect(group, segment, episode) {
-                    val within = episode - range.first
-                    if (within in 0 until (range.last - range.first + 1)) {
-                        chipRow.scrollToItem(within)
-                    }
-                }
-                LazyRow(state = chipRow, contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(
-                        episodes.subList(range.first, range.last + 1),
-                        key = { offset, _ -> range.first + offset },
-                    ) { offset, value ->
-                        val index = range.first + offset
-                        EpisodeChip(
-                            name = value.name.ifBlank { "第 ${index + 1} 集" },
-                            index = index,
-                            selected = index == episode,
-                            onClick = { onSelect(group, index) },
-                            enabled = value.url.isNotBlank(),
-                        )
-                    }
-                }
-            }
+            // 选集集卡横滑与详情页同骨架：当前集高亮+「播放中」标记
+            // 并自动滚进视口，数字格只进全部选集面板。
+            SiteEpisodeCardSection(
+                episodes = episodes,
+                stillUrl = detail.stills.firstOrNull()?.thumb.orEmpty()
+                    .ifBlank { detail.backdrop.ifBlank {
+                        detail.poster.ifBlank { item.vod.vodPic } } },
+                highlightEpisode = episode,
+                highlightTag = "播放中",
+                onPick = { index -> onSelect(group, index) },
+                onOpenAllEpisodes = onAllEpisodes,
+            )
         }
-        // 优化09：详情区块与详情页弹层同一套组件（简介/演职/剧照/预告/
-        // 短评/相关），滚动即可见；ⓘ 弹层保留全部资料入口不重复造。
-        // 相关推荐点按走播放页内搜索页签（onSearchTitle），不另起页面。
+        // 详情区块（简介/演职/剧照/预告/短评/相关）滚动即可见；
+        // 相关推荐点按走找片源覆盖层（onSearchTitle），不另起页面。
         item(key = "detail-sections") {
             if (showExternal) {
                 TitleDetailSections(detail, onSearchTitle = onSearchTitle, onPerson = onPerson)
-            } else {
+            } else if (detail.overview.isNotBlank()) {
                 DetailOverviewSection(detail.overview)
-                Spacer(Modifier.height(24.dp))
             }
+        }
+        // 推荐并入单流尾部货架，不再是独立页签。
+        item(key = "recommendations") {
+            PlayerRecommendationShelf(
+                state = recommendations, opening = recommendationOpening,
+                onRetry = onRetryRecommendations, onOpen = onOpenRecommendation,
+                onLoadMore = onLoadMoreRecommendations)
         }
     }
 }
@@ -273,36 +234,5 @@ internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
             if (vod.vodPic.isNotBlank()) AsyncImage(vod.vodPic, contentDescription = "${vod.vodName}封面",
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-    }
-}
-
-/** 全屏详情（与信息区同一套豆瓣样式分区，资料更完整地纵向展开）。 */
-@Composable
-internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: () -> Unit,
-    onPerson: ((dev.yingzhou.app.recommendation.CastMember) -> Unit)? = null,
-    modifier: Modifier = Modifier) {
-    Box(modifier) {
-        // 07：弹层空白用海报模糊背景填，内容上提贴合。
-        // 优化17：模糊底只解码 160px 小图，不按弹层全尺寸解码再模糊。
-        val bg = detail.backdrop.ifBlank { detail.poster.ifBlank { vod.vodPic } }
-        val bgContext = LocalContext.current
-        val bgModel = remember(bgContext, bg) {
-            if (bg.isBlank()) null else dev.yingzhou.app.ui.imaging.CoverUrl.request(
-                bgContext, bg, targetPx = 160)
-        }
-        if (bgModel != null) AsyncImage(bgModel, null, contentScale = ContentScale.Crop,
-            alpha = .32f,
-            modifier = Modifier.fillMaxSize().blur(28.dp))
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-            IconButton(onClick = onClose) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭详情") }
-        }
-        Spacer(Modifier.height(2.dp))
-        LazyColumn(Modifier.weight(1f)) {
-            item(key = "header") { TitleDetailHeader(vod, detail, compact = true) }
-            item(key = "sections") { TitleDetailSections(detail, onPerson = onPerson) }
-        }
-    }
     }
 }

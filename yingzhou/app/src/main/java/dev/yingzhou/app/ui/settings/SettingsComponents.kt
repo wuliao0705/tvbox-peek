@@ -179,7 +179,7 @@ internal fun SettingsSwitchRow(
             onValueChange = { tapHaptic(); onCheckedChange(it) })
         .semantics(mergeDescendants = true) { stateDescription = if (checked) "已开启" else "已关闭" }
         .heightIn(min = 70.dp)
-        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, vertical = 11.dp),
+        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp).padding(vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsRowIcon(icon, active = checked)
         SettingsRowText(title, subtitle, Modifier.weight(1f), emphasized = checked)
@@ -202,7 +202,7 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
             onClick = { tapHaptic(); onClick() })
         .semantics(mergeDescendants = true) { stateDescription = if (selected) "已选中" else "未选中" }
         .heightIn(min = 70.dp)
-        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, vertical = 11.dp),
+        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp).padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             Box(

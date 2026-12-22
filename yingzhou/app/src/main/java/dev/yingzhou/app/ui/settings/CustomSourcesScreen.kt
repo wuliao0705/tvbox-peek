@@ -256,7 +256,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
             }
         }
     }
-    if (adding || editing != null) CustomSourceEditor(editing, vm) { adding = false; editing = null }
+    if (adding || editing != null) CustomSourceEditor(editing, vm, dismiss = { adding = false; editing = null })
     deleting?.let { record -> dev.yingzhou.app.ui.YzConfirmDialog(
         title = "删除这个站源？",
         body = "将从列表移除「${dev.yingzhou.app.data.FriendlySourceName.of(record.name)}」。${if (record.id == state.selectedId) "当前选择会清空，请重新选择站源。" else ""}脚本保留供后台播放与历史使用，不会再次自动导入。",

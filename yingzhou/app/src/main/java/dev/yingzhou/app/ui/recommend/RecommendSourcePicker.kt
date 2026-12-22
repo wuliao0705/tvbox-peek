@@ -111,7 +111,7 @@ internal fun RecommendSourceScopeBar(state: RecommendState, vm: RecommendViewMod
             }
             Box(Modifier.clip(YzShape.prowBadge)
                 .background(if (state.quickOnly) yzSelectedBrush(colors.primary)
-                    else colors.surfaceVariant.copy(alpha = .7f))
+                    else androidx.compose.ui.graphics.SolidColor(colors.surfaceVariant.copy(alpha = .7f)))
                 .padding(horizontal = 8.dp, vertical = 3.dp)) {
                 Text(if (state.quickOnly) "开启" else "关闭",
                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
@@ -337,7 +337,7 @@ private fun SingleSourcePicker(state: RecommendState, vm: RecommendViewModel, mo
                         horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                         Box(Modifier.size(36.dp).clip(YzShape.prowBadge)
                             .background(if (selected) yzSelectedBrush(colors.primary)
-                                else colors.surfaceContainerHigh.copy(alpha = .7f)),
+                                else androidx.compose.ui.graphics.SolidColor(colors.surfaceContainerHigh.copy(alpha = .7f))),
                             contentAlignment = Alignment.Center) {
                             Icon(dev.yingzhou.app.ui.appGlyph(
                                 if (selected) "check" else "source"), null,

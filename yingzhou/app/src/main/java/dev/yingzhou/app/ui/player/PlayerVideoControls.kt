@@ -12,14 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -79,7 +77,13 @@ private fun PlayerWaterlines(modifier: Modifier = Modifier) {
     }
 }
 
-/** Compact transport controls; advanced features have exactly one function-panel entry. */
+/**
+ * 播放控件层（重设计骨架）：顶栏（返回+标题集名 / 弹幕状态键+功能，
+ * 全屏另加锁定）→ 中央（上一集·播放暂停·下一集，播放键唯一实心大圆）
+ * → 底部 dock（进度行与行动行同舱：选集宽键显当前集、倍速显当前值、
+ * 字幕、全屏/退出）。线路与选集同入口（面板顶部即线路行），dock 不再
+ * 重复放「线路」键；弹幕只在顶栏一处且键面写明开/关。
+ */
 @Composable
 fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean,
     canPrevious: Boolean, canNext: Boolean, holdSpeed: Float, display: PlaybackDisplayOptions,
@@ -87,9 +91,9 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     onOptions: () -> Unit, onDanmaku: () -> Unit, onEpisodes: () -> Unit,
     onVisibleChanged: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
     feedback: String? = null, feedbackLoading: Boolean = false,
-    progressAlwaysVisible: Boolean = false, onTimer: () -> Unit = {}, onReload: () -> Unit = {},
-    onSpeed: () -> Unit = {}, onRatio: () -> Unit = {},
-    loading: Boolean = false, onLines: () -> Unit = {}, onSubtitle: () -> Unit = {},
+    progressAlwaysVisible: Boolean = false,
+    onSpeed: () -> Unit = {}, currentSpeed: Float = 1f,
+    loading: Boolean = false, onSubtitle: () -> Unit = {},
     subtitlesOn: Boolean = false, centerOverlay: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     var visible by remember { mutableStateOf(true) }
@@ -106,6 +110,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     var battery by remember { mutableStateOf("") }
     var seekable by remember(player) { mutableStateOf(false) }
     var seekHint by remember { mutableStateOf("") }
+    var seekHintSide by remember { mutableIntStateOf(0) }
     var seekHintTick by remember { mutableIntStateOf(0) }
     // 左半屏竖滑亮度 / 右半屏竖滑音量，指示条短暂显示。
     var gestureLabel by remember { mutableStateOf("") }
@@ -181,32 +186,28 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         // 可用高 <300dp 走紧凑变体；反馈文本同步收进标题行不占中央区。
         val compactPlayer = !fullscreen && available < 300.dp
         val compactFeedback = available < (if (fullscreen) 224.dp else 300.dp)
-        // 中央三键：圆盘收小不遮画面，实心图标占圆盘约六成放大辨认；
-        // 播放键只大一档。触控 target 最低 56dp。
-        val skipDisc = when { fullscreen -> 72.dp; compactPlayer -> 56.dp; else -> 64.dp }
-        val skipIcon = when { fullscreen -> 46.dp; compactPlayer -> 36.dp; else -> 42.dp }
-        val playDisc = when { fullscreen -> 80.dp; compactPlayer -> 64.dp; else -> 72.dp }
-        val playIcon = when { fullscreen -> 50.dp; compactPlayer -> 40.dp; else -> 46.dp }
-        val transportGap = when { fullscreen -> 20.dp; compactPlayer -> 12.dp; else -> 16.dp }
-        // 22轮13：非全屏 dock 六键固定 5×48+52=292dp，小窗（分屏/
-        // 折叠屏外屏）被裁；按可用宽等比收小，六键与文字标签保留。
-        val dockTarget = minOf(48.dp,
-            ((maxWidth - 8.dp) / 6.1f).coerceAtLeast(38.dp))
-        val dockEmphasis = minOf(52.dp, dockTarget + 4.dp)
+        // 中央层级：播放/暂停是唯一实心大圆（白盘深图标），上下集
+        // 去圆盘只留大图标——一眼分主次，不再三颗同款玻璃盘。
+        val skipDisc = when { fullscreen -> 64.dp; compactPlayer -> 52.dp; else -> 56.dp }
+        val skipIcon = when { fullscreen -> 44.dp; compactPlayer -> 34.dp; else -> 38.dp }
+        val playDisc = when { fullscreen -> 88.dp; compactPlayer -> 64.dp; else -> 76.dp }
+        val playIcon = when { fullscreen -> 52.dp; compactPlayer -> 40.dp; else -> 46.dp }
+        val transportGap = when { fullscreen -> 28.dp; compactPlayer -> 16.dp; else -> 22.dp }
         Box(Modifier.fillMaxSize().pointerInput(player, locked) {
             detectTapGestures(onTap = { visible = !visible },
                 onDoubleTap = { offset ->
                     if (!locked) {
-                        val third = size.width / 3f
+                        val zone = PlayerLayoutRules.doubleTapZone(
+                            if (size.width > 0) offset.x / size.width else .5f)
                         when {
-                            offset.x < third && player.canSeekInItem() -> {
+                            zone < 0 && player.canSeekInItem() -> {
                                 player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
-                                seekHint = "快退 10 秒"; seekHintTick++
+                                seekHint = "« 10 秒"; seekHintSide = -1; seekHintTick++
                             }
-                            offset.x > third * 2 && player.canSeekInItem() -> {
+                            zone > 0 && player.canSeekInItem() -> {
                                 val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
                                 player.seekTo((player.currentPosition + 10_000L).coerceAtMost(end))
-                                seekHint = "快进 10 秒"; seekHintTick++
+                                seekHint = "10 秒 »"; seekHintSide = 1; seekHintTick++
                             }
                             else -> {
                                 if (player.playWhenReady) player.pause() else player.play()
@@ -273,9 +274,14 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             Spacer(Modifier.height(6.dp))
             ProgressLine(gestureFraction, Modifier.width(120.dp).height(3.dp))
         }
-        if (seekHint.isNotBlank()) Text(seekHint, color = Color.White, fontSize = 13.sp,
-            modifier = Modifier.align(Alignment.Center)
-                .background(Color.Black.copy(alpha = .6f), playerBowChip).padding(horizontal = 12.dp, vertical = 8.dp))
+        // 双击提示落在被点的一侧（左快退/右快进），不居中让人猜方向。
+        if (seekHint.isNotBlank()) Text(seekHint, color = Color.White, fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(
+                    if (seekHintSide < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 28.dp)
+                .background(Color.Black.copy(alpha = .62f), playerBowChip)
+                .padding(horizontal = 14.dp, vertical = 9.dp))
         if (boosting) Text("${PlaybackSpeedRules.label(hold)} 加速中", color = Color.White, fontSize = 12.sp,
             modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(8.dp).background(Color.Black.copy(alpha = .6f), playerBowChip).padding(8.dp))
@@ -294,22 +300,44 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             )))
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = if (fullscreen) 10.dp else 4.dp)) {
-                Row(Modifier.fillMaxWidth().height(if (compactPlayer) 44.dp else 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                // 顶栏：左返回+片名/集名两行，右弹幕状态键+功能
+                // （全屏另加锁定）。弹幕键面写明开/关，不只靠变色。
+                Row(Modifier.fillMaxWidth().height(if (compactPlayer) 48.dp else 56.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("left"), "返回", { action(onBack) }, iconSize = 26.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                        if (display.showTitle) Text(item?.let { "${it.title} · ${it.episodeName}" } ?: "正在加载…", color = Color.White, fontSize = if (fullscreen) 15.sp else 13.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val info = listOfNotNull(resolution.takeIf { display.showResolution && it.isNotBlank() },
-                            clock.takeIf { display.showClock }, battery.takeIf { display.showBattery }).filter { it.isNotBlank() }
+                        if (display.showTitle) Text(item?.title?.ifBlank { "正在加载…" } ?: "正在加载…",
+                            color = Color.White, fontSize = if (fullscreen) 16.sp else 14.sp,
+                            lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val info = listOfNotNull(
+                            item?.episodeName?.takeIf { it.isNotBlank() },
+                            resolution.takeIf { display.showResolution && it.isNotBlank() },
+                            clock.takeIf { display.showClock },
+                            battery.takeIf { display.showBattery },
+                        ).filter { it.isNotBlank() }
                         if (compactFeedback && feedback != null) Text(feedback, color = Color.White, fontSize = 11.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        else if (info.isNotEmpty()) Text(info.joinToString("  "), color = Color.White.copy(alpha = .8f), fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        else if (info.isNotEmpty()) Text(info.joinToString("  ·  "),
+                            color = Color.White.copy(alpha = .8f), fontSize = 11.sp,
+                            lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    // 顶栏只留低频「功能」：弹幕是高频键，已下沉到底部 dock
-                    // 右拇指热区（见下），顶栏不再放常用键让人够。
-                    Row(Modifier.playerGlassDock().padding(horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能", { action(onOptions) }, target = 48.dp, textLabel = "功能")
+                    Row(Modifier.playerGlassDock().padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        DockPill(
+                            icon = if (display.showDanmaku)
+                                dev.yingzhou.app.ui.appGlyph("danmaku")
+                            else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
+                            label = PlayerLayoutRules.danmakuTopLabel(display.showDanmaku),
+                            description = if (display.showDanmaku) "关闭弹幕" else "开启弹幕",
+                            active = display.showDanmaku,
+                        ) { action(onDanmaku) }
+                        if (fullscreen) TransportIcon(
+                            dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件",
+                            { locked = true; interaction++ }, target = 48.dp, textLabel = "锁定")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("settings"), "播放功能",
+                            { action(onOptions) }, target = 48.dp, textLabel = "功能")
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center,
@@ -317,108 +345,98 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     if (feedback != null && !compactFeedback) PlaybackFeedback(feedback, feedbackLoading,
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp))
                     if (!loading) Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        // 优化01：此前把圆盘底放大到 80/92dp、图标仍是细描边，
-                        // 用户反馈「这个还是小，结果另一个变大了」。现圆盘收至
-                        // 56–72dp，换实心字形且图标占圆盘约六成，放大的是图标本身。
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("previous-filled"), "上一集", { action(onPrevious) },
                             enabled = canPrevious, iconSize = skipIcon,
-                            target = skipDisc, disc = true, haptic = true)
+                            target = skipDisc, haptic = true)
                         Spacer(Modifier.width(transportGap))
                         TransportIcon(if (playing) dev.yingzhou.app.ui.appGlyph("pause-filled") else dev.yingzhou.app.ui.appGlyph("play-filled"),
                             if (playing) "暂停" else "播放", {
                                 action { if (player.playWhenReady) player.pause() else player.play() }
-                            }, iconSize = playIcon, target = playDisc, disc = true, haptic = true)
+                            }, iconSize = playIcon, target = playDisc, solid = true, haptic = true)
                         Spacer(Modifier.width(transportGap))
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("next-filled"), "下一集", { action(onNext) },
                             enabled = canNext, iconSize = skipIcon,
-                            target = skipDisc, disc = true, haptic = true)
+                            target = skipDisc, haptic = true)
                     }
                 }
-                // 拖动预览气泡改浮层（见 Column 后）：不再占流内高度挤压中央键。
-                // 进度独占一行全宽（旧版与 6 个图标同排，竖屏被挤到拉不动）。
-                Row(Modifier.fillMaxWidth().height(if (compactPlayer) 48.dp else 56.dp).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    val preview = seek?.let { seekPosition(it, duration) } ?: position
-                    val elapsed = videoTime(preview)
-                    val total = videoTime(duration)
-                    if (display.showTime) Text(elapsed, color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    if (display.showProgress) {
-                        PlaybackSeekBar(
-                            fraction = seek ?: progressFraction(position, duration),
-                            enabled = seekable, description = "$elapsed / $total", interactions = sliderInteraction,
-                            active = seek != null || dragging || pressing,
-                            onChange = { seek = it; interaction++ },
-                            onFinish = {
-                                val fraction = seek
-                                seek = null
-                                val length = player.duration
-                                if (fraction != null && length > 0 && player.canSeekInItem()) {
-                                    position = seekPosition(fraction, length)
-                                    player.seekTo(position)
-                                }
-                            },
-                            barHeight = if (compactPlayer) 44.dp else 56.dp,
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                        )
-                    } else Spacer(Modifier.weight(1f))
-                    if (display.showTime) Text(total, color = Color.White.copy(alpha = .75f), fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
-                }
-                if (!fullscreen) Box(Modifier.fillMaxWidth()) {
+                // 底部 dock 一舱两行（竖屏/全屏同骨架）：上行进度
+                // （已播时间+进度条+总时长），下行行动（选集宽键显
+                // 当前集 / 倍速显当前值 / 字幕 / 全屏或退出）。
+                // 旧版进度行与六键 dock 分离、全屏另起一套横滑 dock，
+                // 现合并为同一结构；线路入口并入选集面板顶部。
+                Box(Modifier.fillMaxWidth()) {
                     PlayerWaterlines(Modifier.align(Alignment.TopEnd)
                         .size(width = 120.dp, height = 12.dp).padding(end = 14.dp))
-                    Row(Modifier.fillMaxWidth().height(if (compactPlayer) 56.dp else 60.dp).playerGlassDock()
-                        .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        // 按频率向右拇指递增：线路/字幕低频靠左，倍速/弹幕居中，
-                        // 选集次高、全屏最高频且最右放大强调——拇指不用横穿屏幕。
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = dockTarget, textLabel = "线路")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
-                            if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
-                            target = dockTarget, dimmed = !subtitlesOn, textLabel = "字幕")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = dockTarget, textLabel = "倍速")
-                        TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                            if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) },
-                            target = dockTarget, dimmed = !display.showDanmaku, textLabel = "弹幕")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = dockTarget, textLabel = "选集")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) },
-                            target = dockEmphasis, textLabel = "全屏", emphasized = true)
-                    }
-                }
-                if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.widthIn(max = 220.dp).padding(horizontal = 10.dp)) {
-                        Text(item?.episodeName.orEmpty(), color = Color.White, fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item?.vod?.vodRemarks.orEmpty(), color = Color.White.copy(alpha = .7f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    // 全屏双拇指在下角：低频（定时/重载/比例/锁定）靠左内侧，
-                    // 高频（弹幕/倍速/选集）向右递增，退出全屏最右放大强调。
-                    Box {
-                        PlayerWaterlines(Modifier.align(Alignment.TopEnd)
-                            .size(width = 120.dp, height = 12.dp).padding(end = 14.dp))
-                        Row(Modifier.playerGlassDock().padding(horizontal = 4.dp)
-                            .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    Column(Modifier.fillMaxWidth().playerGlassDock()
+                        .padding(horizontal = 10.dp, vertical = 2.dp)) {
+                        Row(Modifier.fillMaxWidth()
+                            .height(if (compactPlayer) 44.dp else 50.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            // 34：定时/重载/比例等次要功能收进顶栏「功能」菜单，
-                            // 全屏 dock 只留常用键一键一名，补齐线路/字幕。
-                            TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = 48.dp, textLabel = "线路")
-                            TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
-                                if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
-                                target = 48.dp, dimmed = !subtitlesOn, textLabel = "字幕")
-                            TransportIcon(dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件", { locked = true; interaction++ }, target = 48.dp, textLabel = "锁定")
-                            TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                                if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) },
-                                target = 48.dp, dimmed = !display.showDanmaku, textLabel = "弹幕")
-                            TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 48.dp, textLabel = "倍速")
-                            TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 48.dp, textLabel = "选集")
+                            val preview = seek?.let { seekPosition(it, duration) } ?: position
+                            val elapsed = videoTime(preview)
+                            val total = videoTime(duration)
+                            if (display.showTime) Text(elapsed, color = Color.White,
+                                fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (display.showProgress) {
+                                PlaybackSeekBar(
+                                    fraction = seek ?: progressFraction(position, duration),
+                                    enabled = seekable, description = "$elapsed / $total",
+                                    interactions = sliderInteraction,
+                                    active = seek != null || dragging || pressing,
+                                    onChange = { seek = it; interaction++ },
+                                    onFinish = {
+                                        val fraction = seek
+                                        seek = null
+                                        val length = player.duration
+                                        if (fraction != null && length > 0 && player.canSeekInItem()) {
+                                            position = seekPosition(fraction, length)
+                                            player.seekTo(position)
+                                        }
+                                    },
+                                    barHeight = if (compactPlayer) 44.dp else 50.dp,
+                                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                )
+                            } else Spacer(Modifier.weight(1f))
+                            if (display.showTime) Text(total,
+                                color = Color.White.copy(alpha = .75f), fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace, maxLines = 1)
+                        }
+                        Row(Modifier.fillMaxWidth().height(54.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // 选集宽键：显当前集名，点开选集/线路面板
+                            // （竖屏底部抽屉、全屏右侧抽屉，不退全屏）。
+                            DockPill(
+                                icon = dev.yingzhou.app.ui.appGlyph("list"),
+                                label = PlayerLayoutRules.episodeDockLabel(
+                                    item?.episodeName.orEmpty(),
+                                    item?.groups?.getOrNull(item.groupIndex)
+                                        ?.episodes?.size ?: 0),
+                                description = "选集与线路",
+                                active = true,
+                                modifier = Modifier.weight(1f),
+                            ) { action(onEpisodes) }
+                            DockPill(
+                                icon = dev.yingzhou.app.ui.appGlyph("speed"),
+                                label = PlayerLayoutRules.speedDockLabel(currentSpeed),
+                                description = "播放速度，当前 ${PlayerLayoutRules.speedDockLabel(currentSpeed)}",
+                            ) { action(onSpeed) }
+                            DockPill(
+                                icon = dev.yingzhou.app.ui.appGlyph("subtitle"),
+                                label = "字幕",
+                                description = if (subtitlesOn) "关闭字幕" else "开启字幕",
+                                active = subtitlesOn,
+                            ) { action(onSubtitle) }
+                            DockPill(
+                                icon = dev.yingzhou.app.ui.appGlyph(
+                                    if (fullscreen) "fullscreen-exit" else "fullscreen"),
+                                label = if (fullscreen) "退出" else "全屏",
+                                description = if (fullscreen) "退出全屏" else "横屏全屏",
+                                emphasized = true,
+                            ) { action(onFullscreen) }
                         }
                     }
-                    Spacer(Modifier.width(6.dp))
-                    TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "退出全屏", { action(onFullscreen) },
-                        target = 52.dp, textLabel = "退出", emphasized = true)
                 }
             }
             // 拖动预览气泡浮层：大字时间 + 相对位移，松手才真正 seek。
@@ -434,7 +452,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                        .padding(bottom = when { fullscreen -> 124.dp; compactPlayer -> 112.dp; else -> 124.dp })
+                        .padding(bottom = when { compactPlayer -> 118.dp; else -> 132.dp })
                         .background(Color.Black.copy(alpha = .72f), playerBowChip)
                         .border(1.dp, Color.White.copy(alpha = .22f), playerBowChip)
                         .padding(horizontal = 18.dp, vertical = 10.dp))
@@ -495,14 +513,55 @@ private fun ProgressLine(fraction: Float, modifier: Modifier) {
     }
 }
 
+/**
+ * dock/顶栏横向药丸键：图标+文字同行，键面显真实状态
+ * （当前集名/当前倍速/弹幕开-关），不再是图标下小字让人猜。
+ */
+@Composable
+private fun DockPill(
+    icon: ImageVector, label: String, description: String,
+    modifier: Modifier = Modifier, active: Boolean = false,
+    emphasized: Boolean = false, onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val tint = Color.White.copy(alpha = if (active || emphasized) 1f else .72f)
+    Row(
+        modifier.heightIn(min = 48.dp)
+            .yzPressScale(interaction, .94f)
+            .clip(playerBowChip)
+            .background(Color.White.copy(alpha = when {
+                emphasized -> .24f
+                active -> .16f
+                else -> .07f
+            }))
+            .border(1.dp, Color.White.copy(alpha = if (emphasized) .4f else .18f),
+                playerBowChip)
+            .semantics { contentDescription = description }
+            .androidx.compose.foundation.clickable(
+                interactionSource = interaction, indication = null,
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = description) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(19.dp), tint = tint)
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = tint, fontSize = 13.sp,
+            fontWeight = if (active || emphasized) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun TransportIcon(
     icon: ImageVector, label: String, click: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, iconSize: Dp = 22.dp, target: Dp = 48.dp, angle: Float = 0f,
     dimmed: Boolean = false, textLabel: String? = null, disc: Boolean = false,
-    emphasized: Boolean = false, haptic: Boolean = false
+    emphasized: Boolean = false, haptic: Boolean = false, solid: Boolean = false
 ) {
-    val tint = Color.White.copy(alpha = when { !enabled -> .36f; dimmed -> .45f; else -> 1f })
+    val tint = if (solid) Color(0xFF14181F)
+        else Color.White.copy(alpha = when { !enabled -> .36f; dimmed -> .45f; else -> 1f })
     // 37：播放层全部键统一按压缩放（disc 大键 .93、图标小键 .88、
     // 带字 dock 键 .92）；播放/暂停另加轻触感确认生效，其余键不震。
     val interaction = remember { MutableInteractionSource() }
@@ -515,12 +574,16 @@ private fun TransportIcon(
             bottomEnd = target * .36f, bottomStart = target * .14f)
         IconButton(onClick = pressClick, enabled = enabled, interactionSource = interaction,
             modifier = modifier.size(target).yzPressScale(interaction, if (disc) .93f else .88f)
-            .then(if (disc) Modifier.background(
+            .then(when {
+                solid -> Modifier.background(Color.White, CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = .6f), CircleShape)
+                disc -> Modifier.background(
                     Brush.linearGradient(listOf(
                         Color.White.copy(alpha = .20f), Color.Black.copy(alpha = .48f))),
                     discShape)
-                .border(1.dp, Color.White.copy(alpha = .38f), discShape)
-                else Modifier)) {
+                    .border(1.dp, Color.White.copy(alpha = .38f), discShape)
+                else -> Modifier
+            })) {
             Icon(icon, label, Modifier.size(iconSize).rotate(angle), tint = tint)
         }
     } else {

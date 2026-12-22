@@ -32,6 +32,8 @@ import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.home.NightSailPanelShape
 import dev.yingzhou.app.ui.medialist.*
 import dev.yingzhou.app.ui.player.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 搜索结果（优化20 聚合重做）：同名合并一卡多源，不再左栏逐源切换上下滑找。
@@ -70,10 +72,18 @@ internal fun SearchResultsBody(
     val panel = searchPanelColor(wallpaperThrough)
     val totalItems = remember(state.groups) { state.groups.sumOf { it.items.size } }
     val summary = remember(state.groups) { searchSourceStatusSummary(state.groups) }
-    val aggregated = remember(state.groups, state.keyword, sourceFilterId, filter, sort) {
-        aggregateSearchResults(state.keyword, state.groups, sourceFilterId, filter, sort)
+    // 聚合移出主线程（性能审计 P1-4）：多源每批到达都在 Default 线程重聚合+排序，
+    // 组合只收成品列表；新一批算完前保留上一版结果，列表不闪空。换词重置。
+    var aggregated by remember(state.keyword) {
+        mutableStateOf<List<AggregatedSearchHit>>(emptyList()) }
+    LaunchedEffect(state.groups, state.keyword, sourceFilterId, filter, sort) {
+        aggregated = withContext(Dispatchers.Default) {
+            aggregateSearchResults(state.keyword, state.groups, sourceFilterId, filter, sort)
+        }
     }
     val filtering = filter.isNotBlank() || sourceFilterId != null
+    val (bestMatch, restHits) = remember(aggregated, sort, filtering) {
+        bestMatchSplit(aggregated, sort, filtering) }
     val failedIds = remember(state.groups) {
         state.groups.filter { !it.loading && it.error != null }.map { it.source.id }
     }
@@ -116,7 +126,8 @@ internal fun SearchResultsBody(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.loading) TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
-                else TextButton(onClick = onRetry, enabled = idle && state.keyword.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
+                // 删冗余入口：已有结果时重试失败源/加载更多在页尾，顶栏不再重复摆重试。
+                else if (aggregated.isEmpty()) TextButton(onClick = onRetry, enabled = idle && state.keyword.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (state.cancelled) "重新搜索" else "重试")
                 }
             }
@@ -126,51 +137,52 @@ internal fun SearchResultsBody(
                     else 0f
                 },
                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)))
-            // 来源筛选 chips 吸顶：全部 + 每源（条数/搜索中/失败），点选只看该源，再点回全部。
-            if (state.groups.size > 1) LazyRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                item(key = "chip-all") {
-                    FilterChip(selected = sourceFilterId == null,
-                        onClick = { sourceFilterId = null },
-                        label = { Text("全部 $totalItems") },
-                        modifier = Modifier.heightIn(min = 40.dp))
-                }
-                items(state.groups, key = { "chip:${it.source.id}" }) { group ->
-                    val chosen = sourceFilterId == group.source.id
-                    FilterChip(selected = chosen,
-                        onClick = {
-                            sourceFilterId = if (chosen) null else group.source.id
-                        },
-                        label = {
-                            Text(buildString {
-                                append(dev.yingzhou.app.data.FriendlySourceName.of(group.source.name)
-                                    .ifBlank { "未命名源" })
-                                append(when {
-                                    group.loading -> " · 搜索中"
-                                    group.error != null && group.items.isEmpty() -> " · 失败"
-                                    else -> " · ${group.items.size}"
-                                })
-                            }, maxLines = 1)
-                        },
-                        leadingIcon = if (group.loading) {
-                            { CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp) }
-                        } else null,
-                        colors = if (group.error != null && group.items.isEmpty() && !chosen)
-                            FilterChipDefaults.filterChipColors(
-                                labelColor = MaterialTheme.colorScheme.error)
-                        else FilterChipDefaults.filterChipColors(),
-                        modifier = Modifier.heightIn(min = 40.dp))
-                }
-            }
+            // 来源与排序合并一行横滑轨（大升级骨架）：来源 chips 在前、排序在后，
+            // 布局/筛选固定右端；首屏工具行由三行收为一行，结果提前一屏。
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // 排序：相关度（精确置顶）/集数最多/最近更新。窄屏横滑不挤布局键。
                 LazyRow(Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(SearchAggregateSort.entries, key = { it.name }) { option ->
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (state.groups.size > 1) {
+                        item(key = "chip-all") {
+                            FilterChip(selected = sourceFilterId == null,
+                                onClick = { sourceFilterId = null },
+                                label = { Text("全部 $totalItems") },
+                                modifier = Modifier.heightIn(min = 40.dp))
+                        }
+                        items(state.groups, key = { "chip:${it.source.id}" }) { group ->
+                            val chosen = sourceFilterId == group.source.id
+                            FilterChip(selected = chosen,
+                                onClick = {
+                                    sourceFilterId = if (chosen) null else group.source.id
+                                },
+                                label = {
+                                    Text(buildString {
+                                        append(dev.yingzhou.app.data.FriendlySourceName.of(group.source.name)
+                                            .ifBlank { "未命名源" })
+                                        append(when {
+                                            group.loading -> " · 搜索中"
+                                            group.error != null && group.items.isEmpty() -> " · 失败"
+                                            else -> " · ${group.items.size}"
+                                        })
+                                    }, maxLines = 1)
+                                },
+                                leadingIcon = if (group.loading) {
+                                    { CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp) }
+                                } else null,
+                                colors = if (group.error != null && group.items.isEmpty() && !chosen)
+                                    FilterChipDefaults.filterChipColors(
+                                        labelColor = MaterialTheme.colorScheme.error)
+                                else FilterChipDefaults.filterChipColors(),
+                                modifier = Modifier.heightIn(min = 40.dp))
+                        }
+                        item(key = "chip-divider") {
+                            Box(Modifier.width(1.dp).height(24.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant))
+                        }
+                    }
+                    items(SearchAggregateSort.entries, key = { "sort:" + it.name }) { option ->
                         FilterChip(selected = sort == option,
                             onClick = { sortName = option.name },
                             label = { Text(option.label, maxLines = 1) },
@@ -232,7 +244,31 @@ internal fun SearchResultsBody(
                         SearchSkeletonCard(layout)
                     }
                 }
-                items(aggregated, key = { "agg:${it.key}" },
+                // 最佳匹配整宽横卡置顶（相关度首条），其余进网格；多源徽标/集数在卡内。
+                bestMatch?.let { hit ->
+                    item(key = "agg-best:${hit.key}", span = { GridItemSpan(maxLineSpan) },
+                        contentType = { "search-best" }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                dev.yingzhou.app.ui.YzWakeMark(height = 14.dp)
+                                Text("最佳匹配", style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary)
+                                if (hit.sourceCount > 1) Text("${hit.sourceCount} 个来源都有",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            AggregatedResultCard(hit, SearchResultLayout.LIST,
+                                enabled = !state.opening, panelColor = panel,
+                                onClick = {
+                                    if (hit.variants.size > 1) picking = hit
+                                    else onOpen(hit.primary)
+                                })
+                        }
+                    }
+                }
+                items(restHits, key = { "agg:${it.key}" },
                     contentType = { "search-agg:${layout.preference}" }) { hit ->
                     Box(Modifier.animateItem(
                         fadeInSpec = if (reducedMotion) null
@@ -271,7 +307,7 @@ internal fun SearchResultsBody(
                             else -> "重新搜索"
                         },
                         onAction = when {
-                            failedHere -> ({ sourceFilterId?.let { onSourceMore(listOf(it)) } })
+                            failedHere -> ({ sourceFilterId?.let { onSourceMore(listOf(it)) }; Unit })
                             filtering -> ({ filter = ""; sourceFilterId = null })
                             onEdit != null -> onEdit
                             else -> onRetry
@@ -298,13 +334,6 @@ internal fun SearchResultsBody(
                                 label = "搜索下一批来源", onClick = onMore, enabled = idle,
                                 modifier = Modifier.fillMaxWidth())
                         }
-                        if (state.groups.isNotEmpty() && !state.loading &&
-                            !state.hasMoreSources && aggregated.isNotEmpty()) Text(
-                            "已搜完 ${state.searched}/${state.total} 个来源 · $totalItems 条合并为 ${aggregated.size} 部",
-                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

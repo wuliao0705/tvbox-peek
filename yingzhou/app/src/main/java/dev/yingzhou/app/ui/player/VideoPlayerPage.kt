@@ -386,6 +386,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         },
         onTimerMinutes = { playback.setSleepTimer(it) },
         onTimerEndOfEpisode = { playback.setSleepTimerEndOfEpisode() },
+        onToggleDanmaku = toggleDanmaku,
         onPictureInPicture = {
             showFunctions = false
             val size = player.videoSize
@@ -439,9 +440,20 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     }, onDismiss = { showDecoder = false })
     if (showEpisodes) androidx.compose.ui.window.Dialog(onDismissRequest = { showEpisodes = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(8.dp), contentAlignment = Alignment.CenterEnd) {
-            Surface(Modifier.widthIn(max = 480.dp).fillMaxWidth(if (fullscreen) .58f else .96f).heightIn(max = 760.dp).fillMaxHeight(.96f),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
+        // 选集/线路抽屉：全屏右侧滑出（不退全屏），竖屏底部抽屉；
+        // 面板顶部即线路行，dock 不再另设「线路」键。
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+            .padding(if (fullscreen) 0.dp else 8.dp),
+            contentAlignment = if (fullscreen) Alignment.CenterEnd else Alignment.BottomCenter) {
+            Surface(Modifier.widthIn(max = 480.dp)
+                .fillMaxWidth(if (fullscreen) .46f else 1f)
+                .fillMaxHeight(if (fullscreen) 1f else .78f),
+                shape = if (fullscreen)
+                    androidx.compose.foundation.shape.RoundedCornerShape(
+                        topStart = 24.dp, bottomStart = 24.dp)
+                else androidx.compose.foundation.shape.RoundedCornerShape(
+                    topStart = 24.dp, topEnd = 24.dp),
+                color = MaterialTheme.colorScheme.surface) {
                 PlayerEpisodePanel(item.groups, item.groupIndex, item.episodeIndex,
                     onSelect = { group, episode -> select(group, episode); showEpisodes = false },
                     onClose = { showEpisodes = false }, modifier = Modifier.fillMaxSize())
@@ -660,12 +672,10 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                     onEpisodes = if (overlayProblem != null) ({ showEpisodes = true }) else null,
                     modifier = Modifier.fillMaxSize())
                 },
-                onLines = { showEpisodes = true },
                 onSubtitle = { updateDisplay(display.copy(showSubtitles = !display.showSubtitles)) },
                 subtitlesOn = display.showSubtitles && hasSubtitles,
                 progressAlwaysVisible = advanced.progressAlwaysVisible,
-                onTimer = { showTimer = true }, onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
-                onSpeed = { showSpeed = true }, onRatio = { updateDisplay(display.copy(resizeMode = (display.resizeMode + 1) % 3)) })
+                onSpeed = { showSpeed = true }, currentSpeed = speed)
         }
         if (!pipFullscreen && !inline) {
             torrentStatus?.let { status ->
@@ -704,9 +714,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onSearch = { word, scope, selected, quick -> vm.searchSources(word, scope, selected, quick) },
                 onSearchMore = vm::searchMore,
                 onSearchSourceMore = vm::searchSourcesMore, onCancelSearch = vm::cancelSearch,
-                onOpenSearchResult = openResult, onRefreshSearchSources = vm::refreshSearchSources,
-                showDanmaku = display.showDanmaku,
-                onToggleDanmaku = toggleDanmaku)
+                onOpenSearchResult = openResult, onRefreshSearchSources = vm::refreshSearchSources)
         }
     }
 }

@@ -61,10 +61,8 @@ import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
 import dev.yingzhou.app.ui.home.NightIndexBadge
 import dev.yingzhou.app.ui.home.NightSailCardShape
-import dev.yingzhou.app.ui.home.NightSailHeroShape
 import dev.yingzhou.app.ui.home.NightSailKeyShape
 import dev.yingzhou.app.ui.home.NightShelfHeader
-import dev.yingzhou.app.ui.home.NightWake
 import dev.yingzhou.app.ui.home.nightIndexText
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -400,16 +398,8 @@ internal fun RecommendScreen(
                     }
                 }
 
-                if (state.submittedQuery.isBlank()) {
-                    item(key = "hero") {
-                        state.shelves
-                            .firstOrNull { it.items.isNotEmpty() }
-                            ?.items
-                            ?.firstOrNull()
-                            ?.let { HeroCard(it) { vm.open(it) } }
-                    }
-                }
-
+                // 删冗余入口：旧 Hero 与第一架第 1 名是同一部片重复占首屏，
+                // 名次领奖台已承担首选层级，Hero 整块移除。
                 if (state.submittedQuery.isNotBlank()) {
                     itemsIndexed(
                         items = state.search,
@@ -490,26 +480,37 @@ internal fun RecommendScreen(
                                 }
                             }
 
-                            // 海报大小错落：首张放大领航，其余奇偶下沉错位。
+                            // 名次骨架（大升级）：前三名大数字横卡领奖台，其余海报横滑；
+                            // 领奖台条目不进横滑，不重复出现。
+                            val (podium, restItems) =
+                                RecommendRankRules.podiumSplit(shelf.items)
+                            if (podium.isNotEmpty()) Column(
+                                Modifier.padding(top = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                podium.forEachIndexed { rankIndex, title ->
+                                    PodiumRow(title, rankIndex + 1) { vm.open(title) }
+                                }
+                            }
                             LazyRow(
                                 Modifier.padding(top = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
                             ) {
                                 itemsIndexed(
-                                    items = shelf.items,
+                                    items = restItems,
                                     key = { _, it -> "shelf-item:${it.key.ifBlank { it.title }}" },
                                     contentType = { _, _ -> "shelf-card" },
                                 ) { itemIndex, title ->
+                                    val rank = podium.size + itemIndex
                                     val stagger = Modifier.padding(
-                                        top = when { itemIndex == 0 -> 0.dp; itemIndex % 2 == 0 -> 14.dp; else -> 6.dp },
+                                        top = when { rank == 0 -> 0.dp; rank % 2 == 0 -> 14.dp; else -> 6.dp },
                                     )
                                     if (state.tmdbStyle == TmdbStyle.STYLE2) {
-                                        WideTitleCard(title, itemIndex, stagger) { vm.open(title) }
+                                        WideTitleCard(title, rank, stagger) { vm.open(title) }
                                     } else {
                                         PosterCard(
                                             title,
-                                            stagger.width(if (itemIndex == 0) 134.dp else 112.dp),
-                                            index = itemIndex,
+                                            stagger.width(if (rank == 0) 134.dp else 112.dp),
+                                            index = rank,
                                         ) { vm.open(title) }
                                     }
                                 }
@@ -568,145 +569,6 @@ internal fun RecommendScreen(
                     "片源使用现有播放器打开，并保留原接口与线路。",
                     style = MaterialTheme.typography.bodySmall,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroCard(
-    title: DiscoverTitle,
-    click: () -> Unit,
-) {
-    val label = title.title.ifBlank { "未命名影视" }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 300.dp)
-            .height(300.dp)
-            .shadow(12.dp, NightSailHeroShape)
-            .clip(NightSailHeroShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = "打开详情",
-                onClick = click,
-            )
-            .semantics { contentDescription = "$label，打开详情" },
-    ) {
-        val image = title.backdrop.ifBlank { title.poster }
-        if (image.isNotBlank()) {
-            AsyncImage(
-                image,
-                label,
-                Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Text(
-                label.take(2),
-                Modifier.align(Alignment.Center),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .26f),
-                        .34f to Color.Transparent,
-                        .62f to Color.Transparent,
-                        .84f to Color.Black.copy(alpha = .58f),
-                        1f to Color.Black.copy(alpha = .88f),
-                    ),
-                ),
-        )
-        // 编号索引幽灵大字右上 + 水痕，与首页主视觉同口径。
-        Column(
-            Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 18.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Text(
-                nightIndexText(0),
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White.copy(alpha = .55f),
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-            )
-            NightWake(Modifier.width(46.dp).height(9.dp), color = Color.White)
-        }
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
-                "今日首选 · NIGHT SAIL",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = .85f),
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                maxLines = 1,
-            )
-            Text(
-                label,
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                discoverDisplayRating(title.rating)
-                    .takeIf { it.isNotBlank() }
-                    ?.let { rating ->
-                        dev.yingzhou.app.ui.YzRating(rating, tint = Color.White)
-                    }
-                Text(
-                    listOf(
-                        discoverDisplayYear(title.year),
-                        title.kind.name,
-                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(.84f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.weight(1f))
-                // 主行动右下拇指区：船头渐变胶囊「查看详情」。
-                // 只作视觉锚点、点击由整卡统一处理（旧版嵌套 clickable 同回调重复触发面）。
-                Row(
-                    Modifier.heightIn(min = 48.dp)
-                        .shadow(YzElevation.selected, NightSailKeyShape, clip = false,
-                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = YzAlpha.glow),
-                            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = YzAlpha.glow))
-                        .clip(NightSailKeyShape)
-                        .background(yzSelectedBrush(MaterialTheme.colorScheme.primary))
-                        .border(1.dp, yzSelectedEdgeBrush(MaterialTheme.colorScheme.primary),
-                            NightSailKeyShape)
-                        .padding(start = 18.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        "查看详情",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null,
-                        Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                }
             }
         }
     }
@@ -1852,4 +1714,44 @@ internal fun rememberRecommendViewModel(): RecommendViewModel {
             }
         },
     )
+}
+
+/** 领奖台横卡：名次大数字 + 海报 + 片名/评分/年份，整行可点进详情。 */
+@Composable
+private fun PodiumRow(title: DiscoverTitle, rank: Int, click: () -> Unit) {
+    val label = title.title.ifBlank { "未命名影视" }
+    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp)
+        .clip(YzShape.prowCard)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant
+            .copy(alpha = dev.yingzhou.app.ui.YzAlpha.border), YzShape.prowCard)
+        .clickable(role = Role.Button, onClickLabel = "打开详情", onClick = click)
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(RecommendRankRules.rankLabel(rank),
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = if (rank == 1) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f),
+            maxLines = 1)
+        if (title.poster.isNotBlank()) AsyncImage(title.poster, label,
+            Modifier.width(40.dp).aspectRatio(2f / 3f).clip(YzShape.prowBadge),
+            contentScale = ContentScale.Crop)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(listOf(discoverDisplayYear(title.year), title.kind.name,
+                title.genres.take(2).joinToString("/"))
+                .filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        discoverDisplayRating(title.rating).takeIf { it.isNotBlank() }?.let { rating ->
+            dev.yingzhou.app.ui.YzRating(rating) }
+        Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

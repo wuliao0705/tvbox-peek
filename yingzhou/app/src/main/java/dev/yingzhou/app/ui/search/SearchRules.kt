@@ -328,3 +328,17 @@ internal fun searchSourceStatusSummary(groups: List<SourceSearchGroup>): SearchS
         failed = groups.count { !it.loading && it.error != null && it.items.isEmpty() },
         loading = groups.count { it.loading },
     )
+
+/**
+ * 最佳匹配拆分（大升级骨架）：相关度排序且未本地筛选时，首条升为整宽横卡，
+ * 其余进网格；换排序/筛选时不强推「最佳」，避免把集数最多误标成最佳匹配。
+ * 只有 1 条时不拆（横卡与网格同内容，拆了只剩空网格）。
+ */
+internal fun bestMatchSplit(
+    hits: List<AggregatedSearchHit>,
+    sort: SearchAggregateSort,
+    filtering: Boolean,
+): Pair<AggregatedSearchHit?, List<AggregatedSearchHit>> =
+    if (sort == SearchAggregateSort.RELEVANCE && !filtering && hits.size >= 2)
+        hits.first() to hits.drop(1)
+    else null to hits

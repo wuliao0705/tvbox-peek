@@ -172,7 +172,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                             // 选中座代替裸 RadioButton：勾在船头小座里，与选集同形。
                             Box(Modifier.size(36.dp).clip(YzShape.prowBadge)
                                 .background(if (chosen) yzSelectedBrush(colors.primary)
-                                    else colors.surfaceContainerHigh.copy(alpha = .7f)),
+                                    else androidx.compose.ui.graphics.SolidColor(colors.surfaceContainerHigh.copy(alpha = .7f))),
                                 contentAlignment = Alignment.Center) {
                                 if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
                                     Modifier.size(18.dp), tint = colors.onPrimary)
@@ -222,19 +222,28 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
         // 吸顶：模式行 + 固定高说明，切模式顶栏纹丝不动。
         Column(Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
-                PushMode.entries.forEach { mode ->
-                    YzChip(mode.label, selected = state.mode == mode,
-                        onClick = { manualMode = true; vm.mode(mode); pasteError = ""; recognized = "" },
-                        enabled = !state.busy,
-                        icon = when (mode) {
-                            PushMode.DIRECT -> "play"
-                            PushMode.PARSE -> "link"
-                            PushMode.INTERFACE -> "interfaces"
-                            PushMode.MAGNET -> "download"
-                            PushMode.CLOUD -> "cloud-sync"
-                        })
+            // 模式瓷砖宫格（大升级骨架）：五模式 3+2 一屏看全，不再横滑 chips 找模式。
+            Column(Modifier.fillMaxWidth().selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
+                pushModeRows(PushMode.entries).forEach { rowModes ->
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
+                        rowModes.forEach { mode ->
+                            PushModeTile(mode.label, selected = state.mode == mode,
+                                enabled = !state.busy,
+                                icon = when (mode) {
+                                    PushMode.DIRECT -> "play"
+                                    PushMode.PARSE -> "link"
+                                    PushMode.INTERFACE -> "interfaces"
+                                    PushMode.MAGNET -> "download"
+                                    PushMode.CLOUD -> "cloud-sync"
+                                },
+                                modifier = Modifier.weight(1f),
+                                onClick = { manualMode = true; vm.mode(mode)
+                                    pasteError = ""; recognized = "" })
+                        }
+                        repeat(3 - rowModes.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
             if (!compactHeight) PushModeDescription(state.mode)
@@ -511,7 +520,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Box(Modifier.size(38.dp).clip(YzShape.prowBadge)
                                     .background(if (fileChosen) yzSelectedBrush(colors.primary)
-                                        else colors.surfaceContainerHigh.copy(alpha = .7f)),
+                                        else androidx.compose.ui.graphics.SolidColor(colors.surfaceContainerHigh.copy(alpha = .7f))),
                                     contentAlignment = Alignment.Center) {
                                     Icon(dev.yingzhou.app.ui.appGlyph(
                                         if (fileChosen) "check" else "film"), null,
@@ -661,5 +670,33 @@ private fun PushSection(title: String, content: @Composable ColumnScope.() -> Un
             YzHairline()
             content()
         }
+    }
+}
+
+/** 推送模式瓷砖：图标座+模式名，选中态整砖升层级。 */
+@Composable
+private fun PushModeTile(label: String, selected: Boolean, enabled: Boolean,
+    icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.heightIn(min = 68.dp)
+        .alpha(if (enabled) 1f else .55f)
+        .clip(YzShape.prowControl)
+        .background(if (selected) Brush.linearGradient(listOf(
+                colors.primaryContainer.copy(alpha = .92f),
+                colors.primaryContainer.copy(alpha = .55f)))
+            else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
+        .border(1.dp, if (selected) yzSelectedEdgeBrush(colors.primary)
+            else yzEdgeBrush(LocalThemeDark.current, colors.primary,
+                colors.outlineVariant), YzShape.prowControl)
+        .selectable(selected, enabled = enabled, role = Role.RadioButton,
+            onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(dev.yingzhou.app.ui.appGlyph(icon), null, Modifier.size(20.dp),
+            tint = if (selected) colors.primary else colors.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.primary else colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

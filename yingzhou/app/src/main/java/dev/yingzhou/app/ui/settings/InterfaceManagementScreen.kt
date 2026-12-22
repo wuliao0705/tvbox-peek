@@ -81,8 +81,6 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     val message by vm.message.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var adding by remember { mutableStateOf(false) }
-    // 优化12：大界面「+」统一导入入口，py/js 不再藏进自定义源二级页。
-    var importChooser by remember { mutableStateOf(false) }
     var customImportKind by remember { mutableStateOf<LocalSourceKind?>(null) }
     val appContext = LocalContext.current.applicationContext
     val customVm: CustomSourcesViewModel = viewModel(key = "interface-custom-import", factory = remember(appContext) {
@@ -121,7 +119,9 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     var statusFilter by remember { mutableIntStateOf(0) } // 0 全部 1 当前使用 2 本地文件 3 网络接口 4 有异常
     val errorCount = state.configs.count { state.errors[it.id] != null }
     // 与切换接口弹层同一口径：最近使用的排最前，搜索/筛选在此序上叠加。
-    val filtered = state.configsByRecentUse().filter { config ->
+    val filtered = orderInterfaces(state.configsByRecentUse(),
+        isError = { state.errors[it.id] != null },
+        isCurrent = { it.id == state.selectedConfigId }).filter { config ->
         (config.label.contains(query, true) || interfaceHost(config.url).contains(query, true)) &&
             when (statusFilter) {
                 1 -> config.id == state.selectedConfigId
@@ -143,10 +143,9 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         "本地".contains(query, true) || "自定义".contains(query, true) ||
         "自定义站源".contains(query, true))
     Scaffold(containerColor = Color.Transparent, topBar = {
+        // 删冗余入口：导入四项常驻页内宫格（见列表尾），顶栏不再摆「+」弹层入口。
         MediaTopBar("接口管理", onBack,
-            count = if (state.loaded) state.configs.size + 1 else null) {
-            MediaAction(dev.yingzhou.app.ui.appGlyph("add"), "添加接口或站源", canAdd, tint = MaterialTheme.colorScheme.primary) { importChooser = true }
-        }
+            count = if (state.loaded) state.configs.size + 1 else null) {}
     }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
@@ -169,12 +168,36 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                                     .copy(letterSpacing = 1.6.sp),
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                                Text(currentLabel, style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                Text(currentLabel, style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis)
+                                val currentConfig = state.configs
+                                    .firstOrNull { it.id == state.selectedConfigId }
+                                Text(buildString {
+                                    if (currentConfig != null)
+                                        append("${currentConfig.sites.size} 个站点 · 可运行 ${currentConfig.runnableCount}")
+                                    else append("本地自定义站源")
+                                    if (errorCount > 0) append(" · $errorCount 个接口异常")
+                                }, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            InterfaceMetaPill("共 ${state.configs.size + 1} 个")
-                            if (errorCount > 0) InterfaceMetaPill("$errorCount 个异常", error = true)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                nextInterfaceId(state.configs.map { it.id },
+                                    state.selectedConfigId)?.let { nextId ->
+                                    InterfaceGhostAction("切换", enabled = canAdd,
+                                        emphasized = true) {
+                                        vm.selectSubscriptionConfig(nextId) }
+                                }
+                                // 导入回滚直达：当前接口最近一份历史快照一键回滚，
+                                // 不用滑到页尾历史区找（确认弹窗仍把关）。
+                                state.history.filter {
+                                    it.configId == state.selectedConfigId }
+                                    .maxByOrNull { it.savedAt }?.let { snap ->
+                                    InterfaceGhostAction("回滚上一版", enabled = !busy) {
+                                        rollingBack = snap }
+                                }
+                            }
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState())
@@ -235,11 +258,11 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     Modifier.padding(horizontal = YzSpace.page, vertical = 4.dp)) {
                     InlineEmptyState(
                         if (state.configs.isEmpty()) "还没有接口" else "没有匹配的接口",
-                        if (state.configs.isEmpty()) "点右上角「+」，可加网络接口、导入配置文件或手机 py/js 文件。"
+                        if (state.configs.isEmpty()) "下方导入宫格可加网络接口、导入配置文件或手机 py/js 文件。"
                         else "换个关键词，或清空搜索与状态筛选看看全部接口。",
                         icon = dev.yingzhou.app.ui.appGlyph("globe"),
-                        actionLabel = if (state.configs.isEmpty()) "添加接口" else "查看全部",
-                        onAction = if (state.configs.isEmpty()) ({ importChooser = true })
+                        actionLabel = if (state.configs.isEmpty()) "添加网络接口" else "查看全部",
+                        onAction = if (state.configs.isEmpty()) ({ adding = true })
                             else ({ vm.subscriptionQuery.value = ""; statusFilter = 0 }),
                     )
                 }
@@ -307,7 +330,15 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                                 SourceMenuAction("删除", dev.yingzhou.app.ui.appGlyph("delete"), destructive = true) { dismiss(); deleting = config }
                             }
                         }
-                        // 状态小舱：数字完整呈现、自动换行，不再副标题截断成「…」。
+                        // 紧凑行骨架：非当前无异常接口只留一行真实计数，
+                        // 状态小舱与备注只给当前/异常接口展开（异常置顶见 orderInterfaces）。
+                        if (!current && state.errors[config.id] == null) {
+                            Text("可运行 ${config.runnableCount} · 共 ${config.sites.size} 个站点" +
+                                if (config.liveCount > 0) " · 直播源 ${config.liveCount}" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             InterfaceMetaPill("可运行 ${config.runnableCount}", emphasized = true)
@@ -331,6 +362,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                                 color = if (note == state.errors[config.id])
                                     MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         }
                         if (current) {
                             Row(verticalAlignment = Alignment.CenterVertically,
@@ -369,6 +401,33 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     }
                 }
             }
+            item(key = "import-grid") {
+                // 导入四宫格常驻（大升级骨架）：网络/配置/py-js/单 HTTP 同级可见，
+                // 不再藏进顶栏「+」弹层；四项各自真打开对应导入流程。
+                InterfaceSectionTitle("添加接口或站源", "4 种")
+                Column(Modifier.padding(horizontal = YzSpace.page, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ImportGridTile("link", "网络接口", "粘贴地址导入",
+                            canAdd, Modifier.weight(1f)) { adding = true }
+                        ImportGridTile("folder", "配置文件", "TVBox/直播文件",
+                            canAdd, Modifier.weight(1f)) {
+                            fileTarget = null; fileImport = true }
+                    }
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ImportGridTile("code", "py/js 文件", "手机脚本导入",
+                            canAdd, Modifier.weight(1f)) {
+                            customVm.error.value = ""
+                            customImportKind = LocalSourceKind.PYTHON }
+                        ImportGridTile("globe", "单 HTTP 站源", "CMS/T4 地址",
+                            canAdd, Modifier.weight(1f)) {
+                            customVm.error.value = ""
+                            customImportKind = LocalSourceKind.HTTP }
+                    }
+                }
+            }
             if (state.history.isNotEmpty()) {
                 item {
                     InterfaceSectionTitle("历史配置", state.history.size.toString())
@@ -403,13 +462,6 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         }
     }
     if (lineSelection == null) {
-        if (importChooser) ImportChooserDialog(
-            onDismiss = { importChooser = false },
-            onNetwork = { importChooser = false; adding = true },
-            onConfigFile = { importChooser = false; fileTarget = null; fileImport = true },
-            onScriptFile = { importChooser = false; customVm.error.value = ""; customImportKind = LocalSourceKind.PYTHON },
-            onHttpSource = { importChooser = false; customVm.error.value = ""; customImportKind = LocalSourceKind.HTTP },
-        )
         if (fileImport) FileConfigurationEditor(fileTarget, vm) { fileImport = false; fileTarget = null }
         if (adding || editing != null) InterfaceEditor(editing, vm) { adding = false; editing = null }
         customImportKind?.let { kind ->
@@ -670,59 +722,6 @@ private fun InterfaceSectionTitle(title: String, countText: String) {
 }
 
 
-/** 优化12 统一导入入口：四种导入一处可选，不再让 py/js 藏进自定义源二级页。 */
-@Composable
-private fun ImportChooserDialog(
-    onDismiss: () -> Unit,
-    onNetwork: () -> Unit,
-    onConfigFile: () -> Unit,
-    onScriptFile: () -> Unit,
-    onHttpSource: () -> Unit,
-) {
-    AlertDialog(onDismissRequest = onDismiss,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("添加接口或站源")
-                Text("选择导入方式", style = MaterialTheme.typography.labelSmall
-                    .copy(letterSpacing = 1.6.sp), fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary, maxLines = 1)
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ImportChooserRow("link", "新增网络接口",
-                    "粘贴接口地址导入，整段文字会自动提取地址", onNetwork)
-                ImportChooserRow("folder", "导入配置文件",
-                    "选择手机里的 TVBox 配置、站点数组或直播文件", onConfigFile)
-                ImportChooserRow("code", "导入手机 py/js 文件",
-                    "直接从手机选择脚本，导入到「我的自定义源」", onScriptFile)
-                ImportChooserRow("globe", "单 HTTP 站源",
-                    "填写单个 CMS / T4 API 地址作为站源", onHttpSource)
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
-}
-
-@Composable
-private fun ImportChooserRow(glyph: String, title: String, desc: String, onClick: () -> Unit) {
-    InterfaceGlassCard(onClickLabel = title, onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            InterfaceIconSeat(dev.yingzhou.app.ui.appGlyph(glyph), false)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(desc, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
-            }
-            Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 @Composable
 private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, onDismiss: () -> Unit) {
     var name by androidx.compose.runtime.saveable.rememberSaveable(config?.id) { mutableStateOf(config?.label ?: vm.subscriptionName.value) }
@@ -925,4 +924,21 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
             selected?.let { vm.importSubscriptionFile(context, it, name, config?.id.orEmpty(), base, onDismiss) }
         }) { Text(if (busy) "导入中…" else "导入") } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy || busyEscape) { Text("取消") } })
+}
+
+/** 导入宫格瓷砖：图标座+标题+一句话，整砖可点。 */
+@Composable
+private fun ImportGridTile(glyph: String, title: String, desc: String,
+    enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    InterfaceGlassCard(selected = false, enabled = enabled, onClickLabel = title,
+        onClick = onClick, modifier = modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            InterfaceIconSeat(dev.yingzhou.app.ui.appGlyph(glyph), false)
+            Text(title, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(desc, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+        }
+    }
 }

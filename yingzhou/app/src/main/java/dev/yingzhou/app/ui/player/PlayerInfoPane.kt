@@ -2,23 +2,26 @@ package dev.yingzhou.app.ui.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.background
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
 
-/** Place in the bounded area BELOW a 16:9 video. Details and episodes are inline. */
+/**
+ * 播放下半区（重设计）：与详情同一骨架的单流滚动，不再有
+ * 选集/推荐/搜索三页签。顺序：行动条（正在播放+收藏/搜索）→
+ * 标题元信息 → 本集卡 → 线路 → 选集集卡 → 详情区块 → 推荐货架。
+ * 搜索是图标入口打开的覆盖层；弹幕开关只在视频顶栏一处，
+ * 本区不再重复放弹幕键与 ⓘ 详情键（详情区块就在滚动流里）。
+ */
 @Composable
 fun PlayerInfoPane(
     item: PlaybackItem,
@@ -40,11 +43,9 @@ fun PlayerInfoPane(
     onCancelSearch: () -> Unit = {},
     onOpenSearchResult: (SourceSearchResult) -> Unit = {},
     onRefreshSearchSources: () -> Unit = {},
-    showDanmaku: Boolean = true, onToggleDanmaku: () -> Unit = {},
 ) {
     // 详情补齐（豆瓣/TMDB）与播放并行加载，失败静默降级为站点数据，不挡选集播放。
     val detail = dev.yingzhou.app.ui.detail.rememberTitleDetail(item.vod, "${item.sourceId}\u0000${item.vodId}")
-    var tab by rememberSaveable(item.sourceId, item.vodId) { mutableIntStateOf(0) }
     var pane by rememberSaveable(item.sourceId, item.vodId) { mutableStateOf("info") }
     var person by remember(item.sourceId, item.vodId) {
         mutableStateOf<dev.yingzhou.app.recommendation.CastMember?>(null)
@@ -54,7 +55,7 @@ fun PlayerInfoPane(
     BackHandler(person == null && pane != "info") { pane = "info" }
     val openPerson: (dev.yingzhou.app.recommendation.CastMember) -> Unit = { person = it }
     val searchTitle: (String) -> Unit = { title ->
-        person = null; pane = "info"; tab = 2
+        person = null; pane = "search"
         onSearch(title, PlayerSearchScope.ALL, emptySet(), false)
     }
     Surface(modifier, color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
@@ -64,66 +65,66 @@ fun PlayerInfoPane(
                 member = currentPerson, currentTitle = item.vod.vodName,
                 onSearchTitle = searchTitle, onBack = { person = null })
         } else when (pane) {
-            "details" -> PlayerDescription(item.vod, detail, onClose = { pane = "info" },
-                onPerson = openPerson, modifier = Modifier.fillMaxSize())
             "episodes" -> PlayerEpisodePanel(item.groups, selectedGroup, selectedEpisode,
                 onSelect = { group, episode -> onSelect(group, episode) },
                 onClose = { pane = "info" }, modifier = Modifier.fillMaxSize())
-            else -> Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp)) {
-                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                        // 优化09：选集页签内整合详情区块（评分/简介/演职滚动可见），
-                        // 推荐/搜索保留页签入口，不另起一套视觉。
-                        PaneTab("选集", tab == 0) { tab = 0 }
-                        PaneTab("推荐", tab == 1) { tab = 1 }
-                        PaneTab("搜索", tab == 2) { tab = 2 }
-                    }
-                    // 07：i 详情键保留（整卡可点之外）。
-                    IconButton(onClick = { pane = "details" }) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("info"), "查看完整详情",
+            "search" -> Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth()
+                    .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("找片源", Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, maxLines = 1)
+                    IconButton(onClick = { pane = "info" }) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭搜索",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconToggleButton(checked = showDanmaku, onCheckedChange = { onToggleDanmaku() }) {
-                        Icon(if (showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                            if (showDanmaku) "关闭弹幕" else "开启弹幕",
-                            tint = if (showDanmaku) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = onToggleFavorite) {
-                        Icon(if (isFavorite) dev.yingzhou.app.ui.appGlyph("favorite-filled") else dev.yingzhou.app.ui.appGlyph("favorite"),
-                            contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
-                Spacer(Modifier.height(2.dp))
-                if (tab == 0) PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
-                    onAllEpisodes = { pane = "episodes" },
-                    onSearchTitle = searchTitle, onOpenDetail = { pane = "details" },
-                    onPerson = openPerson,
-                    modifier = Modifier.weight(1f))
-                else if (tab == 1) PlayerRecommendationGrid(recommendations, recommendationOpening,
-                    onRetryRecommendations, onOpenRecommendation, Modifier.weight(1f), onLoadMoreRecommendations)
-                else Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                     searchContent.SaveableStateProvider("player-search") {
                         PlayerSearchPane(search, onSearch, onSearchMore, onSearchSourceMore, onCancelSearch,
                             onOpenSearchResult, onRefreshSearchSources, Modifier.fillMaxSize())
                     }
                 }
             }
+            else -> Column(Modifier.fillMaxSize()) {
+                // 行动条：正在播放集名 + 收藏/找片源。标题本体在下方
+                // 骨架头图里，这里不重复大标题。
+                Row(Modifier.fillMaxWidth()
+                    .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val episodeName = item.groups.getOrNull(selectedGroup)
+                        ?.episodes?.getOrNull(selectedEpisode)?.name.orEmpty()
+                    Text(
+                        if (episodeName.isNotBlank()) "正在播放 · $episodeName" else "正在播放",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(if (isFavorite) dev.yingzhou.app.ui.appGlyph("favorite-filled")
+                            else dev.yingzhou.app.ui.appGlyph("favorite"),
+                            contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { pane = "search" }) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("search"), "找片源",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
+                    onAllEpisodes = { pane = "episodes" },
+                    onSearchTitle = searchTitle,
+                    onPerson = openPerson,
+                    recommendations = recommendations,
+                    recommendationOpening = recommendationOpening,
+                    onRetryRecommendations = onRetryRecommendations,
+                    onLoadMoreRecommendations = onLoadMoreRecommendations,
+                    onOpenRecommendation = onOpenRecommendation,
+                    modifier = Modifier.weight(1f))
+            }
         }
-    }
-}
-
-@Composable
-private fun PaneTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(Modifier.widthIn(min = 56.dp).heightIn(min = 48.dp)
-        .selectable(selected, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 14.dp), style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
-                else androidx.compose.ui.text.font.FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        if (selected) Spacer(Modifier.align(Alignment.BottomCenter).width(26.dp).height(3.5.dp)
-            .background(dev.yingzhou.app.ui.yzAccentBrush(
-                MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary),
-                androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip)))
     }
 }

@@ -3,6 +3,8 @@ package dev.yingzhou.app.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -126,11 +128,15 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
             // ── 场景预设：卡片化，差异一句话+套用值小舱 ──
             SettingsSection("场景预设",
                 description = "一次套用解码、缓冲、自动换源与去广告。套用后手动改任一项，状态舱会显示「自定义组合」。") {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                // 预设横滑大卡（大升级骨架）：场景卡横排一屏扫完，不再纵列三张小卡。
+                LazyRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                     .selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ScenePresets.all.forEach { preset ->
-                        PresetCard(preset, selected = matchedPreset == preset) { applyPreset(preset) }
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(ScenePresets.all, key = { it.name }) { preset ->
+                        Box(Modifier.width(248.dp)) {
+                            PresetCard(preset, selected = matchedPreset == preset) {
+                                applyPreset(preset) }
+                        }
                     }
                 }
             }
