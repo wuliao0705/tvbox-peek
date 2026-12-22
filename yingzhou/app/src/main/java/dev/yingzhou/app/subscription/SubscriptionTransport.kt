@@ -99,8 +99,8 @@ class SubscriptionTransport(
                 val decision = policy.decide(
                     failure = when {
                         httpCode != null -> policy.fromHttpCode(httpCode)
-                        reason.code == "TIMEOUT" -> policy.Failure.TIMEOUT
-                        else -> policy.Failure.CONNECTION_RESET
+                        reason.code == "TIMEOUT" -> dev.yingzhou.app.gapfix.RetryPolicy.Failure.TIMEOUT
+                        else -> dev.yingzhou.app.gapfix.RetryPolicy.Failure.CONNECTION_RESET
                     },
                     attempt = attempt + 1,
                     retryAfterMs = reason.retryAfterMs,

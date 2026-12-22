@@ -1,13 +1,27 @@
 package dev.yingzhou.app.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
@@ -26,6 +40,12 @@ import androidx.compose.ui.unit.dp
  * 静态绘制、无动画：只在主题/尺寸变化时重绘，不耗电、不分散注意力。
  * 颜色全部取自当前主题（主色/辅色/底色），换主题、换强调色、日夜切换
  * 都自动跟随，不需要每套主题单独配图。
+ *
+ * 性能（2026-12-23 卡顿审计 P0-2）：7 组全屏渐变此前是 Canvas 直绘，
+ * 内容滚动时每帧都要在半透明卡下重合成整栈。现预渲染成一张位图
+ * （主题色/尺寸/intensity 变时才重绘一次），滚动帧只贴一张图；
+ * 绘制内容与旧版逐项一致，观感不变。位图为全屏尺寸一份
+ * （约 10MB 量级），根表面只挂一份，不逐页复制。
  */
 @Composable
 fun YzImmersiveBackdrop(
@@ -36,11 +56,40 @@ fun YzImmersiveBackdrop(
     modifier: Modifier = Modifier,
     intensity: Float = 1f,
 ) {
+    val density = LocalDensity.current
+    var sizePx by remember { mutableStateOf(IntSize.Zero) }
+    val bitmap = remember(base, glow, secondaryGlow, dark, intensity, sizePx, density) {
+        if (sizePx.width <= 0 || sizePx.height <= 0) null else {
+            val bmp = ImageBitmap(sizePx.width, sizePx.height)
+            CanvasDrawScope().draw(
+                density, LayoutDirection.Ltr, Canvas(bmp),
+                Size(sizePx.width.toFloat(), sizePx.height.toFloat()),
+            ) {
+                drawYzBackdrop(base, glow, secondaryGlow, dark, intensity)
+            }
+            bmp
+        }
+    }
+    Box(
+        modifier
+            .onSizeChanged { sizePx = it }
+            .drawBehind { bitmap?.let { drawImage(it) } },
+    )
+}
+
+/** 氛围底实际绘制（预渲染到位图时调用，勿直接挂进滚动内容树）。 */
+private fun DrawScope.drawYzBackdrop(
+    base: Color,
+    glow: Color,
+    secondaryGlow: Color,
+    dark: Boolean,
+    intensity: Float,
+) {
     val k = intensity.coerceIn(0f, 1.25f)
-    Canvas(modifier) {
+    run {
         val w = size.width
         val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
+        if (w <= 0f || h <= 0f) return
 
         // 1) 纵向主题渐变：顶带色、腰回底、底压深。
         drawRect(
@@ -208,17 +257,19 @@ fun yzSelectedBrush(primary: Color): Brush = Brush.linearGradient(
 )
 
 /**
- * 静默玻璃面（未选中 chip/图标座/状态卡共用）：容器高档→容器档纵向渐变，
- * 半透让氛围光晕透出；alpha 固定，保证各页静默面深浅一致。
+ * 静默玻璃面（未选中 chip/图标座/状态卡共用）：容器高档→容器档纵向渐变。
+ * 2026-12-23 卡顿审计 P0-2：alpha 提到 1.0 实色——半透面让氛围底
+ * 无法被遮挡剔除，滚动时底+卡+内容全层合成；观感靠渐变本身与描边，
+ * 不再靠透出光晕（浮层/dock 的 yzGlassBrush 仍保留半透）。
  */
 fun yzQuietBrush(high: Color, container: Color): Brush = Brush.linearGradient(
-    listOf(high.copy(alpha = .80f), container.copy(alpha = .62f)),
+    listOf(high.copy(alpha = 1f), container.copy(alpha = 1f)),
 )
 
 /**
- * 玻璃卡面：比静默面更实（内容可读优先），顶边受光、底部回落容器色。
+ * 玻璃卡面：顶边受光、底部回落容器色，实色（alpha=1，理由同上）。
  * 日夜都取当前主题容器色，换主题/强调色自动跟随。
  */
 fun yzCardBrush(high: Color, container: Color): Brush = Brush.linearGradient(
-    listOf(high.copy(alpha = .94f), container.copy(alpha = .88f)),
+    listOf(high.copy(alpha = 1f), container.copy(alpha = 1f)),
 )

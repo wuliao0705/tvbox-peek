@@ -6,6 +6,60 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.chaquo.python")
+    // Baseline Profile 消费端：把 src/main/baselineProfiles/*.txt 编译进
+    // release APK 的 assets/dexopt/baseline.prof(m)，profileinstaller
+    // 安装时 AOT 冷启动热路径。生成端配置见下方 baselineProfile {}。
+    id("androidx.baselineprofile")
+}
+
+// assembleDebug 硬闸（2026-12-23 卡顿审计 P0-1）：debug 包 debuggable、
+// 无 R8、dex 膨胀、无 baseline profile，绝不能再当正式包发到真机。
+// 编译自查请用 :app:compileDebugKotlin / :app:testDebugUnitTest（不受
+// 此闸影响）；确需 debug APK 本地调试时显式 YINGZHOU_ALLOW_DEBUG_APK=1，
+// 且该包不得发布/不得作为真机验收包。
+gradle.taskGraph.whenReady {
+    val debugApkTasks = listOf(
+        ":app:assembleDebug", ":app:packageDebug",
+        ":app:installDebug", ":app:bundleDebug",
+    ).filter { hasTask(it) }
+    if (debugApkTasks.isNotEmpty() &&
+        System.getenv("YINGZHOU_ALLOW_DEBUG_APK") != "1") {
+        throw GradleException(
+            "拒绝构建 debug APK（$debugApkTasks）：debug 包是 0.16.37 " +
+                "全场景卡顿头号根源（debuggable/无 R8/无 baseline profile）。" +
+                "正式包用 :app:assembleRelease；编译自查用 " +
+                ":app:compileDebugKotlin；本地调试确需 debug 包时设 " +
+                "YINGZHOU_ALLOW_DEBUG_APK=1（该包不得发布）。")
+    }
+}
+
+// Baseline Profile 生成配置：
+// - automaticGenerationDuringBuild=false：常规 assembleRelease 不触发
+//   生成（生成需真机/模拟器跑 Macrobenchmark，CI/魔搭无设备），只消费
+//   src/main/baselineProfiles/ 里已有的规则编译进包；
+// - saveInSrc + mergeIntoMain：将来真机生成时规则回写 src/main 并合并
+//   进主源集，替换手写最小集后随仓走；
+// - 生成前置（未做，见审计 P1-5）：需新增 :benchmark 模块
+//   （androidx.benchmark + BaselineProfileRule）并以
+//   baselineProfile(project(":benchmark")) 挂到本模块，
+//   再跑 :app:generateReleaseBaselineProfile。未挂之前 generate 任务
+//   不可用属预期，不要因此关掉本插件或删规则文件。
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
+}
+
+// 验包门入口：assembleRelease 后跑 scripts/verify_fixed_apk.py
+// （固定签名 + 版本 + debuggable=false + dex 上限 + baseline profile
+// 存在，任一不过即失败）。不挂进 assembleRelease 本身：无 SDK 工具
+// 的纯编译环境不应被验包拖死；出包发布前必须显式跑本任务或脚本。
+tasks.register<Exec>("verifyReleaseApk") {
+    group = "verification"
+    description = "assembleRelease 后验固定签名/debuggable/dex/baseline profile"
+    dependsOn("assembleRelease")
+    workingDir = rootProject.projectDir
+    commandLine("python3", "scripts/verify_fixed_apk.py")
 }
 
 // CI 里图标等二进制以 .b64 形式进仓、workflow 解码出 .png 后残留 .png.b64，
@@ -32,8 +86,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 71
-        versionName = "0.16.37"
+        versionCode = 72
+        versionName = "0.16.38"
         // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
         // appcompat/material/media3 字符串与布局进包。
         androidResources {

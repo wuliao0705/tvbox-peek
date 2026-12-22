@@ -106,18 +106,16 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
         val lowRam = runCatching {
             (getSystemService(android.app.ActivityManager::class.java))?.isLowRamDevice == true
         }.getOrDefault(false)
-        // 系统关动画（无障碍/开发者选项）时图片也不做交叉淡入。
-        val animationsOff = runCatching {
-            android.provider.Settings.Global.getFloat(
-                contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
         return coil.ImageLoader.Builder(this)
-        // 共享连接池（与接口/播放同主机复用 TLS），但换图片专用调度器：
-        // 海报墙同图床并发默认只有 5，提到 12 后整屏封面不再排队逐张亮。
+        // 共享连接池（与接口/播放同主机复用 TLS），但换图片专用调度器。
+        // 2026-12-23 卡顿审计 P0-3：并发从 64/16 收敛到 32/8（低内存 5）——
+        // 整屏封面同时下+解码抢 CPU 与主线程帧预算，滚动中几十张一起亮
+        // 反而掉帧；8 并发仍远高于 OkHttp 默认 5，首屏不排队。
         .okHttpClient(dev.yingzhou.app.net.SharedHttp.builder()
             .dispatcher(okhttp3.Dispatcher().apply {
-                maxRequests = 64
-                maxRequestsPerHost = if (lowRam) 8 else 16
+                maxRequests = IMAGE_MAX_REQUESTS
+                maxRequestsPerHost =
+                    if (lowRam) IMAGE_MAX_PER_HOST_LOW_RAM else IMAGE_MAX_PER_HOST
             })
             .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
@@ -144,7 +142,10 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
         }
         // 裸 AsyncImage(String) 也统一解析封面形状并按目标尺寸选档，失败回退原图。
         .components { add(dev.yingzhou.app.ui.imaging.CoverHiResInterceptor()) }
-        .crossfade(!animationsOff)
+        // 全局 crossfade 关（P0-3）：海报墙每张图进屏都淡入，滚动中几十张
+        // 同时动画+解码。只详情头图/查看器等单图场景在请求级显式开
+        // （CoverUrl.request 的 crossfade 参数 / originalSize）。
+        .crossfade(false)
         .build()
         .also { imageLoaderCreated = true }
     }
@@ -152,5 +153,10 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
     companion object {
         lateinit var instance: YingzhouApp
             private set
+
+        /** 图片并发上限（P0-3 收敛值，单测锁定防回退到 64/16）。 */
+        const val IMAGE_MAX_REQUESTS = 32
+        const val IMAGE_MAX_PER_HOST = 8
+        const val IMAGE_MAX_PER_HOST_LOW_RAM = 5
     }
 }

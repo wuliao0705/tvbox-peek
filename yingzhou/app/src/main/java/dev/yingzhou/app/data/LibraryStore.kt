@@ -8,8 +8,13 @@ import org.json.JSONObject
  * 本地片库：历史 / 收藏 / 续播进度，纯 SharedPreferences + JSON，无新增依赖。
  *
  * 键：sourceId + vodId（同一部片在不同源里是独立记录，避免源切换后 token 串用）。
- * 每类记录独立一份 JSON 数组，按时间倒序。写入都在调用线程完成（数据量小，
- * ViewModel 侧再切 IO 由调用方决定），本类只保证线程安全（synchronized）。
+ * 每类记录独立一份 JSON 数组，按时间倒序。本类保证线程安全（synchronized）。
+ *
+ * 写入性能（2026-12-23 卡顿审计 P1-2）：播放进度每 5 秒在主线程把最多
+ * 500 条历史全量序列化成 JSON，是播放中周期性掉帧源。现内存缓存仍
+ * 同步更新（读口径不变、调用方无感），序列化 + apply 移到单线程后台
+ * 并按 key 合并（连写只落最新一份）；代次守卫保证旧快照不覆盖新写
+ * 与备份导入。commit=true 的关键写仍同步序列化落盘。
  */
 class LibraryStore(context: Context) {
 
@@ -80,6 +85,78 @@ class LibraryStore(context: Context) {
     private var historyCache: List<HistoryEntry>? = null
     private var favoritesCache: List<FavoriteEntry>? = null
 
+    // ---- 后台序列化写（P1-2）----
+    // 状态全部由 synchronized(this) 守卫；序列化本身在锁外做，
+    // 否则主线程读 history() 会等在锁上，等于没移走。
+    private class PendingWrite(
+        val key: String,
+        val generation: Long,
+        val serializeToJson: () -> String,
+    )
+
+    private val writeExecutor = java.util.concurrent.Executors
+        .newSingleThreadExecutor { r ->
+            Thread(r, "library-write").apply { isDaemon = true }
+        }
+    private val pendingWrites = LinkedHashMap<String, PendingWrite>()
+    private val writeGenerations = HashMap<String, Long>()
+    private var writeDrainScheduled = false
+
+    /** 调用方须持锁。返回新代次，旧代次的待写/在写快照一律作废。 */
+    private fun bumpGenerationLocked(key: String): Long {
+        val next = (writeGenerations[key] ?: 0L) + 1L
+        writeGenerations[key] = next
+        return next
+    }
+
+    /** 调用方须持锁。登记待写并确保 drain 在跑（同 key 只留最新）。 */
+    private fun enqueueWriteLocked(pending: PendingWrite) {
+        pendingWrites[pending.key] = pending
+        if (!writeDrainScheduled) {
+            writeDrainScheduled = true
+            writeExecutor.execute { drainWrites() }
+        }
+    }
+
+    private fun drainWrites() {
+        while (true) {
+            val pending = synchronized(this) {
+                val first = pendingWrites.values.firstOrNull()
+                if (first == null) {
+                    writeDrainScheduled = false
+                    return
+                }
+                pendingWrites.remove(first.key)
+                first
+            }
+            // 序列化在锁外：500 条 JSON 构建不堵主线程读写。
+            val json = runCatching { pending.serializeToJson() }.getOrNull()
+                ?: continue
+            synchronized(this) {
+                // 已被更新的写/备份导入取代：丢弃旧快照，不覆盖新数据。
+                if (writeGenerations[pending.key] == pending.generation) {
+                    prefs.edit().putString(pending.key, json).apply()
+                }
+            }
+        }
+    }
+
+    /**
+     * 等待后台待写全部落到 prefs 内存（apply 口径）。供备份导出/单测
+     * 在读盘上原文前调用；超时返回 false，不抛异常堵调用方。
+     */
+    fun flushPendingWrites(timeoutMs: Long = 2_000L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val idle = synchronized(this) {
+                pendingWrites.isEmpty() && !writeDrainScheduled
+            }
+            if (idle) return true
+            Thread.sleep(5L)
+        }
+        return synchronized(this) { pendingWrites.isEmpty() && !writeDrainScheduled }
+    }
+
     // ---------- 历史 ----------
 
     @Synchronized
@@ -117,6 +194,11 @@ class LibraryStore(context: Context) {
         val mergedFavorites = dev.yingzhou.app.gapfix.LibraryMerge.mergeFavorites(favorites(), incomingFavorites)
         fun <T> json(list: List<T>, serialize: (T) -> JSONObject): String =
             JSONArray().apply { list.forEach { put(serialize(it)) } }.toString()
+        // 作废两键的后台待写/在写旧快照，导入结果不被旧进度写覆盖。
+        bumpGenerationLocked(KEY_HISTORY)
+        bumpGenerationLocked(KEY_FAVORITES)
+        pendingWrites.remove(KEY_HISTORY)
+        pendingWrites.remove(KEY_FAVORITES)
         val committed = prefs.edit()
             .putString(KEY_HISTORY, json(mergedHistory, ::serializeHistory))
             .putString(KEY_FAVORITES, json(mergedFavorites, ::serializeFavorite))
@@ -278,19 +360,33 @@ class LibraryStore(context: Context) {
     fun hasQuarantinedCorruption(): Boolean =
         prefs.contains("$KEY_HISTORY.corrupt") || prefs.contains("$KEY_FAVORITES.corrupt")
 
+    /**
+     * 调用方须持锁（全部公开写方法 @Synchronized）。
+     * 缓存同步换新（读口径与旧版一致）；常规写只登记快照、序列化在
+     * 后台单线程做（P1-2，播放进度每 5 秒全量序列化不再占主线程）；
+     * commit=true 的关键写同步序列化落盘，并作废同 key 后台旧快照。
+     */
     private fun <T> writeList(
         key: String, list: List<T>, serialize: (T) -> JSONObject, commit: Boolean = false,
     ) {
-        val arr = JSONArray()
-        for (item in list) arr.put(serialize(item))
-        // apply() 内存值即时可见，缓存与 prefs 内存口径同步换新。
+        val snapshot = list.toList()
         when (key) {
-            KEY_HISTORY -> @Suppress("UNCHECKED_CAST") historyCache = (list as List<HistoryEntry>).toList()
-            KEY_FAVORITES -> @Suppress("UNCHECKED_CAST") favoritesCache = (list as List<FavoriteEntry>).toList()
+            KEY_HISTORY -> @Suppress("UNCHECKED_CAST") historyCache = snapshot as List<HistoryEntry>
+            KEY_FAVORITES -> @Suppress("UNCHECKED_CAST") favoritesCache = snapshot as List<FavoriteEntry>
         }
-        val editor = prefs.edit().putString(key, arr.toString())
-        // 常规进度写入走 apply 省电；备份恢复等一次性关键写入 commit 防进程被杀丢失。
-        if (commit) editor.commit() else editor.apply()
+        val generation = bumpGenerationLocked(key)
+        if (commit) {
+            pendingWrites.remove(key)
+            val arr = JSONArray()
+            for (item in snapshot) arr.put(serialize(item))
+            prefs.edit().putString(key, arr.toString()).commit()
+        } else {
+            enqueueWriteLocked(PendingWrite(key, generation) {
+                val arr = JSONArray()
+                for (item in snapshot) arr.put(serialize(item))
+                arr.toString()
+            })
+        }
     }
 
     private fun parseHistory(o: JSONObject): HistoryEntry = HistoryEntry(

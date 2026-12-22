@@ -542,6 +542,15 @@ class PlaybackService : MediaSessionService() {
                         }
                     }
                 }
+                // 回退链第三跳：自动回退到达的内核在 READY 前再失败，
+                // 不直接恢复原核，先释放原核快照继续有界链（如 Exo→IJK→MPV）。
+                if (rollback != null && viaFallback && item != null) {
+                    val saved = rollback; rollback = null
+                    switchTimeout?.cancel(); switchTimeout = null
+                    runCatching { saved?.old?.release() }
+                    if (tryKernelFallback(error, item)) return
+                    rollback = saved
+                }
                 endStallWatch(recordRecovery = false)
                 trace("播放内核错误", text = error.javaClass.simpleName, level = "ERROR")
                 if (rollback != null) restoreSwitch("新内核打开失败，已恢复原内核") else publish()

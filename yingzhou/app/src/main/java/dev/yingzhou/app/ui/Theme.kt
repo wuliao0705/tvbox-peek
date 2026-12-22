@@ -37,10 +37,36 @@ import androidx.compose.runtime.compositionLocalOf
 import dev.yingzhou.app.themes.ThemeColors
 import dev.yingzhou.app.themes.ThemeLibrary
 import dev.yingzhou.app.themes.ThemeManifest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Navigation and day/night mode are shared by every destination, including home previews. */
 internal val LocalThemeNavigation = compositionLocalOf { "liquid" }
 internal val LocalThemeDark = compositionLocalOf { false }
+
+/**
+ * 主题根真正用到的外观字段投影（2026-12-23 卡顿审计 P1-1）：根此前
+ * collect 整个 AppearanceState，壁纸/隐藏导航/防剧透等无关字段一变
+ * 就全树重组。投影 + distinct 后只有这些字段变化才重算主题。
+ * 新增主题输入字段时必须同步加进这里，否则改了不生效。
+ */
+private data class ThemeAppearanceInputs(
+    val themeMode: String,
+    val palette: String,
+    val fontScale: Float,
+    val bottomBarStyle: String,
+    val customLight: String,
+    val customDark: String,
+    val accent: String,
+    val glassEnabled: Boolean,
+)
+
+private fun dev.yingzhou.app.ui.appearance.AppearanceState.toThemeInputs() =
+    ThemeAppearanceInputs(
+        themeMode = themeMode, palette = palette, fontScale = fontScale,
+        bottomBarStyle = bottomBarStyle, customLight = customLight,
+        customDark = customDark, accent = accent, glassEnabled = glassEnabled,
+    )
 
 /** Selected package supplies colors only; personal wallpaper, font and day/night remain user-owned. */
 internal fun yingzhouThemeColorScheme(theme: ThemeManifest?, dark: Boolean,
@@ -197,9 +223,21 @@ fun YingzhouTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val appearance by remember(context) { AppearanceStore.get(context) }.state.collectAsState()
-    val library by remember(context) { ThemeLibrary.get(context) }.state.collectAsState()
-    val selected = library.themes.firstOrNull { it.key == library.active }?.manifest
+    val appearanceStore = remember(context) { AppearanceStore.get(context) }
+    val appearance by remember(appearanceStore) {
+        appearanceStore.state
+            .map { it.toThemeInputs() }
+            .distinctUntilChanged()
+    }.collectAsState(initial = appearanceStore.state.value.toThemeInputs())
+    val themeLibrary = remember(context) { ThemeLibrary.get(context) }
+    val selected by remember(themeLibrary) {
+        themeLibrary.state
+            .map { s -> s.themes.firstOrNull { it.key == s.active }?.manifest }
+            .distinctUntilChanged()
+    }.collectAsState(
+        initial = themeLibrary.state.value.let { s ->
+            s.themes.firstOrNull { it.key == s.active }?.manifest
+        })
     // 定时模式：到点自动翻转（应用开着跨过 19:00/07:00 也生效，不必重启）。
     var scheduleTick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     if (appearance.themeMode == "schedule") {

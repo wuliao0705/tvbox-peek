@@ -33,6 +33,8 @@ import dev.yingzhou.app.ui.player.SearchPlaybackTarget
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import dev.yingzhou.app.reader.ReadingSourceClassifier
 
 private enum class RootTab(val key: String) {
@@ -94,10 +96,17 @@ fun RefinedNavHost() {
         dev.yingzhou.app.music.MusicPlayer(context, musicRepository)
     }
     val local = AppGraph.content.local
-    val localState by local.state.collectAsState()
+    // 根 collect 收窄（2026-12-23 卡顿审计 P1-1）：导航根只用得到
+    // 自定义源条数与 hiddenNav，投影 + distinct 后无关发射（接口状态、
+    // 壁纸/字号等外观字段）不再整树重组。initial 取当前值，首帧不闪。
+    val customSourceCount by remember(local) {
+        local.state.map { it.entries.size }.distinctUntilChanged()
+    }.collectAsState(initial = local.state.value.entries.size)
     val navigationStyle = LocalThemeNavigation.current
-    val appearance by remember(context) { AppearanceStore.get(context) }.state.collectAsState()
-    val hiddenNav = appearance.hiddenNav
+    val appearanceStore = remember(context) { AppearanceStore.get(context) }
+    val hiddenNav by remember(appearanceStore) {
+        appearanceStore.state.map { it.hiddenNav }.distinctUntilChanged()
+    }.collectAsState(initial = appearanceStore.state.value.hiddenNav)
     // 正在看的根页被隐藏时回到首页，避免无入口的孤岛页面。
     // route 一并作 key：在子页里隐藏当前根页后返回，pop 回根页也要触发，
     // 否则停在已隐藏页签上、底栏选中位与实际页面不一致。
@@ -260,8 +269,18 @@ fun RefinedNavHost() {
         onManage = { showSites = false; push(UiRoute.Custom) }, onContentsChanged = { reload++ })
 
     Box(Modifier.fillMaxSize()) {
-        val library by remember(context) { dev.yingzhou.app.themes.ThemeLibrary.get(context) }.state.collectAsState()
-        val activeTheme = if (route == null && tab == RootTab.HOME) library.themes.firstOrNull { it.key == library.active } else null
+        // 同上收窄：根只用活动主题本身，主题库列表/状态其余字段变化
+        // （导入、计数等）不再触发整树重组。
+        val themeLibrary = remember(context) { dev.yingzhou.app.themes.ThemeLibrary.get(context) }
+        val activeLibraryTheme by remember(themeLibrary) {
+            themeLibrary.state
+                .map { s -> s.themes.firstOrNull { it.key == s.active } }
+                .distinctUntilChanged()
+        }.collectAsState(
+            initial = themeLibrary.state.value.let { s ->
+                s.themes.firstOrNull { it.key == s.active }
+            })
+        val activeTheme = if (route == null && tab == RootTab.HOME) activeLibraryTheme else null
         val allowPersonal = route != UiRoute.HomeTheme
         HomePresentation(activeTheme, allowPersonal = allowPersonal) {
         // Solid background on every page: wallpaper display is disabled.
@@ -354,7 +373,7 @@ fun RefinedNavHost() {
                                 is UiRoute.Player -> PlayerScreen(current.id, current.group, current.episode, pop)
                                 is UiRoute.Interfaces -> SettingsScreen(onBack = pop, isRoot = true,
                                     onSelectSites = selectSites, onLocalManage = { push(UiRoute.Custom) },
-                                    customSourceCount = localState.entries.size, initialSubscriptionUrl = current.urlDraft)
+                                    customSourceCount = customSourceCount, initialSubscriptionUrl = current.urlDraft)
                                 UiRoute.Custom -> CustomSourcesScreen(onBack = pop, onSelected = {
                                     val selected = local.active()
                                     scope.launch {

@@ -89,21 +89,42 @@ object KernelRegistry {
         runCatching { Class.forName(name, false, KernelRegistry::class.java.classLoader) }
             .isSuccess
 
-    fun capabilities(context: Context): List<KernelCapability> = listOf(
-        KernelCapability("exo", "Exo / Media3（默认）", true,
-            "系统硬件 / 软件解码 · HLS / DASH / 字幕 · 起播最快"),
-        KernelCapability("ijk", "IJKPlayer",
-            classPresent("tv.danmaku.ijk.media.player.IjkMediaPlayer"),
-            "FFmpeg 软解 + MediaCodec · 直播/老格式兼容 · 失败自动回退"),
-        KernelCapability("mpv", "MPV",
-            android.os.Build.VERSION.SDK_INT >= 26 &&
-                classPresent("dev.jdtech.mpv.MPVLib"),
-            "libmpv + FFmpeg · gpu-next 修杜比视界/HDR 偏色 · MKV/ASS/多音轨最强 · 需 Android 8.0+ · 失败自动回退"),
-    )
+    // IJK 可用性不能只查 Java 类：.so 加载失败时设置页仍显示可用、
+    // 构造期才抛 UnsatisfiedLinkError 靠各处 catch 回退，文案与
+    // 真实原因对不上（清单30 根因9）。native 探测结果缓存，
+    // capabilities 被回退链/换核/设置页高频调用也不重复 load。
+    @Volatile private var ijkNativeLoadable: Boolean? = null
+
+    private fun ijkAvailable(): Boolean {
+        if (!classPresent("tv.danmaku.ijk.media.player.IjkMediaPlayer")) return false
+        ijkNativeLoadable?.let { return it }
+        return synchronized(this) {
+            ijkNativeLoadable ?: dev.yingzhou.app.player.IjkKernel.nativeLoadable()
+                .also { ijkNativeLoadable = it }
+        }
+    }
+
+    fun capabilities(context: Context): List<KernelCapability> {
+        val ijkOk = ijkAvailable()
+        return listOf(
+            KernelCapability("exo", "Exo / Media3（默认）", true,
+                "系统硬件 / 软件解码 · HLS / DASH / 字幕 · 起播最快"),
+            KernelCapability("ijk", "IJKPlayer", ijkOk,
+                if (ijkOk) "FFmpeg 软解 + MediaCodec · 直播/老格式兼容 · 失败自动回退"
+                else "native 库无法加载（本机不可用）· 请用 Exo / MPV"),
+            KernelCapability("mpv", "MPV",
+                android.os.Build.VERSION.SDK_INT >= 26 &&
+                    classPresent("dev.jdtech.mpv.MPVLib"),
+                "libmpv + FFmpeg · gpu-next 修杜比视界/HDR 偏色 · MKV/ASS/多音轨最强 · 需 Android 8.0+ · 失败自动回退"),
+        )
+    }
 
     fun create(context: Context, id: String, options: KernelOptions): dev.yingzhou.app.player.VideoKernel =
         when (normalize(id)) {
-            "ijk" -> dev.yingzhou.app.player.IjkKernel(context, options)
+            "ijk" -> {
+                require(ijkAvailable()) { "IJK native 库无法加载，已回退 Exo" }
+                dev.yingzhou.app.player.IjkKernel(context, options)
+            }
             "mpv" -> {
                 require(android.os.Build.VERSION.SDK_INT >= 26) { "MPV 内核需 Android 8.0+" }
                 dev.yingzhou.app.player.MpvKernel(context, options)

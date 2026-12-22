@@ -320,7 +320,7 @@ public final class LegadoRuntime {
             try { result=cx.evaluateString(scope,code,"source-rule",1,null); }
             catch (RhinoException e) {
                 // Legado @js scripts commonly use top-level return; wrap and retry.
-                if (e.getMessage()!=null&&e.getMessage().contains("invalid return")) {
+                if (isInvalidReturn(e)) {
                     result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
                     check();syncBookType();return plain(result);
                 }
@@ -340,7 +340,7 @@ public final class LegadoRuntime {
                     "(function(){return eval("+JSONObject.quote(code)+");})()",
                     "source-rule",1,null); }
                 catch (RhinoException evaled) {
-                    if (evaled.getMessage()==null||!evaled.getMessage().contains("invalid return")) throw evaled;
+                    if (!isInvalidReturn(evaled)) throw evaled;
                     result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
                 }
             }
@@ -349,6 +349,11 @@ public final class LegadoRuntime {
         Object evalAction(String script) throws Exception {click=true;try{return eval(script,current);}catch(UiRequired e){return null;}finally{click=false;renderedMenu=null;}}
         // Rhino localizes this message (en "redeclaration of const tab",
         // zh "重新声明常量 tab"); match the declaration wording, not one locale.
+        // Rhino localizes "invalid return" (zh: 返回的值无效); match both.
+        static boolean isInvalidReturn(RhinoException e){
+            String msg=String.valueOf(e.getMessage())+" "+e.details();
+            return msg.contains("invalid return")||msg.contains("返回的值无效");
+        }
         static boolean isRedeclaration(RhinoException e){
             String msg=String.valueOf(e.getMessage())+" "+e.details();
             return msg.contains("redeclaration")||msg.contains("already been declared")
@@ -585,7 +590,7 @@ public final class LegadoRuntime {
                     Object verdict;
                     try { verdict=cx.evaluateString(scope,script,"login-check",1,null); }
                     catch (EvaluatorException e) {
-                        if (e.getMessage()==null||!e.getMessage().contains("invalid return")) throw e;
+                        if (!isInvalidReturn(e)) throw e;
                         verdict=cx.evaluateString(scope,"(function(){"+script+"\n})()","login-check",1,null);
                     }
                     check();syncBookType();
@@ -1293,7 +1298,7 @@ public final class LegadoRuntime {
             Object result;
             try{result=cx.evaluateString(scope,code,"source-rule",1,null);}
             catch(RhinoException e){
-                if(e.getMessage()==null||!e.getMessage().contains("invalid return"))throw e;
+                if(!isInvalidReturn(e))throw e;
                 result=cx.evaluateString(scope,"(function(){"+code+"\n})()","source-rule",1,null);
             }
             check();syncBookType();return result;

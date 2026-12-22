@@ -153,21 +153,27 @@ object DanmakuStabilityRules {
 }
 
 /**
- * 内核自动回退链（优化23 稳定性）：解码/格式类错误换内核可能解开
- * （Exo 解不了的编码 IJK/MPV 常能解，反之亦然），网络/HTTP/DRM 类
- * 换内核无用、归线路恢复管，不在此抢。
+ * 内核自动回退链（优化23 稳定性，清单30 修订）：解码/格式类错误换内核
+ * 可能解开（Exo 解不了的编码 IJK/MPV 常能解，反之亦然），网络/HTTP/DRM
+ * 类换内核无用、归线路恢复管，不在此抢。无错误事件的卡死由
+ * [KernelWatchdogRules] 在内核层转成 ERROR_CODE_TIMEOUT 再进本链。
  *
  * 链有界：同一集每个内核最多试一次（调用方维护 tried 集合，
- * 手动选集清零）；只从「用户首选内核」或「本集已由自动回退到达的
- * 内核」继续回退，用户手动切到的内核失败不擅自再切，尊重手动选择。
- * 回退失败由 PlaybackService 既有 rollback 恢复原内核并发布原错误，
- * 播放页同线重试/换线恢复照常接手，不静默。
+ * 手动选集清零）。清单30 起手动切到的内核失败也给自动出路：
+ * IJK/MPV 失败先一键式自动回 Exo、再试另一个核，不再把用户停在
+ * 手动核的失败页上（旧口径「尊重手动选择不擅自再切」已废止，
+ * 真机反馈即是切 IJK 失败后无路可走）。回退全程有 Toast 明示，
+ * 链尽头才发布原错误，播放页同线重试/换线恢复照常接手，不静默。
  */
 object KernelFallbackRules {
     /** 全部内核 id（与 KernelRegistry.normalize 口径一致）。 */
     val ALL: List<String> = listOf("exo", "ijk", "mpv")
 
     private val KERNEL_CLASS_ERRORS = setOf(
+        // 看门狗超时（prepare 卡住/黑屏无首帧/缓冲停滞且无 onError）：
+        // 换内核可能解开，进回退链；纯网络超时由 IJK 映射为
+        // IO_NETWORK_CONNECTION_TIMEOUT，不走这里，不抢线路恢复。
+        "ERROR_CODE_TIMEOUT",
         "ERROR_CODE_DECODER_INIT_FAILED",
         "ERROR_CODE_DECODER_QUERY_FAILED",
         "ERROR_CODE_DECODING_FAILED",
@@ -200,8 +206,14 @@ object KernelFallbackRules {
 
     /**
      * 是否启动/继续自动回退。
-     * @param currentId 当前失败内核；[preferredId] 用户首选；
-     * @param viaFallback 本集当前内核是否由自动回退到达；
+     * @param currentId 当前失败内核；[preferredId] 用户首选（保留参数
+     * 供调用方签名兼容与日志口径，清单30 起不再作闸门：手动切核、
+     * 杜比自动切核、设置改首选后当前核与首选不一致，失败都同样给
+     * 自动回退出路，IJK/MPV 先回 Exo）；
+     * @param viaFallback 本集当前内核是否由自动回退到达（同上，
+     * 不再作闸门；第三跳 Exo→IJK→MPV 只受 tried 有界约束，
+     * 第二跳失败时 decide(current=ijk, tried={exo,ijk}) 直达 mpv，
+     * 经 rollback 恢复 Exo 后 Exo 再报错同样直达 mpv）；
      * @param tried 本集已试内核（含当前）；[available] 本机可用内核。
      */
     fun decide(
@@ -213,7 +225,6 @@ object KernelFallbackRules {
         available: Set<String>,
     ): String? {
         if (!isKernelClassError(errorCodeName)) return null
-        if (currentId != preferredId && !viaFallback) return null
         return nextKernel(currentId, tried + currentId, available)
     }
 
@@ -274,4 +285,220 @@ object NetworkRecoveryRules {
         sleepExpired: Boolean,
     ): Boolean = sameEpisode && playWhenReady && hasError &&
         !destroyed && !transitioning && !sleepExpired
+}
+
+/**
+ * IJK onError 的 what/extra 分映射（清单30 根因6）：旧版一律映射
+ * DECODER_INIT_FAILED，网络/TLS/HTTP 失败被误标解码、网络恢复与
+ * 换线恢复永远轮不到、诊断日志还丢 what/extra 原文。
+ *
+ * what 取 IMediaPlayer 常量口径（与 Android MediaPlayer 同值）：
+ * 1=UNKNOWN、100=SERVER_DIED、200=NOT_VALID_FOR_PROGRESSIVE_PLAYBACK。
+ * extra 既有 MediaPlayer 的 -1004/-1007/-1010/-110，也可能透传
+ * FFmpeg AVERROR（负的 MKTAG，如 HTTP_NOT_FOUND=-875574520）与
+ * errno 负值（-104 连接重置等）。映射只决定错误类与处置路线，
+ * what/extra 原文由调用方写 trace/AppLog 与错误文案，不在此丢弃。
+ */
+object IjkErrorRules {
+    enum class Category { NETWORK, HTTP, CONTAINER, DECODER, UNKNOWN }
+
+    data class Mapped(
+        val errorCodeName: String,
+        val category: Category,
+        /** 硬解在用时是否值得先关 mediacodec 软解重试一档再上抛。 */
+        val softRetryEligible: Boolean,
+    )
+
+    // IMediaPlayer what 值。
+    private const val WHAT_UNKNOWN = 1
+    private const val WHAT_SERVER_DIED = 100
+    private const val WHAT_NOT_VALID_FOR_PROGRESSIVE = 200
+
+    // MediaPlayer extra 值。
+    private const val EXTRA_IO = -1004
+    private const val EXTRA_MALFORMED = -1007
+    private const val EXTRA_UNSUPPORTED = -1010
+    private const val EXTRA_TIMED_OUT = -110
+
+    // FFmpeg AVERROR（MKTAG 负值，3.4 起稳定）。
+    private const val AVERROR_INVALIDDATA = -1094995529
+    private const val AVERROR_EOF = -541478725
+    private const val AVERROR_DECODER_NOT_FOUND = -1128613112
+    private const val AVERROR_DEMUXER_NOT_FOUND = -1296385272
+    private const val AVERROR_PROTOCOL_NOT_FOUND = -1330794744
+    private const val AVERROR_STREAM_NOT_FOUND = -1381258232
+    private const val AVERROR_HTTP_BAD_REQUEST = -808465656
+    private const val AVERROR_HTTP_UNAUTHORIZED = -825242872
+    private const val AVERROR_HTTP_FORBIDDEN = -858797304
+    private const val AVERROR_HTTP_NOT_FOUND = -875574520
+    private const val AVERROR_HTTP_OTHER_4XX = -883959544
+    private const val AVERROR_HTTP_SERVER_ERROR = -1007088672
+
+    private val HTTP_EXTRAS = setOf(
+        AVERROR_HTTP_BAD_REQUEST, AVERROR_HTTP_UNAUTHORIZED,
+        AVERROR_HTTP_FORBIDDEN, AVERROR_HTTP_NOT_FOUND,
+        AVERROR_HTTP_OTHER_4XX, AVERROR_HTTP_SERVER_ERROR,
+    )
+
+    // errno 负值：连接类归网络恢复，软解重试无用。
+    private val NETWORK_ERRNOS = setOf(
+        -5,   // EIO
+        -32,  // EPIPE
+        -101, // ENETUNREACH
+        -104, // ECONNRESET
+        -111, // ECONNREFUSED
+    )
+
+    fun map(what: Int, extra: Int): Mapped = when {
+        what == WHAT_SERVER_DIED -> Mapped(
+            "ERROR_CODE_DECODING_FAILED", Category.DECODER, softRetryEligible = true)
+        what == WHAT_NOT_VALID_FOR_PROGRESSIVE -> Mapped(
+            "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED", Category.CONTAINER,
+            softRetryEligible = false)
+        extra == EXTRA_TIMED_OUT -> Mapped(
+            "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT", Category.NETWORK,
+            softRetryEligible = false)
+        extra == EXTRA_IO || extra in NETWORK_ERRNOS -> Mapped(
+            "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", Category.NETWORK,
+            softRetryEligible = false)
+        extra in HTTP_EXTRAS -> Mapped(
+            "ERROR_CODE_IO_BAD_HTTP_STATUS", Category.HTTP,
+            softRetryEligible = false)
+        extra == -2 -> Mapped( // ENOENT：地址/文件不存在
+            "ERROR_CODE_IO_FILE_NOT_FOUND", Category.NETWORK,
+            softRetryEligible = false)
+        extra == -13 -> Mapped( // EACCES
+            "ERROR_CODE_IO_NO_PERMISSION", Category.NETWORK,
+            softRetryEligible = false)
+        extra == AVERROR_EOF -> Mapped(
+            "ERROR_CODE_IO_UNSPECIFIED", Category.NETWORK,
+            softRetryEligible = false)
+        // ijk 探测判畸形/不认容器多为老 FFmpeg 兼容面，映射为
+        // CONTAINER_UNSUPPORTED 进内核回退链换核试（Exo 的
+        // CONTAINER_MALFORMED 仍不进链，归换线恢复，两者不混）。
+        extra == EXTRA_MALFORMED || extra == AVERROR_INVALIDDATA ||
+            extra == AVERROR_DEMUXER_NOT_FOUND ||
+            extra == AVERROR_PROTOCOL_NOT_FOUND ||
+            extra == AVERROR_STREAM_NOT_FOUND -> Mapped(
+            "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED", Category.CONTAINER,
+            softRetryEligible = false)
+        extra == EXTRA_UNSUPPORTED || extra == AVERROR_DECODER_NOT_FOUND -> Mapped(
+            "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED", Category.DECODER,
+            softRetryEligible = true)
+        what == WHAT_UNKNOWN && extra == 0 -> Mapped(
+            "ERROR_CODE_DECODER_INIT_FAILED", Category.UNKNOWN,
+            softRetryEligible = true)
+        // 未知 what/extra：保留旧行为进回退链（换核可能解开），
+        // 原文在 trace 里，下轮真机日志可据此扩映射表。
+        else -> Mapped(
+            "ERROR_CODE_DECODING_FAILED", Category.UNKNOWN,
+            softRetryEligible = true)
+    }
+
+    /** 软解重试一档的闩锁：硬解在用、类别值得、且本集还没重试过。 */
+    fun shouldSoftRetry(mapped: Mapped, hardwareDecoding: Boolean, softRetried: Boolean): Boolean =
+        mapped.softRetryEligible && hardwareDecoding && !softRetried
+}
+
+/**
+ * 内核看门狗（清单30 根因1）：IJK 卡 prepare（一直缓冲）、prepared
+ * 但不出画（黑屏/有声无画）、播放中缓冲停滞时往往不发 onError，
+ * 旧链只挂 onPlayerError 就永远不回退。内核层周期 tick 用本规则
+ * 判定，超时先软解重试一档（硬解嫌疑时）或转成内核类错误上抛，
+ * 由既有回退链换核。纯逻辑，计时与状态采集在 IjkKernel。
+ *
+ * 计时口径：调用方只累计 playWhenReady 期间的时长（暂停冻结基准），
+ * 暂停/切集/停止不处置。无 Surface 且位置在推进（后台听声/纯音频）
+ * 不判黑屏；有 Surface 却无首帧，哪怕声音在走也判黑屏。
+ */
+object KernelWatchdogRules {
+    /** 换核后等新 Surface 到达再 prepare 的上限，超时先无面起播
+     *  （后台/纯音频不能无限等面），面迟到仍可中途绑定。 */
+    const val SURFACE_WAIT_MS = 800L
+    const val LIVE_SURFACE_WAIT_MS = 500L
+
+    /** prepare 无 prepared 的超时（点播/直播/软解重试档）。 */
+    const val PREPARE_TIMEOUT_MS = 15_000L
+    const val LIVE_PREPARE_TIMEOUT_MS = 10_000L
+    const val SOFT_PREPARE_TIMEOUT_MS = 10_000L
+
+    /** prepared 后无首帧的黑屏超时。 */
+    const val FIRST_FRAME_TIMEOUT_MS = 8_000L
+    const val LIVE_FIRST_FRAME_TIMEOUT_MS = 6_000L
+
+    /** 出过首帧后缓冲停滞（位置不推进）的超时；比起播档宽，
+     *  弱网正常缓冲不误杀，处置是换核而非同核重试。 */
+    const val BUFFERING_STALL_MS = 20_000L
+    const val LIVE_BUFFERING_STALL_MS = 12_000L
+
+    const val TICK_MS = 500L
+
+    enum class Action { NONE, SOFT_RETRY, FAIL }
+    enum class Reason { NONE, PREPARE_TIMEOUT, NO_FIRST_FRAME, BUFFERING_STALL }
+
+    data class Verdict(val action: Action, val reason: Reason)
+
+    private val NONE = Verdict(Action.NONE, Reason.NONE)
+
+    fun surfaceWaitMs(live: Boolean): Long =
+        if (live) LIVE_SURFACE_WAIT_MS else SURFACE_WAIT_MS
+
+    fun prepareTimeoutMs(live: Boolean, softAttempt: Boolean): Long = when {
+        softAttempt -> SOFT_PREPARE_TIMEOUT_MS
+        live -> LIVE_PREPARE_TIMEOUT_MS
+        else -> PREPARE_TIMEOUT_MS
+    }
+
+    fun firstFrameTimeoutMs(live: Boolean): Long =
+        if (live) LIVE_FIRST_FRAME_TIMEOUT_MS else FIRST_FRAME_TIMEOUT_MS
+
+    fun bufferingStallMs(live: Boolean): Long =
+        if (live) LIVE_BUFFERING_STALL_MS else BUFFERING_STALL_MS
+
+    /**
+     * @param prepareElapsedMs 自 prepare 请求起累计（playWhenReady）时长，
+     *  含等 Surface 的时间；[sincePreparedMs] prepared 后累计时长；
+     * @param bufferingElapsedMs 当前一轮连续缓冲或位置停滞累计时长
+     *  （调用方取两者较大值：缓冲事件可能缺失，位置停滞是兜底信号）；
+     * @param positionAdvancing 近几秒位置是否在推进（调用方判定）。
+     */
+    fun decide(
+        live: Boolean,
+        playWhenReady: Boolean,
+        prepared: Boolean,
+        firstFrame: Boolean,
+        buffering: Boolean,
+        hasSurface: Boolean,
+        prepareElapsedMs: Long,
+        sincePreparedMs: Long,
+        bufferingElapsedMs: Long,
+        positionAdvancing: Boolean,
+        hardwareDecoding: Boolean,
+        softRetried: Boolean,
+        softAttempt: Boolean,
+    ): Verdict {
+        if (!playWhenReady) return NONE
+        val reason = when {
+            !prepared && prepareElapsedMs >= prepareTimeoutMs(live, softAttempt) ->
+                Reason.PREPARE_TIMEOUT
+            prepared && !firstFrame && hasSurface &&
+                sincePreparedMs >= firstFrameTimeoutMs(live) ->
+                Reason.NO_FIRST_FRAME
+            prepared && !firstFrame && !hasSurface && !positionAdvancing &&
+                sincePreparedMs >= firstFrameTimeoutMs(live) ->
+                Reason.NO_FIRST_FRAME
+            // 缓冲事件缺失时位置停滞同样算停滞（buffering 仅作
+            // 调用方日志口径，不作闸门，防无事件卡死漏检）。
+            firstFrame && !positionAdvancing &&
+                bufferingElapsedMs >= bufferingStallMs(live) ->
+                Reason.BUFFERING_STALL
+            else -> Reason.NONE
+        }
+        if (reason == Reason.NONE) return NONE
+        // 硬解嫌疑（prepare 卡住/黑屏）先软解重试一档；播放中途
+        // 缓冲停滞多为网络，同核重 prepare 无益，直接上抛换核。
+        val soft = hardwareDecoding && !softRetried &&
+            reason != Reason.BUFFERING_STALL
+        return Verdict(if (soft) Action.SOFT_RETRY else Action.FAIL, reason)
+    }
 }

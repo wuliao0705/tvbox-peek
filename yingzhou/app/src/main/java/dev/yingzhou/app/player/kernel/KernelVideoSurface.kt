@@ -30,6 +30,10 @@ fun KernelVideoSurface(kernel: VideoKernel, modifier: Modifier = Modifier,
                 }
             }
         }, update = { view ->
+            // 重组后确保 PlayerView 仍绑当前内核的 Player：绑定动作
+            // 触发适配层把 Surface 喂给内核，换核后新内核的
+            // prepare 正等这个面（面到才 prepareAsync，见 IjkKernel）。
+            if (view.player !== kernel.exoPlayer()) view.player = kernel.exoPlayer()
             view.resizeMode = resizeMode
             view.setShutterBackgroundColor(
                 if (transparentShutter) android.graphics.Color.TRANSPARENT

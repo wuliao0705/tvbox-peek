@@ -128,13 +128,23 @@ class KernelPlayerAdapter(
     }
 
     override fun handleSetVideoOutput(videoOutput: Any): ListenableFuture<*> {
-        val owned = (videoOutput as? TextureView)?.surfaceTexture?.let { Surface(it) }
+        // TextureView 已挂载但 SurfaceTexture 还没就绪：不要把内核
+        // 现有面解绑成 null（旧版这么做，PlayerView 之后未必再回调，
+        // 内核就永久无面黑屏）。保留旧面，等 texture 就绪的下一次
+        // 回调再换；内核 prepare 侧另有等面/超时兜底。
+        val textureView = videoOutput as? TextureView
+        if (textureView != null && textureView.surfaceTexture == null) {
+            return Futures.immediateVoidFuture()
+        }
+        val owned = textureView?.surfaceTexture?.let { Surface(it) }
         val surface = owned ?: when (videoOutput) {
             is Surface -> videoOutput
             is SurfaceHolder -> videoOutput.surface
             is SurfaceView -> videoOutput.holder.surface
             else -> null
         }
+        // 顺序：先把新面交给内核绑定，再 release 旧包装面，
+        // 内核渲染线程任何时刻都不会对已释放的面出帧。
         onSurface(surface?.takeIf { it.isValid })
         if (ownedSurface !== owned) {
             ownedSurface?.release()
@@ -144,6 +154,7 @@ class KernelPlayerAdapter(
     }
 
     override fun handleClearVideoOutput(videoOutput: Any?): ListenableFuture<*> {
+        // 先通知内核解绑，再 release 包装面（顺序不可反）。
         onSurface(null)
         ownedSurface?.release()
         ownedSurface = null
