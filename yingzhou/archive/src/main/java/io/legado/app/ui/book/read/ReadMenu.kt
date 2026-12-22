@@ -395,11 +395,13 @@ class ReadMenu @JvmOverloads constructor(
                             bookName = currentBookName,
                             isLocalBook = ReadBook.isLocalBook,
                             isEpub = directReader,
-                            supportsReplaceRules = replaceRulesSupported
+                            supportsReplaceRules = replaceRulesSupported,
+                            chapterName = currentChapterName
                         ),
                         actions = ReadMenuTitleBarActions(
                             onBackClick = { callBack.returnToBookshelf() },
                             onBookClick = { callBack.openBookInfoActivity() },
+                            onChapterClick = { handleChapterClick() },
                             onChangeSourceClick = { callBack.changeSource() },
                             onChangeSourceLongClick = { callBack.changeSourceSingle() },
                             onRefreshClick = { callBack.refreshContent() },
@@ -427,7 +429,14 @@ class ReadMenu @JvmOverloads constructor(
                         style = style,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (AppConfig.showReadTitleBarAddition) {
+                    // 映舟骨架：本地书无云/自定义键时第二行只剩章节名（已并入顶栏副题），整行不渲染
+                    if (YingzhouReadMenuLayout.shouldShowActionBar(
+                            showAddition = AppConfig.showReadTitleBarAddition,
+                            isLocalBook = ReadBook.isLocalBook,
+                            showCloudIcon = showCloudIcon,
+                            showCustomButton = ReadBook.bookSource?.customButton == true
+                        )
+                    ) {
                         // 操作栏（章节信息 + 操作按钮）
                         ReadMenuActionBar(
                             state = ReadMenuActionBarState(
@@ -564,6 +573,32 @@ class ReadMenu @JvmOverloads constructor(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // 映舟骨架：底栏先给章节+真实进度，再给滑杆/字号/亮度
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = currentChapterName?.takeIf { it.isNotBlank() } ?: "阅读进度",
+                            color = style.primaryText,
+                            fontSize = 13.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        YingzhouReadMenuLayout.progressPercent(seekProgress, seekMax)
+                            ?.let { percent ->
+                                Text(
+                                    text = "$percent%",
+                                    color = style.secondaryText,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                    }
                     ReadMenuSeekBarRow(
                         seekProgress = seekProgress,
                         seekMax = seekMax,

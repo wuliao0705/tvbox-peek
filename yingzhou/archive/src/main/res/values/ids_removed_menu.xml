@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 17/19 瘦身删除菜单入口后，处理代码保留；在此保留 id 定义避免 R.id 未解析。 -->
+<resources>
+    <item type="id" name="menu_auto_task_book_update" />
+    <item type="id" name="menu_copy_toc_url" />
+    <item type="id" name="menu_delete_alert" />
+    <item type="id" name="menu_set_book_variable" />
+</resources>

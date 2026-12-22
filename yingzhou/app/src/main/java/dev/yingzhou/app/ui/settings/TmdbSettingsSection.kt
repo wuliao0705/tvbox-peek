@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import dev.yingzhou.app.recommendation.DetailStyle
 import dev.yingzhou.app.recommendation.DiscoverConfig
 import dev.yingzhou.app.recommendation.DiscoverPreferences
 import dev.yingzhou.app.recommendation.TmdbEndpoints
@@ -180,22 +179,6 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                 dev.yingzhou.app.ui.YzChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE1)) { prefs.writeStyle(TmdbStyle.STYLE1) } })
                 dev.yingzhou.app.ui.YzChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE2)) { prefs.writeStyle(TmdbStyle.STYLE2) } })
             }
-            Text("详情形式", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailStyle.entries.forEach { style ->
-                    dev.yingzhou.app.ui.YzChip(
-                        style.label,
-                        selected = config.detailStyle == style,
-                        onClick = { persistInstant(config.copy(detailStyle = style)) { prefs.writeDetailStyle(style) } },
-                    )
-                }
-            }
-            Text(
-                config.detailStyle.hint + "；详情页右上也可快捷切换对比，未匹配 TMDB 的条目仍走原生界面。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             Text("03 · Access Token", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             OutlinedTextField(

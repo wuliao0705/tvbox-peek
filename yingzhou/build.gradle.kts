@@ -15,7 +15,17 @@ plugins {
     id("androidx.room") version "2.7.1" apply false
     // Chaquopy 17.2.0：官方文档声明支持 AGP 7.3–9.5、minSdk >= 24、Python 3.10–3.15
     id("com.chaquo.python") version "17.2.0" apply false
+    // Baseline Profile 生成/消费（与 app 内 profileinstaller 1.4.1 同版）：
+    // :app 侧配置见 app/build.gradle.kts，自动生成默认关（需真机/模拟器
+    // + benchmark 模块才跑得动），不拖慢常规 release 构建。
+    id("androidx.baselineprofile") version "1.4.1" apply false
 }
+
+// 默认任务 = 正式包（2026-12-23 卡顿审计 P0-1：0.16.37 真机包是
+// assembleDebug 的 debuggable 包、无 R8、39 dex、无 baseline profile，
+// 是全场景卡顿头号根源）。裸跑 ./gradlew 不再落到 debug 形态；
+// assembleDebug 本身在 app/build.gradle.kts 另有硬闸。
+defaultTasks(":app:assembleRelease")
 
 // 二进制 .b64 解码+残留清理（archive res/*.b64 致 packageDebugResources
 // 失败根治）：仓库以 .b64 存二进制，res/ 下 *.png.b64 是非法资源文件名

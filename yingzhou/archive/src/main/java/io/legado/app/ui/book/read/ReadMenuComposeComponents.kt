@@ -72,12 +72,35 @@ data class ReadMenuTitleBarState(
     val bookName: String?,
     val isLocalBook: Boolean,
     val isEpub: Boolean,
-    val supportsReplaceRules: Boolean
+    val supportsReplaceRules: Boolean,
+    // 映舟骨架：章节名并入顶栏作副题，不再单独占第二行操作栏
+    val chapterName: String? = null
 )
+
+/** 映舟正文顶/底栏布局纯逻辑（可单测）。 */
+object YingzhouReadMenuLayout {
+    /**
+     * 第二行操作栏只在有真行动项时出现（非本地书的书源菜单/云/自定义键）；
+     * 本地书无云无自定义时它只剩章节名，与顶栏副题重复，整行删除。
+     */
+    fun shouldShowActionBar(
+        showAddition: Boolean,
+        isLocalBook: Boolean,
+        showCloudIcon: Boolean,
+        showCustomButton: Boolean
+    ): Boolean = showAddition && (!isLocalBook || showCloudIcon || showCustomButton)
+
+    /** 进度百分比；max<=0（单页/未知）返回 null，不编造。 */
+    fun progressPercent(progress: Int, max: Int): Int? {
+        if (max <= 0) return null
+        return (progress.coerceIn(0, max) * 100 / max)
+    }
+}
 
 data class ReadMenuTitleBarActions(
     val onBackClick: () -> Unit,
     val onBookClick: () -> Unit,
+    val onChapterClick: () -> Unit = {},
     val onChangeSourceClick: () -> Unit,
     val onChangeSourceLongClick: () -> Unit,
     val onRefreshClick: () -> Unit,
@@ -160,16 +183,29 @@ fun ReadMenuTitleBar(
                 onClick = actions.onBackClick
             )
             Spacer(modifier = Modifier.width(4.dp))
-            // 书名
-            Text(
-                text = state.bookName ?: "",
-                color = style.primaryText,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            // 书名 + 章节副题（点副题进目录，与原第二行章节点击一致）
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = state.bookName ?: "",
+                    color = style.primaryText,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                state.chapterName?.takeIf { it.isNotBlank() }?.let { chapter ->
+                    Text(
+                        text = chapter,
+                        color = style.secondaryText,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clickable(onClick = actions.onChapterClick)
+                            .padding(top = 1.dp)
+                    )
+                }
+            }
             // 换源图标
             if (!state.isLocalBook) {
                 ReadMenuTitleIconButton(

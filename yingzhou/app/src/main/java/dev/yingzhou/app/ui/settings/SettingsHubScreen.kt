@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -80,8 +81,14 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var inline by rememberSaveable { mutableStateOf<String?>(null) }
-    val appearance by dev.yingzhou.app.ui.appearance.AppearanceStore.get(context)
-        .state.collectAsState()
+    val appearanceStore = remember(context) {
+        dev.yingzhou.app.ui.appearance.AppearanceStore.get(context) }
+    val appearance by appearanceStore.state.collectAsState()
+    val kernelName = remember {
+        when (dev.yingzhou.app.player.kernel.KernelOptionsStore(context)
+            .read().preferredKernel) {
+            "ijk" -> "IJK"; "mpv" -> "MPV"; else -> "Exo"
+        } }
     val zoneStore = remember { dev.yingzhou.app.convenience.ZoneVisibilityStore(context) }
     val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { it in appearance.hiddenNav } +
         listOf(dev.yingzhou.app.convenience.Zones.TELEGRAM,
@@ -117,7 +124,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     Scaffold(containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.YzPageHeader(
             inlineEntry?.title ?: "设置",
-            inlineEntry?.subtitle ?: "分组列表 · 搜索直达，一屏扫完",
+            inlineEntry?.subtitle ?: "状态仪表盘 · 常用直达 · 分组目录",
             Modifier.statusBarsPadding(),
             eyebrow = if (inlineEntry != null) "设置" else "",
             collapseFraction = hubCollapse,
@@ -148,6 +155,46 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     SettingsSearchField(query) { query = it }
                 }
                 val searching = query.isNotBlank()
+                if (!searching) item(key = "dashboard") {
+                    // 仪表盘骨架（大升级）：状态四格真值直达 + 常用四宫格，
+                    // 分组目录降为其后且剔除宫格已出现的四项，不重复摆入口。
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val currentInterface = interfaces.configs
+                                .firstOrNull { it.id == interfaces.selectedConfigId }?.label
+                                ?: if (interfaces.selectedConfigId == "local") "本地自定义" else "未选择"
+                            DashboardCell("当前接口", currentInterface,
+                                Modifier.weight(1f)) { openEntry("interfaces") }
+                            DashboardCell("日夜",
+                                SettingsDashboardRules.themeModeLabel(appearance.themeMode) +
+                                    " · 点按切换",
+                                Modifier.weight(1f)) {
+                                appearanceStore.update { state -> state.copy(
+                                    themeMode = SettingsDashboardRules
+                                        .toggledThemeMode(state.themeMode)) }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DashboardCell("播放内核", kernelName, Modifier.weight(1f)) {
+                                openEntry("player") }
+                            DashboardCell("版本",
+                                "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME,
+                                Modifier.weight(1f)) { openEntry("update") }
+                        }
+                        SettingsDashboardRules.quickEntries().chunked(2).forEach { row ->
+                            Row(Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { entry ->
+                                    DashboardQuickTile(entry, statusOf(entry.key),
+                                        Modifier.weight(1f)) { openEntry(entry.key) }
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
                 val shown = if (searching) SettingsCatalog.search(query) else SettingsCatalog.ENTRIES
                 if (searching && shown.isNotEmpty()) item(key = "search-count") {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -174,7 +221,9 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     }
                 }
                 SettingsCatalog.CATEGORIES.forEach { category ->
-                    val entries = shown.filter { it.category == category.key }
+                    val entries = if (searching)
+                        shown.filter { it.category == category.key }
+                    else SettingsDashboardRules.groupEntries(category.key)
                     if (entries.isNotEmpty()) {
                         item(key = "group-" + category.key) {
                             SettingsSection(category.title,
@@ -446,4 +495,48 @@ private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
             }
         },
     )
+}
+
+/** 仪表盘状态格：真实值 + 点按直达对应设置（日夜格点按即真切换）。 */
+@Composable
+private fun DashboardCell(label: String, value: String,
+    modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(modifier.heightIn(min = 72.dp)
+        .clip(dev.yingzhou.app.ui.YzShape.prowCard)
+        .background(c.surfaceContainerHigh.copy(alpha = .55f))
+        .border(1.dp, c.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.border),
+            dev.yingzhou.app.ui.YzShape.prowCard)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold, color = c.primary, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold, color = c.onSurface,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+}
+
+/** 常用宫格大图标瓷砖：接口/播放器/外观/弹幕置顶，分组里不再重复。 */
+@Composable
+private fun DashboardQuickTile(entry: SettingsEntry, status: String?,
+    modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(modifier.heightIn(min = 96.dp)
+        .clip(dev.yingzhou.app.ui.YzShape.prowCard)
+        .background(c.primaryContainer.copy(alpha = .45f))
+        .border(1.dp, c.primary.copy(alpha = .30f),
+            dev.yingzhou.app.ui.YzShape.prowCard)
+        .clickable(onClick = onClick)
+        .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        dev.yingzhou.app.ui.SvgIcon(entry.icon, null, Modifier.size(26.dp),
+            tint = c.primary)
+        Text(entry.title, style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold, color = c.onSurface, maxLines = 1)
+        Text(status ?: entry.subtitle, style = MaterialTheme.typography.bodySmall,
+            color = c.onSurfaceVariant, maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
 }

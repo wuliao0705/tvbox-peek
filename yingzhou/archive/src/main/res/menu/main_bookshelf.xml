@@ -45,10 +45,5 @@
         android:title="@string/import_bookshelf"
         app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_log"
-        android:icon="@drawable/ic_cfg_about"
-        android:title="@string/log"
-        app:showAsAction="never" />
-
+    <!-- 映舟删冗余：日志入口从书架菜单移除（正文/搜索/详情等处仍可看日志） -->
 </menu>

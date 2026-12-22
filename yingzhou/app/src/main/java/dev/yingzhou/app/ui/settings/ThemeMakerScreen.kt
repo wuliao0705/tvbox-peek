@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -91,7 +92,7 @@ internal fun ThemeMakerDialog(
                     }
                 }
                 // 预览区：真实首页 + 真实底栏，深浅跟随正在编辑的那一套。
-                Box(Modifier.fillMaxWidth().height(264.dp).androidx.compose.ui.draw.clipToBounds()) {
+                Box(Modifier.fillMaxWidth().height(264.dp).clipToBounds()) {
                     if (previewManifest != null) {
                         LiveHomePreview(
                             entry = LibraryTheme("draft-preview", previewManifest, File("")),

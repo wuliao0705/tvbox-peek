@@ -10,10 +10,10 @@ class WeakNetworkRetryTest {
 
     @Test fun noticePriorityAndUnknown() {
         val r = WeakNetworkRules
-        assertEquals(r.Notice.OFFLINE, r.notice(true, true, false, 100))
-        assertEquals(r.Notice.CAPTIVE_PORTAL, r.notice(false, true, false, 9000))
-        assertEquals(r.Notice.UNVALIDATED, r.notice(false, false, false, 9000))
-        assertEquals(r.Notice.WEAK, r.notice(false, false, true, 800))
+        assertEquals(WeakNetworkRules.Notice.OFFLINE, r.notice(true, true, false, 100))
+        assertEquals(WeakNetworkRules.Notice.CAPTIVE_PORTAL, r.notice(false, true, false, 9000))
+        assertEquals(WeakNetworkRules.Notice.UNVALIDATED, r.notice(false, false, false, 9000))
+        assertEquals(WeakNetworkRules.Notice.WEAK, r.notice(false, false, true, 800))
         assertNull(r.notice(false, false, true, 20000))
         assertNull(r.notice(false, false, true, 0))
         assertNull(r.notice(true, false, false, 0, known = false))

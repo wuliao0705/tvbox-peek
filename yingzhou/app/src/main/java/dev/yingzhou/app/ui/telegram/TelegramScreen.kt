@@ -100,25 +100,32 @@ fun TelegramScreen(onBack: () -> Unit) {
     if (channel == null) {
         Scaffold(containerColor = Color.Transparent, topBar = {
             MediaTopBar("TG 频道", onBack, count = channels.size) {
-                MediaAction(appGlyph("lock"), "私有频道授权") { showAuth = true }
+                // 删冗余入口：私有频道授权收进下方说明条，顶栏只留添加。
                 MediaAction(appGlyph("add"), "添加频道",
                     enabled = addingBusy.isBlank()) { adding = true }
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                // 说明收进玻璃卡：与频道卡同面，不再裸字摊在氛围背景上。
-                YzGlassCard(Modifier.fillMaxWidth()
+                // 说明条（大升级骨架）：一行说明+私有授权直达，不再整卡占首屏；
+                // 频道多时下方本地搜索真过滤（不发请求）。
+                Row(Modifier.fillMaxWidth()
                     .padding(horizontal = YzSpace.page, vertical = 8.dp),
-                    contentPadding = 14.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        YzWakeMark(height = 30.dp)
-                        Text("公开频道免登录：粘贴 t.me/频道名 直接刷视频。私有频道免申请 api_id：邀请链接预览或自备机器人转发，点右上角锁。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f))
-                    }
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("公开频道免登录，粘贴 t.me/频道名 直接刷视频",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f), maxLines = 2)
+                    YzTonalButton("私有频道", onClick = { showAuth = true },
+                        icon = "lock")
                 }
+                var channelQuery by androidx.compose.runtime.saveable.rememberSaveable {
+                    mutableStateOf("") }
+                if (channels.size > 4) MediaQuery(channelQuery,
+                    { channelQuery = it.take(60) }, "搜索已添加频道",
+                    Modifier.padding(horizontal = YzSpace.page, vertical = 4.dp))
+                val shownChannels = filterTgChannels(channels, channelQuery,
+                    { it.displayTitle }, { it.username })
                 if (notice.isNotBlank()) {
                     val colors = MaterialTheme.colorScheme
                     Row(Modifier.fillMaxWidth()
@@ -162,11 +169,17 @@ fun TelegramScreen(onBack: () -> Unit) {
                         actionLabel = "添加频道",
                         onAction = { if (addingBusy.isBlank()) adding = true },
                     )
-                } else LazyColumn(Modifier.fillMaxSize(),
+                } else if (shownChannels.isEmpty()) {
+                    EmptyBlock("没有匹配的频道", "换个关键词，或清空搜索看全部频道。",
+                        modifier = Modifier.weight(1f),
+                        actionLabel = "清空搜索", onAction = { channelQuery = "" })
+                } else LazyVerticalGrid(GridCells.Fixed(2),
+                    Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = YzSpace.page, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(YzSpace.cardGap),
                     verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap)) {
-                    items(channels, key = { it.username }) { item ->
-                        ChannelRow(item,
+                    items(shownChannels, key = { it.username }) { item ->
+                        ChannelTile(item,
                             onOpen = { current = item },
                             onRemove = { store.remove(item.username); channels = store.list() })
                     }
@@ -228,33 +241,30 @@ fun TelegramScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ChannelRow(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun ChannelTile(channel: TgChannel, onOpen: () -> Unit, onRemove: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    // 频道行 = 玻璃卡整卡可点（按压回弹）+ 右侧进入箭头座 + 删除键入座：
-    // 主行动（进频道）占整卡、次行动（移除）收小座，层级不打架。
-    YzGlassCard(Modifier.fillMaxWidth(), onClick = onOpen, contentPadding = 14.dp) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Avatar(channel, 50.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // 频道墙瓷砖（大升级骨架）：头像置顶+标题+订阅数双列墙，移除收右上角小座。
+    Box {
+        YzGlassCard(Modifier.fillMaxWidth(), onClick = onOpen, contentPadding = 14.dp) {
+            Column(Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Avatar(channel, 52.dp)
                 Text(channel.displayTitle, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("@${channel.username}" +
+                    fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = 48.dp))
+                Text("@" + channel.username +
                     if (channel.subscribers.isNotBlank()) " · ${channel.subscribers} 订阅" else "",
                     style = MaterialTheme.typography.bodySmall, color = c.primary,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
                 if (channel.description.isNotBlank()) Text(channel.description,
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            YzIconButton("delete", "移除频道", onRemove)
-            Box(Modifier.size(36.dp).clip(YzShape.prowBadge)
-                .background(yzSelectedBrush(c.primary)),
-                contentAlignment = Alignment.Center) {
-                Icon(appGlyph("chevron"), null, Modifier.size(18.dp), tint = c.onPrimary)
-            }
         }
+        YzIconButton("delete", "移除频道", onRemove,
+            Modifier.align(Alignment.TopEnd).padding(4.dp))
     }
 }
 
@@ -784,7 +794,7 @@ private fun TgStatusLine(saved: Boolean, text: String) {
         horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(24.dp).clip(YzShape.prowBadge)
             .background(if (saved) yzSelectedBrush(c.primary)
-                else c.surfaceVariant.copy(alpha = .7f)),
+                else androidx.compose.ui.graphics.SolidColor(c.surfaceVariant.copy(alpha = .7f))),
             contentAlignment = Alignment.Center) {
             Icon(appGlyph(if (saved) "check" else "lock"), null,
                 Modifier.size(13.dp),

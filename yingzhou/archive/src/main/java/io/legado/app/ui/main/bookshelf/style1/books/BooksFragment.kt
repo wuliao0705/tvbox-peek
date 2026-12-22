@@ -63,6 +63,9 @@ import io.legado.app.ui.main.bookshelf.compose.BookshelfItemUi
 import io.legado.app.ui.main.bookshelf.compose.BookshelfListItem
 import io.legado.app.ui.main.bookshelf.compose.BookshelfSnapshotStore
 import io.legado.app.ui.main.bookshelf.compose.buildBookshelfItems
+import io.legado.app.ui.main.bookshelf.compose.YingzhouContinueReadingCard
+import io.legado.app.ui.main.bookshelf.compose.YingzhouReaderShelfLayout
+import io.legado.app.ui.main.bookshelf.compose.YingzhouShelfSectionHeader
 import io.legado.app.ui.main.bookshelf.compose.rememberBookshelfListRenderConfig
 import io.legado.app.ui.main.bookshelf.compose.updateBookshelfItemUpdating
 import io.legado.app.ui.widget.compose.ComposeLazyGridFastScroller
@@ -334,6 +337,9 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                 }
             }
         }
+        val shelfPartition = remember(composeItems) {
+            YingzhouReaderShelfLayout.partition(composeItems)
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(bookshelfLayout.coerceAtLeast(2)),
@@ -346,8 +352,35 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                     bottom = marginDp + bottomBarPadding + 12.dp
                 )
             ) {
+                shelfPartition.continueItem?.let { hero ->
+                    item(
+                        key = "yz_continue_reading",
+                        contentType = "yz_continue",
+                        span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+                    ) {
+                        YingzhouContinueReadingCard(
+                            item = hero,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            fragment = this@BooksFragment,
+                            lifecycle = viewLifecycleOwner.lifecycle,
+                            onClick = ::onComposeItemClick,
+                            onLongClick = ::onComposeItemLongClick
+                        )
+                    }
+                    item(
+                        key = "yz_shelf_header",
+                        contentType = "yz_header",
+                        span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+                    ) {
+                        YingzhouShelfSectionHeader(
+                            bookCount = shelfPartition.bookCount,
+                            folderCount = shelfPartition.folderCount,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
                 items(
-                    items = composeItems,
+                    items = shelfPartition.rest,
                     key = { it.key },
                     contentType = { it.contentType }
                 ) { item ->
@@ -421,6 +454,9 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                 }
             }
         }
+        val shelfPartition = remember(composeItems) {
+            YingzhouReaderShelfLayout.partition(composeItems)
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -432,8 +468,26 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                     bottom = marginDp + bottomBarPadding + 12.dp
                 )
             ) {
+                shelfPartition.continueItem?.let { hero ->
+                    item(key = "yz_continue_reading", contentType = "yz_continue") {
+                        YingzhouContinueReadingCard(
+                            item = hero,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            fragment = this@BooksFragment,
+                            lifecycle = viewLifecycleOwner.lifecycle,
+                            onClick = ::onComposeItemClick,
+                            onLongClick = ::onComposeItemLongClick
+                        )
+                    }
+                    item(key = "yz_shelf_header", contentType = "yz_header") {
+                        YingzhouShelfSectionHeader(
+                            bookCount = shelfPartition.bookCount,
+                            folderCount = shelfPartition.folderCount
+                        )
+                    }
+                }
                 items(
-                    items = composeItems,
+                    items = shelfPartition.rest,
                     key = { it.key },
                     contentType = { it.contentType }
                 ) { item ->

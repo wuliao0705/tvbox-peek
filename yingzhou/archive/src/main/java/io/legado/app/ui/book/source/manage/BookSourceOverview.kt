@@ -98,10 +98,13 @@ fun BookSourceOverview(
 ) {
     val context = LocalContext.current
     val style = rememberAppDialogStyle()
+    // 性能：派生统计只随书源表变化重算，不随每次重组全表扫描
     val total = allSources.size
-    val enabled = allSources.count { it.enabled }
-    val exploreEnabled = allSources.count { it.enabled && it.enabledExplore }
-    val needLogin = allSources.count { it.hasLoginUrl }
+    val enabled = remember(allSources) { allSources.count { it.enabled } }
+    val exploreEnabled = remember(allSources) {
+        allSources.count { it.enabled && it.enabledExplore }
+    }
+    val needLogin = remember(allSources) { allSources.count { it.hasLoginUrl } }
     val groups = remember(allSources) {
         val counts = linkedMapOf<String, Int>()
         allSources.forEach { source ->
@@ -115,7 +118,9 @@ fun BookSourceOverview(
     }
     val checked = checkSuccess + checkFailed
     // 已校验源的平均响应（respondTime 出厂默认 180000 视为未测，不计入）。
-    val respondSamples = allSources.map { it.respondTime }.filter { it in 1 until 180000 }
+    val respondSamples = remember(allSources) {
+        allSources.map { it.respondTime }.filter { it in 1 until 180000 }
+    }
     val avgRespondMs = if (respondSamples.isEmpty()) null
     else respondSamples.average().toLong()
 
@@ -162,7 +167,6 @@ fun BookSourceOverview(
                     maxLines = 1
                 )
             }
-            OverviewPrimaryButton(text = "全部书源", style = style) { onOpenList(null) }
         }
 
         Column(
@@ -172,6 +176,63 @@ fun BookSourceOverview(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 映舟骨架：状态横幅置顶（启用数大字 + 占比条 + 全部书源主行动），
+            // 导入四宫格紧随其后，不再沉底；搜索/统计/健康/分组/最近依次其后。
+            OverviewCard(style = style) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (total == 0) "还没有书源" else "$enabled / $total",
+                            color = style.primaryText,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (total == 0) "先导入一套书源再开始阅读"
+                            else "个书源已启用 · 发现可用 $exploreEnabled",
+                            color = style.secondaryText,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    OverviewPrimaryButton(text = "全部书源", style = style) {
+                        onOpenList(null)
+                    }
+                }
+                if (total > 0) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(style.fieldSurface)
+                    ) {
+                        if (enabled > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(enabled.toFloat() / total)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(style.accent.copy(alpha = 0.75f))
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 导入入口
+            OverviewCard(style = style, title = "导入书源") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OverviewImportEntry("在线导入", R.drawable.ic_import, style, Modifier.weight(1f), onImportOnline)
+                    OverviewImportEntry("本地文件", R.drawable.ic_folder_outline, style, Modifier.weight(1f), onImportLocal)
+                    OverviewImportEntry("扫码导入", R.drawable.ic_scan, style, Modifier.weight(1f), onImportQr)
+                    OverviewImportEntry("手动新增", R.drawable.ic_add, style, Modifier.weight(1f), onAddSource)
+                }
+            }
+
             // 搜索：输入后进列表并带筛选
             var query by remember { mutableStateOf("") }
             Row(
@@ -233,25 +294,6 @@ fun BookSourceOverview(
                         style = style, modifier = Modifier.weight(1f)
                     ) { onOpenList(QUERY_NEED_LOGIN) }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                // 启用占比条（克制主色）
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(style.fieldSurface)
-                ) {
-                    if (total > 0 && enabled > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(enabled.toFloat() / total)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(style.accent.copy(alpha = 0.75f))
-                        )
-                    }
-                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OverviewTonalButton("全部启用", style, Modifier.weight(1f), onEnableAll)
@@ -303,8 +345,6 @@ fun BookSourceOverview(
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                OverviewTonalButton("进列表校验", style, Modifier.fillMaxWidth()) { onOpenList(null) }
             }
 
             // 分组
@@ -380,16 +420,6 @@ fun BookSourceOverview(
                             )
                         }
                     }
-                }
-            }
-
-            // 导入入口
-            OverviewCard(style = style, title = "导入书源") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OverviewImportEntry("在线导入", R.drawable.ic_import, style, Modifier.weight(1f), onImportOnline)
-                    OverviewImportEntry("本地文件", R.drawable.ic_folder_outline, style, Modifier.weight(1f), onImportLocal)
-                    OverviewImportEntry("扫码导入", R.drawable.ic_scan, style, Modifier.weight(1f), onImportQr)
-                    OverviewImportEntry("手动新增", R.drawable.ic_add, style, Modifier.weight(1f), onAddSource)
                 }
             }
 

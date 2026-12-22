@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "configVersion": 51,
-  "issuedAt": 1797914197,
-  "expiresAt": 1805690197,
+  "configVersion": 52,
+  "issuedAt": 1797956860,
+  "expiresAt": 1805732860,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 68,
@@ -12,12 +12,12 @@
   "forceMessage": "",
   "downloadUrl": "",
   "latest": {
-    "versionCode": 71,
-    "versionName": "0.16.37",
-    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.37/yingzhou.apk",
+    "versionCode": 72,
+    "versionName": "0.16.38",
+    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.38/yingzhou.apk",
     "sha256": "",
-    "notes": "优化01-28攒版：播放/详情/阅读/直播/音乐/插件等全面升级",
+    "notes": "全部界面布局级重设计+功能大升级，正式包构建，IJK回退强化",
     "force": false
   },
-  "checksum": "9809ce3976d65992273593702ebc3d48971831e072969a1478296a12934e7988"
+  "checksum": "5e1fa93543dc39f62539995df5ce76fe268c7da63408445005af340fd016ad06"
 }

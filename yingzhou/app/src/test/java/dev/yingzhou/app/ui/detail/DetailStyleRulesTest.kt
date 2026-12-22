@@ -134,4 +134,27 @@ class DetailStyleRulesTest {
         assertNull(DetailStyleRules.resumeFraction(2_000, 2_000))
         assertNull(DetailStyleRules.resumeFraction(1_000, 0))
     }
+
+    @Test fun `immersive is the only skeleton and night voyage migrates`() {
+        // 存量沉浸：保留不写盘。
+        val kept = DetailStyleRules.resolveSkeleton("IMMERSIVE")
+        assertEquals("IMMERSIVE", kept.styleName)
+        assertEquals(false, kept.needsMigration)
+        // 存量夜航（旧默认/曾手选）：迁沉浸并写回。
+        val migrated = DetailStyleRules.resolveSkeleton("NIGHT_VOYAGE")
+        assertEquals("IMMERSIVE", migrated.styleName)
+        assertEquals(true, migrated.needsMigration)
+        // 缺失/未知（新装或旧 JSON 无字段）：落沉浸并写回，不回旧默认。
+        assertEquals(true, DetailStyleRules.resolveSkeleton(null).needsMigration)
+        assertEquals("IMMERSIVE", DetailStyleRules.resolveSkeleton("unknown").styleName)
+        assertEquals(true, DetailStyleRules.resolveSkeleton("unknown").needsMigration)
+    }
+
+    @Test fun `episode card scroll target keeps highlight in view`() {
+        assertEquals(0, DetailStyleRules.episodeCardScrollTarget(null, 40))
+        assertEquals(0, DetailStyleRules.episodeCardScrollTarget(0, 40))
+        assertEquals(10, DetailStyleRules.episodeCardScrollTarget(11, 40))
+        assertEquals(0, DetailStyleRules.episodeCardScrollTarget(99, 40))
+        assertEquals(0, DetailStyleRules.episodeCardScrollTarget(3, 0))
+    }
 }

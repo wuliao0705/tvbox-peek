@@ -24,10 +24,13 @@ class KernelFallbackNetworkRecoveryTest {
             "ERROR_CODE_DECODER_INIT_FAILED", "ijk", "ijk", false, emptySet(), all))
     }
 
-    @Test fun manualKernelFailureIsNotAutoSwitched() {
-        // 首选 exo、用户手动切到 ijk 后失败：尊重手动选择，不擅自再切。
-        assertNull(KernelFallbackRules.decide(
+    @Test fun manualKernelFailureFallsBackToExo() {
+        // 清单30：首选 exo、用户手动切到 ijk 后失败也给自动出路，
+        // 先回 Exo，不再把用户停在手动核失败页（旧「尊重手动不切」废止）。
+        assertEquals("exo", KernelFallbackRules.decide(
             "ERROR_CODE_DECODER_INIT_FAILED", "ijk", "exo", false, emptySet(), all))
+        assertEquals("exo", KernelFallbackRules.decide(
+            "ERROR_CODE_TIMEOUT", "mpv", "ijk", false, emptySet(), all))
     }
 
     @Test fun unavailableKernelsAreSkipped() {

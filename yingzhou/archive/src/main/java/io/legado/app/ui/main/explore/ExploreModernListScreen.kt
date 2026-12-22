@@ -4,7 +4,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -32,7 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -93,7 +100,7 @@ fun ExploreModernListScreen(
     val shouldLoadMore by remember(books, hasMore, isLoading) {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            books.isNotEmpty() && hasMore && !isLoading && lastVisible >= books.lastIndex - 3
+            books.isNotEmpty() && hasMore && !isLoading && lastVisible >= books.lastIndex - 1
         }
     }
     val canScrollBackward by remember {
@@ -104,6 +111,7 @@ fun ExploreModernListScreen(
     }
     val renderConfig = rememberBookshelfListRenderConfig()
     var previewState by remember { mutableStateOf<SearchBookPreviewState?>(null) }
+    val discoverPartition = remember(books) { YingzhouDiscoverLayout.partition(books) }
 
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) onLoadMore()
@@ -138,8 +146,26 @@ fun ExploreModernListScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(if (listItemStyle == BookshelfListItemStyle.RoundedCard) 4.dp else 2.dp)
         ) {
+            discoverPartition.hero?.let { hero ->
+                item(key = "yz_discover_hero", contentType = "yz_discover_hero") {
+                    YingzhouDiscoverHeroCard(
+                        book = hero,
+                        inBookshelf = isInBookshelf(hero),
+                        renderConfig = renderConfig,
+                        fragment = fragment,
+                        lifecycle = lifecycle,
+                        onClick = onBookClick,
+                        onPreview = { bounds ->
+                            previewState = SearchBookPreviewState(hero, bounds)
+                        }
+                    )
+                }
+                item(key = "yz_discover_header", contentType = "yz_discover_header") {
+                    YingzhouDiscoverSectionHeader(total = discoverPartition.total)
+                }
+            }
             lazyColumnItems(
-                items = books,
+                items = discoverPartition.rest,
                 key = { book -> "${book.origin}|${book.bookUrl}" },
                 contentType = { "discover_book_$listItemStyle" }
             ) { book ->
@@ -211,7 +237,7 @@ private fun ExploreModernGridScreen(
     val shouldLoadMore by remember(books, hasMore, isLoading) {
         derivedStateOf {
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            books.isNotEmpty() && hasMore && !isLoading && lastVisible >= books.lastIndex - 6
+            books.isNotEmpty() && hasMore && !isLoading && lastVisible >= books.lastIndex - 4
         }
     }
     val canScrollBackward by remember {
@@ -222,6 +248,7 @@ private fun ExploreModernGridScreen(
     }
     val renderConfig = rememberBookshelfListRenderConfig()
     var previewState by remember { mutableStateOf<SearchBookPreviewState?>(null) }
+    val discoverPartition = remember(books) { YingzhouDiscoverLayout.partition(books) }
 
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) onLoadMore()
@@ -258,8 +285,34 @@ private fun ExploreModernGridScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            discoverPartition.hero?.let { hero ->
+                item(
+                    key = "yz_discover_hero",
+                    contentType = "yz_discover_hero",
+                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+                ) {
+                    YingzhouDiscoverHeroCard(
+                        book = hero,
+                        inBookshelf = false,
+                        renderConfig = renderConfig,
+                        fragment = fragment,
+                        lifecycle = lifecycle,
+                        onClick = onBookClick,
+                        onPreview = { bounds ->
+                            previewState = SearchBookPreviewState(hero, bounds)
+                        }
+                    )
+                }
+                item(
+                    key = "yz_discover_header",
+                    contentType = "yz_discover_header",
+                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+                ) {
+                    YingzhouDiscoverSectionHeader(total = discoverPartition.total)
+                }
+            }
             items(
-                items = books,
+                items = discoverPartition.rest,
                 key = { book -> "${book.origin}|${book.bookUrl}" },
                 contentType = { "discover_grid_book" }
             ) { book ->
@@ -376,4 +429,136 @@ private fun ExploreBookListItem(
         onClick = { onClick(book) },
         onPreview = onPreview
     )
+}
+
+// 映舟发现骨架：今日货架大卡 + 分节头（船头形与书架/主界面同语言）
+private val DiscoverHeroShape = RoundedCornerShape(
+    topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun YingzhouDiscoverHeroCard(
+    book: SearchBook,
+    inBookshelf: Boolean,
+    renderConfig: BookshelfListRenderConfig,
+    fragment: Fragment,
+    lifecycle: Lifecycle,
+    onClick: (SearchBook) -> Unit,
+    onPreview: (Rect?) -> Unit
+) {
+    val palette = renderConfig.palette
+    var coverBounds by remember(book.bookUrl, book.origin, book.coverUrl) {
+        mutableStateOf<Rect?>(null)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(DiscoverHeroShape)
+            .background(Color(palette.rowColor))
+            .border(
+                1.dp,
+                palette.borderColor?.let { Color(it) } ?: palette.accent.copy(alpha = 0.35f),
+                DiscoverHeroShape
+            )
+            .combinedClickable(
+                onClick = { onClick(book) },
+                onLongClick = { onPreview(coverBounds) }
+            )
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BookCoverImage(
+            book = book,
+            modifier = Modifier
+                .width(84.dp)
+                .height(112.dp)
+                .clip(RoundedCornerShape(8.dp)),
+            style = CoverImageView.CoverStyle.GRID,
+            loadOnlyWifi = AppConfig.loadCoverOnlyWifi,
+            fragment = fragment,
+            lifecycle = lifecycle,
+            preferThumb = true,
+            fillBounds = true,
+            onBoundsChanged = { coverBounds = it }
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "今日货架",
+                color = palette.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Text(
+                text = book.name,
+                color = palette.primaryText,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = palette.titleFontFamily,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+            Text(
+                text = listOfNotNull(
+                    book.author.takeIf { it.isNotBlank() },
+                    book.originName.takeIf { it.isNotBlank() },
+                    if (inBookshelf) "已在书架" else null
+                ).joinToString(" · "),
+                color = palette.secondaryText,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+            book.intro?.takeIf { it.isNotBlank() }?.let { intro ->
+                Text(
+                    text = intro.trim(),
+                    color = palette.secondaryText,
+                    fontSize = 12.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun YingzhouDiscoverSectionHeader(total: Int) {
+    val renderConfig = rememberBookshelfListRenderConfig()
+    val palette = renderConfig.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(16.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.accent)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "为你发现",
+            color = palette.primaryText,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = palette.titleFontFamily,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "$total 本",
+            color = palette.secondaryText,
+            fontSize = 11.sp,
+            maxLines = 1
+        )
+    }
 }

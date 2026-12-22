@@ -222,3 +222,28 @@ class SearchRulesTest {
             searchSourceStatusSummary(groups))
     }
 }
+
+class BestMatchSplitTest {
+    private fun hit(key: String) = AggregatedSearchHit(
+        key = key,
+        primary = SourceSearchResult(Vod(vodId = key, vodName = key),
+            RecommendationSnapshot("s", "", "", "CMS", null)),
+        primarySource = SearchSource(
+            RecommendationSnapshot("s", "", "", "CMS", null), "源", "g", "接口", true, true),
+        variants = emptyList(), sourceCount = 1, maxEpisodes = 0,
+        qualityLabel = null, titleRank = 0)
+
+    @Test fun `相关度首条升最佳匹配`() {
+        val (best, rest) = bestMatchSplit(listOf(hit("a"), hit("b")),
+            SearchAggregateSort.RELEVANCE, filtering = false)
+        assertEquals("a", best?.key); assertEquals(listOf("b"), rest.map { it.key })
+    }
+    @Test fun `换排序或筛选或单条不拆`() {
+        assertNull(bestMatchSplit(listOf(hit("a"), hit("b")),
+            SearchAggregateSort.EPISODES, false).first)
+        assertNull(bestMatchSplit(listOf(hit("a"), hit("b")),
+            SearchAggregateSort.RELEVANCE, true).first)
+        assertNull(bestMatchSplit(listOf(hit("a")),
+            SearchAggregateSort.RELEVANCE, false).first)
+    }
+}
