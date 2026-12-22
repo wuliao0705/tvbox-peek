@@ -41,9 +41,20 @@ internal fun HomePresentation(entry: LibraryTheme?, previewDark: Boolean? = null
             appearance.accent, dark)
     }
     val type = remember(dark) { yingzhouTypography(wallpaperRequested = false, dark) }
+    // 预览保真：圆角与字号跟随被预览主题，不借当前主题的形状/密度冒充。
+    // 首页真身 entry=活动主题时半径与根主题一致；字号因子只在预览
+    // （previewDark 非空）时按 被预览/当前 比例修正，根密度已含当前主题字号。
+    val shapes = if (theme != null) dev.yingzhou.app.ui.yzShapes(theme.home.radiusDp.coerceIn(8, 20))
+        else MaterialTheme.shapes
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val previewDensity = if (previewDark != null && theme != null) {
+        val factor = (theme.fontScale / (active?.fontScale ?: 0.95f)).coerceIn(.8f, 1.25f)
+        androidx.compose.ui.unit.Density(density.density, density.fontScale * factor)
+    } else density
     CompositionLocalProvider(LocalWallpaperActive provides false, LocalPanelAlpha provides 1f,
         LocalContentColor provides palette.onBackground,
+        androidx.compose.ui.platform.LocalDensity provides previewDensity,
         LocalThemeDark provides dark, LocalThemeNavigation provides (theme?.navigation ?: LocalThemeNavigation.current)) {
-        MaterialTheme(colorScheme = palette, typography = type, shapes = MaterialTheme.shapes, content = content)
+        MaterialTheme(colorScheme = palette, typography = type, shapes = shapes, content = content)
     }
 }

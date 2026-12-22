@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
@@ -88,7 +92,7 @@ private fun VerificationCodeDialog(page: ReadingPage) {
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 160.dp))
                 }
                 OutlinedTextField(code, { code = it.take(64) }, Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("验证码") })
+                    singleLine = true, label = { Text("验证码") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                 Text("提交后书源脚本会继续执行；取消则本次操作中止。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -160,7 +164,6 @@ private fun SourceHtmlPage(page: ReadingPage) {
     val height = config.optDouble("heightPercentage", .94).takeIf { it.isFinite() }?.coerceIn(.4, 1.0)?.toFloat() ?: .94f
     val radius = config.optInt("expandedCornersRadius", 24).coerceIn(0, 40).dp
     val dismiss = { ReadingActions.dismiss(page.id) }
-    BackHandler(onBack = dismiss)
     DisposableEffect(Unit) {
         onDispose {
             alive.set(false)
@@ -168,7 +171,14 @@ private fun SourceHtmlPage(page: ReadingPage) {
             web = null
         }
     }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // 22轮39：系统返回先走网页历史，无历史才关页。
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        dismissOnBackPress = false)) {
+        BackHandler {
+            val view = web
+            if (view != null && view.canGoBack()) view.goBack() else dismiss()
+        }
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
             Surface(Modifier.fillMaxWidth().fillMaxHeight(height), color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(topStart = radius, topEnd = radius)) {

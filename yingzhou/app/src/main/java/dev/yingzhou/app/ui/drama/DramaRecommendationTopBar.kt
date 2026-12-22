@@ -37,22 +37,22 @@ internal fun BoxScope.DramaRecommendationTopBar(
     val shade = Color.Black.copy(.82f)
     val root = Modifier.fillMaxWidth().align(Alignment.TopCenter)
     if (clean) {
-        IconButton({ onClean(false) }, Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
-            Icon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "恢复控件", tint = Color.White.copy(.9f))
+        IconButton({ onClean(false) }, Modifier.align(Alignment.TopEnd).statusBarsPadding().size(48.dp)) {
+            Icon(dev.yingzhou.app.ui.appGlyph("fullscreen-exit"), "恢复控件", Modifier.size(22.dp), tint = Color.White.copy(.9f))
         }
         return
     }
     Row(root.background(Brush.verticalGradient(listOf(
             shade, Color.Black.copy(.38f), Color.Transparent)))
-        .statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 22.dp),
+        .statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 22.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (singleTitle != null) {
-            IconButton(onBack, Modifier.clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回短剧列表", tint = Color.White) }
+            IconButton(onBack, Modifier.size(48.dp).clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回短剧列表", Modifier.size(22.dp), tint = Color.White) }
             Text(singleTitle, Modifier.weight(1f).padding(start = 10.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton({ onClean(true) }, Modifier.clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "清屏", tint = Color.White) }
+            IconButton({ onClean(true) }, Modifier.size(48.dp).clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "清屏", Modifier.size(22.dp), tint = Color.White) }
         } else {
-            IconButton(onRefresh, Modifier.clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新推荐", tint = Color.White) }
+            IconButton(onRefresh, Modifier.size(48.dp).clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新推荐", Modifier.size(22.dp), tint = Color.White) }
             Row(Modifier.weight(1f).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -71,8 +71,8 @@ internal fun BoxScope.DramaRecommendationTopBar(
                 }
             }
             // 搜索比清屏高频：清屏靠内、搜索最右落拇指热区。
-            IconButton({ onClean(true) }, Modifier.clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "清屏", tint = Color.White) }
-            IconButton(onSearch, Modifier.clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索短剧", tint = Color.White) }
+            IconButton({ onClean(true) }, Modifier.size(48.dp).clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "清屏", Modifier.size(22.dp), tint = Color.White) }
+            IconButton(onSearch, Modifier.size(48.dp).clip(dramaTopBow).background(Color.Black.copy(.32f)).border(1.dp, Color.White.copy(.16f), dramaTopBow)) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索短剧", Modifier.size(22.dp), tint = Color.White) }
         }
     }
 }

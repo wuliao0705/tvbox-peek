@@ -148,7 +148,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
             rememberLazyGridState(initialFirstVisibleItemIndex = initialIndex)
         }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { opened = null }, sheetState = sheetState) {
+        ModalBottomSheet(onDismissRequest = { opened = null }, shape = dev.yingzhou.app.ui.YzShape.prowSheet, sheetState = sheetState) {
             val focusManager = LocalFocusManager.current
             Column(
                 Modifier.fillMaxWidth()

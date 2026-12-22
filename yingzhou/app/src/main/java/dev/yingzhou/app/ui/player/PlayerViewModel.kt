@@ -196,11 +196,22 @@ class PlayerViewModel : ViewModel() {
         runSearchBatch(sources, emptyMap())
     }
 
-    fun searchSourceMore(sourceId: String) {
+    fun searchSourceMore(sourceId: String) = searchSourcesMore(listOf(sourceId))
+
+    /**
+     * 多源一并续搜（优化20 聚合视图）：失败源一键全重试、还有下一页的源
+     * 一键全加载，不再逐源点。页码沿用各组 page+1（失败组 page 已回退，
+     * 重试仍请求原页）；单批上限内分片由 runSearchBatch 的并发信号量兜底，
+     * 超出 MAX_BATCH 只取前段，余下仍可再点。
+     */
+    fun searchSourcesMore(sourceIds: List<String>) {
         if (_search.value.loading) return
-        val group = _search.value.groups.firstOrNull { it.source.id == sourceId } ?: return
-        if (!group.hasMore && group.error == null) return
-        runSearchBatch(listOf(group.source), mapOf(sourceId to group.page + 1))
+        val targets = _search.value.groups
+            .filter { it.source.id in sourceIds && (it.hasMore || it.error != null) }
+            .take(SourceSearchResolver.MAX_BATCH)
+        if (targets.isEmpty()) return
+        runSearchBatch(targets.map { it.source },
+            targets.associate { it.source.id to it.page + 1 })
     }
 
     private fun runSearchBatch(sources: List<SearchSource>, pages: Map<String, Int>) {
@@ -335,7 +346,9 @@ class PlayerViewModel : ViewModel() {
     }
 
     private fun autoTarget(vod: Vod, groups: List<PlayGroup>, sourceId: String): Pair<Int, Int> {
+        // 元数据历史（只开过详情）的 0/0 不是坐标，不采用，走默认最优线路。
         val history = library.findHistory(sourceId, vod.vodId)
+            ?.takeUnless { it.isMetadataOnly }
         val saved = history?.let { groups.getOrNull(it.groupIndex)?.episodes?.getOrNull(it.episodeIndex) }
         // CMS 线路更新后集地址常变：同线路同集号仍可播就回该集，不从第一集重播。
         if (history != null && saved != null && saved.url.isNotBlank())

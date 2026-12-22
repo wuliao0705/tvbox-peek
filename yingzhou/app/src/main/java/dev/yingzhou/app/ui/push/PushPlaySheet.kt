@@ -1,5 +1,4 @@
 package dev.yingzhou.app.ui.push
-import dev.yingzhou.app.ui.background
 
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,7 +43,6 @@ import dev.yingzhou.app.ui.LocalThemeDark
 import dev.yingzhou.app.ui.YzAlpha
 import dev.yingzhou.app.ui.YzChip
 import dev.yingzhou.app.ui.YzElevation
-import dev.yingzhou.app.ui.YzGhostButton
 import dev.yingzhou.app.ui.YzGlassCard
 import dev.yingzhou.app.ui.YzHairline
 import dev.yingzhou.app.ui.YzIconButton
@@ -403,9 +401,16 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             if (configOpen) {
-                AlertDialog(onDismissRequest = { configOpen = false },
-                    title = { Text("一键配置网盘") },
-                    text = {
+                dev.yingzhou.app.ui.YzConfirmDialog(
+                    title = "一键配置网盘", body = "",
+                    confirmLabel = "保存配置",
+                    confirmEnabled = configText.isNotBlank(),
+                    onConfirm = {
+                        configResult = vm.importCloudConfig(configText)
+                        if (configResult.startsWith("已配置")) { configOpen = false; configText = "" }
+                    },
+                    onDismiss = { configOpen = false },
+                    extraContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("粘贴配置 JSON，如 {\"alist_server\":\"http://192.168.1.2:5244\",\"alist_token\":\"…\"}；" +
                                 "也支持 aliyun_refresh_token、quark_cookie、pan115_cookie、webdav_server 等键名。凭据只存本机。",
@@ -415,15 +420,6 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                                 modifier = Modifier.fillMaxWidth(),
                                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
                         }
-                    },
-                    confirmButton = {
-                        YzPrimaryButton("保存配置", onClick = {
-                            configResult = vm.importCloudConfig(configText)
-                            if (configResult.startsWith("已配置")) { configOpen = false; configText = "" }
-                        }, enabled = configText.isNotBlank())
-                    },
-                    dismissButton = {
-                        YzGhostButton("取消", onClick = { configOpen = false })
                     })
             }
         }

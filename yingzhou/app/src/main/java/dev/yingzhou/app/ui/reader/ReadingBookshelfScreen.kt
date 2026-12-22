@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
@@ -195,10 +199,14 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             TextButton(onClick = { deleting = true }, enabled = selected.isNotEmpty() && !busy) { Text("移出", color = MaterialTheme.colorScheme.error) }
         } }
     }) { padding -> Column(Modifier.fillMaxSize().padding(padding)) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, shape = RoundedCornerShape(12.dp),
+        if (dev.yingzhou.app.ui.rememberIsOffline()) {
+            dev.yingzhou.app.ui.YzOfflineBanner(
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, shape = YzShape.prowControl,
             placeholder = { Text("按书名、作者、书源或标签筛选") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null) }, trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
-            })
+            }, colors = yzOutlinedTextFieldColors())
         val groupCounts = remember(state.books) { state.books.groupingBy { it.group }.eachCount() }
         val groupLabels = remember(state.groups) { (listOf("全部") + state.groups).distinct() }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -257,7 +265,12 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 shape = RoundedCornerShape(12.dp)) {
-                Text(state.error, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.error, Modifier.weight(1f).padding(vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { store.reload() }) { Text("重试") }
+                }
             }
         }
         when (contentState) {
@@ -266,7 +279,8 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 detail = "读取完成前不会显示空书架。")
             ShelfContentState.INITIAL_ERROR -> ShelfStatusPanel(Modifier.weight(1f),
                 icon = { Icon(dev.yingzhou.app.ui.appGlyph("alert"), null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.error) },
-                title = "书架暂时无法读取", detail = state.error)
+                title = "书架暂时无法读取", detail = state.error,
+                action = { TextButton(onClick = { store.reload() }) { Text("重新读取") } })
             ShelfContentState.SEARCH_EMPTY -> ShelfStatusPanel(Modifier.weight(1f),
                 icon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                 title = "没有匹配的书籍",
@@ -374,11 +388,11 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         Column { state.groups.forEach { name -> TextButton(onClick = { run { store.move(selected, name); selected = emptySet(); moving = false; managing = false } }) { Text(name) } } }
     }, confirmButton = { TextButton(onClick = { moving = false }) { Text("关闭") } })
     if (groups) AlertDialog(onDismissRequest = { groups = false; renaming = null }, title = { Text("分组管理") }, text = { Column {
-        OutlinedTextField(newGroup, { newGroup = it.take(40) }, label = { Text("新分组名称") })
+        OutlinedTextField(newGroup, { newGroup = it.take(40) }, label = { Text("新分组名称") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         state.groups.forEach { name ->
             if (renaming == name) Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(renameText, { renameText = it.take(40) }, Modifier.weight(1f),
-                    label = { Text("重命名「$name」") }, singleLine = true)
+                    label = { Text("重命名「$name」") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                 TextButton(enabled = renameText.isNotBlank() && !busy, onClick = {
                     val target = renameText.trim()
                     run { store.renameGroup(name, target); if (group == name) group = target; renaming = null }

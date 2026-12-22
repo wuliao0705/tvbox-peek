@@ -36,7 +36,7 @@ fun PlayerInfoPane(
     search: PlayerSearchState = PlayerSearchState(),
     onSearch: (String, PlayerSearchScope, Set<String>, Boolean) -> Unit = { _, _, _, _ -> },
     onSearchMore: () -> Unit = {},
-    onSearchSourceMore: (String) -> Unit = {},
+    onSearchSourceMore: (List<String>) -> Unit = {},
     onCancelSearch: () -> Unit = {},
     onOpenSearchResult: (SourceSearchResult) -> Unit = {},
     onRefreshSearchSources: () -> Unit = {},
@@ -72,7 +72,8 @@ fun PlayerInfoPane(
             else -> Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp)) {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                        // 06 播放页瘦身：简介/评论回详情页，这里只留选集/推荐/搜索。
+                        // 优化09：选集页签内整合详情区块（评分/简介/演职滚动可见），
+                        // 推荐/搜索保留页签入口，不另起一套视觉。
                         PaneTab("选集", tab == 0) { tab = 0 }
                         PaneTab("推荐", tab == 1) { tab = 1 }
                         PaneTab("搜索", tab == 2) { tab = 2 }

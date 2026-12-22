@@ -5,8 +5,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -113,10 +116,26 @@ object EpisodeLayoutRules {
         return if (browsingSelectedGroup && selectedEpisode in range) within else 0
     }
 
-    /** 数字格列表以行为 item：段内序号换算行号（八列紧凑）。 */
+    /**
+     * 数字格列数：按可用宽/字体缩放/最大集号位数算（与详情页同口径：
+     * 38dp 基宽+6dp 间距、常规屏 8 列封顶）。旧版固定 8 列，小窗/大字体/
+     * 三位以上集号时格宽被压到截断数字。位数每多一位基宽 +11dp
+     * （15sp 等宽数字约 9dp + 内边距），字体缩放同比例放大基宽。
+     */
+    fun gridColumns(availableWidthDp: Float, fontScale: Float, maxLabelLength: Int): Int {
+        if (availableWidthDp <= 0f) return GRID_COLUMNS
+        val digits = maxLabelLength.coerceIn(1, 6)
+        val cellWidth = maxOf(38f, 14f + digits * 11f) * fontScale.coerceIn(1f, 2f)
+        return ((availableWidthDp + 6f) / (cellWidth + 6f)).toInt()
+            .coerceIn(1, GRID_COLUMNS)
+    }
+
+    /** 数字格列表以行为 item：段内序号换算行号（列数随宽度变化）。 */
     fun gridRowTarget(
         browsingSelectedGroup: Boolean, selectedEpisode: Int, range: IntRange,
-    ): Int = scrollTarget(browsingSelectedGroup, selectedEpisode, range) / GRID_COLUMNS
+        columns: Int = GRID_COLUMNS,
+    ): Int = scrollTarget(browsingSelectedGroup, selectedEpisode, range) /
+        columns.coerceAtLeast(1)
 
     /** 小格显示文案：数字集只显示数字，其余原名。 */
     fun cellLabel(name: String, index: Int): String {
@@ -248,31 +267,45 @@ fun PlayerEpisodePanel(
             }
         } else {
             // 数字集：紧凑小格流式排布（不用 LazyVerticalGrid 大格）。
-            val gridState = rememberLazyListState()
-            LaunchedEffect(safeGroup, selectedGroup, segment, selectedEpisode, episodes.size) {
-                gridState.scrollToItem(EpisodeLayoutRules.gridRowTarget(
-                    safeGroup == selectedGroup, selectedEpisode, range))
-            }
-            LazyColumn(
-                Modifier.fillMaxWidth().weight(1f), state = gridState,
-                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val chunked = segmentEpisodes.chunked(EpisodeLayoutRules.GRID_COLUMNS)
-                items(chunked.size, key = { it }) { rowIndex ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        chunked[rowIndex].forEachIndexed { col, episode ->
-                            val index = range.first + rowIndex * EpisodeLayoutRules.GRID_COLUMNS + col
-                            EpisodeCell(
-                                name = episode.name, index = index,
-                                selected = safeGroup == selectedGroup && index == selectedEpisode,
-                                enabled = episode.url.isNotBlank(),
-                                onClick = { onSelect(safeGroup, index) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(EpisodeLayoutRules.GRID_COLUMNS - chunked[rowIndex].size) {
-                            Spacer(Modifier.weight(1f))
+            // 列数按可用宽/字体/最大集号位数算，小窗自动减列不截断数字。
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val columns = EpisodeLayoutRules.gridColumns(
+                    availableWidthDp = maxWidth.value -
+                        dev.yingzhou.app.ui.YzSpace.page.value * 2,
+                    fontScale = LocalDensity.current.fontScale,
+                    maxLabelLength = segmentEpisodes.maxOfOrNull {
+                        EpisodeLayoutRules.cellLabel(it.name, 0).length
+                    } ?: 1,
+                )
+                val gridState = rememberLazyListState()
+                LaunchedEffect(
+                    safeGroup, selectedGroup, segment, selectedEpisode,
+                    episodes.size, columns,
+                ) {
+                    gridState.scrollToItem(EpisodeLayoutRules.gridRowTarget(
+                        safeGroup == selectedGroup, selectedEpisode, range, columns))
+                }
+                LazyColumn(
+                    Modifier.fillMaxSize(), state = gridState,
+                    contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val chunked = segmentEpisodes.chunked(columns)
+                    items(chunked.size, key = { it }) { rowIndex ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            chunked[rowIndex].forEachIndexed { col, episode ->
+                                val index = range.first + rowIndex * columns + col
+                                EpisodeCell(
+                                    name = episode.name, index = index,
+                                    selected = safeGroup == selectedGroup && index == selectedEpisode,
+                                    enabled = episode.url.isNotBlank(),
+                                    onClick = { onSelect(safeGroup, index) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(columns - chunked[rowIndex].size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -290,8 +323,8 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
     LaunchedEffect(segment) { state.scrollToItem(segment.coerceIn(0, segments - 1)) }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(segments, key = { it }) { index ->
             val selected = index == segment
@@ -310,7 +343,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.minimumInteractiveComponentSize().height(40.dp).yzPressScale(interaction, .94f).semantics {
+                modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 40.dp).yzPressScale(interaction, .94f).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
                 },
@@ -352,22 +385,31 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 interactionSource = interaction,
                 shape = episodeBowChip,
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer
+                    MaterialTheme.colorScheme.primary.copy(alpha = .16f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .38f)
                 },
                 contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    MaterialTheme.colorScheme.onSurface
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.minimumInteractiveComponentSize().height(42.dp).yzPressScale(interaction, .94f)
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = .65f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .38f)),
+                modifier = Modifier.minimumInteractiveComponentSize().height(44.dp).yzPressScale(interaction, .96f)
                     .semantics { this.selected = isSelected },
             ) {
                 Row(
-                    Modifier.padding(horizontal = 12.dp),
+                    Modifier.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
+                    if (isSelected) Box(
+                        Modifier.size(6.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(MaterialTheme.colorScheme.primary))
                     Text(
                         group.name.ifBlank { "线路${index + 1}" },
                         style = MaterialTheme.typography.labelMedium,
@@ -375,11 +417,12 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 160.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
                     Text(
                         "${group.episodes.size}集",
+                        fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
+                        maxLines = 1, softWrap = false,
                     )
                 }
             }
@@ -532,7 +575,7 @@ internal fun EpisodeChip(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = Modifier.minimumInteractiveComponentSize().height(36.dp).widthIn(min = 48.dp, max = 168.dp)
+        modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 44.dp).widthIn(min = 48.dp, max = 168.dp)
             .yzPressScale(interaction, .94f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +

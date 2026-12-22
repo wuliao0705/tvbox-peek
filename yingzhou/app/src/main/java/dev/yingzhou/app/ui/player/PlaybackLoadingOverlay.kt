@@ -1,7 +1,6 @@
 package dev.yingzhou.app.ui.player
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -108,7 +107,9 @@ internal fun PlaybackLoadingOverlay(
                     modifier = Modifier.padding(top = 8.dp).widthIn(max = 560.dp))
             } else {
                 val (step, fraction) = EpisodeInfoRules.stageStep(stage)
-                val animated by animateFloatAsState(fraction, tween(600), label = "loadProgress")
+                val animated by animateFloatAsState(fraction,
+                    dev.yingzhou.app.ui.YzMotion.inPlace(dev.yingzhou.app.ui.YzMotion.long4),
+                    label = "loadProgress")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     EpisodeInfoRules.stageLabels.forEachIndexed { i, label ->
                         Surface(shape = RoundedCornerShape(999.dp),

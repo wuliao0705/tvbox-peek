@@ -58,7 +58,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
     // 夜航：站源胶囊船头形（左上大圆、左下收尖），与主视觉同形呼应。
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 8.dp)
     Row(
-        modifier.heightIn(min = 48.dp).clip(shape)
+        modifier.heightIn(min = 44.dp).clip(shape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .74f))
             .border(1.dp, c.outlineVariant.copy(alpha = .55f), shape)
             .clickable(onClick = onClick)
@@ -68,15 +68,17 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 5.dp)).background(c.primary.copy(alpha = .16f)),
+            Modifier.size(28.dp).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 14.dp, bottomStart = 5.dp)).background(c.primary.copy(alpha = .16f)),
             contentAlignment = Alignment.Center,
         ) {
             Text(displaySite.take(1), color = c.primary,
                 fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
+        // 22轮14：站名弹性省略，分组/下拉箭头先占位恒可见（旧版
+        // 长站名+长分组把箭头挤没）。
         Text(displaySite, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
             color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 150.dp))
+            modifier = Modifier.weight(1f, fill = false))
         if (meta.isNotBlank()) {
             Box(Modifier.width(1.dp).height(18.dp).background(c.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.hairline)))
             Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
@@ -94,15 +96,15 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
 fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Row(
-        modifier.heightIn(min = 52.dp).clip(NightSailKeyShape)
+        modifier.heightIn(min = 44.dp).clip(NightSailKeyShape)
             .background(dev.yingzhou.app.ui.yzSelectedBrush(c.primary))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "搜索" }
-            .padding(start = 18.dp, end = 20.dp),
+            .padding(start = 14.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        SvgIcon("search", null, Modifier.size(21.dp), tint = c.onPrimary)
+        SvgIcon("search", null, Modifier.size(19.dp), tint = c.onPrimary)
         Text("搜索", style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold, color = c.onPrimary, maxLines = 1)
     }
@@ -188,7 +190,8 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                             HomeRules.formatScore(score), tint = c.onBackground)
                         if (meta.isNotEmpty()) Text(meta.joinToString("  /  "),
                             color = c.onSurfaceVariant, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
                     }
                     val overview = if (heroH >= 260) HomeRules.overview(vod) else ""
                     if (overview.isNotBlank()) Text(overview, color = c.onSurfaceVariant,
@@ -200,15 +203,20 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        // 22轮15：豆瓣/集数信息弹性省略，不挤「立即观看」。
                         HomeRules.doubanBadge(vod)?.let { badge ->
                             Text(badge, color = c.onSurfaceVariant, fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                                fontWeight = FontWeight.Medium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 130.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(c.surfaceVariant.copy(alpha = .7f))
                                     .padding(horizontal = 7.dp, vertical = 3.dp))
                         }
                         HomeRules.episodeLabel(vod).takeIf { it.isNotBlank() }?.let { label ->
-                            Text(label, color = c.onSurfaceVariant, fontSize = 12.sp)
+                            Text(label, color = c.onSurfaceVariant, fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
                         }
                         Spacer(Modifier.weight(1f))
                         Button(onClick = { onOpen(vod) }, shape = NightSailKeyShape, modifier = Modifier.heightIn(min = 52.dp),
@@ -221,8 +229,13 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                 }
             }
         }
-        if (count > 1) Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp),
+        if (count > 1) BoxWithConstraints(
+            Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp)) {
+        // 22轮15：指示器每格按可用宽算（24–40dp），小窗不再溢出；
+        // 旧版 minimumInteractive 强制 48dp×6 张超宽。
+        val segWidth = ((maxWidth - 76.dp) / count).coerceIn(24.dp, 40.dp)
+        Row(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("${nightIndexText(active)} / ${count.toString().padStart(2, '0')}",
@@ -230,7 +243,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                 color = c.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp))
             repeat(count) { i ->
                 Box(
-                    Modifier.minimumInteractiveComponentSize().size(width = 40.dp, height = 32.dp)
+                    Modifier.size(width = segWidth, height = 32.dp)
                         .semantics {
                             contentDescription = "第${i + 1}张，共${count}张"
                             selected = i == active
@@ -249,6 +262,7 @@ fun HomeCinemaHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit
                     )
                 }
             }
+        }
         }
     }
 }

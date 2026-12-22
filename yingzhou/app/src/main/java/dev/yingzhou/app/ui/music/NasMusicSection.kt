@@ -1,7 +1,13 @@
 package dev.yingzhou.app.ui.music
 
+import androidx.activity.compose.BackHandler
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -11,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,9 +29,10 @@ import dev.yingzhou.app.music.NasKind
 import dev.yingzhou.app.music.NasRules
 import dev.yingzhou.app.music.NasServer
 import dev.yingzhou.app.ui.InlineEmptyState
-import dev.yingzhou.app.ui.YzChip
 import dev.yingzhou.app.ui.YzSpace
-import dev.yingzhou.app.ui.appearance.ZoneGlassCard
+import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.YzAlpha
+import dev.yingzhou.app.ui.appearance.ZoneLoadingRow
 import kotlinx.coroutines.launch
 
 // 作者：无聊
@@ -46,31 +54,33 @@ fun NasMusicSection(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // 表单折叠（优化24）：已有服务器时默认收起添加表单，
+    // 「我的」页不再被一整套 NAS 输入框占满；无服务器时直接展开。
+    var showForm by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<NasServer?>(null) }
     val scope = rememberCoroutineScope()
 
     confirmDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("删除这个 NAS 服务器？") },
-            text = { Text("将移除「${target.name}」及本机存的密码，收藏/历史里的 NAS 歌曲将无法播放。") },
-            confirmButton = { TextButton(onClick = {
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "删除这个 NAS 服务器？",
+            body = "将移除「${target.name}」及本机存的密码，收藏/历史里的 NAS 歌曲将无法播放。",
+            confirmLabel = "删除", destructive = true,
+            onConfirm = {
                 repository.nasStore.remove(target.id)
                 servers = repository.nasStore.servers()
                 confirmDelete = null
                 onMessage("已删除 NAS 服务器 ${target.name}")
-            }) { Text("删除") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) {
-                Text("取消") } })
+            },
+            onDismiss = { confirmDelete = null })
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("个人 NAS 曲库", style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold)
+        MusicBlockTitle("个人 NAS 曲库",
+            if (servers.isEmpty()) "未添加" else "${servers.size} 台")
         Text("直连自己 NAS 上的 Navidrome（OpenSubsonic）或 Emby 音乐库，" +
-            "浏览专辑、搜歌并播放。密码只加密存在本机。" +
-            "飞牛 fnOS 暂无公开音乐 API，未接入；飞牛上装了 Navidrome/Emby " +
-            "的可用下面两种方式连。",
+            "浏览专辑、搜歌并播放。密码只加密存在本机、不回显。" +
+            "飞牛 fnOS 暂无公开音乐 API，未接入；飞牛上装了 " +
+            "Navidrome/Emby 的可用下面两种方式连。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (servers.isEmpty()) {
@@ -81,75 +91,124 @@ fun NasMusicSection(
             )
         }
         servers.forEach { server ->
-            ZoneGlassCard {
-                Column(Modifier.padding(YzSpace.page),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(server.name, style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                    Text(
-                        (if (server.kind == NasKind.SUBSONIC)
-                            "Navidrome / Subsonic" else "Emby") +
-                            " · ${server.baseUrl} · ${server.username}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onOpenNas(server) }) {
-                            Text("打开曲库") }
-                        OutlinedButton(onClick = {
+            Column(
+                Modifier.fillMaxWidth().musicGlassCard()
+                    .clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = "打开${server.name}曲库") {
+                        onOpenNas(server) }
+                    .padding(horizontal = YzSpace.page, vertical = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(42.dp).clip(MusicBowControl)
+                        .background(MaterialTheme.colorScheme.primary
+                            .copy(alpha = .10f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary
+                            .copy(alpha = .40f), MusicBowControl),
+                        contentAlignment = Alignment.Center) {
+                        SvgIcon("headphones", null, Modifier.size(21.dp),
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Column(Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(server.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text(
+                            (if (server.kind == NasKind.SUBSONIC)
+                                "Navidrome / Subsonic" else "Emby") +
+                                " · ${server.baseUrl} · ${server.username}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    SvgIcon("chevron", null, Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    MusicChip("打开曲库", selected = true,
+                        onClick = { onOpenNas(server) })
+                    MusicChip("编辑",
+                        selected = editingId == server.id, onClick = {
                             editingId = server.id; kind = server.kind
                             name = server.name; address = server.baseUrl
                             username = server.username; password = ""
+                            showForm = true
                             onMessage("正在编辑 ${server.name}，密码留空表示不改")
-                        }) { Text("编辑") }
-                        OutlinedButton(onClick = { confirmDelete = server }) {
-                            Text("删除") }
+                        })
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { confirmDelete = server },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme
+                                .error)) {
+                        Text("删除")
                     }
                 }
             }
         }
+        if (servers.isNotEmpty() && editingId == null && !showForm) {
+            Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center) {
+                MusicChip("添加服务器", selected = false,
+                    onClick = { showForm = true })
+            }
+        }
+        if (servers.isEmpty() || showForm || editingId != null) {
+        Column(
+            Modifier.fillMaxWidth().musicGlassCard()
+                .padding(horizontal = YzSpace.page, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         Text(if (editingId == null) "添加服务器" else "编辑服务器",
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold)
+            fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            YzChip("Navidrome / Subsonic", selected = kind == NasKind.SUBSONIC,
+            MusicChip("Navidrome / Subsonic",
+                selected = kind == NasKind.SUBSONIC,
                 onClick = { kind = NasKind.SUBSONIC })
-            YzChip("Emby", selected = kind == NasKind.EMBY,
+            MusicChip("Emby", selected = kind == NasKind.EMBY,
                 onClick = { kind = NasKind.EMBY })
         }
         OutlinedTextField(name, { name = it },
-            label = { Text("名称（如 家里 NAS）") }, singleLine = true,
+            label = { Text("名称（如 家里 NAS）") }, singleLine = true, shape = MusicBowControl,
             modifier = Modifier.fillMaxWidth())
         OutlinedTextField(address, { address = it },
             label = { Text(
                 if (kind == NasKind.SUBSONIC)
                     "服务器地址（如 192.168.1.10:4533）"
                 else "服务器地址（如 192.168.1.10:8096）") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
+            singleLine = true, shape = MusicBowControl,
+            modifier = Modifier.fillMaxWidth())
         OutlinedTextField(username, { username = it },
-            label = { Text("账号") }, singleLine = true,
+            label = { Text("账号") }, singleLine = true, shape = MusicBowControl,
             modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it },
             label = { Text(if (editingId == null) "密码" else "密码（留空不改）") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
+            shape = MusicBowControl,
             modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
+            dev.yingzhou.app.ui.YzPrimaryButton(
+                if (busy) "连接中…" else "测试并保存", onClick = {
                 val baseUrl = NasRules.normalizeBaseUrl(address)
                 if (baseUrl == null) {
                     onMessage("服务器地址不对，填如 192.168.1.10:4533")
-                    return@Button
+                    return@YzPrimaryButton
                 }
                 if (username.isBlank()) {
-                    onMessage("请填账号"); return@Button
+                    onMessage("请填账号"); return@YzPrimaryButton
                 }
                 val id = editingId ?: "s${System.currentTimeMillis()}"
                 val effectivePassword = password.ifBlank {
                     repository.nasStore.password(id) }
                 if (effectivePassword.isBlank()) {
-                    onMessage("请填密码"); return@Button
+                    onMessage("请填密码"); return@YzPrimaryButton
                 }
                 val server = NasServer(
                     id = id,
@@ -163,22 +222,24 @@ fun NasMusicSection(
                     }.onSuccess { note ->
                         repository.nasStore.save(server, effectivePassword)
                         servers = repository.nasStore.servers()
-                        editingId = null; password = ""
+                        editingId = null; password = ""; showForm = false
                         onMessage("$note，已保存 ${server.name}")
                     }.onFailure { e ->
                         onMessage(e.message ?: "连接失败")
                     }
                     busy = false
                 }
-            }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                Text(if (busy) "连接中…" else "测试并保存")
+            }, enabled = !busy, modifier = Modifier.weight(1.4f))
+            if (editingId != null || servers.isNotEmpty()) {
+                dev.yingzhou.app.ui.YzTonalButton(
+                    if (editingId != null) "取消编辑" else "收起",
+                    onClick = {
+                        editingId = null; name = ""; address = ""
+                        username = ""; password = ""; showForm = false
+                    }, modifier = Modifier.weight(1f))
             }
-            if (editingId != null) {
-                OutlinedButton(onClick = {
-                    editingId = null; name = ""; address = ""
-                    username = ""; password = ""
-                }) { Text("取消编辑") }
-            }
+        }
+        }
         }
     }
 }
@@ -201,9 +262,16 @@ fun NasBrowsePage(
     var query by remember(server.id) { mutableStateOf("") }
     var reload by remember(server.id) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    // 22轮33：记住最近一次歌曲加载（专辑/搜索），错误重试重跑它，
+    // 不再错重试专辑列表；代际防慢请求覆盖新结果。
+    var lastSongLoad by remember(server.id) {
+        mutableStateOf<Pair<String, suspend () -> List<MusicSong>>?>(null)
+    }
+    var errorFromSongs by remember(server.id) { mutableStateOf(false) }
+    var songGen by remember(server.id) { mutableIntStateOf(0) }
 
     LaunchedEffect(server.id, reload) {
-        loading = true; error = ""
+        loading = true; error = ""; errorFromSongs = false
         try {
             albums = repository.nasClient.albums(server)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -212,25 +280,34 @@ fun NasBrowsePage(
     }
 
     fun openSongs(title: String, load: suspend () -> List<MusicSong>) {
-        loading = true; error = ""
+        lastSongLoad = title to load
+        val gen = ++songGen
+        loading = true; error = ""; errorFromSongs = false
         scope.launch {
             try {
-                songs = load(); songsTitle = title
+                val loaded = load()
+                if (gen == songGen) { songs = loaded; songsTitle = title }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { error = e.message ?: "加载歌曲失败" }
-            finally { loading = false }
+            catch (e: Exception) {
+                if (gen == songGen) {
+                    error = e.message ?: "加载歌曲失败"; errorFromSongs = true
+                }
+            } finally { if (gen == songGen) loading = false }
         }
     }
+    // 22轮38：歌曲子页系统返回先回专辑列表，与屏上返回同口径。
+    BackHandler(enabled = songs != null) { songs = null; songsTitle = "" }
 
-    Column(Modifier.fillMaxSize()) {
+    val currentKey = rememberMusicCurrentKey(player)
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth()
-            .padding(horizontal = YzSpace.page, vertical = 8.dp),
+            .padding(start = YzSpace.page - 12.dp, end = YzSpace.page, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = {
+            dev.yingzhou.app.ui.YzIconButton("arrow", "返回", onClick = {
                 if (songs != null) { songs = null; songsTitle = "" }
                 else onBack()
-            }) { Text("返回") }
+            })
             Column(Modifier.weight(1f)) {
                 Text(songsTitle.ifBlank { server.name },
                     style = MaterialTheme.typography.titleMedium,
@@ -245,9 +322,9 @@ fun NasBrowsePage(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (songs != null && songs!!.isNotEmpty()) {
-                Button(onClick = {
+                MusicChip("播放全部", selected = true, onClick = {
                     player.playQueue(songs!!, 0); onOpenSong()
-                }) { Text("播放全部") }
+                })
             }
         }
         Row(Modifier.fillMaxWidth()
@@ -255,34 +332,77 @@ fun NasBrowsePage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(query, { query = it },
-                label = { Text("在 NAS 曲库搜歌") }, singleLine = true,
+                placeholder = { Text("在 NAS 曲库搜歌") },
+                leadingIcon = {
+                    SvgIcon("search", null, Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                singleLine = true, shape = MusicBowControl,
+                keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    if (query.isNotBlank() && !loading) {
+                        openSongs("搜索：$query") {
+                            repository.nasClient.search(server, query)
+                        }
+                    }
+                }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = MaterialTheme.colorScheme
+                        .surfaceContainerLow,
+                    focusedContainerColor = MaterialTheme.colorScheme
+                        .surfaceContainerLow,
+                    unfocusedBorderColor = MaterialTheme.colorScheme
+                        .outlineVariant.copy(alpha = YzAlpha.hairline),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary),
+                trailingIcon = if (query.isNotBlank()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            SvgIcon("close", "清空搜索词",
+                                Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme
+                                    .onSurfaceVariant)
+                        }
+                    }
+                } else null,
                 modifier = Modifier.weight(1f))
-            Button(onClick = {
-                if (query.isNotBlank()) openSongs("搜索：$query") {
-                    repository.nasClient.search(server, query)
-                }
-            }, enabled = query.isNotBlank() && !loading) { Text("搜索") }
+            MusicChip("搜索", selected = query.isNotBlank(),
+                enabled = query.isNotBlank() && !loading, onClick = {
+                    openSongs("搜索：$query") {
+                        repository.nasClient.search(server, query)
+                    }
+                })
         }
         if (loading) {
-            Text("正在加载…", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp))
+            Box(Modifier.padding(horizontal = YzSpace.page)) {
+                ZoneLoadingRow(
+                    if (songs != null) "正在加载歌曲…" else "正在加载专辑…")
+            }
         }
         if (error.isNotBlank()) {
-            Row(Modifier.fillMaxWidth()
-                .padding(horizontal = YzSpace.page, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(error, Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { reload++ }) { Text("重试") }
-            }
+            MusicNoticeCard(
+                text = error, icon = "source", isError = true,
+                actionLabel = "重试",
+                onAction = {
+                    val retryLoad = lastSongLoad
+                    if (errorFromSongs && retryLoad != null)
+                        openSongs(retryLoad.first, retryLoad.second)
+                    else reload++
+                },
+                modifier = Modifier.padding(
+                    horizontal = YzSpace.page, vertical = 8.dp))
         }
         val currentSongs = songs
         if (currentSongs != null) {
             if (!loading && currentSongs.isEmpty()) {
                 InlineEmptyState("这里没有歌", "换个专辑或换个搜索词试试。",
                     icon = dev.yingzhou.app.ui.appGlyph("music-note"),
+                    actionLabel = if (songsTitle.startsWith("搜索：")) "清空搜索"
+                        else "返回专辑",
+                    onAction = {
+                        if (songsTitle.startsWith("搜索：")) query = ""
+                        songs = null; songsTitle = ""
+                    },
                     modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp))
             }
             LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -290,7 +410,7 @@ fun NasBrowsePage(
                 contentPadding = PaddingValues(bottom = 16.dp)) {
                 itemsIndexed(currentSongs, key = { _, s -> s.key }) { index, song ->
                     SongRow(song, repository, player,
-                        isCurrent = player.state.value.current?.key == song.key,
+                        isCurrent = currentKey == song.key,
                         onPlay = { player.playQueue(currentSongs, index) },
                         onMessage = onMessage, onOpenDetail = onOpenSong)
                 }
@@ -308,18 +428,25 @@ fun NasBrowsePage(
                 contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(albums, key = { it.id }) { album ->
                     Row(Modifier.fillMaxWidth().clip(MusicBowSmall)
-                        .clickable {
+                        .clickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClickLabel = "打开专辑${album.title}") {
                             openSongs(album.title) {
                                 repository.nasClient.albumSongs(server, album.id)
                             }
                         }
-                        .heightIn(min = 72.dp)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .heightIn(min = 70.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(56.dp).clip(MusicBowSmall)) {
+                        Box(Modifier.size(54.dp).clip(MusicBowSmall)
+                            .background(MaterialTheme.colorScheme
+                                .surfaceContainerHigh)
+                            .musicGradientBorder(MusicBowSmall)) {
                             MusicCoverImage(listOf(album.cover), album.title,
-                                Modifier.fillMaxSize(), placeholderSize = 24.dp)
+                                Modifier.fillMaxSize()
+                                    .musicCoverFade(album.id),
+                                placeholderSize = 22.dp)
                         }
                         Column(Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -335,6 +462,9 @@ fun NasBrowsePage(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        SvgIcon("chevron", null, Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme
+                                .onSurfaceVariant)
                     }
                 }
             }

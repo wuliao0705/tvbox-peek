@@ -45,7 +45,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -647,7 +646,7 @@ private fun CategoryBody(
                         Box(
                             Modifier.fillMaxWidth().padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center,
-                        ) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                        ) { dev.yingzhou.app.ui.YzLoadingSpinner(size = 24.dp) }
                     }
                 } else if (!hasMore) {
                     item(
@@ -737,7 +736,7 @@ private fun SearchBody(
                         Box(
                             Modifier.fillMaxWidth().padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center,
-                        ) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                        ) { dev.yingzhou.app.ui.YzLoadingSpinner(size = 24.dp) }
                     }
                 } else if (!hasMore) {
                     item(

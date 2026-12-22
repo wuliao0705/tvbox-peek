@@ -260,6 +260,32 @@ object LiveRules {
         else entries.entries.sortedBy { it.value }
             .take(entries.size - cap).map { it.key }
 
+    /**
+     * 清晰度标：只认频道名/备注里明写的画质词（4K/1080p/720p/HD/高清/标清），
+     * 没写就不标，绝不按源或经验猜。高清不擅自换算成 720/1080，原样呈现。
+     * HD/SD 要求词边界，避免英文频道名里的字母组合误标。
+     */
+    fun qualityLabel(name: String, remarks: String = ""): String? {
+        val text = "$name $remarks"
+        return when {
+            Regex("(?i)(?<![a-z0-9])(4k|uhd|2160p?)(?![a-z0-9])").containsMatchIn(text) -> "4K"
+            Regex("(?i)(?<![a-z0-9])(1080p?|fhd)(?![a-z0-9])").containsMatchIn(text) ||
+                "全高清" in text -> "1080p"
+            Regex("(?i)(?<![a-z0-9])720p?(?![a-z0-9])").containsMatchIn(text) -> "720p"
+            Regex("(?i)(?<![a-z])hd(?![a-z])").containsMatchIn(text) -> "HD"
+            "高清" in text -> "高清"
+            Regex("(?i)(?<![a-z])sd(?![a-z])").containsMatchIn(text) ||
+                "标清" in text -> "标清"
+            else -> null
+        }
+    }
+
+    /** 列表行是否为夜航回望的「上次观看」频道（同源+归一化同名，换线路也算）。 */
+    fun isMemoryChannel(memory: LiveChannelMemory?, siteId: String?,
+        channelName: String): Boolean =
+        memory != null && siteId != null &&
+            channelKey(memory.siteId, memory.name) == channelKey(siteId, channelName)
+
     /** 频道搜索匹配：名称/分组/tvg-id 任一命中，忽略空格与大小写（搜「cctv 1」能中 CCTV-1）。 */
     fun matchesQuery(name: String, group: String, tvgId: String, query: String): Boolean {
         val q = normalizeName(query)

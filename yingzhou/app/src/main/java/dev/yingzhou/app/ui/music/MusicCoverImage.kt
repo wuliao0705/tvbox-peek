@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.music
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -7,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,10 +48,21 @@ fun MusicCoverImage(
     // index = 当前候选，retry = 同候选的 Referer 重试档（CoverUrl attempt）。
     var index by remember(urls) { mutableIntStateOf(0) }
     var retry by remember(urls) { mutableIntStateOf(0) }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        // 加载期间先垫占位图标，不留空白块（图到了盖住它）。
-        SvgIcon(placeholderIcon, null, Modifier.size(placeholderSize),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    // 优化24：占位面=静默玻璃底+水痕+弱图标（旧版裸图标浮在透明底，
+    // 无封面时像破图）；真图成功后卸掉占位层（17 过度绘制口径）。
+    var loaded by remember(urls) { mutableStateOf(false) }
+    Box(modifier.background(
+            MaterialTheme.colorScheme.surfaceContainerHigh
+                .copy(alpha = .65f)),
+        contentAlignment = Alignment.Center) {
+        if (!loaded) {
+            MusicWaterLines(
+                Modifier.fillMaxSize(),
+                MaterialTheme.colorScheme.primary)
+            SvgIcon(placeholderIcon, null, Modifier.size(placeholderSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    .copy(alpha = .75f))
+        }
         val url = urls.getOrNull(index)
         if (url != null) {
             val context = LocalContext.current
@@ -61,6 +74,7 @@ fun MusicCoverImage(
                                 retry = 1
                             } else {
                                 onCandidateFailed?.invoke(url)
+                                loaded = false
                                 index += 1
                                 retry = 0
                             }
@@ -69,6 +83,7 @@ fun MusicCoverImage(
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
             )
         }
     }

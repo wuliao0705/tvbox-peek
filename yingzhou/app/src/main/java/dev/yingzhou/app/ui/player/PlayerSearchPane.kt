@@ -27,7 +27,7 @@ private val searchFormSaver = mapSaver<PlayerSearchFormState>(
 internal fun PlayerSearchPane(
     state: PlayerSearchState,
     onSearch: (String, PlayerSearchScope, Set<String>, Boolean) -> Unit,
-    onMore: () -> Unit, onSourceMore: (String) -> Unit, onCancel: () -> Unit,
+    onMore: () -> Unit, onSourceMore: (List<String>) -> Unit, onCancel: () -> Unit,
     onOpen: (SourceSearchResult) -> Unit, onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     keywordOverride: String = "",

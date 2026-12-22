@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
@@ -30,7 +32,7 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
     val state by vm.state.collectAsState()
     var picking by remember { mutableStateOf(false) }
     LaunchedEffect(revision) { vm.refreshSources() }
-    if (picking) ModalBottomSheet(onDismissRequest = { picking = false }) {
+    if (picking) YzBottomSheet(onDismissRequest = { picking = false }) {
         Text("小说源", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

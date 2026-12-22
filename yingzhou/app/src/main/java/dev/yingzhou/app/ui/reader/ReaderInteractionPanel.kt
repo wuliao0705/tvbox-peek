@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +35,7 @@ internal fun ReaderInteractionSheet(
             rows.map { it.reviewKind() }.toSet())
     }
     val selected = tab.coerceIn(0, tabs.lastIndex)
-    ModalBottomSheet(onDismissRequest = onDismiss,
+    YzBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(.82f).verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp).navigationBarsPadding()) {

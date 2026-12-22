@@ -4,6 +4,7 @@ import dev.yingzhou.app.ui.YzSlider
 
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
@@ -55,7 +56,7 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
                 }
                 IconButton(onClick = reload, enabled = !loading) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "重新加载") }
                 IconButton(onClick = download, enabled = !downloading) {
-                    if (downloading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    if (downloading) dev.yingzhou.app.ui.YzLoadingSpinner(size = dev.yingzhou.app.ui.YzSpinnerSize.inline)
                     else Icon(dev.yingzhou.app.ui.appGlyph("down"), "下载缓存本章起十章")
                 }
                 Box {
@@ -117,8 +118,11 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
 private fun RowScope.InkTool(icon: ImageVector, label: String, action: () -> Unit, active: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val tint = if (active) colors.primary else colors.onSurface
+    // 读屏合并为一个按钮节点（图标无名+文字），不逐个朗读碎片。
     Column(Modifier.weight(1f).heightIn(min = 48.dp)
-        .semantics { this.selected = active }
+        .semantics(mergeDescendants = true) {
+            contentDescription = label; this.selected = active
+        }
         .clickable(role = Role.Button, onClick = action).padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(22.dp), tint = tint)

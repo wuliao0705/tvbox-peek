@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzChip
+
 import dev.yingzhou.app.ui.YzSlider
 
 import android.os.SystemClock
@@ -62,13 +68,13 @@ fun AdvancedTimerDialog(currentDeadline: Long, currentMode: SleepTimerMode,
                 style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(15, 30, 60, 90).forEach { value ->
-                    FilterChip(selected = minutes == value, onClick = { text = value.toString() }, label = { Text("$value 分钟") })
+                    YzChip("$value 分钟", selected = minutes == value, onClick = { text = value.toString() })
                 }
             }
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(),
                 singleLine = true, label = { Text("自定义分钟（1～720）") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = minutes == null,
-                supportingText = { if (minutes == null) Text("请输入 1～720 的整数") })
+                supportingText = { if (minutes == null) Text("请输入 1～720 的整数") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
             if (currentDeadline > 0L || currentMode != SleepTimerMode.OFF)
                 TextButton(onClick = { onCancelTimer(); onDismiss() }) { Text("关闭当前计时") }
         }
@@ -88,10 +94,10 @@ fun SkipSegmentsDialog(current: SkipSegments, onApply: (SkipSegments) -> Unit, o
             Text("对当前来源的这部影片生效；0 表示不跳过。")
             OutlinedTextField(intro, { intro = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("片头秒数（0～3600）") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                isError = introValue == null, supportingText = { if (introValue == null) Text("请输入 0～3600 的整数") })
+                isError = introValue == null, supportingText = { if (introValue == null) Text("请输入 0～3600 的整数") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
             OutlinedTextField(outro, { outro = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("片尾秒数（0～3600）") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                isError = outroValue == null, supportingText = { if (outroValue == null) Text("请输入 0～3600 的整数") })
+                isError = outroValue == null, supportingText = { if (outroValue == null) Text("请输入 0～3600 的整数") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
             Text("时长未知或跳过过长时不执行；至少保留 10 秒且不少于全片的一半。", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { intro = "0"; outro = "0" }) { Text("清空草稿") }
         }
@@ -114,10 +120,7 @@ fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdva
                 "（${SubtitleSizeTiers.spText(draft.subtitleSizeSp)} sp，默认 100%）")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SubtitleSizeTiers.percents.forEach { percent ->
-                    FilterChip(
-                        selected = SubtitleSizeTiers.percentFor(draft.subtitleSizeSp) == percent,
-                        onClick = { draft = draft.copy(subtitleSizeSp = SubtitleSizeTiers.spFor(percent)) },
-                        label = { Text("$percent%") })
+                    YzChip("$percent%", selected = SubtitleSizeTiers.percentFor(draft.subtitleSizeSp) == percent, onClick = { draft = draft.copy(subtitleSizeSp = SubtitleSizeTiers.spFor(percent)) })
                 }
             }
             // 滑杆细调保留（0.5sp 步进，75%/125% 半档值不被取整吃掉）。
@@ -128,10 +131,7 @@ fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdva
             // 学 OneFilm 字幕位置预设：底部 / 抬高 / 居中一键到位，滑杆微调保留。
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("底部" to .08f, "抬高" to .20f, "居中" to .45f).forEach { (name, padding) ->
-                    FilterChip(
-                        selected = kotlin.math.abs(draft.subtitleBottomPadding - padding) < .005f,
-                        onClick = { draft = draft.copy(subtitleBottomPadding = padding) },
-                        label = { Text(name) })
+                    YzChip(name, selected = kotlin.math.abs(draft.subtitleBottomPadding - padding) < .005f, onClick = { draft = draft.copy(subtitleBottomPadding = padding) })
                 }
             }
             YzSlider(value = draft.subtitleBottomPadding, onValueChange = { draft = draft.copy(subtitleBottomPadding = it) },
@@ -140,13 +140,13 @@ fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdva
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("白色" to -1, "黄色" to 0xFFFFEB3B.toInt(), "绿色" to 0xFF80E27E.toInt(),
                     "青色" to 0xFF80DEEA.toInt(), "粉色" to 0xFFF48FB1.toInt()).forEach { (name, color) ->
-                    FilterChip(selected = draft.subtitleColor == color, onClick = { draft = draft.copy(subtitleColor = color) }, label = { Text(name) })
+                    YzChip(name, selected = draft.subtitleColor == color, onClick = { draft = draft.copy(subtitleColor = color) })
                 }
             }
             Text("背景样式", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("透明" to 0, "半透明黑底" to 0x99000000.toInt(), "黑底" to 0xFF000000.toInt()).forEach { (name, color) ->
-                    FilterChip(selected = draft.subtitleBackground == color, onClick = { draft = draft.copy(subtitleBackground = color) }, label = { Text(name) })
+                    YzChip(name, selected = draft.subtitleBackground == color, onClick = { draft = draft.copy(subtitleBackground = color) })
                 }
             }
             Text("应用后使用描边文字，并覆盖字幕内置的字号与颜色。位置对未指定位置的字幕生效。", style = MaterialTheme.typography.bodySmall)

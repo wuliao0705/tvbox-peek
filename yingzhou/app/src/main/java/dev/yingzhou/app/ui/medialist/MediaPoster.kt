@@ -42,18 +42,32 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
     val c = MaterialTheme.colorScheme
     val dark = LocalThemeDark.current
     val shape = YzShape.prowPoster
+    // 优化17：真图到后卸掉占位层。此前占位渐变+水痕+首字在真图底下
+    // 永久参与绘制，海报墙每张多两层过度绘制；渐变刷也缓存不再逐次新建。
+    var loaded by remember(pic) { androidx.compose.runtime.mutableStateOf(false) }
+    val placeholderBrush = remember(c.primaryContainer, c.surfaceContainerHigh, c.surfaceContainer) {
+        Brush.linearGradient(listOf(
+            c.primaryContainer.copy(alpha = .60f),
+            c.surfaceContainerHigh.copy(alpha = .88f),
+            c.surfaceContainer.copy(alpha = .95f)))
+    }
+    val sheenBrush = remember(dark) { yzSheenBrush(dark) }
+    val scrimBrush = remember {
+        Brush.verticalGradient(listOf(
+            Color.Transparent, Color.Black.copy(alpha = YzAlpha.scrim * .72f)))
+    }
+    val edgeBrush = remember(dark, c.primary, c.outlineVariant) {
+        yzEdgeBrush(dark, c.primary, c.outlineVariant)
+    }
     BoxWithConstraints(modifier.aspectRatio(2f / 3f)
         .shadow(YzElevation.card, shape, clip = false,
             ambientColor = c.primary.copy(alpha = if (dark) .28f else .18f),
             spotColor = c.primary.copy(alpha = if (dark) .22f else .14f))
         .clip(shape)
         // 占位渐变：主色容器斜切到容器色，图未到时也是完整的玻璃面。
-        .background(Brush.linearGradient(listOf(
-            c.primaryContainer.copy(alpha = .60f),
-            c.surfaceContainerHigh.copy(alpha = .88f),
-            c.surfaceContainer.copy(alpha = .95f)))),
+        .then(if (loaded) Modifier else Modifier.background(placeholderBrush)),
         contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
+        if (!loaded) Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
             YzWakeMark(height = 15.dp, color = c.primary.copy(alpha = .60f))
             Text(title.take(2), style = MaterialTheme.typography.titleMedium.copy(
@@ -64,23 +78,28 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
         if (pic.isNotBlank()) {
             val context = LocalContext.current
             var attempt by remember(pic) { mutableIntStateOf(0) }
-            AsyncImage(model = remember(context, pic, attempt) {
+            // 优化23：按实际布局宽分档解码（64dp 列表行走 180 档，
+            // 标准网格仍 360 档与预取同键），不再恒定 360×540。
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            val bucketW = PosterSizeRules.bucketWidthPx(maxWidth.value, density)
+            AsyncImage(model = remember(context, pic, attempt, bucketW) {
                     // crossfade 走 CoverUrl 全局口径（系统关动画时关），不再请求级强开覆盖。
                     dev.yingzhou.app.ui.imaging.CoverUrl.request(context, pic, attempt = attempt,
                         onError = { if (attempt == 0) attempt = 1 })
-                        .newBuilder().size(360, 540).build()
+                        .newBuilder()
+                        .size(bucketW, PosterSizeRules.bucketHeightPx(bucketW)).build()
                 },
                 contentDescription = null, contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
                 modifier = Modifier.fillMaxSize())
         }
         // 顶缘光泽 + 底缘压暗：图上叠一层玻璃反光与 scrim，角标白字恒可读。
-        Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
+        Box(Modifier.matchParentSize().background(sheenBrush))
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.40f)
-            .background(Brush.verticalGradient(listOf(
-                Color.Transparent, Color.Black.copy(alpha = YzAlpha.scrim * .72f)))))
+            .background(scrimBrush))
         // 渐变描边压在最上层：真图边缘也有玻璃框，与卡片同语言。
         Box(Modifier.matchParentSize()
-            .border(1.dp, yzEdgeBrush(dark, c.primary, c.outlineVariant), shape))
+            .border(1.dp, edgeBrush, shape))
         if (badges.isNotEmpty()) {
             // 窄缩略图(60dp 列表)只放一枚且限宽，避免双角标溢出被裁、盖满封面顶部。
             // maxWidth 是 BoxWithConstraintsScope 的，进 Row 后隐式接收者冲突，先捕获。

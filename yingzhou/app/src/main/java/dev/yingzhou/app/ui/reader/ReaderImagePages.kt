@@ -138,7 +138,7 @@ private fun ReaderImage(item: PlaybackItem, url: String, index: Int, repo: Reade
                 Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                 TextButton(onClick = { repo.invalidateImage(item, url); retry++ }) { Text("重试本张") }
             } else {
-                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                dev.yingzhou.app.ui.YzLoadingSpinner(size = 24.dp)
                 Text("正在加载第 ${index + 1} 张", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
             }
             if (horizontal) TextButton(onClick = { tap.value(1f, 2f) }) { Text("显示菜单") }

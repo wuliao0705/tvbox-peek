@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -629,12 +633,12 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(editName, { editName = it.take(120) },
-                        label = { Text("书名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        label = { Text("书名") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                     OutlinedTextField(editAuthor, { editAuthor = it.take(80) },
-                        label = { Text("作者") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        label = { Text("作者") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                     OutlinedTextField(editIntro, { editIntro = it.take(4000) },
                         label = { Text("简介") }, minLines = 3, maxLines = 6,
-                        modifier = Modifier.fillMaxWidth())
+                        modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                 }
             },
             confirmButton = { TextButton(

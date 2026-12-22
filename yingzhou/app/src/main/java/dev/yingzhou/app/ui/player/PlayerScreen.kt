@@ -18,11 +18,21 @@ import dev.yingzhou.app.reader.ReaderLeaseOwner
 import dev.yingzhou.app.ui.reader.SourceReaderScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+/** 内联播放真实状态（22轮1/3）：详情页高亮/播放键据此标载入中/播放中/已暂停/失败。 */
+enum class InlinePlaybackStatus { LOADING, PLAYING, PAUSED, FAILED }
+
 /** A title opens once: resolve -> video or reader, with no intermediate detail/play button page. */
 @Composable
 fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -> Unit,
+    // 本页条目所属源：回传正在播放集时与 vodId 一起核对，
+    // 同 vodId 不同源（或自动换源后）的服务 item 不串台回本页。
+    // 空表示调用方未提供（独立播放页无回传），此时只核 vodId。
+    sourceId: String = "",
     vm: PlayerViewModel = viewModel(), inline: Boolean = false,
-    onFullscreenChange: (Boolean) -> Unit = {}) {
+    onFullscreenChange: (Boolean) -> Unit = {},
+    // 优化04：内联播放时把正在播放的线路/集回传详情页，
+    // 选集高亮/续播行/播放键跟随当前集，不再停在历史续播集。
+    onPlayingEpisodeChange: (groupIndex: Int, episodeIndex: Int, status: InlinePlaybackStatus) -> Unit = { _, _, _ -> }) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
@@ -57,6 +67,53 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
         opened = false; error = null
         vm.open(vodId, groupIndex, episodeIndex)
         opened = true
+    }
+    // 优化04：正在播放集的权威来源是播放服务当前 item（自动下一集/
+    // 片尾跳集在服务内换集，不走 vm）；手动切集/换线先更新 vm 选择，
+    // 服务 accept 前也先报 vm 的目标集，高亮即时跟随不等取链。
+    // 优化23：这里只读 item/playing/error，订抹进度去重流，
+    // 不被服务 500ms 进度节拍拖着整页重组+回传 effect 重跑。
+    val serviceState by PlaybackService.uiState.collectAsStateWithLifecycle(
+        initialValue = dev.yingzhou.app.player.PlaybackStateRules
+            .withoutProgress(PlaybackService.state.value))
+    val playingItem = serviceState.item?.takeIf {
+        it.vodId == vodId && (sourceId.isBlank() || it.sourceId == sourceId)
+    }
+    // 22轮1/3：回传带真实状态——取址失败（vm Failure/accept 异常）标
+    // FAILED 不再冒充播放中；服务 item 已 accept 且 playWhenReady=false
+    // 标 PAUSED；目标集还没被服务 accept 只标 LOADING。阅读类无服务
+    // item，取址成功即 PLAYING（详情侧只作高亮语义）。
+    val resolvedForStatus = (state as? LoadState.Success<PlayerViewModel.Resolved>)?.data
+    val readerKind = resolvedForStatus?.item?.let(ReaderProtocol::kind)
+    LaunchedEffect(playingItem?.groupIndex, playingItem?.episodeIndex,
+        serviceState.playing, serviceState.error, loadGroup, loadEpisode,
+        opened, state, error, readerKind) {
+        val item = playingItem
+        when {
+            state is LoadState.Failure || error != null ->
+                onPlayingEpisodeChange(loadGroup, loadEpisode,
+                    InlinePlaybackStatus.FAILED)
+            item != null && serviceState.error != null ->
+                onPlayingEpisodeChange(item.groupIndex, item.episodeIndex,
+                    InlinePlaybackStatus.FAILED)
+            item != null && item.groupIndex == loadGroup &&
+                item.episodeIndex == loadEpisode ->
+                onPlayingEpisodeChange(item.groupIndex, item.episodeIndex,
+                    if (serviceState.playing) InlinePlaybackStatus.PLAYING
+                    else InlinePlaybackStatus.PAUSED)
+            item != null && state !is LoadState.Loading ->
+                // 服务内自动下一集/片尾跳集：vm 目标未更新，认服务 item。
+                onPlayingEpisodeChange(item.groupIndex, item.episodeIndex,
+                    if (serviceState.playing) InlinePlaybackStatus.PLAYING
+                    else InlinePlaybackStatus.PAUSED)
+            readerKind != null && readerKind != ContentKind.VIDEO &&
+                resolvedForStatus != null ->
+                onPlayingEpisodeChange(loadGroup, loadEpisode,
+                    InlinePlaybackStatus.PLAYING)
+            opened && loadGroups.isNotEmpty() ->
+                onPlayingEpisodeChange(loadGroup, loadEpisode,
+                    InlinePlaybackStatus.LOADING)
+        }
     }
     // Read the collected Compose State before the video branch's early return.
     val resolved = if (opened) (state as? LoadState.Success<PlayerViewModel.Resolved>)?.data else null

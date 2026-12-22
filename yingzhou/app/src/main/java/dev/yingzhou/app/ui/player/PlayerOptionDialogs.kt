@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzChip
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,13 +31,12 @@ fun PlaybackSpeedDialog(current: Float, hold: Boolean, onApply: (Float) -> Unit,
             Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PlaybackSpeedRules.choices.forEach { value ->
-                    FilterChip(selected = parsed == value, onClick = { text = value.toString() },
-                        label = { Text(PlaybackSpeedRules.label(value)) })
+                    YzChip(PlaybackSpeedRules.label(value), selected = parsed == value, onClick = { text = value.toString() })
                 }
             }
             OutlinedTextField(text, { text = it.take(12) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("自定义倍速（0.25～8）") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = parsed == null,
-                supportingText = { if (parsed == null) Text("输入有效的 0.25～8 倍速度") })
+                supportingText = { if (parsed == null) Text("输入有效的 0.25～8 倍速度") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         } },
         confirmButton = { TextButton(onClick = { parsed?.let(onApply) }, enabled = parsed != null) { Text("应用") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })

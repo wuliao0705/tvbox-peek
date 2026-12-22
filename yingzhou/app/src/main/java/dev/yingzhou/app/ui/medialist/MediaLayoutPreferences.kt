@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import dev.yingzhou.app.data.getStringSafe
 
 /** Density values stay stable in preferences and are independent of display labels. */
 internal enum class MediaListLayout(val preference: String, val columns: Int) {
@@ -28,8 +29,8 @@ internal class MediaLayoutStore(
     private val legacyKey: String? = null,
 ) {
     fun read(): MediaListLayout {
-        if (prefs.contains(key)) return MediaListLayout.fromPreference(prefs.getString(key, null), default)
-        val old = if (!legacyKey.isNullOrEmpty()) legacy?.getString(legacyKey, null) else null
+        if (prefs.contains(key)) return MediaListLayout.fromPreference(prefs.getStringSafe(key, null), default)
+        val old = if (!legacyKey.isNullOrEmpty()) legacy?.getStringSafe(legacyKey, null) else null
         if (old != null) {
             val migrated = MediaListLayout.fromPreference(old, default)
             write(migrated)

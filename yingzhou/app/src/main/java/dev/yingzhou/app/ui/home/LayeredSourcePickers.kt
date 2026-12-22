@@ -4,7 +4,6 @@ package dev.yingzhou.app.ui.home
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +26,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
+
+/** 切换接口弹层三态（纯函数便于单测）：未加载不冒充「没有接口」。 */
+internal enum class InterfacePickerState { LOADING, EMPTY, READY }
+
+internal fun interfacePickerState(loaded: Boolean, configCount: Int): InterfacePickerState =
+    when {
+        !loaded -> InterfacePickerState.LOADING
+        configCount == 0 -> InterfacePickerState.EMPTY
+        else -> InterfacePickerState.READY
+    }
 
 @Composable
 fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () -> Unit) {
@@ -53,7 +62,14 @@ fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () 
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint(Modifier.padding(vertical = 6.dp))
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
-        LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp).selectableGroup(),
+        // 接口/本地源未加载完只显示加载行（旧版直接摆「自定义站源 0 个」，
+        // 看着像接口全丢了）；已加载且无导入接口明说去哪导入。
+        val configs = state.configsByRecentUse()
+        val pickerState = interfacePickerState(
+            state.loaded && localState.loaded, configs.size)
+        if (pickerState == InterfacePickerState.LOADING) {
+            dev.yingzhou.app.ui.appearance.ZoneLoadingRow("正在加载接口…")
+        } else LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp).selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 4.dp)) {
             item {
@@ -64,7 +80,13 @@ fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () 
                     onSelected()
                 }
             }
-            items(state.configsByRecentUse(), key = { it.id }) { config ->
+            if (pickerState == InterfacePickerState.EMPTY) item {
+                Text("还没有导入接口 · 点上方「接口管理」导入后会出现在这里",
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(configs, key = { it.id }) { config ->
                 InterfaceRow(config.label, "${config.sites.size} 个站点", repo.selectedConfigId() == config.id, enabled = !busy) {
                     scope.launch {
                         busy = true; error = ""
@@ -103,7 +125,7 @@ private fun InterfaceRow(title: String, note: String, selected: Boolean, enabled
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) colors.primary else colors.onSurface,
+                    color = colors.onSurface,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 SiteMetaChips(listOf(note), selected)
             }
@@ -125,15 +147,18 @@ internal fun PickerDialog(title: String, onDismiss: () -> Unit,
             .fillMaxHeight(if (compact) .84f else .78f)
         Surface(sizeModifier,
             color = pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(if (compact) 18.dp else 12.dp), tonalElevation = 0.dp) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            shape = dev.yingzhou.app.ui.YzShape.prowSheet, tonalElevation = 0.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    dev.yingzhou.app.ui.YzWakeMark(height = 20.dp)
                     Text(title, style = if (compact) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
-                        else MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
+                        else MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                        SvgIcon("close", "关闭", Modifier.size(20.dp))
-                    }
+                    dev.yingzhou.app.ui.YzIconButton("close", "关闭", onDismiss)
                 }
                 content()
             }

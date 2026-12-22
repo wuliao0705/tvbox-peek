@@ -257,7 +257,7 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
         val currentPages = measured
         if (currentPages == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                dev.yingzhou.app.ui.YzLoadingSpinner()
             }
         } else if (currentPages.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {

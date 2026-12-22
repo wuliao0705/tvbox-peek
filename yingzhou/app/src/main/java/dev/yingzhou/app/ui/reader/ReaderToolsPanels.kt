@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzChip
+
 import dev.yingzhou.app.ui.YzSlider
 
 import dev.yingzhou.app.ui.YzSwitch
@@ -77,7 +83,7 @@ internal fun ReaderBookmarkPanel(
     Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
         PanelTitle("书签", "记下当前章与位置，点条目跳回。", onClose)
         OutlinedTextField(note, { note = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("备注（可空）") }, placeholder = { Text(currentChapterTitle) })
+            label = { Text("备注（可空）") }, placeholder = { Text(currentChapterTitle) }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         Spacer(Modifier.height(8.dp))
         Button(onClick = { onAdd(note); note = "" }, enabled = canAdd, modifier = Modifier.fillMaxWidth()) {
             Icon(dev.yingzhou.app.ui.appGlyph("bookmark"), null, Modifier.size(18.dp))
@@ -87,7 +93,9 @@ internal fun ReaderBookmarkPanel(
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         if (bookmarks.isEmpty()) {
-            Text("还没有书签。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            dev.yingzhou.app.ui.InlineEmptyState(
+                "还没有书签", "点上方「添加当前位书签」，下次一键跳回这里。",
+                icon = dev.yingzhou.app.ui.appGlyph("bookmark"))
             Spacer(Modifier.height(24.dp))
         } else LazyColumn(Modifier.weight(1f)) {
             items(bookmarks, key = { it.id }) { bookmark ->
@@ -139,9 +147,9 @@ internal fun ReaderReplacePanel(
                 if (find.isNotEmpty() && !ReplaceRules.isValid(draft)) Text("正则无效，无法添加")
                 else if (find.isNotEmpty() && chapterText.isNotEmpty())
                     Text("本章命中 ${ReplaceRules.countHits(chapterText, draft)} 处")
-            })
+            }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         OutlinedTextField(replacement, { replacement = it.take(ReplaceRules.MAX_REPLACEMENT_CHARS) },
-            Modifier.fillMaxWidth(), singleLine = true, label = { Text("替换为（留空即删除）") })
+            Modifier.fillMaxWidth(), singleLine = true, label = { Text("替换为（留空即删除）") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         SwitchRow("按正则查找", "替换内容按字面量写入，不展开 $ 引用", isRegex) { isRegex = it }
         Button(onClick = {
             val rule = ReplaceRule(id = "r-${System.currentTimeMillis()}", find = find,
@@ -149,8 +157,9 @@ internal fun ReaderReplacePanel(
             onChange(ReplaceRules.upsert(rules, rule)); find = ""; replacement = ""
         }, enabled = draftValid, modifier = Modifier.fillMaxWidth()) { Text("添加规则") }
         Spacer(Modifier.height(14.dp))
-        if (rules.isEmpty()) Text("还没有规则。常见用法：删掉站名水印、把繁体词换成简体。",
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (rules.isEmpty()) dev.yingzhou.app.ui.InlineEmptyState(
+            "还没有替换规则", "常见用法：删掉站名水印、把繁体词换成简体。",
+            icon = dev.yingzhou.app.ui.appGlyph("edit"))
         rules.forEach { rule ->
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -247,15 +256,12 @@ internal fun ReaderTextSearchPanel(
         PanelTitle("搜索正文", "本章搜正文、目录搜章节名；全书逐章搜正文（已缓存先出，未缓存边加载边搜，可停止）。", onClose)
         OutlinedTextField(keyword, { keyword = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("关键词") },
-            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) })
+            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = scope == 0, onClick = { scope = 0 },
-                label = { Text("本章${if (keyword.isNotBlank()) " · ${textHits.size}" else ""}") })
-            FilterChip(selected = scope == 1, onClick = { scope = 1 },
-                label = { Text("目录${if (keyword.isNotBlank()) " · ${titleHits.size}" else ""}") })
-            FilterChip(selected = scope == 2, onClick = { scope = 2 },
-                label = { Text("全书正文${if (wholeKeyword.isNotBlank()) " · ${wholeHits.size}" else ""}") })
+            YzChip("本章${if (keyword.isNotBlank()) " · ${textHits.size}" else ""}", selected = scope == 0, onClick = { scope = 0 })
+            YzChip("目录${if (keyword.isNotBlank()) " · ${titleHits.size}" else ""}", selected = scope == 1, onClick = { scope = 1 })
+            YzChip("全书正文${if (wholeKeyword.isNotBlank()) " · ${wholeHits.size}" else ""}", selected = scope == 2, onClick = { scope = 2 })
         }
         Spacer(Modifier.height(8.dp))
         when {
@@ -406,8 +412,7 @@ internal fun ReaderComfortPanel(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReaderComfortRules.ZonePreset.entries.forEach { preset ->
-                FilterChip(selected = zones == preset.zones, onClick = { onZones(preset.zones) },
-                    label = { Text(preset.label) })
+                YzChip(preset.label, selected = zones == preset.zones, onClick = { onZones(preset.zones) })
             }
         }
         TextButton(onClick = onOpenTouch) { Text("逐格自定义点击区域与滚屏速度") }
@@ -454,8 +459,7 @@ internal fun ReaderCachePanel(
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(50, 100, 200).forEach { keep ->
-                FilterChip(selected = false, enabled = stats.chapters > keep,
-                    onClick = { onCleanup(keep) }, label = { Text("$keep 章") })
+                YzChip("$keep 章", selected = false, onClick = { onCleanup(keep) }, enabled = stats.chapters > keep)
             }
         }
         Spacer(Modifier.height(16.dp))

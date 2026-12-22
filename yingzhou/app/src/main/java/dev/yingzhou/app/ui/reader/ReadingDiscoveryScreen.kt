@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzChip
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -107,6 +113,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     // 发现页里点搜索走 onOpenSearch 打开它，不再在发现页内展开搜索框。
     standaloneSearch: Boolean = false, onOpenSearch: () -> Unit = {}, onCloseSearch: () -> Unit = {}) {
     val state by vm.state.collectAsState()
+    val readerOffline = dev.yingzhou.app.ui.rememberIsOffline()
     val shelfState by dev.yingzhou.app.reader.bookshelf.ReadingShelfStore.get(
         androidx.compose.ui.platform.LocalContext.current).state.collectAsState()
     // 在架索引随书架建一次，每卡 O(1) 查询（旧版每卡全表扫描+重算规范化，滚动掉帧）。
@@ -445,7 +452,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             if (searching && (hasSearch || standaloneSearch)) {
                 LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                    .heightIn(min = 52.dp).focusRequester(searchFocus), singleLine = true, shape = RoundedCornerShape(12.dp),
+                    .heightIn(min = 52.dp).focusRequester(searchFocus), singleLine = true, shape = YzShape.prowControl,
                     placeholder = { Text(if (standaloneSearch) "搜索书籍，或粘贴详情页网址" else "搜索当前书源") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
@@ -453,14 +460,15 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     trailingIcon = { IconButton({ submit(query) },
                         enabled = query.isNotBlank() && (standaloneSearch || state.ready)) {
                         Icon(dev.yingzhou.app.ui.appGlyph("search"), "提交搜索")
-                    } })
+                    } }, colors = yzOutlinedTextFieldColors())
             }
             if (standaloneSearch) {
                 if (sourceInfos.none { it.usable }) {
-                    Text("没有启用且可搜的书源，先去书源管理导入或启用。",
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    dev.yingzhou.app.ui.InlineEmptyState(
+                        "没有启用且可搜的书源", "导入或启用书源后就能在这里搜索。",
+                        icon = dev.yingzhou.app.ui.appGlyph("book"),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        actionLabel = "去书源管理", onAction = onSources)
                 } else SearchScopeRow(searchScope, sourceInfos,
                     onAll = {
                         searchScope = SearchScope.All
@@ -479,7 +487,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     Text("搜索历史", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     history.forEach { word ->
-                        SuggestionChip(onClick = { query = word; submit(word) }, label = { Text(word) })
+                        YzChip(word, selected = false, onClick = { query = word; submit(word) })
                     }
                     TextButton(onClick = { uiPrefs.searchHistory = emptyList(); history = emptyList() }) {
                         Text("清空")
@@ -529,6 +537,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                     dev.yingzhou.app.ui.home.VideoFilterPanel(state.filters, state.selections, vm::filter, vm::clearFilters)
                 }
             }
+            if (readerOffline) fullRow("offline") { dev.yingzhou.app.ui.YzOfflineBanner() }
             if (!multiActive && (state.loading || state.refreshing)) fullRow("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (!multiActive && state.snapshotSavedAt > 0 && state.books.isNotEmpty()) fullRow("snapshot") {
                 Text(if (state.loading || state.refreshing) "显示上次保存的书单，正在刷新…"
@@ -619,6 +628,15 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                             "，可换范围或换关键词再试。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (multiTotal == 0) {
+                            TextButton(onClick = onSources) { Text("去书源管理") }
+                        } else {
+                            TextButton(onClick = { runMultiSearch(multiKeyword) }) {
+                                Text("重新搜索") }
+                            TextButton(onClick = onSources) { Text("书源管理") }
+                        }
+                    }
                 }
             }
             } else {
@@ -758,9 +776,8 @@ private fun DiscoveryRecovery(
             key(state.selected?.id, state.category, state.keyword) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(alternatives, key = { it.typeId }) { category ->
-                        SuggestionChip(onClick = { onCategory(category.typeId) }, enabled = !busy, label = {
-                            Text(category.typeName, Modifier.widthIn(max = 152.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        })
+                        YzChip(category.typeName, selected = false, onClick = { onCategory(category.typeId) }, enabled = !busy,
+                            modifier = Modifier.widthIn(max = 180.dp))
                     }
                 }
             }

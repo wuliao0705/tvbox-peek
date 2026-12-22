@@ -1,5 +1,13 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzPressable
+
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
@@ -49,8 +57,9 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
     when (item.type) {
         "select" -> {
             Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                .clickable(enabled = enabled && item.choices.isNotEmpty(),
-                    role = Role.Button, onClickLabel = "选择${item.label}") { open = true }
+                .yzPressable(onClick = { open = true }, pressedScale = .985f,
+                    enabled = enabled && item.choices.isNotEmpty(),
+                    onClickLabel = "选择${item.label}")
                 .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${item.label}: $current", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -58,7 +67,7 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
             if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(item.label) }, text = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp)) {
                     items(item.choices.distinct(), key = { it }) { option ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = false; action(option) },
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).yzPressable(onClick = { open = false; action(option) }, pressedScale = .985f),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(option, Modifier.weight(1f).padding(vertical = 8.dp), color = if (option == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             if (option == current) Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), "已选择", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
@@ -78,7 +87,7 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
             OutlinedTextField(text, { text = it.take(500) }, label = { Text(item.label) },
                 trailingIcon = { IconButton({ action(text) }, enabled = enabled) { Icon(dev.yingzhou.app.ui.appGlyph("check"), "应用${item.title}") } },
                 visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None,
-                singleLine = true, modifier = Modifier.widthIn(min = 160.dp, max = 280.dp), enabled = enabled)
+                singleLine = true, modifier = Modifier.widthIn(min = 160.dp, max = 280.dp), enabled = enabled, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         }
         else -> Surface(onClick = { action(null) }, enabled = enabled, shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -100,7 +109,7 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
         discoverMenuRows(if (keyword.isBlank()) items else items.filter { it.interactive && it.label.contains(keyword.trim(), true) })
     }
     val c = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    YzBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("发现分类与筛选", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

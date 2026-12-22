@@ -228,6 +228,6 @@ internal fun NightMasthead(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(3.dp))
-        NightWake(Modifier.width(72.dp).height(10.dp), color = c.primary)
+        NightWake(Modifier.width(54.dp).height(7.dp), color = c.primary)
     }
 }

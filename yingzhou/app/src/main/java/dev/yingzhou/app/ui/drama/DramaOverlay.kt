@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.drama
 
+import dev.yingzhou.app.ui.yzPressable
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -186,9 +188,12 @@ internal fun BoxScope.DramaOverlay(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     contentColor = Color.White, shape = dramaBowChip,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .18f))) {
+                                    // 22轮16：长季名限宽省略，不把 chip 撑出屏。
                                     Text(DramaRules.seasonLabel(season),
-                                        Modifier.heightIn(min = 40.dp).padding(horizontal = 13.dp, vertical = 10.dp),
-                                        style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        Modifier.widthIn(max = 180.dp)
+                                            .heightIn(min = 40.dp).padding(horizontal = 13.dp, vertical = 10.dp),
+                                        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -218,7 +223,8 @@ internal fun BoxScope.DramaOverlay(
                                     Text(routes[idx].name,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selectedRoute) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1)
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 180.dp))
                                     if (galleryRoute) Text("图集",
                                         color = Spark, style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
@@ -303,7 +309,7 @@ private fun DramaButton(icon: ImageVector, label: String, selected: Boolean, act
     Column(Modifier.widthIn(min = 56.dp).heightIn(min = 56.dp)
         .clip(dramaBowDisc)
         .semantics { this.selected = selected }
-        .clickable(role = Role.Button, onClick = action)
+        .yzPressable(onClick = action, pressedScale = .94f)
         .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {

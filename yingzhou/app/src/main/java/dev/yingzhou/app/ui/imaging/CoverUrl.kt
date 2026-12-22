@@ -17,6 +17,14 @@ internal object CoverUrl {
 
     @Volatile private var animationsOffCached: Boolean? = null
 
+    // 优化17：正则预编译（同 CoverHiRes）。parse() 在组合/图片线程高频调用。
+    private val HOST_REGEX = Regex("(?i)^https?://([^/?#]+)")
+    private val OPTIONS_REGEX = Regex(",\\s*\\{")
+    private val HEADER_NAME_REGEX = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+    private val ORIGIN_REGEX = Regex("^(https?://[^/]+)", RegexOption.IGNORE_CASE)
+    private val PROTOCOL_RELATIVE_ORIGIN_REGEX = Regex("^//([^/]+)")
+    private val BARE_HOST_REGEX = Regex("(?i)[a-z0-9.-]+\\.[a-z]{2,}(:\\d+)?(/.*)?")
+
     private fun animationsOff(context: Context): Boolean =
         animationsOffCached ?: runCatching {
             android.provider.Settings.Global.getFloat(
@@ -47,7 +55,7 @@ internal object CoverUrl {
                 headers.putAll(headerMap(value.substring(at + "@headers:".length).trim(), value.substring(0, at)))
                 value = value.substring(0, at).trim()
             } else {
-                val optionsAt = Regex(",\\s*\\{").find(value)?.range?.first
+                val optionsAt = OPTIONS_REGEX.find(value)?.range?.first
                 if (optionsAt != null) {
                     val options = runCatching { JSONObject(value.substring(optionsAt + 1).trim()) }.getOrNull()
                     val nested = options?.optJSONObject("headers") ?: options?.optJSONObject("header")
@@ -113,7 +121,7 @@ internal object CoverUrl {
         val out = linkedMapOf<String, String>()
         for (key in obj.keys()) {
             var value = obj.optString(key).trim()
-            if (!key.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) || value.isEmpty() ||
+            if (!key.matches(HEADER_NAME_REGEX) || value.isEmpty() ||
                 value.contains('\r') || value.contains('\n') ||
                 key.equals("Host", true) || key.equals("Content-Length", true)) continue
             // Canonical Referer/UA keys (case duplicates race in Coil), and
@@ -144,14 +152,14 @@ internal object CoverUrl {
         if (value.isEmpty() || value.any { it.isWhitespace() } ||
             value.startsWith("javascript:", true)) return null
         val cover = coverUrl.trim().replace('\\', '/')
-        val origin = Regex("^(https?://[^/]+)", RegexOption.IGNORE_CASE)
+        val origin = ORIGIN_REGEX
             .find(cover)?.groupValues?.get(1)
-            ?: Regex("^//([^/]+)").find(cover)?.groupValues?.get(1)?.let { "https://$it" }
+            ?: PROTOCOL_RELATIVE_ORIGIN_REGEX.find(cover)?.groupValues?.get(1)?.let { "https://$it" }
         return when {
             value.startsWith("//") -> "https:$value"
             value.startsWith("http://", true) || value.startsWith("https://", true) -> value
             value.startsWith("/") -> origin?.let { it + value }
-            value.matches(Regex("(?i)[a-z0-9.-]+\\.[a-z]{2,}(:\\d+)?(/.*)?")) ->
+            value.matches(BARE_HOST_REGEX) ->
                 "https://$value"
             origin != null -> "$origin/$value"
             else -> null
@@ -198,7 +206,7 @@ internal object CoverUrl {
             builder.listener(onSuccess = { _, _ -> onSuccess?.invoke() }, onError = { _, result ->
                 // Keep the failure class + host in diagnostics: a wall of
                 // grey placeholders with no recorded cause is undebuggable.
-                val host = Regex("(?i)^https?://([^/?#]+)").find(parsed.url)
+                val host = HOST_REGEX.find(parsed.url)
                     ?.groupValues?.get(1).orEmpty()
                 dev.yingzhou.app.diagnostics.AppLog.record(
                     "封面", "封面加载失败", "WARN",

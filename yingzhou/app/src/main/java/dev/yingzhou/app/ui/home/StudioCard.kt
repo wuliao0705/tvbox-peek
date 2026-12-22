@@ -191,7 +191,8 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
         MutableInteractionSource()
     }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    // 优化17：按压缩放只在图层阶段读，不逐帧重组整张卡。
+    val pressScale = animateFloatAsState(
         targetValue = if (pressed) .982f else 1f,
         animationSpec = tween(durationMillis = if (pressed) YzMotion.pressIn else YzMotion.pressOut),
     )
@@ -201,8 +202,8 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
     }
     val shell = modifier.fillMaxWidth()
         .graphicsLayer {
-            scaleX = pressScale
-            scaleY = pressScale
+            scaleX = pressScale.value
+            scaleY = pressScale.value
         }
         .shadow(maxOf(d.n("cardShadowDp"), 3f).dp,shape)
         .clip(shape)
@@ -274,9 +275,12 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
             if (overlay) Box(Modifier.align(Alignment.BottomStart)) { info() }
             if (remark.isNotBlank() && badge != "none" && badge != "below" &&
                 !(overlay && badge == "bottom")) {
-                val anchor = when(badge) {
-                    "topStart" -> Alignment.TopStart
-                    "topEnd" -> Alignment.TopEnd
+                // 22轮23：备注角标配 topEnd 且是文件夹时改左上，
+                // 不与固定右上的文件夹角标同角重叠。
+                val anchor = when {
+                    badge == "topStart" -> Alignment.TopStart
+                    badge == "topEnd" && vod.isFolder -> Alignment.TopStart
+                    badge == "topEnd" -> Alignment.TopEnd
                     else -> Alignment.BottomEnd
                 }
                 Box(

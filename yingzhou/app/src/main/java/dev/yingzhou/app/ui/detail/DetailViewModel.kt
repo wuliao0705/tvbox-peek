@@ -69,6 +69,11 @@ class DetailViewModel : ViewModel() {
     private val _sourceId = MutableStateFlow("")
     val sourceId: StateFlow<String> = _sourceId.asStateFlow()
 
+    // 22轮27：收藏/手动匹配刷新失败给一次性提示，不再静默无反馈。
+    private val _message = MutableStateFlow("")
+    val message: StateFlow<String> = _message.asStateFlow()
+    fun clearMessage() { _message.value = "" }
+
     private var generation = 0
     private var enrichGeneration = 0
     private var loadJob: Job? = null
@@ -173,10 +178,13 @@ class DetailViewModel : ViewModel() {
         returning: Boolean = false,
     ) {
         val previous = library.findHistory(sourceId, vod.vodId)
-        val nextGroup = previous?.groupIndex ?: -1
-        val nextEpisode = previous?.episodeIndex ?: -1
-        val nextPosition = (previous?.positionMs ?: 0L).coerceAtLeast(0L)
-        val nextDuration = (previous?.durationMs ?: 0L).coerceAtLeast(0L)
+        // 元数据历史（只开过详情没播过）的 0/0 是默认值不是坐标：
+        // 整体按无历史处理，不抢占默认/手动线路（兼容旧 0/0 数据）。
+        val playable = previous?.takeUnless { it.isMetadataOnly }
+        val nextGroup = playable?.groupIndex ?: -1
+        val nextEpisode = playable?.episodeIndex ?: -1
+        val nextPosition = (playable?.positionMs ?: 0L).coerceAtLeast(0L)
+        val nextDuration = (playable?.durationMs ?: 0L).coerceAtLeast(0L)
 
         val changed = nextGroup != historyGroup ||
             nextEpisode != historyEpisode ||
@@ -192,11 +200,8 @@ class DetailViewModel : ViewModel() {
 
         val validFallback = fallbackGroup.takeIf { it in groups.indices } ?: 0
 
-        // 只写过详情元数据、尚无实际进度时，不抢占当前手动线路。
-        val metadataOnly = returning &&
-            historyGroup < 0 &&
-            nextPosition == 0L &&
-            nextDuration == 0L
+        // 只写过详情元数据、尚无实际播放时，不抢占默认/当前手动线路。
+        val metadataOnly = previous?.isMetadataOnly == true
 
         _selectedGroup.value = if (metadataOnly) {
             validFallback
@@ -389,7 +394,12 @@ class DetailViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // 外部资料失败时保留已展示的站点资料或上次有效资料。
+                // 外部资料失败时保留已展示的站点资料或上次有效资料；
+                // 手动匹配/解除匹配触发的刷新失败要明说（22轮27）。
+                if (forceTmdb && detailGeneration == generation &&
+                    requestGeneration == enrichGeneration) {
+                    _message.value = "资料刷新失败，已保留当前详情，可稍后重试"
+                }
             } finally {
                 if (detailGeneration == generation &&
                     requestGeneration == enrichGeneration
@@ -407,6 +417,20 @@ class DetailViewModel : ViewModel() {
     fun refreshEnriched() {
         val vod = (_state.value as? LoadState.Success<Vod>)?.data ?: return
         startEnrichment(vod, generation, forceTmdb = true)
+    }
+
+    /**
+     * 优化04：内联播放退出后重读历史续播（集号/进度/线路以播放器
+     * 保存的为准），详情页高亮与继续播放键不再停在进页时的旧续播集。
+     */
+    fun refreshResumeFromHistory() {
+        val vod = (_state.value as? LoadState.Success<Vod>)?.data ?: return
+        restoreHistory(
+            vod = vod,
+            sourceId = loadedSourceId.ifBlank { library.currentSourceId() },
+            fallbackGroup = _selectedGroup.value,
+            returning = true,
+        )
     }
 
     fun selectGroup(index: Int) {
@@ -434,13 +458,23 @@ class DetailViewModel : ViewModel() {
             ?.takeIf { it.url.isNotBlank() }
             ?: group.episodes.firstOrNull { it.url.isNotBlank() } ?: return
         val kind = repo.activeKind?.name ?: return
+        // 优化23：extend 必须与点播放时同口径（站点 extend + 网盘凭据
+        // 分发），否则取址缓存键指纹不同，预载进缓存的直链点播时不命中，
+        // 预载白跑。旧版传 settings.sourceExtend（py 源的 extend），
+        // 订阅站恒为空串，与播放路径不一致。
+        val site = repo.selectedSite()
+        val playExtend = dev.yingzhou.app.cloudpan.CloudPanCredentialDistributor
+            .distributeForSite(site?.name.orEmpty(), site?.api.orEmpty(),
+                site?.extend ?: AppGraph.settings.sourceExtend,
+                dev.yingzhou.app.cloudpan.CloudPanStore(
+                    AppGraph.settings.applicationContext))
         dev.yingzhou.app.player.PreloadCoordinator.prefetchDetailEpisode(
             context = AppGraph.settings.applicationContext,
             sourceId = loadedSourceId.ifBlank { library.currentSourceId() },
-            extend = AppGraph.settings.sourceExtend,
+            extend = playExtend,
             flag = group.name,
             token = episode.url,
-            site = repo.selectedSite(),
+            site = site,
             kind = kind,
             vodId = vod.vodId,
         )
@@ -484,7 +518,10 @@ class DetailViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // 写入失败时不提前反转收藏状态。
+                // 写入失败时不提前反转收藏状态，并明说失败（22轮27）。
+                if (loadedKey == keyAtStart && generation == genAtStart) {
+                    _message.value = "收藏保存失败，请重试"
+                }
             } finally {
                 favoriteBusy = false
             }

@@ -117,10 +117,12 @@ private fun Modifier.homeToolbarScrollHint(
 
 /**
  * 首页功能键簇（优化清单 04，2026-12-19 用户定）：整簇紧凑靠右、框体贴合内容
- * 不横贯；顺序 筛选｜推送 接口 刷新 收藏 历史——筛选靠在推送旁边（簇的最左
- * 一个），不是贴屏幕最左；与推送之间一道细分隔，选中填充态区分。直播键已从
- * 本排删除（底栏直播区块保留）；「快捷」索引字删除（截断且冗余）。无筛选时
- * （精选）筛选位以水痕占位，簇宽与各键位置不变，切换不跳版。
+ * 不横贯；顺序 筛选｜搜索 推送 接口 刷新 收藏 历史——筛选靠在搜索旁边（簇的
+ * 最左一个），不是贴屏幕最左；与搜索之间一道细分隔，选中填充态区分。搜索键
+ * 2026-12-22 优化08 加入推送之前：顶部搜索胶囊滑下去就够不着，快捷行补同
+ * 入口（同一搜索页/同一范围口径）。直播键已从本排删除（底栏直播区块保留）；
+ * 「快捷」索引字删除（截断且冗余）。无筛选时（精选）筛选位以水痕占位，簇宽
+ * 与各键位置不变，切换不跳版。
  */
 @Composable
 fun HomeSourceToolbar(source: String, group: String, count: Int,
@@ -128,6 +130,7 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
     onToggleFilter: () -> Unit, onSite: () -> Unit, onInterface: () -> Unit,
     onPush: () -> Unit, onHistory: () -> Unit,
     onFavorites: () -> Unit, onRefresh: () -> Unit,
+    onSearch: () -> Unit = {},
     showSource: Boolean = true) {
     val d = LocalHomeLayout.current.detail
     val sourceName = dev.yingzhou.app.data.FriendlySourceName.label(source, "未命名站源")
@@ -162,10 +165,11 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
             }
             Spacer(Modifier.height(4.dp))
         }
-        // 紧凑靠右聚簇：恒 6 格（含筛选占位），格宽上限 50dp、触控不低于 48dp，
-        // 窄屏允许横滑；框体夜航不对称圆弧（与分类胶囊同语言）+细描边+水痕。
+        // 紧凑靠右聚簇：恒 7 格（含筛选占位），格宽上限 50dp、触控不低于 44dp
+        // （360dp 屏内容宽约 328dp，七格约 44.5dp 刚好一排；更窄屏允许横滑，
+        // 边缘渐隐提示）；框体夜航不对称圆弧（与分类胶囊同语言）+细描边+水痕。
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val cell = minOf(50.dp, (maxWidth - 16.dp) / 6).coerceAtLeast(48.dp)
+            val cell = minOf(50.dp, (maxWidth - 16.dp) / 7).coerceAtLeast(44.dp)
             val actionModifier = Modifier.width(cell).heightIn(min = 48.dp)
             val clusterShape = remember(d) { nightSailShape(14.dp) }
             Box(Modifier.align(Alignment.CenterEnd).widthIn(max = maxWidth)
@@ -181,7 +185,7 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
                     .padding(horizontal = 5.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    // 左→右：筛选（簇最左、靠推送）｜推送 → 接口 → 刷新 → 收藏 → 历史。
+                    // 左→右：筛选（簇最左、靠搜索）｜搜索 → 推送 → 接口 → 刷新 → 收藏 → 历史。
                     if (hasFilters) dev.yingzhou.app.ui.YzQuickAction(
                         "filter", "筛选", onToggleFilter, actionModifier.semantics {
                             selected = filterVisible
@@ -192,11 +196,13 @@ fun HomeSourceToolbar(source: String, group: String, count: Int,
                         NightWake(Modifier.width(26.dp).height(8.dp),
                             color = c.primary.copy(alpha = .32f))
                     }
-                    // 筛选与推送相邻略分隔。
+                    // 筛选与搜索相邻略分隔。
                     Spacer(Modifier.width(2.dp))
                     Box(Modifier.width(1.dp).height(34.dp)
                         .background(c.outlineVariant.copy(alpha = .65f)))
                     Spacer(Modifier.width(2.dp))
+                    dev.yingzhou.app.ui.YzQuickAction("search", "搜索", onSearch, actionModifier,
+                        description = "搜索影片", compact = true)
                     dev.yingzhou.app.ui.YzQuickAction("push", "推送", onPush, actionModifier,
                         description = "推送播放", compact = true)
                     dev.yingzhou.app.ui.YzQuickAction("interfaces", "接口", onInterface, actionModifier,

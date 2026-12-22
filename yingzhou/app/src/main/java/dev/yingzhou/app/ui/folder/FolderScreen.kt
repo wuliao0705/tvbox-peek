@@ -221,7 +221,7 @@ fun FolderScreen(
         YzSubPageHeader(
             title = folder.vodName.ifBlank { "文件夹" },
             subtitle = meta,
-            eyebrow = "文件夹 · FOLDER",
+            eyebrow = "文件夹",
             onBack = onBack,
         ) {
             YzIconButton(

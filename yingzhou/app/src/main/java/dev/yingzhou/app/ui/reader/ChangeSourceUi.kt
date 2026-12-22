@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -102,6 +104,13 @@ internal suspend fun changeSourceCatalog(context: Context, current: SourceSearch
         .distinctBy { it.id }
 }
 
+/** 换源搜索结果：候选 + 失败/超时源数（22轮26，不冒充没搜到同名书）。 */
+internal data class ChangeSourceSearchResult(
+    val options: List<ChangeSourceOption>,
+    val failedSources: Int,
+    val totalSources: Int,
+)
+
 /**
  * 在其他源搜同书：有界并发、单源超时、只留同名（同作者优先）候选。
  * [onProgress] 渐进回调 (已搜源数, 总源数, 当前候选)；取消即停且不回调用旧结果。
@@ -112,16 +121,18 @@ internal suspend fun searchChangeSources(
     bookName: String,
     author: String,
     onProgress: (Int, Int, List<ChangeSourceOption>) -> Unit,
-): List<ChangeSourceOption> = coroutineScope {
+): ChangeSourceSearchResult = coroutineScope {
     val sources = changeSourceCatalog(context, current)
     val found = mutableListOf<ChangeSourceOption>()
     var done = 0
+    var failed = 0
     val gate = Semaphore(4)
     fun publish() = onProgress(done, sources.size,
         ChangeSourceRules.sortCandidates(found.toList()) { it.match })
     publish()
     sources.map { source -> async {
         gate.withPermit {
+            var sourceFailed = false
             val hits = try {
                 val snapshot = if (source.snapshot.kind == "PYTHON" &&
                     source.snapshot.pythonPath.isBlank() && source.snapshot.site != null) {
@@ -130,11 +141,14 @@ internal suspend fun searchChangeSources(
                             .pythonPath(requireNotNull(source.snapshot.site))
                     }.orEmpty())
                 } else source.snapshot
-                if (snapshot.kind == "PYTHON" && snapshot.pythonPath.isBlank()) emptyList()
-                else {
+                if (snapshot.kind == "PYTHON" && snapshot.pythonPath.isBlank()) {
+                    sourceFailed = true; emptyList()
+                } else {
                     val resolver = RecommendationResolver(snapshot)
                     try {
-                        withTimeoutOrNull(25_000) { resolver.search(bookName, 1) }?.list.orEmpty()
+                        val page = withTimeoutOrNull(25_000) { resolver.search(bookName, 1) }
+                        if (page == null) sourceFailed = true
+                        page?.list.orEmpty()
                             .filter { it.vodId.isNotBlank() }
                             .mapNotNull { vod ->
                                 val match = ChangeSourceRules.matchBook(
@@ -146,18 +160,21 @@ internal suspend fun searchChangeSources(
                     } finally { runCatching { resolver.close() } }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { emptyList() }
+            catch (_: Exception) { sourceFailed = true; emptyList() }
             currentCoroutineContext().ensureActive()
             synchronized(found) {
                 hits.forEach { hit ->
                     if (found.none { it.result.key == hit.result.key }) found += hit
                 }
+                if (sourceFailed) failed++
                 done++
             }
             publish()
         }
     } }.awaitAll()
-    ChangeSourceRules.sortCandidates(found.toList()) { it.match }
+    ChangeSourceSearchResult(
+        ChangeSourceRules.sortCandidates(found.toList()) { it.match },
+        failedSources = failed, totalSources = sources.size)
 }
 
 /**
@@ -330,6 +347,7 @@ internal fun ChangeSourceSheet(
     var total by remember(current.key) { mutableIntStateOf(0) }
     var searching by remember(current.key) { mutableStateOf(true) }
     var searchError by remember(current.key) { mutableStateOf("") }
+    var failedSources by remember(current.key) { mutableIntStateOf(0) }
     var executing by remember { mutableStateOf<ChangeSourceOption?>(null) }
     var error by remember { mutableStateOf("") }
     var confirmNameOnly by remember { mutableStateOf<ChangeSourceOption?>(null) }
@@ -337,11 +355,14 @@ internal fun ChangeSourceSheet(
     var retry by remember(current.key) { mutableIntStateOf(0) }
     LaunchedEffect(current.key, retry) {
         searching = true; searchError = ""; options = emptyList(); done = 0; total = 0
+        failedSources = 0
         searchJob = currentCoroutineContext()[Job]
         try {
-            options = searchChangeSources(context, current, bookName, author) { d, t, found ->
+            val result = searchChangeSources(context, current, bookName, author) { d, t, found ->
                 done = d; total = t; options = found
             }
+            options = result.options; failedSources = result.failedSources
+            total = result.totalSources
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { searchError = "搜索其他源失败，可重试" }
         finally { searching = false }
@@ -358,7 +379,7 @@ internal fun ChangeSourceSheet(
             finally { executing = null }
         }
     }
-    ModalBottomSheet(onDismissRequest = { if (executing == null) onDismiss() },
+    YzBottomSheet(onDismissRequest = { if (executing == null) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -396,11 +417,23 @@ internal fun ChangeSourceSheet(
                     TextButton(onClick = { retry++ }) { Text("重试搜索") }
                 }
                 !searching && options.isEmpty() -> Column {
-                    Text("其他启用源里没搜到同名书。可以先去书源管理启用更多源，或稍后再试。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(when {
+                        total > 0 && failedSources >= total ->
+                            "$total 个源全部搜索失败或超时，无法确认其他源有没有同名书，检查网络后重试。"
+                        failedSources > 0 ->
+                            "搜完的源里没找到同名书，另有 $failedSources 个源搜索失败或超时，可重试或启用更多源。"
+                        else ->
+                            "其他启用源里没搜到同名书。可以先去书源管理启用更多源，或稍后再试。"
+                    }, color = if (failedSources > 0) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { retry++ }) { Text("重新搜索") }
                 }
-                else -> LazyColumn(Modifier.weight(1f)) {
+                else -> Column(Modifier.weight(1f)) {
+                    if (!searching && failedSources > 0) Text(
+                        "另有 $failedSources 个源搜索失败或超时，结果可能不全。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error)
+                    LazyColumn(Modifier.weight(1f)) {
                     items(options, key = { it.result.key }) { option ->
                         val busy = executing?.result?.key == option.result.key
                         Row(Modifier.fillMaxWidth()
@@ -440,6 +473,7 @@ internal fun ChangeSourceSheet(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.height(2.dp))
+                    }
                     }
                 }
             }

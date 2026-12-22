@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzChip
+
 import dev.yingzhou.app.ui.YzSlider
 
 import dev.yingzhou.app.ui.YzSwitch
@@ -13,7 +15,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -96,7 +97,7 @@ private fun ChipRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) 
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { index, label ->
-            FilterChip(selected = index == selected, onClick = { onPick(index) }, label = { Text(label) })
+            YzChip(label, selected = index == selected, onClick = { onPick(index) })
         }
     }
 }
@@ -153,10 +154,10 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("字体" to settings.serif, "信息" to settings.infoVisible).forEach { (label, on) ->
-                FilterChip(selected = on, onClick = {
+                YzChip(if (label == "字体") (if (settings.serif) "字体·宋体" else "字体·黑体") else "信息", selected = on, onClick = {
                     onChange(if (label == "字体") settings.copy(serif = !settings.serif)
                         else settings.copy(infoVisible = !settings.infoVisible))
-                }, label = { Text(if (label == "字体") (if (settings.serif) "字体·宋体" else "字体·黑体") else "信息") })
+                })
             }
             TextButton(onClick = onClose) { Text("关闭") }
         }

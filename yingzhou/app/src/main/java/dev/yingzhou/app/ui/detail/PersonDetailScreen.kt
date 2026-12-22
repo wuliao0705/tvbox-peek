@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.detail
 
+import dev.yingzhou.app.ui.yzPressable
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -235,7 +237,7 @@ private fun PersonHero(
                     .clip(personBowChip)
                     .background(Color.Black.copy(alpha = .34f))
                     .border(1.dp, Color.White.copy(alpha = .28f), personBowChip)
-                    .clickable(role = Role.Button, onClick = onBack)
+                    .yzPressable(onClick = onBack, pressedScale = .92f)
                     .semantics { contentDescription = "返回" },
                 contentAlignment = Alignment.Center,
             ) {
@@ -367,15 +369,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personSections(
                         hint = "切换到「全部」查看该人物的其他作品。",
                         icon = appGlyph("film"))
                 } else {
-                    // 网格：手动三列分行（嵌 LazyColumn 不用 LazyVerticalGrid 防无限高）。
-                    shown.chunked(3).forEach { rowWorks ->
+                    // 网格：手动分行（嵌 LazyColumn 不用 LazyVerticalGrid 防无限高）。
+                    // 22轮21：列数按屏宽选，窄屏两列、宽屏四/五列。
+                    val screenW = androidx.compose.ui.platform.LocalConfiguration
+                        .current.screenWidthDp
+                    val columns = when {
+                        screenW < 340 -> 2
+                        screenW >= 720 -> 5
+                        screenW >= 540 -> 4
+                        else -> 3
+                    }
+                    shown.chunked(columns).forEach { rowWorks ->
                         Row(horizontalArrangement = Arrangement.spacedBy(YzSpace.cardGap)) {
                             rowWorks.forEach { work ->
                                 PersonWorkCard(work, Modifier.weight(1f)) {
                                     onSearchTitle(work.title)
                                 }
                             }
-                            repeat(3 - rowWorks.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(columns - rowWorks.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -421,7 +434,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personSections(
 @Composable
 private fun PersonWorkCard(work: PersonWork, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(personBowPoster).clickable(onClick = onClick)
+        modifier.clip(personBowPoster).yzPressable(onClick = onClick, pressedScale = .97f)
             .semantics { contentDescription = "作品 ${work.title}，点开在站源搜索" },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

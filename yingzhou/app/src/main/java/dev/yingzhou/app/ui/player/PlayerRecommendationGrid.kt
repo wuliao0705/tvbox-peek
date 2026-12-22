@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.yzPressable
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -55,7 +57,7 @@ internal fun PlayerRecommendationGrid(
                         if (state.pageCount > 0) " / ${state.pageCount}" else "", style = MaterialTheme.typography.bodySmall)
                 }
                 items(state.items, key = { it.vodId }) { vod ->
-                    Column(Modifier.fillMaxWidth().clickable(enabled = !opening) { onOpen(vod) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.fillMaxWidth().animateItem().yzPressable(onClick = { onOpen(vod) }, enabled = !opening, pressedScale = .97f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         PlayerPoster(vod, Modifier.fillMaxWidth().aspectRatio(.70f))
                         Text(vod.vodName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val meta = listOf(vod.vodRemarks, vod.typeName).filter { it.isNotBlank() }.joinToString(" · ")

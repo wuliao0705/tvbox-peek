@@ -47,6 +47,7 @@ fun SearchScreen(
     onOpenSourceResult: ((SourceSearchResult) -> Unit)? = null,
     onStartResults: (() -> Unit)? = null,
     onOpenDiscover: (() -> Unit)? = null,
+    onOpenInterfaces: (() -> Unit)? = null,
 ) {
     val showResults by vm.showResults.collectAsState()
     // 榜单货架直显复用发现页同一 VM（同 key 共享缓存），不新编接口/数据。
@@ -141,13 +142,21 @@ fun SearchScreen(
         dev.yingzhou.app.ui.search.searchHistorySuggestions(recent, currentKeyword)
     }
 
+    // 优化27-A：来源为空分清「没配接口」与「目录没刷出来」，前者直达接口
+    // 管理，不让用户对着刷新键打转。
+    val interfaceState by dev.yingzhou.app.AppGraph.content.subscriptions.state.collectAsState()
+    val localState by dev.yingzhou.app.AppGraph.content.local.state.collectAsState()
+    val noInterfaces = interfaceState.configs.isEmpty() &&
+        localState.entries.isEmpty() &&
+        !dev.yingzhou.app.AppGraph.settings.hasCms &&
+        !dev.yingzhou.app.AppGraph.settings.hasSource
     val catalogNotice = catalogError ?: if (ready && sources.isEmpty()) {
-        "来源列表暂时为空，可尝试刷新来源。"
+        dev.yingzhou.app.ui.JourneyRules.searchCatalogEmptyHint(hasAnyInterface = !noInterfaces)
     } else {
         null
     }
 
-    val searchOffline = dev.yingzhou.app.ui.rememberIsOffline()
+    val searchOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
     Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("", back) }) { padding ->
         LazyColumn(Modifier.fillMaxSize()
             .padding(padding)
@@ -168,7 +177,7 @@ fun SearchScreen(
                     // 夜航大字页眉：kicker + 大标题 + 水痕，搜索框在其下放大。
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
                         .semantics { heading() }) {
-                        NightMasthead(kicker = "SEARCH · 多源夜航", title = "搜什么", titleSize = 34)
+                        NightMasthead(kicker = "多源夜航", title = "搜什么", titleSize = 24)
                     }
                     // 副题只讲交互关系（来源计数在表单范围提示里唯一出现）；打字不发请求。
                     Text(
@@ -214,7 +223,12 @@ fun SearchScreen(
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             style = MaterialTheme.typography.bodyMedium)
-                        TextButton(
+                        if (catalogError == null && noInterfaces && onOpenInterfaces != null) {
+                            TextButton(
+                                onClick = onOpenInterfaces,
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) { Text("去添加接口") }
+                        } else TextButton(
                             onClick = refresh,
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) { Text("重试") }

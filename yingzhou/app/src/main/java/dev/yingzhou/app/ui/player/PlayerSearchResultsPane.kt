@@ -9,7 +9,7 @@ import dev.yingzhou.app.ui.search.SearchResultsBody
 fun PlayerSearchResultsPane(
     state: PlayerSearchState,
     onMore: () -> Unit,
-    onSourceMore: (String) -> Unit,
+    onSourceMore: (List<String>) -> Unit,
     onCancel: () -> Unit,
     onOpen: (SourceSearchResult) -> Unit,
     onRetry: () -> Unit,
@@ -21,7 +21,7 @@ fun PlayerSearchResultsPane(
 fun SearchResultsContent(
     state: PlayerSearchState,
     onMore: () -> Unit,
-    onSourceMore: (String) -> Unit,
+    onSourceMore: (List<String>) -> Unit,
     onCancel: () -> Unit,
     onOpen: (SourceSearchResult) -> Unit,
     onRetry: () -> Unit,

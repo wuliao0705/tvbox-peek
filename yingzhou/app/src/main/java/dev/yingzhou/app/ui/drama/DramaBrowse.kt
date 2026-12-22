@@ -139,7 +139,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
         .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column {
                 // 与全 App 页头同源：强调线 + 眉题 + 大标题（短剧页签在下方，
                 // 标题收一档 headlineMedium，不与分类页签抢层级）。
@@ -182,14 +182,14 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                         .background(Color.White.copy(alpha = .07f))
                         .border(1.dp, Color.White.copy(alpha = .10f),
                             dramaBrowseChip)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新浏览") }
+                    Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新浏览", Modifier.size(22.dp)) }
                 // 搜索是页头最高频键：Spark 暖光座贴右缘，刷新保持静默玻璃。
                 IconButton({ onSearch(!search) },
                     modifier = Modifier.clip(dramaBrowseChip)
                         .background(if (search) Spark.copy(alpha = .30f)
                             else Spark.copy(alpha = .16f))
                         .dramaGradientBorder(dramaBrowseChip)) {
-                    if (search) Icon(dev.yingzhou.app.ui.appGlyph("close"), "收起搜索") else Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索剧名")
+                    if (search) Icon(dev.yingzhou.app.ui.appGlyph("close"), "收起搜索", Modifier.size(22.dp)) else Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索剧名", Modifier.size(22.dp))
                 }
             }
         }
@@ -224,14 +224,19 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                     Spark.copy(alpha = .18f) else Color.White.copy(alpha = .06f))
                 .dramaGradientBorder(dramaBrowseChip)
                 .semantics { selected = browsing.filters }) {
-                Icon(dev.yingzhou.app.ui.appGlyph("filter"), "展开或收起筛选", tint = if (browsing.filters || data.picks.isNotEmpty()) Spark else Pearl)
+                Icon(dev.yingzhou.app.ui.appGlyph("filter"), "展开或收起筛选", Modifier.size(22.dp), tint = if (browsing.filters || data.picks.isNotEmpty()) Spark else Pearl)
             }
         }
         val loading = if (shelf) saved == null else data.busy
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         else Spacer(Modifier.height(2.dp))
         // Never attach the saved position to the temporary, single-row loading state.
-        if (shelf && saved == null) return@Column
+        // 追剧/收藏首读给加载行，不留白（旧版只有 2dp 进度条，下方整片空白）。
+        if (shelf && saved == null) {
+            dev.yingzhou.app.ui.appearance.ZoneLoadingRow(
+                if (favorites) "正在读取收藏…" else "正在读取追剧记录…")
+            return@Column
+        }
         val panel = !shelf && browsing.filters && data.filters.isNotEmpty()
         val grid = remember(position, panel) { LazyGridState(position.index, position.offset) }
         DisposableEffect(grid) {

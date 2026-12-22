@@ -55,7 +55,7 @@ internal fun PosterViewerDialog(vod: Vod, onDismiss: () -> Unit) {
                     })
                 if (loading) Column(horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                    dev.yingzhou.app.ui.YzLoadingSpinner(size = 24.dp, color = Color.White)
                     Text("正在加载完整封面…", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (failed || vod.vodPic.isBlank()) Text("封面暂未加载，返回后可重新打开", color = Color.White,

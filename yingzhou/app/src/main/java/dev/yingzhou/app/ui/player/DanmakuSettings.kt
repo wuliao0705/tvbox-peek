@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.player
 
+import dev.yingzhou.app.ui.YzChip
 import dev.yingzhou.app.ui.YzSlider
 
 import androidx.compose.foundation.layout.*
@@ -7,6 +8,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.yingzhou.app.player.PlaybackDisplayOptions
 
 @Composable
@@ -14,6 +17,15 @@ internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplay
     FunctionToggle("显示弹幕", o.showDanmaku, { change(o.copy(showDanmaku = it)) })
     if (!shortDrama) Text("弹幕是滚动评论，与视频字幕轨道分开控制。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // 优化22吸收（弹幕密度区域预设）：常用高度一键档，滑杆保留微调。
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("顶部 1/4" to .25f, "半屏" to .5f, "3/4 屏" to .75f, "全屏" to 1f)
+            .forEach { (label, area) ->
+                YzChip(label, selected = kotlin.math.abs(o.danmakuArea - area) < .01f,
+                    modifier = Modifier.weight(1f),
+                    onClick = { change(o.copy(danmakuArea = area)) })
+            }
+    }
     ValueSlider("显示高度", "${(o.danmakuArea * 100).toInt()}%", o.danmakuArea, .15f..1f) { change(o.copy(danmakuArea = it)) }
     ValueSlider("文字大小", "${o.danmakuTextSp.toInt()} sp", o.danmakuTextSp, 10f..36f) { change(o.copy(danmakuTextSp = it)) }
     ValueSlider("透明度", "${(o.danmakuOpacity * 100).toInt()}%", o.danmakuOpacity, .1f..1f) { change(o.copy(danmakuOpacity = it)) }
@@ -30,11 +42,16 @@ internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplay
 
 @Composable
 private fun ValueSlider(title: String, label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
-    Column {
+    // 优化07：标签左、数值右舱、滑杆贴行，密度/速度/不透明/字号同排版。
+    Column(Modifier.padding(vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            Text(label, color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
-        YzSlider(value, change, valueRange = range, modifier = Modifier.fillMaxWidth())
+        YzSlider(value, change, valueRange = range,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics { contentDescription = "$title，当前 $label" })
     }
 }

@@ -57,8 +57,6 @@ private val playerBowDock = RoundedCornerShape(
     topStart = 30.dp, topEnd = 12.dp, bottomEnd = 30.dp, bottomStart = 12.dp)
 private val playerBowChip = RoundedCornerShape(
     topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
-private val playerBowDisc = RoundedCornerShape(
-    topStart = 26.dp, topEnd = 10.dp, bottomEnd = 26.dp, bottomStart = 10.dp)
 
 /** 玻璃 dock 面：深玻璃渐变 + 发丝边，控制键聚成一舱而非平铺在画面上。 */
 private fun Modifier.playerGlassDock(): Modifier = this
@@ -123,16 +121,23 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     val sliderInteraction = remember(player) { MutableInteractionSource() }
     val dragging by sliderInteraction.collectIsDraggedAsState()
     val pressing by sliderInteraction.collectIsPressedAsState()
+    // 优化17：控件隐藏且无常显进度条时不写 position/duration——此前
+    // 每 250ms 写状态，整棵（不可见的）控件树每秒重组 4 次与视频解码
+    // 抢主线程。playing 仍同步（自动隐藏/反馈靠它，值不变不触发重组）；
+    // 控件一显示，下一拍（≤250ms）即刷新，进度条不留旧值。
+    val progressNeeded by rememberUpdatedState(visible || progressAlwaysVisible)
     LaunchedEffect(player) {
         var ticks = 0
         while (isActive) {
-            position = player.currentPosition.coerceAtLeast(0)
-            duration = player.duration.coerceAtLeast(0)
-            seekable = duration > 0 && player.canSeekInItem()
             playing = player.playWhenReady
-            val video = player.videoSize
-            resolution = if (video.width > 0 && video.height > 0) "${video.width} × ${video.height}" else ""
-            if (ticks++ % 40 == 0) {
+            if (progressNeeded) {
+                position = player.currentPosition.coerceAtLeast(0)
+                duration = player.duration.coerceAtLeast(0)
+                seekable = duration > 0 && player.canSeekInItem()
+                val video = player.videoSize
+                resolution = if (video.width > 0 && video.height > 0) "${video.width} × ${video.height}" else ""
+            }
+            if (progressNeeded && ticks++ % 40 == 0) {
                 clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date())
                 battery = runCatching {
                     val b = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -172,7 +177,22 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     BoxWithConstraints(modifier.fillMaxSize()) {
         val safePadding = WindowInsets.safeDrawing.asPaddingValues()
         val available = maxHeight - safePadding.calculateTopPadding() - safePadding.calculateBottomPadding()
-        val compactFeedback = available < (if (fullscreen) 224.dp else 174.dp)
+        // 优化01：竖屏小窗高度紧（标题+中央键+进度+dock 挤压重叠），
+        // 可用高 <300dp 走紧凑变体；反馈文本同步收进标题行不占中央区。
+        val compactPlayer = !fullscreen && available < 300.dp
+        val compactFeedback = available < (if (fullscreen) 224.dp else 300.dp)
+        // 中央三键：圆盘收小不遮画面，实心图标占圆盘约六成放大辨认；
+        // 播放键只大一档。触控 target 最低 56dp。
+        val skipDisc = when { fullscreen -> 72.dp; compactPlayer -> 56.dp; else -> 64.dp }
+        val skipIcon = when { fullscreen -> 46.dp; compactPlayer -> 36.dp; else -> 42.dp }
+        val playDisc = when { fullscreen -> 80.dp; compactPlayer -> 64.dp; else -> 72.dp }
+        val playIcon = when { fullscreen -> 50.dp; compactPlayer -> 40.dp; else -> 46.dp }
+        val transportGap = when { fullscreen -> 20.dp; compactPlayer -> 12.dp; else -> 16.dp }
+        // 22轮13：非全屏 dock 六键固定 5×48+52=292dp，小窗（分屏/
+        // 折叠屏外屏）被裁；按可用宽等比收小，六键与文字标签保留。
+        val dockTarget = minOf(48.dp,
+            ((maxWidth - 8.dp) / 6.1f).coerceAtLeast(38.dp))
+        val dockEmphasis = minOf(52.dp, dockTarget + 4.dp)
         Box(Modifier.fillMaxSize().pointerInput(player, locked) {
             detectTapGestures(onTap = { visible = !visible },
                 onDoubleTap = { offset ->
@@ -274,7 +294,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             )))
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = if (fullscreen) 10.dp else 4.dp)) {
-                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(if (compactPlayer) 44.dp else 52.dp), verticalAlignment = Alignment.CenterVertically) {
                     TransportIcon(dev.yingzhou.app.ui.appGlyph("left"), "返回", { action(onBack) }, iconSize = 26.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                         if (display.showTitle) Text(item?.let { "${it.title} · ${it.episodeName}" } ?: "正在加载…", color = Color.White, fontSize = if (fullscreen) 15.sp else 13.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -297,40 +317,26 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     if (feedback != null && !compactFeedback) PlaybackFeedback(feedback, feedbackLoading,
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp))
                     if (!loading) Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        // 上/下一集拇指大键：真机反馈 64/72dp 圆盘还是小，
-                        // 再放大一档到 80/92dp 触控、44/50dp 图标；播放键同步
-                        // 88/96dp 保层级，间距收紧，三键竖屏总宽约 276dp 不挤屏。
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("previous"), "上一集", { action(onPrevious) },
-                            enabled = canPrevious, iconSize = if (fullscreen) 50.dp else 44.dp,
-                            target = if (fullscreen) 92.dp else 80.dp, disc = true, haptic = true)
-                        Spacer(Modifier.width(if (fullscreen) 22.dp else 14.dp))
-                        TransportIcon(if (playing) dev.yingzhou.app.ui.appGlyph("pause") else dev.yingzhou.app.ui.appGlyph("play"),
+                        // 优化01：此前把圆盘底放大到 80/92dp、图标仍是细描边，
+                        // 用户反馈「这个还是小，结果另一个变大了」。现圆盘收至
+                        // 56–72dp，换实心字形且图标占圆盘约六成，放大的是图标本身。
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("previous-filled"), "上一集", { action(onPrevious) },
+                            enabled = canPrevious, iconSize = skipIcon,
+                            target = skipDisc, disc = true, haptic = true)
+                        Spacer(Modifier.width(transportGap))
+                        TransportIcon(if (playing) dev.yingzhou.app.ui.appGlyph("pause-filled") else dev.yingzhou.app.ui.appGlyph("play-filled"),
                             if (playing) "暂停" else "播放", {
                                 action { if (player.playWhenReady) player.pause() else player.play() }
-                            }, iconSize = if (fullscreen) 52.dp else 48.dp, target = if (fullscreen) 96.dp else 88.dp, disc = true, haptic = true)
-                        Spacer(Modifier.width(if (fullscreen) 22.dp else 14.dp))
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("next"), "下一集", { action(onNext) },
-                            enabled = canNext, iconSize = if (fullscreen) 50.dp else 44.dp,
-                            target = if (fullscreen) 92.dp else 80.dp, disc = true, haptic = true)
+                            }, iconSize = playIcon, target = playDisc, disc = true, haptic = true)
+                        Spacer(Modifier.width(transportGap))
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("next-filled"), "下一集", { action(onNext) },
+                            enabled = canNext, iconSize = skipIcon,
+                            target = skipDisc, disc = true, haptic = true)
                     }
                 }
-                // 拖动预览气泡：大字时间 + 相对位移，松手才真正 seek。
-                if (seek != null && duration > 0) {
-                    val target = seekPosition(seek!!, duration)
-                    val deltaSec = (target - position) / 1000
-                    val delta = if (deltaSec == 0L) "" else
-                        "  ${if (deltaSec > 0) "+" else "-"}${kotlin.math.abs(deltaSec)}秒"
-                    Text("${videoTime(target)} / ${videoTime(duration)}$delta",
-                        color = Color.White, fontSize = 21.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                            .background(Color.Black.copy(alpha = .72f), playerBowChip)
-                            .border(1.dp, Color.White.copy(alpha = .22f), playerBowChip)
-                            .padding(horizontal = 18.dp, vertical = 10.dp))
-                }
+                // 拖动预览气泡改浮层（见 Column 后）：不再占流内高度挤压中央键。
                 // 进度独占一行全宽（旧版与 6 个图标同排，竖屏被挤到拉不动）。
-                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
+                Row(Modifier.fillMaxWidth().height(if (compactPlayer) 48.dp else 56.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val preview = seek?.let { seekPosition(it, duration) } ?: position
                     val elapsed = videoTime(preview)
@@ -351,6 +357,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                     player.seekTo(position)
                                 }
                             },
+                            barHeight = if (compactPlayer) 44.dp else 56.dp,
                             modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                         )
                     } else Spacer(Modifier.weight(1f))
@@ -359,23 +366,23 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                 if (!fullscreen) Box(Modifier.fillMaxWidth()) {
                     PlayerWaterlines(Modifier.align(Alignment.TopEnd)
                         .size(width = 120.dp, height = 12.dp).padding(end = 14.dp))
-                    Row(Modifier.fillMaxWidth().height(60.dp).playerGlassDock()
+                    Row(Modifier.fillMaxWidth().height(if (compactPlayer) 56.dp else 60.dp).playerGlassDock()
                         .padding(horizontal = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically) {
                         // 按频率向右拇指递增：线路/字幕低频靠左，倍速/弹幕居中，
                         // 选集次高、全屏最高频且最右放大强调——拇指不用横穿屏幕。
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = 48.dp, textLabel = "线路")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("globe"), "播放线路", { action(onLines) }, target = dockTarget, textLabel = "线路")
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("subtitle"),
                             if (subtitlesOn) "关闭字幕" else "开启字幕", { action(onSubtitle) },
-                            target = 48.dp, dimmed = !subtitlesOn, textLabel = "字幕")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = 48.dp, textLabel = "倍速")
+                            target = dockTarget, dimmed = !subtitlesOn, textLabel = "字幕")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("speed"), "播放速度", { action(onSpeed) }, target = dockTarget, textLabel = "倍速")
                         TransportIcon(if (display.showDanmaku) dev.yingzhou.app.ui.appGlyph("danmaku") else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
                             if (display.showDanmaku) "关闭弹幕" else "开启弹幕", { action(onDanmaku) },
-                            target = 48.dp, dimmed = !display.showDanmaku, textLabel = "弹幕")
-                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = 48.dp, textLabel = "选集")
+                            target = dockTarget, dimmed = !display.showDanmaku, textLabel = "弹幕")
+                        TransportIcon(dev.yingzhou.app.ui.appGlyph("list"), "选集", { action(onEpisodes) }, target = dockTarget, textLabel = "选集")
                         TransportIcon(dev.yingzhou.app.ui.appGlyph("fullscreen"), "横屏全屏", { action(onFullscreen) },
-                            target = 52.dp, textLabel = "全屏", emphasized = true)
+                            target = dockEmphasis, textLabel = "全屏", emphasized = true)
                     }
                 }
                 if (fullscreen) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp),
@@ -414,6 +421,24 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         target = 52.dp, textLabel = "退出", emphasized = true)
                 }
             }
+            // 拖动预览气泡浮层：大字时间 + 相对位移，松手才真正 seek。
+            // 浮在进度行上方，不占流内高度，竖屏小窗拖动时不挤压中央键。
+            if (seek != null && duration > 0) {
+                val target = seekPosition(seek!!, duration)
+                val deltaSec = (target - position) / 1000
+                val delta = if (deltaSec == 0L) "" else
+                    "  ${if (deltaSec > 0) "+" else "-"}${kotlin.math.abs(deltaSec)}秒"
+                Text("${videoTime(target)} / ${videoTime(duration)}$delta",
+                    color = Color.White, fontSize = 21.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .padding(bottom = when { fullscreen -> 124.dp; compactPlayer -> 112.dp; else -> 124.dp })
+                        .background(Color.Black.copy(alpha = .72f), playerBowChip)
+                        .border(1.dp, Color.White.copy(alpha = .22f), playerBowChip)
+                        .padding(horizontal = 18.dp, vertical = 10.dp))
+            }
         }
         if (progressAlwaysVisible && !visible && duration > 0) {
             val fraction = progressFraction(position, duration)
@@ -437,13 +462,13 @@ private fun seekPosition(fraction: Float, duration: Long): Long =
 private fun PlaybackSeekBar(
     fraction: Float, enabled: Boolean, description: String, interactions: MutableInteractionSource,
     onChange: (Float) -> Unit, onFinish: () -> Unit, modifier: Modifier = Modifier,
-    active: Boolean = false
+    active: Boolean = false, barHeight: Dp = 56.dp
 ) {
     val focused by interactions.collectIsFocusedAsState()
     Slider(
         value = fraction, onValueChange = onChange, onValueChangeFinished = onFinish,
         enabled = enabled, interactionSource = interactions,
-        modifier = modifier.height(56.dp).semantics {
+        modifier = modifier.height(barHeight).semantics {
             contentDescription = "播放进度"
             stateDescription = description
         },
@@ -484,13 +509,17 @@ private fun TransportIcon(
     val tapHaptic = rememberYzTapHaptic()
     val pressClick = { if (haptic) tapHaptic(); click() }
     if (textLabel == null) {
+        // 圆盘圆角随尺寸缩放（固定 26/10dp 在 56dp 小圆盘上会变方块）。
+        val discShape = RoundedCornerShape(
+            topStart = target * .36f, topEnd = target * .14f,
+            bottomEnd = target * .36f, bottomStart = target * .14f)
         IconButton(onClick = pressClick, enabled = enabled, interactionSource = interaction,
             modifier = modifier.size(target).yzPressScale(interaction, if (disc) .93f else .88f)
             .then(if (disc) Modifier.background(
                     Brush.linearGradient(listOf(
                         Color.White.copy(alpha = .20f), Color.Black.copy(alpha = .48f))),
-                    playerBowDisc)
-                .border(1.dp, Color.White.copy(alpha = .38f), playerBowDisc)
+                    discShape)
+                .border(1.dp, Color.White.copy(alpha = .38f), discShape)
                 else Modifier)) {
             Icon(icon, label, Modifier.size(iconSize).rotate(angle), tint = tint)
         }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -322,6 +325,7 @@ private fun rememberDetailHeaderOnLight(url: String): Boolean {
 }
 
 /** 头图 + 海报 + 标题/元信息/评分。overlay 供独立详情页放返回/收藏按钮。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TitleDetailHeader(
     vod: Vod,
@@ -337,7 +341,10 @@ internal fun TitleDetailHeader(
 ) {
     val surface = MaterialTheme.colorScheme.surface
     // 超级美化：呼吸光晕（无 TMDB 版靠海报氛围撑高级感，有版靠双评分舱）。
-    val glowPulse by rememberInfiniteTransition(label = "detailGlow").animateFloat(
+    // 优化17：动画值只在图层阶段读（graphicsLayer alpha）。此前 `by` 在
+    // 组合阶段读，整个详情头（头图/标题/评分舱）逐帧重组且永不停，
+    // 详情页滑动时与滚动抢主线程，是「一卡一卡」的直接来源之一。
+    val glowPulse = rememberInfiniteTransition(label = "detailGlow").animateFloat(
         initialValue = .55f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse),
         label = "detailGlowAlpha")
@@ -400,14 +407,16 @@ internal fun TitleDetailHeader(
                         )
                     )
                 )
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(
-                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = .34f * glowPulse),
-                        Color.Transparent),
-                    center = Offset(240f, 40f), radius = 620f)))
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(
-                    listOf(MaterialTheme.colorScheme.tertiary.copy(alpha = .26f * glowPulse),
-                        Color.Transparent),
-                    center = Offset(980f, 120f), radius = 560f)))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = glowPulse.value }
+                    .background(Brush.radialGradient(
+                        listOf(MaterialTheme.colorScheme.primary.copy(alpha = .34f),
+                            Color.Transparent),
+                        center = Offset(240f, 40f), radius = 620f)))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = glowPulse.value }
+                    .background(Brush.radialGradient(
+                        listOf(MaterialTheme.colorScheme.tertiary.copy(alpha = .26f),
+                            Color.Transparent),
+                        center = Offset(980f, 120f), radius = 560f)))
                 DetailWaterlines(
                     Color.White,
                     Modifier.align(Alignment.BottomEnd).size(width = 150.dp, height = 92.dp)
@@ -416,7 +425,10 @@ internal fun TitleDetailHeader(
                     overlay()
                 }
             }
-            Spacer(Modifier.height(if (compact) 10.dp else 44.dp))
+            // 优化04：信息卡（眉题+标题+元信息+评分+导演+备注+当前源）
+            // 高度可达约 240dp，旧头图 184+44=228dp 装不下，卡顶被裁
+            // （截图元信息行被播放区截断）；补足到 184+64=248dp。
+            Spacer(Modifier.height(if (compact) 10.dp else 64.dp))
         }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -426,11 +438,19 @@ internal fun TitleDetailHeader(
         ) {
             val posterCandidates = TitleDetailRules.imageCandidates(
                 detail.poster, vod.vodPic, detail.backdrop)
+            // 22轮19：极窄窗口海报收窄，信息卡不被压成窄列。
+            val screenW = androidx.compose.ui.platform.LocalConfiguration
+                .current.screenWidthDp
+            val posterW = when {
+                screenW < 320 -> 92.dp
+                screenW < 360 -> 104.dp
+                else -> 126.dp
+            }
             Box(
-                Modifier.width(132.dp).aspectRatio(2f / 3f).rotate(-1.6f)
-                    .shadow(26.dp, detailBowPoster, clip = false)
+                Modifier.width(posterW).aspectRatio(2f / 3f)
+                    .shadow(12.dp, detailBowPoster, clip = false)
                     .clip(detailBowPoster)
-                    .border(1.5.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .55f), MaterialTheme.colorScheme.primary.copy(alpha = .75f), Color.White.copy(alpha = .18f))), detailBowPoster)
+                    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .32f), MaterialTheme.colorScheme.primary.copy(alpha = .38f), Color.White.copy(alpha = .10f))), detailBowPoster)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     // 无海报时不可点（旧版点开是空白查看器）；有海报带无障碍标签。
                     .then(if (posterCandidates.isNotEmpty()) Modifier.clickable(
@@ -439,9 +459,14 @@ internal fun TitleDetailHeader(
                     ) { showPoster = true } else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    vod.vodName.take(2), style = MaterialTheme.typography.titleMedium,
+                // 优化09：有海报候选时不垫占位字，加载中/半透明图下
+                // 不再透出「以他」两字与海报叠字；无候选才显全名占位。
+                if (posterCandidates.isEmpty()) Text(
+                    vod.vodName.ifBlank { "映舟" },
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp),
                 )
                 DetailFallbackImage(
                     posterCandidates,
@@ -452,32 +477,36 @@ internal fun TitleDetailHeader(
                         Color.Black.copy(alpha = .28f)))))
             }
             Column(
+                // 优化10：信息区去盒子感——无投影、玻璃更透、发丝描边，
+                // 层级靠字号/字重/留白，不靠色块堆。
                 Modifier.weight(1f).padding(bottom = 2.dp)
-                    .shadow(14.dp, detailBowCard, clip = false)
                     .clip(detailBowCard)
                     .background(Brush.linearGradient(listOf(
-                        MaterialTheme.colorScheme.surface.copy(alpha = .72f),
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .42f),
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = .30f))))
+                        MaterialTheme.colorScheme.surface.copy(alpha = .52f),
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .28f),
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = .16f))))
                     .border(1.dp, Brush.linearGradient(listOf(
-                        Color.White.copy(alpha = .38f),
-                        MaterialTheme.colorScheme.primary.copy(alpha = .45f),
+                        Color.White.copy(alpha = .22f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = .34f),
                         Color.Transparent)), detailBowCard)
                     .then(if (onOpenDetail != null) Modifier.clickable(
                             role = androidx.compose.ui.semantics.Role.Button,
                             onClickLabel = "查看详情",
                         ) { onOpenDetail() } else Modifier)
-                    .padding(horizontal = 13.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 // 夜航眉题：编号索引 + 斜切短线，大字标题压阵（不再是豆瓣式小标题）。
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    // 优化05：眉题行禁折行——旧版卡宽不足时「详情」被挤成
+                    // 竖排并与搜索键重叠；字距/斜线收紧给右侧留足宽。
                     Text(if (showExternal) "YZ · CINEMA" else "YZ · NIGHT VOYAGE", fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp, letterSpacing = 2.sp,
+                        fontSize = 10.sp, letterSpacing = 1.2.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary)
-                    Box(Modifier.width(26.dp).height(2.dp).rotate(-18f)
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, softWrap = false)
+                    Box(Modifier.width(18.dp).height(2.dp).rotate(-18f)
                         .clip(detailBowChip)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = .65f)))
                     if (onOpenDetail != null) {
@@ -486,21 +515,25 @@ internal fun TitleDetailHeader(
                             modifier = Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.primary)
                         Text("详情", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
-                    vod.vodName, fontSize = 27.sp, lineHeight = 33.sp,
-                    letterSpacing = (-.4).sp,
+                    vod.vodName, fontSize = 25.sp, lineHeight = 31.sp,
+                    letterSpacing = (-.2).sp,
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 // 元信息统一清洗：占位词（未知/null/0000）不展示，年份/时长归一。
                 val meta = detailMetaLine(
                     detail.year, detail.area, detail.genres, detail.duration, vod.vodLang)
+                // 优化10：元信息最多两行自然折行（旧单行省略把
+                // 「2026·中国大陆·剧情/爱情/短片」截成半截更土）。
                 if (meta.isNotBlank()) Text(
                     meta, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 // 35：评分大舱收进详情弹层，标题区只留一行紧凑分（点整块看全）。
                 if (onOpenDetail != null && badges.isNotEmpty() && blindEnabled) Row(
@@ -517,8 +550,10 @@ internal fun TitleDetailHeader(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 }
-                if (onOpenDetail != null && badges.isNotEmpty() && !blindEnabled) Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                // 双徽章窄卡放不下时整枚换行，不互相挤压截断来源/分数。
+                if (onOpenDetail != null && badges.isNotEmpty() && !blindEnabled) FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     badges.forEach { badge ->
                         val accent = ratingAccent(badge.source)
                         Row(
@@ -532,7 +567,7 @@ internal fun TitleDetailHeader(
                             Text("${badge.source} ${detailRatingText(badge.score)}",
                                 fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold, color = accent,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -545,20 +580,44 @@ internal fun TitleDetailHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (cleanDetailMeta(vod.vodRemarks).isNotBlank()) Text(
-                    vod.vodRemarks.trim(), style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(detailBowChip)
-                        .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .88f), MaterialTheme.colorScheme.tertiary.copy(alpha = .78f))))
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
-                if (sourceName.isNotBlank()) Text(
-                    "● 当前源 · ${dev.yingzhou.app.data.FriendlySourceName.label(sourceName)}", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                // 优化10：状态备注不再平涂粉 pill——玻璃底+发丝描边+
+                // 主色圆点，最多两行，「连载中·全84集·红果」不再截断。
+                if (cleanDetailMeta(vod.vodRemarks).isNotBlank()) Row(
+                    Modifier.clip(detailBowChip)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .12f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .34f), detailBowChip)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary))
+                    Text(
+                        vod.vodRemarks.trim(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // 优化10：当前源分层——弱标签 + 源名加重，不再一整行灰字截断。
+                if (sourceName.isNotBlank()) Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "当前源", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                        maxLines = 1, softWrap = false,
+                    )
+                    Text(
+                        dev.yingzhou.app.data.FriendlySourceName.label(sourceName),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -568,15 +627,7 @@ internal fun TitleDetailHeader(
       BlindVeil(BlindSection.RATING,
           identity = vod.vodId + "|" + badges.joinToString(",") { it.source }) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items(badges, key = { it.source.lowercase(Locale.ROOT) }) { rating ->
-                    RatingBlock(rating)
-                }
-            }
+            RatingBadgesRow(badges)
             if (detail.matchedSources.isNotEmpty()) Text(
                 "资料来源：${detail.matchedSources.joinToString(" / ")}",
                 Modifier.padding(
@@ -590,15 +641,24 @@ internal fun TitleDetailHeader(
     }
 }
 
-/** 35：详情弹层内的评分大舱行（与头图下方同一套 RatingBlock）。 */
+/**
+ * 优化05：评分卡占满行宽——单卡通宽、双卡并排等宽，
+ * 不再只占左半右半空置；三卡以上才横滑。
+ */
 @Composable
-internal fun DetailRatingBadgesRow(detail: EnrichedTitleDetail) {
-    val badges = detailRatingBadges(detail.ratings)
-    if (badges.isEmpty()) return
-    BlindVeil(BlindSection.RATING,
-        identity = detail.tmdbId.toString() + "|" + detail.doubanId + "|" +
-            badges.joinToString(",") { it.source }) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+private fun RatingBadgesRow(badges: List<RatingInfo>) {
+    if (badges.size <= 2) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            badges.forEach { rating ->
+                RatingBlock(rating, Modifier.weight(1f))
+            }
+        }
+    } else {
         LazyRow(
             contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -608,6 +668,19 @@ internal fun DetailRatingBadgesRow(detail: EnrichedTitleDetail) {
                 RatingBlock(rating)
             }
         }
+    }
+}
+
+/** 35：详情弹层内的评分大舱行（与头图下方同一套 RatingBlock）。 */
+@Composable
+internal fun DetailRatingBadgesRow(detail: EnrichedTitleDetail) {
+    val badges = detailRatingBadges(detail.ratings)
+    if (badges.isEmpty()) return
+    BlindVeil(BlindSection.RATING,
+        identity = detail.tmdbId.toString() + "|" + detail.doubanId + "|" +
+            badges.joinToString(",") { it.source }) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        RatingBadgesRow(badges)
         if (detail.matchedSources.isNotEmpty()) Text(
             "资料来源：${detail.matchedSources.joinToString(" / ")}",
             Modifier.padding(
@@ -628,12 +701,14 @@ internal fun ratingAccent(source: String): Color = when {
 }
 
 @Composable
-private fun RatingBlock(rating: RatingInfo) {
+private fun RatingBlock(rating: RatingInfo, modifier: Modifier = Modifier) {
     // 夜航评分舱：船头形卡 + 等宽大分数压阵，来源/星级/人数分三层，
     // 豆瓣与 TMDB 各占一舱、来源色只作舱口斜线，不再是平常徽章。
     val accent = ratingAccent(rating.source)
     Box(
-        Modifier.widthIn(min = 172.dp)
+        // 不设最小宽：双卡并排时 weight 等分（窄屏单卡约 159dp），
+        // 最小宽 172 会顶破行宽；横滑时内容固有宽约 174dp 不塌。
+        modifier
             .shadow(12.dp, detailBowCard, clip = false)
             .clip(detailBowCard)
             .background(Brush.linearGradient(listOf(
@@ -645,10 +720,11 @@ private fun RatingBlock(rating: RatingInfo) {
         DetailWaterlines(accent,
             Modifier.align(Alignment.TopEnd).size(width = 62.dp, height = 34.dp))
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            // 优化09：来源名禁省略（TMDB 不许截成「TMDB...」），字距收紧保整名。
             Text(rating.source.uppercase(Locale.ROOT),
                 fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-                letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, color = accent,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, color = accent,
+                maxLines = 1, softWrap = false)
             Row(verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -705,8 +781,8 @@ internal fun DetailSectionTitle(
     Row(
         Modifier.fillMaxWidth().padding(
             start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page,
-            top = if (compact) 10.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
-            bottom = if (compact) 4.dp else 12.dp),
+            top = if (compact) 16.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
+            bottom = if (compact) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -720,8 +796,8 @@ internal fun DetailSectionTitle(
         Box(
             Modifier.weight(1f).height(1.dp).background(
                 Brush.horizontalGradient(listOf(
-                    c.primary.copy(alpha = .45f),
-                    c.primary.copy(alpha = .06f),
+                    c.primary.copy(alpha = .30f),
+                    c.primary.copy(alpha = .04f),
                 )))
         )
         if (glyph != null && onAction != null) {
@@ -1257,7 +1333,8 @@ internal fun DetailCommentsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$star 星", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(34.dp))
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.widthIn(min = 34.dp))
                     Box(
                         Modifier.weight(1f).height(7.dp)
                             .clip(RoundedCornerShape(999.dp))
@@ -1274,7 +1351,8 @@ internal fun DetailCommentsSection(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                        modifier = Modifier.width(58.dp))
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.widthIn(min = 58.dp))
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1340,14 +1418,17 @@ internal fun DetailCommentsSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(review.author, style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
                             if (review.stars > 0) StarRow(review.stars.toDouble())
                             if (review.time.isNotBlank()) Text(review.time,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, softWrap = false)
                             if (review.votes > 0) Text("${formatCount(review.votes)} 有用",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, softWrap = false)
                         }
                         if (review.summary.isNotBlank()) Text(
                             review.summary,
@@ -1402,11 +1483,13 @@ private fun CommentRow(comment: CommentInfo) {
                 Text(
                     comment.author, style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if (comment.stars > 0) StarRow(comment.stars.toDouble())
                 if (comment.time.isNotBlank()) Text(
                     comment.time, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false,
                 )
             }
             Text(
@@ -1466,7 +1549,10 @@ internal fun DetailRelatedSection(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (title.year.isNotBlank()) Text(
                         detailYearLabel(title.year), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
                     if (title.rating.isNotBlank() && blindEnabled) {
                         // 盲开时相关推荐分也不露（此处不单独揭示，防顺手瞟见）。
                         Icon(appGlyph("eye-off"), contentDescription = "评分已盲开",
@@ -1479,7 +1565,10 @@ internal fun DetailRelatedSection(
                         val provider = detailProviderLabel(title.provider)
                         if (provider.isNotBlank()) Text(
                             provider, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
                         dev.yingzhou.app.ui.YzRating(title.rating)
                     }
                 }

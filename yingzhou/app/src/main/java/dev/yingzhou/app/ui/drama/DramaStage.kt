@@ -187,7 +187,7 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         }
     }
     if (showDanmakuSettings) ModalBottomSheet(onDismissRequest = { showDanmakuSettings = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).verticalScroll(rememberScrollState())
             .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text("弹幕样式", style = MaterialTheme.typography.titleLarge)
@@ -200,7 +200,7 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         }
     }
     if (showPicker && directory != null) ModalBottomSheet(onDismissRequest = { showPicker = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
         SelectionPanel(directory.groups, session.line, session.episode, { group, episode ->
             showPicker = false; session.choose(active, group, episode)
             if (single == null) selected?.let(onSeries)

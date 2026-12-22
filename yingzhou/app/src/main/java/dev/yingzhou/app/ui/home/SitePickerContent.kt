@@ -1,8 +1,6 @@
 package dev.yingzhou.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.scrollBy
@@ -11,12 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
@@ -36,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.yingzhou.app.data.getBooleanSafe
 
 internal data class SitePickerSite(val id: String, val name: String, val type: String,
     val badge: String = "")
@@ -53,7 +50,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
     val isLocal = group == "local"
     var query by remember(group) { mutableStateOf("") }
     val layoutPrefs = LocalContext.current.getSharedPreferences("site_dialog_layout", 0)
-    var grid by rememberSaveable { mutableStateOf(layoutPrefs.getBoolean("grid", true)) }
+    var grid by rememberSaveable { mutableStateOf(layoutPrefs.getBooleanSafe("grid", true)) }
     var category by remember(group) { mutableStateOf("") }
     var sorting by remember(group) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -157,9 +154,9 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
         compact = true, adaptiveHeight = true) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
-                color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceVariant),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))) {
+            Surface(Modifier.weight(1f), shape = dev.yingzhou.app.ui.YzShape.prowControl,
+                color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(true, MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
                 BasicTextField(query, { query = it; drag.cancel() },
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "搜索站源" },
                     singleLine = true, enabled = !busy && drag.id == null,
@@ -181,11 +178,11 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                         }
                     })
             }
-            if (!sorting) IconButton(onClick = { grid = !grid; layoutPrefs.edit().putBoolean("grid", grid).apply() }, enabled = !sorting && !busy && drag.id == null,
-                modifier = Modifier.size(48.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))) {
-                Icon(if (grid) dev.yingzhou.app.ui.appGlyph("list") else dev.yingzhou.app.ui.appGlyph("grid"), if (grid) "切换为列表" else "切换为网格", Modifier.size(22.dp))
-            }
+            if (!sorting) dev.yingzhou.app.ui.YzIconButton(
+                if (grid) "list" else "grid",
+                if (grid) "切换为列表" else "切换为网格",
+                onClick = { grid = !grid; layoutPrefs.edit().putBoolean("grid", grid).apply() },
+                enabled = !sorting && !busy && drag.id == null)
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             var filter by remember { mutableStateOf(false) }
@@ -204,7 +201,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             if (isLocal) FilledTonalButton(onClick = { sorting = !sorting; category = ""; drag.cancel(); error = "" },
                 enabled = enabled && drag.id == null && (sorting || (sites.isNotEmpty() && query.isEmpty())),
                 modifier = Modifier.heightIn(min = 40.dp),
-                shape = CircleShape,
+                shape = dev.yingzhou.app.ui.YzShape.prowControl,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
                 if (!sorting) { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
                 Text(if (sorting) "完成" else "排序管理")

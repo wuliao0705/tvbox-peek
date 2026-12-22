@@ -16,6 +16,16 @@ import coil.size.Dimension
  */
 internal object CoverHiRes {
     private const val CAP = 720
+    // 优化17：正则预编译。每张封面请求都走 upgrade()，此前每次现编
+    // 6+ 条正则，海报墙一屏几十张就是几百次编译挤在图片调度线程。
+    private val HOST_REGEX = Regex("(?i)^https?://([^/?#]+)")
+    private val DOUBAN_RATIO_REGEX = Regex("(?i)(/view/photo/)[sml]_ratio_poster/")
+    private val DOUBAN_PATH_REGEX = Regex("(?i)(/view/(?:photo|subject|celebrity|movie_poster_cover)/)[sml](/public/)")
+    private val TMDB_REGEX = Regex("(?i)(/t/p/)(w92|w154|w185|w300|w342|w500|h632|w780)/")
+    private val BGM_REGEX = Regex("(?i)(/pic/(?:cover|photo)/)[smlcg]/")
+    private val IMAGEVIEW2_REGEX = Regex("(?i)(/)([wh])/(\\d+)")
+    private val OSS_REGEX = Regex("(?i)([,_])([wh])_(\\d+)")
+    private val THUMB_REGEX = Regex("(?i)[_-]thumb(\\.(?:jpe?g|png|webp))(?=[?#]|$)")
     /** 未知目标尺寸时的默认档位宽度（详情/Hero 级），与旧行为一致。 */
     const val DEFAULT_TARGET = 720
 
@@ -23,7 +33,7 @@ internal object CoverHiRes {
         val url = raw.trim()
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return raw
         val target = targetWidthPx.coerceIn(1, 4096)
-        val host = Regex("(?i)^https?://([^/?#]+)").find(url)?.groupValues?.get(1)
+        val host = HOST_REGEX.find(url)?.groupValues?.get(1)
             ?.substringAfter('@')?.substringBefore(':')?.lowercase().orEmpty()
         var out = url
         when {
@@ -34,16 +44,16 @@ internal object CoverHiRes {
                     target <= 560 -> "m"
                     else -> "l"
                 }
-                out = out.replace(Regex("(?i)(/view/photo/)[sml]_ratio_poster/")) { m ->
+                out = out.replace(DOUBAN_RATIO_REGEX) { m ->
                     m.groupValues[1] + tier + "_ratio_poster/"
                 }
                 out = out.replace(
-                    Regex("(?i)(/view/(?:photo|subject|celebrity|movie_poster_cover)/)[sml](/public/)")) { m ->
+                    DOUBAN_PATH_REGEX) { m ->
                     m.groupValues[1] + tier + m.groupValues[2]
                 }
             }
             host == "image.tmdb.org" -> {
-                out = out.replace(Regex("(?i)(/t/p/)(w92|w154|w185|w300|w342|w500|h632|w780)/")) { m ->
+                out = out.replace(TMDB_REGEX) { m ->
                     val current = m.groupValues[2].lowercase()
                     val tier = when {
                         // w780 多为横版剧照：大目标升 w1280，小目标降 w500，
@@ -64,7 +74,7 @@ internal object CoverHiRes {
                     target <= 420 -> "c"
                     else -> "l"
                 }
-                out = out.replace(Regex("(?i)(/pic/(?:cover|photo)/)[smlcg]/")) { m ->
+                out = out.replace(BGM_REGEX) { m ->
                     m.groupValues[1] + tier + "/"
                 }
             }
@@ -73,13 +83,13 @@ internal object CoverHiRes {
         // 把宽高调到目标宽度（封顶 720），不再无条件放大三倍到 720。
         val cap = minOf(CAP, target)
         if (out.contains("imageView2", true)) {
-            out = out.replace(Regex("(?i)(/)([wh])/(\\d+)")) { m ->
+            out = out.replace(IMAGEVIEW2_REGEX) { m ->
                 val n = m.groupValues[3].toIntOrNull() ?: return@replace m.value
                 if (n >= cap) m.value else "${m.groupValues[1]}${m.groupValues[2]}/$cap"
             }
         }
         if (out.contains("x-oss-process", true)) {
-            out = out.replace(Regex("(?i)([,_])([wh])_(\\d+)")) { m ->
+            out = out.replace(OSS_REGEX) { m ->
                 val n = m.groupValues[3].toIntOrNull() ?: return@replace m.value
                 if (n >= cap) m.value else "${m.groupValues[1]}${m.groupValues[2]}_$cap"
             }
@@ -87,7 +97,7 @@ internal object CoverHiRes {
         // 常见缩略后缀：a_thumb.jpg -> a.jpg（原图不存在时拦截器回退）。
         // 小目标直接用缩略图本身，不为 60dp 头像下原图。
         if (target > 360) {
-            out = out.replace(Regex("(?i)[_-]thumb(\\.(?:jpe?g|png|webp))(?=[?#]|$)"), "$1")
+            out = out.replace(THUMB_REGEX, "$1")
         }
         return out
     }

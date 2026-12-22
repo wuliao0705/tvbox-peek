@@ -76,28 +76,12 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
             // 竖版卡宽被 .54 屏宽封顶时高度须跟着收，否则 400dp 高×177dp 宽把竖海报两侧裁没。
             val height = if (portrait) minOf(spec.heroHeightDp.dp, cardWidth * 1.5f) else spec.heroHeightDp.dp
             val side = if (flat) 0.dp else ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)
-            val active = posters[CarouselWindow.index(pager.currentPage, posters.size)]
             Box(Modifier.fillMaxWidth().height(height + 22.dp)) {
-                // 沉浸式：所有模式都铺当前海报模糊氛围底（裁在 Hero 内，不罩全页），
-                // 海报色晕染到 Hero 边缘，切换时氛围随当前页走。
-                run {
-                    val backdrop = active.vodBackdrop.ifBlank { active.vodPic }
-                    val backdropContext = LocalContext.current
-                    // 模糊底只解码 160px 小图：此前按 Hero 全尺寸解码再
-                    // blur(16.dp)，轮播滑动时逐帧全屏模糊是掉帧大头。
-                    val backdropModel = remember(backdropContext, backdrop) {
-                        dev.yingzhou.app.ui.imaging.CoverUrl.request(
-                            backdropContext, backdrop, targetPx = 160)
-                    }
-                    if (backdrop.isNotBlank()) AsyncImage(model = backdropModel, contentDescription = null,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(16.dp).graphicsLayer { alpha = .48f })
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-                        Color(0xFF15181B).copy(alpha = .04f), Color(0xFF15181B).copy(alpha = .28f),
-                        Color(0xFF15181B).copy(alpha = .62f)))))
-                }
+                CarouselBackdrop(pager, posters)
                 HorizontalPager(state = pager, contentPadding = PaddingValues(start = side, end = side),
                     pageSize = PageSize.Fixed(cardWidth), pageSpacing = if (layered) (-26).dp else 10.dp,
-                    beyondViewportPageCount = 2, modifier = Modifier.fillMaxWidth().height(height)) { index ->
+                    beyondViewportPageCount = 1, // 优化17：两侧各预载 1 页足够露出邻卡；2 页时 5 张大图常驻解码
+                     modifier = Modifier.fillMaxWidth().height(height)) { index ->
                     val vod = posters[CarouselWindow.index(index, posters.size)]
                     val displayName = vod.vodName.ifBlank { "未知片名" }
                     // 夜航船头形：主题半径派生对角，轮播卡与货架海报同形。
@@ -138,15 +122,7 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                         }
                     }
                 }
-                Text("${CarouselWindow.index(pager.currentPage, posters.size) + 1} / ${posters.size}",
-                    Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 1.dp)
-                        .semantics {
-                            contentDescription =
-                                "第${CarouselWindow.index(pager.currentPage, posters.size) + 1}张，共${posters.size}张"
-                        }
-                        .clip(NightSailKeyShape).background(Color.Black.copy(alpha = .55f))
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                    color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.labelSmall)
+                CarouselIndicator(pager, posters.size, Modifier.align(Alignment.BottomEnd))
             }
         }
     }
@@ -185,4 +161,39 @@ internal fun Modifier.carouselPageZIndex(
             .coerceIn(0f, 1f)
         placeable.placeRelative(0, 0, zIndex = 1f - distance)
     }
+}
+
+/**
+ * 轮播氛围底（优化17 隔离）：currentPage 只在这里读，翻页时只重组
+ * 氛围底本身，不再拖整个轮播（含 Pager 页内容）一起重组。
+ * 沉浸式：所有模式都铺当前海报模糊氛围底（裁在 Hero 内，不罩全页），
+ * 海报色晕染到 Hero 边缘，切换时氛围随当前页走；模糊底只解码
+ * 160px 小图，滑动时不逐帧全屏模糊大图。
+ */
+@Composable
+private fun CarouselBackdrop(pager: PagerState, posters: List<Vod>) {
+    val active = posters[CarouselWindow.index(pager.currentPage, posters.size)]
+    val backdrop = active.vodBackdrop.ifBlank { active.vodPic }
+    val backdropContext = LocalContext.current
+    val backdropModel = remember(backdropContext, backdrop) {
+        dev.yingzhou.app.ui.imaging.CoverUrl.request(
+            backdropContext, backdrop, targetPx = 160)
+    }
+    if (backdrop.isNotBlank()) AsyncImage(model = backdropModel, contentDescription = null,
+        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(16.dp).graphicsLayer { alpha = .48f })
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+        Color(0xFF15181B).copy(alpha = .04f), Color(0xFF15181B).copy(alpha = .28f),
+        Color(0xFF15181B).copy(alpha = .62f)))))
+}
+
+/** 轮播页码指示（优化17 隔离）：currentPage 只在这里读。 */
+@Composable
+private fun CarouselIndicator(pager: PagerState, count: Int, modifier: Modifier = Modifier) {
+    val current = CarouselWindow.index(pager.currentPage, count)
+    Text("${current + 1} / $count",
+        modifier.padding(end = 8.dp, bottom = 1.dp)
+            .semantics { contentDescription = "第${current + 1}张，共${count}张" }
+            .clip(NightSailKeyShape).background(Color.Black.copy(alpha = .55f))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.labelSmall)
 }

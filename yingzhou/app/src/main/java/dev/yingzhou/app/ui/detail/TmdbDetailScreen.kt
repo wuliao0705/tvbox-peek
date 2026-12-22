@@ -674,7 +674,7 @@ private fun TmdbEpisodeSkeleton() {
                 contentType = { "episode-skeleton" },
             ) {
                 Column(
-                    Modifier.width(176.dp),
+                    Modifier.width(148.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
@@ -731,7 +731,8 @@ private fun TmdbEpisodeCard(
         .orEmpty()
 
     Column(
-        Modifier.width(176.dp)
+        // 优化05：集卡 176→148dp，弹层里一屏多露半张卡、密度提升。
+        Modifier.width(148.dp)
             .clip(tmdbBowPoster)
             .clickable(
                 role = Role.Button,
@@ -739,7 +740,7 @@ private fun TmdbEpisodeCard(
                 onClick = onClick,
             )
             .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         TmdbEpisodeArtwork(
             episode = episode,

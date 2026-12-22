@@ -28,8 +28,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.saveable.rememberSaveable
 import dev.yingzhou.app.data.ContinueWatchingRules
 import dev.yingzhou.app.data.LibraryStore
+import dev.yingzhou.app.ui.ErrorBlock
+import dev.yingzhou.app.ui.LoadingBlock
 import dev.yingzhou.app.ui.LocalBottomBarClearance
 import dev.yingzhou.app.ui.YzIconButton
 import dev.yingzhou.app.ui.YzRadius
@@ -69,6 +72,8 @@ private fun Modifier.libBowCard(mirror: Boolean = false): Modifier {
 
 /** 编号角标：01/02… 压海报左上，网格有了索引感。 */
 @Composable
+// 22轮12：编号徽标放海报左下——左上是 MediaPoster 质量角标，
+// 右上是操作键，右下是续播，四角不重叠。
 private fun LibIndexBadge(index: Int, modifier: Modifier = Modifier) {
     Box(modifier.clip(LibBowSmall)
         .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = .72f))
@@ -110,10 +115,15 @@ fun LibraryScreen(
     tab: LibraryTab,
     onOpenDetail: (sourceId: String, vodId: String) -> Unit,
     onResumePlay: (sourceId: String, vodId: String) -> Unit,
+    onOpenSearch: () -> Unit = {},
     vm: LibraryViewModel = viewModel(),
 ) {
     val history by vm.history.collectAsState()
     val favorites by vm.favorites.collectAsState()
+    val loadState by vm.loadState.collectAsState()
+    // 损坏横幅关掉后本页不再 nag（rememberSaveable 扛旋转；重进页面会再提示，
+    // 隔离数据没抢救前不该彻底消失）。
+    var quarantineDismissed by rememberSaveable { mutableStateOf(false) }
     val (historyLayout, setHistoryLayout) = rememberMediaListLayout(
         preferenceFile = "library_ui", key = "history_layout", default = MediaListLayout.ONE)
     val (favoritesLayout, setFavoritesLayout) = rememberMediaListLayout(
@@ -122,14 +132,15 @@ fun LibraryScreen(
     // 首次挂载与切 tab 都由这一条触发（旧版两条 Effect 首帧重复刷新）。
     LaunchedEffect(tab) { vm.refresh() }
     var clearPending by remember { mutableStateOf(false) }
-    if (clearPending) AlertDialog(onDismissRequest = { clearPending = false },
-        title = { Text(if (tab == LibraryTab.HISTORY) "清空观看历史？" else "清空收藏？") },
-        text = { Text("本次将移除当前列表中的本机记录。") },
-        confirmButton = { TextButton(onClick = {
+    if (clearPending) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = if (tab == LibraryTab.HISTORY) "清空观看历史？" else "清空收藏？",
+        body = "本次将移除当前列表中的 ${if (tab == LibraryTab.HISTORY) history.size else favorites.size} 条本机记录，清空后不能恢复。",
+        confirmLabel = "清空", destructive = true,
+        onConfirm = {
             if (tab == LibraryTab.HISTORY) vm.clearHistory() else vm.clearFavorites()
             clearPending = false
-        }) { Text("清空") } },
-        dismissButton = { TextButton(onClick = { clearPending = false }) { Text("取消") } })
+        },
+        onDismiss = { clearPending = false })
 
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val count = when (tab) {
@@ -140,28 +151,48 @@ fun LibraryScreen(
         LibraryTab.HISTORY -> "观看历史"
         LibraryTab.FAVORITES -> "收藏"
     }
+    val tabError = when (tab) {
+        LibraryTab.HISTORY -> loadState.historyError
+        LibraryTab.FAVORITES -> loadState.favoritesError
+    }
+    val bodyState = libraryBodyState(loadState.loading, tabError, count)
     Scaffold(containerColor = Color.Transparent, topBar = {
-        // 统一沉浸页头（与主页/推荐/设置同源）：氛围背景由根层提供，
-        // 这里不再自绘光晕渐变；返回收进右侧玻璃胶囊，清空为玻璃圆钮。
+        // 统一紧凑页头（优化15/16）：返回左置玻璃座，清空/搜索贴右缘。
         ZoneSubHeader(
             title = title,
             subtitle = when {
                 count > 0 -> "共 $count 部 · 只保存在本机"
+                // 首载/失败时副标题也不冒充空态（旧版首帧闪「看过的影片会留在这里」）。
+                bodyState == LibraryBodyState.LOADING -> "正在读取本机记录…"
+                bodyState == LibraryBodyState.ERROR -> "读取失败 · 可在下方重试"
                 tab == LibraryTab.HISTORY -> "看过的影片会留在这里"
                 else -> "喜欢的作品会留在这里"
             },
             eyebrow = "片库",
             onBack = dispatcher?.let { ({ it.onBackPressed() }) },
         ) {
+            // 功能键位置规则（优化16）：低频清空在左、搜索恒最右，
+            // 与首页/各页同一肌肉记忆；搜索滑多深都够得着。
+            // 应用内快捷（优化27-C）：历史页一键续播最近一部，不用在列表里找。
+            if (tab == LibraryTab.HISTORY) {
+                history.firstOrNull { !it.isMetadataOnly && it.vodId.isNotBlank() }
+                    ?.let { latest ->
+                        YzIconButton("play",
+                            "继续播放《${latest.vodName}》",
+                            onClick = { onResumePlay(latest.sourceId, latest.vodId) })
+                    }
+            }
             if (count > 0) {
                 YzIconButton("delete",
                     if (tab == LibraryTab.HISTORY) "清空观看历史" else "清空收藏",
                     onClick = { clearPending = true })
             }
+            YzIconButton("search", "搜索影片", onClick = onOpenSearch)
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(Modifier.fillMaxWidth()
+            // 每行项数只在有列表时出现：空/载/错态摆布局开关是冗余入口（优化19）。
+            if (bodyState == LibraryBodyState.LIST && count > 0) Row(Modifier.fillMaxWidth()
                 .padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 2.dp)
                 .clip(LibBowSmall)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
@@ -173,20 +204,49 @@ fun LibraryScreen(
                 if (tab == LibraryTab.HISTORY) MediaLayoutPicker(historyLayout, setHistoryLayout)
                 else MediaLayoutPicker(favoritesLayout, setFavoritesLayout)
             }
-            when (tab) {
-                LibraryTab.HISTORY -> HistoryList(
-                    history = history,
-                    onOpenDetail = onOpenDetail,
-                    onResumePlay = onResumePlay,
-                    onRemove = vm::removeHistory,
-                    layout = historyLayout,
+            // 损坏隔离横幅：原文已隔离保存不会被新记录覆盖、可抢救，
+            // 但当前列表可能不完整，必须明说（旧版 hasQuarantinedCorruption 零调用）。
+            if (loadState.quarantined && !quarantineDismissed) {
+                LibraryBanner(
+                    text = "检测到损坏的片库数据，原文已隔离保存、不会被新记录覆盖，之后可抢救；当前列表可能不完整。",
+                    warning = true,
+                    onDismiss = { quarantineDismissed = true },
                 )
-                LibraryTab.FAVORITES -> FavoritesList(
-                    favorites = favorites,
-                    onOpenDetail = onOpenDetail,
-                    onRemove = vm::removeFavorite,
-                    layout = favoritesLayout,
+            }
+            // 有旧列表时读取失败不遮列表，横幅报原因+重试（空列表失败走下方 ErrorBlock）。
+            if (tabError != null && count > 0) {
+                LibraryBanner(
+                    text = tabError,
+                    actionLabel = "重试",
+                    onAction = { vm.refresh() },
                 )
+            }
+            when (bodyState) {
+                LibraryBodyState.LOADING -> LoadingBlock(
+                    if (tab == LibraryTab.HISTORY) "正在读取观看历史…" else "正在读取收藏…",
+                    Modifier.weight(1f))
+                LibraryBodyState.ERROR -> ErrorBlock(
+                    tabError ?: "读取失败",
+                    detail = "记录还在本机，只是这次没读出来；重试仍失败可重启应用再看。",
+                    onRetry = { vm.refresh() },
+                    modifier = Modifier.weight(1f))
+                LibraryBodyState.LIST -> when (tab) {
+                    LibraryTab.HISTORY -> HistoryList(
+                        history = history,
+                        onOpenDetail = onOpenDetail,
+                        onResumePlay = onResumePlay,
+                        onRemove = vm::removeHistory,
+                        layout = historyLayout,
+                        onOpenSearch = onOpenSearch,
+                    )
+                    LibraryTab.FAVORITES -> FavoritesList(
+                        favorites = favorites,
+                        onOpenDetail = onOpenDetail,
+                        onRemove = vm::removeFavorite,
+                        layout = favoritesLayout,
+                        onOpenSearch = onOpenSearch,
+                    )
+                }
             }
         }
     }
@@ -199,9 +259,12 @@ private fun HistoryList(
     onResumePlay: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
     layout: MediaListLayout,
+    onOpenSearch: () -> Unit = {},
 ) {
     if (history.isEmpty()) {
-        LibraryEmpty(dev.yingzhou.app.ui.appGlyph("history"), "还没有观看历史", "打开影片后，可以在这里继续观看。")
+        // 优化27-A：空态给下一步，不只描述状态让人自己找路。
+        LibraryEmpty(dev.yingzhou.app.ui.appGlyph("history"), "还没有观看历史",
+            "打开影片后，可以在这里继续观看。", actionLabel = "去搜索找片", onAction = onOpenSearch)
         return
     }
     if (layout.columns == 1) {
@@ -263,7 +326,7 @@ private fun HistoryRow(
         verticalAlignment = Alignment.CenterVertically) {
         Box {
             MediaPoster(e.vodPic, e.vodName, Modifier.width(68.dp), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
-            LibIndexBadge(index, Modifier.align(Alignment.TopStart).padding(4.dp))
+            LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(4.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -307,7 +370,7 @@ private fun HistoryGridItem(
         .clickable { onOpenDetail(e.sourceId, e.vodId) }.padding(8.dp)) {
         Box {
             MediaPoster(e.vodPic, e.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
-            LibIndexBadge(index, Modifier.align(Alignment.TopStart).padding(5.dp))
+            LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(5.dp))
             HistoryActions(e, onRemove, Modifier.align(Alignment.TopEnd).padding(2.dp))
             if (ContinueWatchingRules.canResume(e.positionMs, e.durationMs)) LibResumePill(e.vodName,
                 Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
@@ -362,10 +425,24 @@ private fun FavoritesList(
     onOpenDetail: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
     layout: MediaListLayout,
+    onOpenSearch: () -> Unit = {},
 ) {
+    // 优化27-A 防误触：海报角/行尾心形贴着点开详情的热区，误触即删且
+    // 无撤销——先确认并写清片名，确认后才真移除。
+    var pendingRemove by remember { mutableStateOf<LibraryStore.FavoriteEntry?>(null) }
     if (favorites.isEmpty()) {
-        LibraryEmpty(dev.yingzhou.app.ui.appGlyph("heart"), "还没有收藏", "在影片详情中点收藏，喜欢的作品就会出现在这里。")
+        LibraryEmpty(dev.yingzhou.app.ui.appGlyph("heart"), "还没有收藏",
+            "在影片详情中点收藏，喜欢的作品就会出现在这里。",
+            actionLabel = "去搜索找片", onAction = onOpenSearch)
         return
+    }
+    pendingRemove?.let { target ->
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "取消收藏？",
+            body = "《${target.vodName}》将从收藏中移除，观看历史不受影响。",
+            confirmLabel = "取消收藏", destructive = true,
+            onConfirm = { onRemove(target.sourceId, target.vodId); pendingRemove = null },
+            onDismiss = { pendingRemove = null })
     }
     val listMode = layout.columns == 1
     if (listMode) {
@@ -374,7 +451,7 @@ private fun FavoritesList(
             contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp,
                 bottom = 24.dp + LocalBottomBarClearance.current)) {
             itemsIndexed(favorites, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
-                Box(Modifier.animateItem()) { FavoriteRow(f, index, onOpenDetail, onRemove) }
+                Box(Modifier.animateItem()) { FavoriteRow(f, index, onOpenDetail) { _, _ -> pendingRemove = f } }
             }
         }
     } else {
@@ -385,7 +462,7 @@ private fun FavoritesList(
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(favorites, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
-                Box(Modifier.animateItem()) { FavoriteGridItem(f, index, layout.columns, onOpenDetail, onRemove) }
+                Box(Modifier.animateItem()) { FavoriteGridItem(f, index, layout.columns, onOpenDetail) { _, _ -> pendingRemove = f } }
             }
         }
     }
@@ -403,7 +480,7 @@ private fun FavoriteRow(
         verticalAlignment = Alignment.CenterVertically) {
         Box {
             MediaPoster(f.vodPic, f.vodName, Modifier.width(68.dp), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
-            LibIndexBadge(index, Modifier.align(Alignment.TopStart).padding(4.dp))
+            LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(4.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -427,7 +504,7 @@ private fun FavoriteGridItem(
         .clickable { onOpenDetail(f.sourceId, f.vodId) }.padding(8.dp)) {
         Box {
             MediaPoster(f.vodPic, f.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
-            LibIndexBadge(index, Modifier.align(Alignment.TopStart).padding(5.dp))
+            LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(5.dp))
             FavoriteActions(f, onRemove, Modifier.align(Alignment.TopEnd).padding(2.dp))
         }
         Text(f.vodName, Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -460,10 +537,51 @@ private fun FavoriteActions(
     }
 }
 
+/** 片库横幅：损坏隔离（警告色+可关）与读取失败（错误色+重试）共用。 */
 @Composable
-private fun LibraryEmpty(icon: ImageVector, title: String, hint: String) {
+private fun LibraryBanner(
+    text: String,
+    warning: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth()
+        .padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp)
+        .clip(LibBowSmall)
+        .background(if (warning) c.tertiaryContainer.copy(alpha = .75f)
+            else c.errorContainer.copy(alpha = .75f))
+        .border(1.dp, (if (warning) c.tertiary else c.error).copy(alpha = .35f), LibBowSmall)
+        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(dev.yingzhou.app.ui.appGlyph("alert"), null, Modifier.size(20.dp),
+            tint = if (warning) c.onTertiaryContainer else c.onErrorContainer)
+        Spacer(Modifier.width(8.dp))
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = if (warning) c.onTertiaryContainer else c.onErrorContainer)
+        if (actionLabel != null && onAction != null) {
+            TextButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(actionLabel)
+            }
+        }
+        if (onDismiss != null) {
+            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭提示", Modifier.size(18.dp),
+                    tint = if (warning) c.onTertiaryContainer else c.onErrorContainer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryEmpty(
+    icon: ImageVector, title: String, hint: String,
+    actionLabel: String = "", onAction: (() -> Unit)? = null,
+) {
     // 与音乐/HTML/短剧/设置同一空态（ZoneEmptyState），不再自绘光晕圆。
-    ZoneEmptyState(title = title, hint = hint, icon = icon)
+    ZoneEmptyState(title = title, hint = hint, icon = icon,
+        actionLabel = actionLabel, onAction = onAction)
 }
 
 /** 续播主行动药丸：渐变船头形 + 播放图标 + 文字，48dp 触控高。 */

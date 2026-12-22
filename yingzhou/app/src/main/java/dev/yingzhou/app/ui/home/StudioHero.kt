@@ -1,7 +1,6 @@
 package dev.yingzhou.app.ui.home
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -299,17 +298,23 @@ private fun StudioHeroDots(active: Int, count: Int) {
                         boundary -> 4.dp
                         else -> 5.dp
                     },
-                    animationSpec = tween(durationMillis = 180),
+                    // 优化23：指示点走选中规格（原手写 180ms 与全 App 脱节），
+                    // 颜色同步交叉，关动画时直接落位。
+                    animationSpec = YzMotion.selection(rememberYzReducedMotion()),
                 )
-                val color = when {
-                    current -> c.primary
-                    boundary -> c.onSurface.copy(alpha = .20f)
-                    else -> c.onSurface.copy(alpha = .32f)
-                }
+                val color by androidx.compose.animation.core.animateColorAsState(
+                    when {
+                        current -> c.primary
+                        boundary -> c.onSurface.copy(alpha = .20f)
+                        else -> c.onSurface.copy(alpha = .32f)
+                    },
+                    YzMotion.selection(rememberYzReducedMotion()),
+                    label = "heroDotInk",
+                )
                 Box(
                     Modifier.padding(2.dp)
                         .size(dotWidth, if (boundary && !current) 4.dp else 5.dp)
-                        .background(color, RoundedCornerShape(3.dp)),
+                        .background(color, dev.yingzhou.app.ui.YzShape.prowBadge),
                 )
             }
         }

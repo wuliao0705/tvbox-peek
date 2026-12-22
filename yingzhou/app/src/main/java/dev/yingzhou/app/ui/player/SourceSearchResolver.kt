@@ -49,7 +49,7 @@ object SourceSearchCatalog {
     fun select(sources: List<SearchSource>, current: RecommendationSnapshot, scope: PlayerSearchScope,
                selected: Set<String>, quick: Boolean): List<SearchSource> {
         val group = current.site?.groupId ?: "local"
-        return sources.filter { source -> source.searchable && source.snapshot.kind != "UNSUPPORTED" &&
+        val filtered = sources.filter { source -> source.searchable && source.snapshot.kind != "UNSUPPORTED" &&
             (!quick || source.quickSearch) && when (scope) {
                 PlayerSearchScope.CURRENT -> source.id == current.sourceId
                 PlayerSearchScope.SELECTED -> source.id in selected
@@ -57,18 +57,32 @@ object SourceSearchCatalog {
                 PlayerSearchScope.ALL -> true
             }
         }
+        // 队列排序（优化20）：当前源最先，其次快源 CMS/T4/LIVE 先出结果，
+        // JAR 次之、Python 重活最后——旧版按目录原序，慢源排前占满并发，
+        // 快源的结果被堵在后面的批次里，用户感觉「搜索成功不好」。
+        // 同档保持目录原序（stable sort），不跳版。
+        return filtered.sortedBy { source ->
+            when {
+                source.id == current.sourceId -> 0
+                source.snapshot.kind in setOf("CMS", "T4", "LIVE") -> 1
+                source.snapshot.kind == "JAR" -> 2
+                else -> 3
+            }
+        }
     }
 }
 
 /** One bounded batch. Browser instances are per request and cannot evict the playing instance. */
 class SourceSearchResolver(
-    private val sourceTimeoutMs: Long = 9_000,
-    private val batchTimeoutMs: Long = 20_000,
+    private val sourceTimeoutMs: Long = 12_000,
+    private val batchTimeoutMs: Long = 28_000,
     concurrency: Int = CONCURRENCY,
 ) {
-    // 自动连批后批次加大减少轮次；默认并发 3，Python/JAR 源重活不挤爆 CPU。
-    // 推荐找源快源（CMS/T4）打头阵时可传更高并发，批次上限放宽到 24。
-    companion object { const val BATCH_SIZE = 6; const val CONCURRENCY = 3; const val MAX_BATCH = 24 }
+    // 批次 12 + 并发 4（优化20）：旧版 6/批、并发 3，且下一批要等整批
+    // 完成才启动，一个 9 秒超时的慢源堵住后面所有源；加大批次让快源
+    // 先到先显、慢源在批内超时不拖整队。单源超时 9→12 秒，公网慢站
+    // 冷启动更少误报超时；批预算 28 秒封顶，失败仍明示可单源重试。
+    companion object { const val BATCH_SIZE = 12; const val CONCURRENCY = 4; const val MAX_BATCH = 24 }
     @Volatile private var closed = false
     private val permits = Semaphore(concurrency.coerceIn(1, 8))
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)

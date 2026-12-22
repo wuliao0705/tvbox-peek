@@ -3,12 +3,14 @@ package dev.yingzhou.app.ui.player
 import android.text.Html
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,16 +18,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.recommendation.EnrichedTitleDetail
+import dev.yingzhou.app.ui.detail.BlindSection
+import dev.yingzhou.app.ui.detail.BlindVeil
+import dev.yingzhou.app.ui.detail.DetailOverviewSection
 import dev.yingzhou.app.ui.detail.TitleDetailHeader
 import dev.yingzhou.app.ui.detail.TitleDetailSections
+import dev.yingzhou.app.ui.detail.detailRatingBadges
+import dev.yingzhou.app.ui.detail.detailRatingText
+import dev.yingzhou.app.ui.detail.ratingAccent
 
 internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
@@ -45,17 +57,76 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
     val sourceName = dev.yingzhou.app.data.FriendlySourceName.of(
         item.subscriptionSite?.name?.takeIf { it.isNotBlank() } ?: item.pythonPath,
         item.sourceKind.ifBlank { "自定义源" })
-    // 去重：播放页下半区不再复制详情头图/简介/演员（详情页已有，完整资料点ⓘ），
-    // 只留正在播放一行 + 路线（全页仅此一处）+ 选集 + 一句简介。
+    // 优化09：独立播放页（关内联/历史续播/直播直达）下半区与详情页
+    // 同一套呈现——评分进首屏、简介/演职/剧照/预告/短评进滚动区，
+    // 不再只藏 ⓘ 弹层；线路/选集仍全页各一处，不与详情重复。
+    // 详情补齐由 PlayerInfoPane 并行加载（rememberTitleDetail），
+    // 不串起播链；未匹配/跳过类目只留简介，不硬凑评分演职。
+    val context = LocalContext.current.applicationContext
+    val detailStyle = remember(context) {
+        dev.yingzhou.app.recommendation.DiscoverPreferences(context).read().detailStyle
+    }
+    val showExternal = detail.tmdbId > 0 &&
+        !dev.yingzhou.app.recommendation.TitleDetailRules.shouldSkipTmdbMatch(
+            item.vod.typeName, item.vod.vodClass,
+            item.vod.contentType, item.vod.vodRemarks)
+    val immersive = detailStyle ==
+        dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE && showExternal
+    val badges = if (showExternal) detailRatingBadges(detail.ratings) else emptyList()
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
         item(key = "now") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(item.vod.vodName, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(sourceName, episodes.getOrNull(episode)?.name.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth()) {
+                // 沉浸版：背景横幅+大标题压下沿，与详情页沉浸头图同语言；
+                // 夜航版：紧凑标题行。视频在上方，下方不重复大播放键。
+                val banner = if (immersive) {
+                    detail.backdrop.ifBlank { detail.poster.ifBlank { item.vod.vodPic } }
+                } else ""
+                if (banner.isNotBlank()) {
+                    Box(Modifier.fillMaxWidth().height(118.dp)) {
+                        AsyncImage(banner, null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = .18f), Color.Transparent,
+                                MaterialTheme.colorScheme.background.copy(alpha = .88f),
+                                MaterialTheme.colorScheme.background))))
+                        Text(item.vod.vodName,
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (banner.isBlank()) Text(item.vod.vodName, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(sourceName, episodes.getOrNull(episode)?.name.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (badges.isNotEmpty()) BlindVeil(BlindSection.RATING,
+                        identity = item.sourceId + "|" + item.vodId + "|" +
+                            badges.joinToString(",") { it.source }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            badges.forEach { badge ->
+                                val accent = ratingAccent(badge.source)
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(50))
+                                        .background(accent.copy(alpha = .16f))
+                                        .border(1.dp, accent.copy(alpha = .55f), RoundedCornerShape(50))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                                    Text("${badge.source} ${detailRatingText(badge.score)}",
+                                        fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = accent, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         item(key = "episode-card") {
@@ -158,6 +229,17 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 }
             }
         }
+        // 优化09：详情区块与详情页弹层同一套组件（简介/演职/剧照/预告/
+        // 短评/相关），滚动即可见；ⓘ 弹层保留全部资料入口不重复造。
+        // 相关推荐点按走播放页内搜索页签（onSearchTitle），不另起页面。
+        item(key = "detail-sections") {
+            if (showExternal) {
+                TitleDetailSections(detail, onSearchTitle = onSearchTitle, onPerson = onPerson)
+            } else {
+                DetailOverviewSection(detail.overview)
+                Spacer(Modifier.height(24.dp))
+            }
+        }
     }
 }
 
@@ -167,8 +249,11 @@ internal fun PlayerMediaPlaceholder(vod: Vod, dimmed: Boolean, modifier: Modifie
     BoxWithConstraints(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         val posterHeight = minOf(maxHeight * .84f, 240.dp)
         Box(Modifier.height(posterHeight).aspectRatio(.70f), contentAlignment = Alignment.Center) {
-            Text(vod.vodName.take(2).ifBlank { "映舟" }, color = Color.White.copy(alpha = .45f),
-                style = MaterialTheme.typography.titleLarge)
+            if (vod.vodPic.isBlank()) Text(vod.vodName.ifBlank { "映舟" },
+                color = Color.White.copy(alpha = .45f),
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp))
             if (vod.vodPic.isNotBlank()) AsyncImage(vod.vodPic, "${vod.vodName}播放封面",
                 contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
@@ -180,7 +265,11 @@ internal fun PlayerMediaPlaceholder(vod: Vod, dimmed: Boolean, modifier: Modifie
 internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
     Surface(modifier.clip(RoundedCornerShape(topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)), color = MaterialTheme.colorScheme.surfaceVariant) {
         Box(contentAlignment = Alignment.Center) {
-            Text(vod.vodName.take(2), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (vod.vodPic.isBlank()) Text(vod.vodName.ifBlank { "映舟" },
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 10.dp))
             if (vod.vodPic.isNotBlank()) AsyncImage(vod.vodPic, contentDescription = "${vod.vodName}封面",
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
@@ -194,8 +283,14 @@ internal fun PlayerDescription(vod: Vod, detail: EnrichedTitleDetail, onClose: (
     modifier: Modifier = Modifier) {
     Box(modifier) {
         // 07：弹层空白用海报模糊背景填，内容上提贴合。
+        // 优化17：模糊底只解码 160px 小图，不按弹层全尺寸解码再模糊。
         val bg = detail.backdrop.ifBlank { detail.poster.ifBlank { vod.vodPic } }
-        if (bg.isNotBlank()) AsyncImage(bg, null, contentScale = ContentScale.Crop,
+        val bgContext = LocalContext.current
+        val bgModel = remember(bgContext, bg) {
+            if (bg.isBlank()) null else dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                bgContext, bg, targetPx = 160)
+        }
+        if (bgModel != null) AsyncImage(bgModel, null, contentScale = ContentScale.Crop,
             alpha = .32f,
             modifier = Modifier.fillMaxSize().blur(28.dp))
     Column(Modifier.fillMaxSize()) {

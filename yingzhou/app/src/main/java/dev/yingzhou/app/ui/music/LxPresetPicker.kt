@@ -101,9 +101,9 @@ fun LxPresetPicker(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        OutlinedButton(onClick = { expanded = !expanded }) {
-            Text(if (expanded) "收起" else "展开选择")
-        }
+        dev.yingzhou.app.ui.YzChip(
+            if (expanded) "收起" else "展开选择", selected = expanded,
+            onClick = { expanded = !expanded })
     }
     if (expanded) {
         // 双列点选芯片 + 选中详情操作栏：17 条预置从逐行三按钮压到约 9 行芯片，
@@ -117,14 +117,15 @@ fun LxPresetPicker(
                         val isSelected = preset.slug == selected?.slug
                         Surface(onClick = { selectedSlug = preset.slug },
                             shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
-                            contentColor = if (isSelected)
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(1.dp,
+                            // 选中只染描边不平涂（优化21）：面保持静默玻璃。
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                .copy(alpha = .55f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                if (isSelected) 1.5.dp else 1.dp,
                                 if (isSelected) MaterialTheme.colorScheme.primary
-                                else Color.Transparent),
+                                else MaterialTheme.colorScheme.outlineVariant
+                                    .copy(alpha = .45f)),
                             modifier = Modifier.weight(1f).semantics { this.selected = isSelected }) {
                             Text(preset.name, style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold
@@ -150,30 +151,26 @@ fun LxPresetPicker(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { probePreset(preset) },
-                        enabled = probingSlug.isBlank(),
-                        modifier = Modifier.heightIn(min = 36.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
-                        Text(if (probingSlug == preset.slug) "探活中" else "探活") }
-                    OutlinedButton(onClick = { importPreset(preset, preferMirror = true) },
-                        enabled = busySlug.isBlank(),
-                        modifier = Modifier.heightIn(min = 36.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
-                        Text("加速导入") }
+                    dev.yingzhou.app.ui.YzGhostButton(
+                        if (probingSlug == preset.slug) "探活中" else "探活",
+                        onClick = { probePreset(preset) },
+                        enabled = probingSlug.isBlank())
+                    dev.yingzhou.app.ui.YzTonalButton("加速导入",
+                        onClick = { importPreset(preset, preferMirror = true) },
+                        enabled = busySlug.isBlank())
                     Spacer(Modifier.width(6.dp))
-                    Button(onClick = { importPreset(preset, preferMirror = false) },
-                        enabled = busySlug.isBlank(),
-                        modifier = Modifier.heightIn(min = 36.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
-                        Text(if (busySlug == preset.slug) "导入中" else "导入") }
+                    dev.yingzhou.app.ui.YzPrimaryButton(
+                        if (busySlug == preset.slug) "导入中" else "导入",
+                        onClick = { importPreset(preset, preferMirror = false) },
+                        enabled = busySlug.isBlank())
                 }
             }
         }
-        OutlinedButton(onClick = {
+        dev.yingzhou.app.ui.YzTonalButton("打开音源页看可用性检测", onClick = {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW,
                     Uri.parse(LxSourcePresets.SOURCE_PAGE)))
             }.onFailure { onMessage("无法打开浏览器，请手动访问 awaw.cc/post/lx-music-source") }
-        }, modifier = Modifier.fillMaxWidth()) { Text("打开音源页看可用性检测") }
+        }, modifier = Modifier.fillMaxWidth())
     }
 }

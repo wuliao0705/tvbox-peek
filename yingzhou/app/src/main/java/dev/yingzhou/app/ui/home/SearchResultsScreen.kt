@@ -29,7 +29,7 @@ fun SearchResultsScreen(
     Scaffold(containerColor = Color.Transparent, topBar = {
         MediaTopBar("", back)
     }) { padding ->
-        SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourceMore,
+        SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourcesMore,
             vm::cancelSearch, onOpen = { result ->
                 if (onOpenSourceResult != null) onOpenSourceResult(result) else onOpenDetail(result.vod)
             }, onRetry = vm::retrySearch, modifier = Modifier.fillMaxSize().padding(padding),

@@ -119,7 +119,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                         style = dev.yingzhou.app.ui.LocalThemeNavigation.current, drama = true)
                 }
             }
-            if (sources) ModalBottomSheet(onDismissRequest = { sources = false }, containerColor = Slate) {
+            if (sources) ModalBottomSheet(onDismissRequest = { sources = false }, containerColor = Slate, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding(),
                     contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, bottom = 24.dp)) {
                     item {
@@ -161,12 +161,11 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                     }
                     item {
                         if (catalog.note.isNotEmpty()) Text(catalog.note, Modifier.padding(vertical = 10.dp), color = Pearl)
-                        Button({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 52.dp),
-                            enabled = !catalog.importing, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp)) {
-                            Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (catalog.importing) "导入中…" else "一键导入 PY")
-                        }
+                        dev.yingzhou.app.ui.YzPrimaryButton(
+                            if (catalog.importing) "导入中…" else "一键导入 PY",
+                            onClick = { picker.launch(arrayOf("*/*")) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                            enabled = !catalog.importing, icon = "add")
                     }
                 }
             }

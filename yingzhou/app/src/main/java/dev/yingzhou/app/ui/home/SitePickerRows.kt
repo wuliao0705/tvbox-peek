@@ -1,10 +1,10 @@
 package dev.yingzhou.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -43,15 +43,15 @@ internal fun SitePickerSite.siteLabel():SiteLabel {
         listOf(tech, badge).filter { it.isNotBlank() }.distinct())
 }
 
-/** 站源/接口卡片统一形状：网格/列表/排序行/接口行同一套卡片语言（优化清单 03/04）。 */
-internal val SiteCardShape = RoundedCornerShape(14.dp)
+/** 站源/接口卡片统一形状：船头玻璃卡，与接口管理页同语言（优化11）。 */
+internal val SiteCardShape = dev.yingzhou.app.ui.YzShape.prowCard
 
 @Composable
 internal fun siteCardFill(chosen: Boolean): Color {
     val colors = MaterialTheme.colorScheme
-    // 未选中也要有可见底色，不再与弹层同色隐形；选中底色加深。
-    return if (chosen) colors.primary.copy(alpha = .14f)
-    else colors.surfaceVariant.copy(alpha = .38f)
+    // 选中只微 tint 不整面平涂主色；未选中静默玻璃面（优化11 克制主色）。
+    return if (chosen) colors.primaryContainer.copy(alpha = .42f)
+    else colors.surfaceContainer.copy(alpha = .55f)
 }
 
 @Composable
@@ -59,8 +59,8 @@ internal fun siteCardBorder(chosen: Boolean, dragging: Boolean = false): BorderS
     val colors = MaterialTheme.colorScheme
     return when {
         dragging -> BorderStroke(2.dp, colors.primary)
-        chosen -> BorderStroke(1.5.dp, colors.primary)
-        else -> BorderStroke(1.dp, colors.outlineVariant)
+        chosen -> BorderStroke(1.5.dp, colors.primary.copy(alpha = .65f))
+        else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f))
     }
 }
 
@@ -78,7 +78,8 @@ internal fun SiteAvatar(title: String, size: androidx.compose.ui.unit.Dp) {
     val (fill, ink) = palette[(seed.hashCode() and Int.MAX_VALUE) % palette.size]
     // 装饰头像：按 Unicode 码点取首字（不截断代理对），且不进无障碍语义树。
     val initial = String(Character.toChars(seed.codePointAt(0)))
-    Box(Modifier.size(size).clip(RoundedCornerShape(11.dp)).background(fill)
+    Box(Modifier.size(size).clip(dev.yingzhou.app.ui.YzShape.prowControl).background(fill)
+        .border(1.dp, colors.outlineVariant.copy(alpha = .45f), dev.yingzhou.app.ui.YzShape.prowControl)
         .clearAndSetSemantics { },
         contentAlignment = Alignment.Center) {
         Text(initial, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -95,9 +96,12 @@ internal fun SiteMetaChips(tags: List<String>, chosen: Boolean) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp), maxLines = 2) {
         tags.forEach { tag ->
-            Surface(shape = CircleShape,
-                color = if (chosen) colors.primaryContainer
-                else colors.surfaceVariant.copy(alpha = .7f)) {
+            Surface(shape = dev.yingzhou.app.ui.YzShape.prowBadge,
+                color = if (chosen) colors.primaryContainer.copy(alpha = .85f)
+                else colors.surfaceContainerHigh.copy(alpha = .55f),
+                border = BorderStroke(1.dp,
+                    if (chosen) colors.primary.copy(alpha = .45f)
+                    else colors.outlineVariant.copy(alpha = .5f))) {
                 Text(tag, Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
                     color = if (chosen) colors.onPrimaryContainer else colors.onSurfaceVariant,
@@ -141,7 +145,7 @@ internal fun SitePickerCard(site: SitePickerSite, chosen: Boolean, grid: Boolean
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(label.title, style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (chosen) colors.primary else colors.onSurface,
+                        color = colors.onSurface,
                         lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     SiteMetaChips(label.tags, chosen)
                 }
@@ -154,7 +158,7 @@ internal fun SitePickerCard(site: SitePickerSite, chosen: Boolean, grid: Boolean
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(label.title, style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (chosen) colors.primary else colors.onSurface,
+                        color = colors.onSurface,
                         lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     SiteMetaChips(label.tags, chosen)
                 }
@@ -198,7 +202,7 @@ internal fun SitePickerSortRow(site: SitePickerSite, chosen: Boolean, index: Int
                     else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val label = site.siteLabel()
-            val color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            val color = MaterialTheme.colorScheme.onSurface
             Text("${index + 1}".padStart(2, '0'), Modifier.widthIn(min=27.dp),color=color.copy(.7f),style=MaterialTheme.typography.labelMedium)
             SiteAvatar(label.title, 38.dp)
             Spacer(Modifier.width(10.dp))

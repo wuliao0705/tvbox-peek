@@ -24,8 +24,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -148,13 +148,15 @@ fun FloatingAudioOrb(
 
         // ---- 圆框本体 ----
         // 无条件 remember（播放状态切换不挪动槽位），仅播放时用脉冲值。
+        // 优化17：脉冲值只在图层阶段读。此前 .value 在组合阶段读，圆框
+        // 只要挂在屏幕上（哪怕暂停）整个组件逐帧重组，与当前页滚动抢帧。
         val transition = rememberInfiniteTransition(label = "orbPulse")
-        val pulseValue = transition.animateFloat(
+        val pulseState = transition.animateFloat(
             initialValue = 1f, targetValue = 1.1f,
             animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
             label = "orbPulseScale",
-        ).value
-        val pulse = if (content.playing && !reducedMotion) pulseValue else 1f
+        )
+        val pulseEnabled = content.playing && !reducedMotion
         Box(
             Modifier
                 .offset { IntOffset(orbX.roundToInt(), orbY.roundToInt()) }
@@ -212,7 +214,10 @@ fun FloatingAudioOrb(
         ) {
             if (content.playing) {
                 Box(
-                    Modifier.size(ORB_DP.dp).scale(pulse).clip(CircleShape)
+                    Modifier.size(ORB_DP.dp).graphicsLayer {
+                        val s = if (pulseEnabled) pulseState.value else 1f
+                        scaleX = s; scaleY = s
+                    }.clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                 )
             }
@@ -339,17 +344,11 @@ private fun OrbPanel(
                         SvgIcon("previous", "上一首", Modifier.size(24.dp))
                     }
                 }
-                FilledTonalButton(
+                dev.yingzhou.app.ui.YzPrimaryButton(
+                    AudioOrbRules.toggleLabel(content.playing),
                     onClick = onToggle,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    SvgIcon(
-                        if (content.playing) "pause" else "play", null,
-                        Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(AudioOrbRules.toggleLabel(content.playing))
-                }
+                    modifier = Modifier.weight(1f),
+                    icon = if (content.playing) "pause" else "play")
                 if (onNext != null) {
                     IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
                         SvgIcon("next", "下一首", Modifier.size(24.dp))
@@ -361,20 +360,12 @@ private fun OrbPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    onClick = onReturnZone,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("回专区") }
-                TextButton(
-                    onClick = onClose,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    SvgIcon("stop", null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("关闭播放")
-                }
+                dev.yingzhou.app.ui.YzTonalButton(
+                    "回专区", onClick = onReturnZone,
+                    modifier = Modifier.weight(1f))
+                dev.yingzhou.app.ui.YzDangerButton(
+                    "关闭播放", onClick = onClose,
+                    modifier = Modifier.weight(1f))
             }
         }
     }
