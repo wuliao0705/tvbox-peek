@@ -302,7 +302,7 @@ private fun StudioHeroDots(active: Int, count: Int) {
                     // 颜色同步交叉，关动画时直接落位。
                     animationSpec = YzMotion.selection(rememberYzReducedMotion()),
                 )
-                val color by androidx.compose.animation.core.animateColorAsState(
+                val color by androidx.compose.animation.animateColorAsState(
                     when {
                         current -> c.primary
                         boundary -> c.onSurface.copy(alpha = .20f)

@@ -1,6 +1,6 @@
 package dev.yingzhou.app.ui
 
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -716,16 +717,30 @@ fun YzGlassCard(
             .then(if (onClick != null && enabled)
                 Modifier.yzPressScale(source, .985f) else Modifier)
             .alpha(if (enabled) 1f else .62f)
-            // 双层色影：近层定形、远层晕开，玻璃才浮在氛围背景上而非贴纸。
+            // 单层色影（2026-12-23 卡顿审计 P0-2：旧双 shadow 每卡付两次
+            // 阴影渲染，列表滚动是过绘制大头）。ambient 走主色晕、spot 走
+            // 黑影定形，一次 shadow 同时保留两种影感；深影只给 elevated。
             .shadow(if (elevated) YzElevation.floating else YzElevation.raised,
                 shape, clip = false,
                 ambientColor = c.primary.copy(alpha = if (dark) .30f else .20f),
-                spotColor = c.primary.copy(alpha = if (dark) .24f else .16f))
-            .shadow(YzElevation.card, shape, clip = false,
-                ambientColor = Color.Black.copy(alpha = if (dark) .34f else .10f),
-                spotColor = Color.Black.copy(alpha = if (dark) .28f else .08f))
+                spotColor = Color.Black.copy(alpha = if (dark) .34f else .14f))
             .clip(shape)
-            .background(yzCardBrush(c.surfaceContainerHigh, c.surfaceContainer))
+            // 卡面+斜向光泽+底缘回落合并为一个 drawBehind（旧版 background
+            // + 两个 matchParentSize Box 共三层绘制节点）；绘制顺序与旧版一致。
+            .drawBehind {
+                drawRect(yzCardBrush(c.surfaceContainerHigh, c.surfaceContainer))
+                drawRect(yzSheenBrush(dark))
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            c.primary.copy(alpha = if (dark) .10f else .05f),
+                        ),
+                        startY = size.height - 28.dp.toPx(),
+                        endY = size.height,
+                    ),
+                )
+            }
             .border(1.dp, yzEdgeBrush(dark,
                 if (elevated) c.primary else c.primary.copy(alpha = .7f),
                 c.outlineVariant), shape)
@@ -733,14 +748,6 @@ fun YzGlassCard(
                 interactionSource = source, indication = null, enabled = enabled,
                 role = Role.Button, onClick = onClick) else Modifier),
     ) {
-        // 斜向光泽 + 底缘回落暗角：卡面有受光方向，不再平涂一块。
-        Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
-                .background(Brush.verticalGradient(listOf(
-                    Color.Transparent,
-                    c.primary.copy(alpha = if (dark) .10f else .05f)))),
-        )
         // 顶缘水痕光：船头大圆角侧起笔向右渐隐，每张卡同识别点；
         // 内边距太小时不画，避免压住内容。
         if (contentPadding >= 12.dp) Box(

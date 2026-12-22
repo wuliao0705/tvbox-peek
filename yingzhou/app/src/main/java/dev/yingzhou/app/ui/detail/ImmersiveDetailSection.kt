@@ -70,13 +70,14 @@ import kotlinx.coroutines.launch
 
 // 作者：无聊
 /**
- * 优化03 沉浸版详情呈现（DetailStyle.IMMERSIVE）。
+ * 沉浸详情骨架（2026-12-23 起唯一默认骨架，见 DetailStyleRules）。
  *
- * 学参考图长处不照抄搭配：半屏 backdrop 渐变溶底+大标题压下沿、
- * 元信息/双评分/简介上首屏、线路单 chip、集卡横滑行点卡播该集；
- * 排版与形状仍是映舟夜航（船头形、眉题、来源色评分 chip、左对齐）。
- * 只用真实数据，有才显示；盲开评分走同一 BlindVeil 不泄分。
- * 夜航版（现版）不走本文件，默认行为不变。
+ * 半屏 backdrop 渐变溶底+大标题压下沿、元信息/评分/简介上首屏、
+ * 线路单 chip、集卡横滑行点卡播该集；排版与形状仍是映舟夜航
+ * （船头形、眉题、来源色评分 chip、左对齐）。
+ * TMDB 已匹配走 TMDB 集卡；未匹配/短剧同骨架，数据缺位留空：
+ * 头图回退站点海报、元信息/简介用站点字段、选集走站源集卡横滑，
+ * 评分等外部区不硬凑。只用真实数据，盲开评分走 BlindVeil 不泄分。
  */
 private val immersiveBowPoster = RoundedCornerShape(
     topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
@@ -98,13 +99,19 @@ internal fun ImmersiveDetailHeader(
     detail: EnrichedTitleDetail,
     inlinePlaying: Boolean,
     onOpenDetail: () -> Unit,
+    // 分型门：短剧/未匹配不显外部评分（站点分也不冒充），骨架不变。
+    showExternal: Boolean = true,
     overlay: @Composable () -> Unit,
 ) {
     val surface = MaterialTheme.colorScheme.surface
-    val badges = detailRatingBadges(detail.ratings)
+    val badges = if (showExternal) detailRatingBadges(detail.ratings)
+        else emptyList()
     val meta = detailMetaLine(
         detail.year, detail.area, detail.genres, detail.duration, vod.vodLang)
     val title = vod.vodName.ifBlank { detail.tmdbTitle }
+    // 头图亮度自适应（原夜航头图口径迁入）：亮图上返回钮走浅玻璃+深图标。
+    val headerOnLight = rememberDetailHeaderOnLight(
+        detail.backdrop.ifBlank { detail.poster.ifBlank { vod.vodPic } })
     Column(Modifier.fillMaxWidth()) {
         if (!inlinePlaying) {
             val screenHeight = LocalConfiguration.current.screenHeightDp
@@ -136,7 +143,8 @@ internal fun ImmersiveDetailHeader(
                             .90f to surface.copy(alpha = .88f),
                             1f to surface,
                         )))
-                overlay()
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalDetailHeaderOnLight provides headerOnLight) { overlay() }
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .padding(
@@ -149,7 +157,7 @@ internal fun ImmersiveDetailHeader(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         Text(
-                            "YZ · IMMERSIVE", fontFamily = FontFamily.Monospace,
+                            "YZ · CINEMA", fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp, letterSpacing = 2.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -195,7 +203,8 @@ internal fun ImmersiveDetailHeader(
                 }
             }
         } else {
-            overlay()
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalDetailHeaderOnLight provides headerOnLight) { overlay() }
             Text(
                 title,
                 Modifier.padding(
@@ -364,8 +373,7 @@ internal fun ImmersiveSourceChip(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(
-            horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -747,6 +755,185 @@ private fun ImmersiveEpisodeCard(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 站源集卡横滑（未匹配/短剧/无 TMDB 季集时与 TMDB 集卡同骨架）：
+ * 剧照位回退 backdrop/海报，E 编号+集名+高亮标记，点卡直播该集；
+ * 数字格只进「全部选集」面板，不再占详情首屏一行。
+ * 高亮判定由调用方传入（DetailPlaybackSyncRules 同一口径），
+ * 不可播集（无地址）整卡禁用并标「不可播」，不做死键。
+ */
+@Composable
+internal fun SiteEpisodeCardSection(
+    episodes: List<dev.yingzhou.app.data.Episode>,
+    stillUrl: String,
+    highlightEpisode: Int?,
+    highlightTag: String?,
+    onPick: (Int) -> Unit,
+    onOpenAllEpisodes: () -> Unit,
+) {
+    var descending by rememberSaveable(episodes.size) { mutableStateOf(false) }
+    val ordered = remember(episodes, descending) {
+        val indices = episodes.indices.toList()
+        if (descending) indices.reversed() else indices
+    }
+    val rowState = rememberLazyListState()
+    // 高亮集变化（自动下一集/续播定位）时把集卡滚进视口，手动横滑不被拽回：
+    // 只在高亮索引本身变化时定位一次。
+    LaunchedEffect(highlightEpisode, descending) {
+        val position = ordered.indexOf(highlightEpisode ?: -1)
+        if (position >= 0) {
+            rowState.scrollToItem(
+                DetailStyleRules.episodeCardScrollTarget(position, ordered.size))
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(
+            start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "选集 · 共 ${episodes.size} 集",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (episodes.size > 1) TextButton(
+            onClick = { descending = !descending },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(if (descending) "倒序" else "正序")
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                appGlyph("expand"), contentDescription = null,
+                modifier = Modifier.size(16.dp).rotate(if (descending) 180f else 0f),
+            )
+        }
+        TextButton(
+            onClick = onOpenAllEpisodes,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) { Text("全部选集") }
+    }
+    if (episodes.isEmpty()) {
+        Text(
+            "这条线路没有剧集，可换一条线路或重新加载详情。",
+            Modifier.padding(
+                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    key(descending) {
+        LazyRow(
+            state = rowState,
+            contentPadding = PaddingValues(
+                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(ordered, key = { it }) { index ->
+                val episode = episodes[index]
+                val highlighted = index == highlightEpisode
+                val playable = episode.url.isNotBlank()
+                SiteEpisodeCard(
+                    index = index,
+                    name = episode.name.trim().ifBlank { "第 ${index + 1} 集" },
+                    stillUrl = stillUrl,
+                    highlighted = highlighted,
+                    tag = when {
+                        !playable -> "不可播"
+                        highlighted -> highlightTag
+                        else -> null
+                    },
+                    enabled = playable,
+                    onClick = { onPick(index) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SiteEpisodeCard(
+    index: Int,
+    name: String,
+    stillUrl: String,
+    highlighted: Boolean,
+    tag: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Column(
+        Modifier.width(156.dp)
+            .clip(immersiveBowCard)
+            .background(
+                if (highlighted) primary.copy(alpha = .14f)
+                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .45f))
+            .border(
+                if (highlighted) 1.5.dp else 1.dp,
+                if (highlighted) primary
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f),
+                immersiveBowCard)
+            .semantics { this.selected = highlighted }
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = "播放$name",
+            ) { onClick() }
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .clip(immersiveBowPoster)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (stillUrl.isNotBlank()) DetailFallbackImage(
+                listOf(stillUrl), "${name}剧照", Modifier.fillMaxSize())
+            else Text(
+                "E%02d".format(index + 1),
+                fontFamily = FontFamily.Monospace, fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "E%02d".format(index + 1),
+                fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                fontWeight = FontWeight.Bold, color = Color.White,
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                    .clip(immersiveBowChip).background(Color.Black.copy(alpha = .58f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            )
+            if (!tag.isNullOrBlank()) Text(
+                tag,
+                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                    .clip(immersiveBowChip)
+                    .background(if (enabled) primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            )
+            if (highlighted && enabled) Icon(
+                appGlyph("play-circle"), contentDescription = null,
+                modifier = Modifier.size(30.dp),
+                tint = Color.White,
+            )
+        }
+        Text(
+            name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f),
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.heightIn(min = 40.dp),
         )
     }
 }

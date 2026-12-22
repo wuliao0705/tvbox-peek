@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.home
 
 // 作者：无聊
+import dev.yingzhou.app.data.LibraryStore
 import dev.yingzhou.app.data.MediaBadges
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.data.VodClass
@@ -107,6 +108,59 @@ object HomeRules {
         // Artwork first, then fill remaining slots in ranked order.
         return (withArt + ranked.filter { it !in withArt }).take(max)
     }
+
+    /** 货架卡形：同一首页内轮换，避免每架都是同一种海报卡。 */
+    enum class RailVariant { POSTER, LANDSCAPE, RANK }
+
+    /**
+     * 按货架序号轮换卡形（海报 → 横卡 → 榜单大数字 → 海报…）。
+     * 纯按位置决定，不看数据：同一架在数据刷新前后卡形不变，
+     * 用户滑回去找片时形态稳定；负数序号按海报处理。
+     */
+    fun railVariant(index: Int): RailVariant = when {
+        index < 0 -> RailVariant.POSTER
+        index % 3 == 1 -> RailVariant.LANDSCAPE
+        index % 3 == 2 -> RailVariant.RANK
+        else -> RailVariant.POSTER
+    }
+
+    /**
+     * 继续观看取材（真实历史，不编进度）：只收当前站源下真正播过、
+     * 还没看完的条目。
+     *
+     * - 只认当前 sourceId：首页点开走当前站源详情，异源历史的 vodId
+     *   在当前源可能不存在或串成另一部片，宁可不显也不播错；
+     *   全部历史在历史页按源打开，不受影响。
+     * - isMetadataOnly（只打开过详情没播过）与 positionMs<=0 不算
+     *   继续观看；时长已知且进度 ≥95% 视为看完，不再占首屏。
+     * - 同片多条按最近更新去重，最多 [max] 部，按更新时间倒序。
+     */
+    fun continueWatching(
+        history: List<LibraryStore.HistoryEntry>,
+        currentSourceId: String,
+        max: Int = 12,
+    ): List<LibraryStore.HistoryEntry> {
+        if (currentSourceId.isBlank() || max <= 0) return emptyList()
+        val seen = mutableSetOf<String>()
+        return history.asSequence()
+            .filter { it.sourceId == currentSourceId }
+            .filter { it.vodId.isNotBlank() && !it.isMetadataOnly && it.positionMs > 0 }
+            .filter { it.durationMs <= 0 || it.positionMs < it.durationMs * 95 / 100 }
+            .sortedByDescending { it.updatedAt }
+            .filter { seen.add(it.vodId) }
+            .take(max)
+            .toList()
+    }
+
+    /** 继续观看进度比例 0..1；时长未知返回 0（UI 据此不画假进度条）。 */
+    fun continueProgress(entry: LibraryStore.HistoryEntry): Float {
+        if (entry.durationMs <= 0 || entry.positionMs <= 0) return 0f
+        return (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /** 继续观看副标：集名优先，其次备注，都没有返回空串隐藏。 */
+    fun continueSubtitle(entry: LibraryStore.HistoryEntry): String =
+        entry.episodeName.trim().ifBlank { entry.vodRemarks.trim() }
 }
 
 /** 首页板块：typeId 为空表示派生分组（无「全部」入口）。 */

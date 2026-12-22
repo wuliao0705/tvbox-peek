@@ -55,3 +55,21 @@ internal object ImportZoneRules {
         return if (marked != null) "自备源 · $marked · $kind" else "自备源 · $kind"
     }
 }
+
+/**
+ * 导入源按内容类型分组（我的片库骨架）：当前源恒置顶一组，其余按 kind 分组、
+ * 组内保原序；kind 判定复用 classify，不新编分类词表。
+ */
+internal fun <T> groupSourcesByKind(
+    sources: List<T>,
+    isCurrent: (T) -> Boolean,
+    kindOf: (T) -> String,
+): List<Pair<String, List<T>>> {
+    if (sources.isEmpty()) return emptyList()
+    val current = sources.filter(isCurrent)
+    val rest = sources.filterNot(isCurrent).groupBy(kindOf)
+    return buildList {
+        if (current.isNotEmpty()) add("正在使用" to current)
+        rest.forEach { (kind, items) -> add(kind to items) }
+    }
+}

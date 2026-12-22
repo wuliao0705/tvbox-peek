@@ -123,11 +123,28 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding(),
                     contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, bottom = 24.dp)) {
                     item {
-                        Text("导入源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("我的片库 · 导入源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("专区不内置源，一键导入自备 py 一次常驻、覆盖升级不丢，只导入你信任的脚本。导入内容不限短剧，专区按源名与分类自适应命名；首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
                             color = Pearl, style = MaterialTheme.typography.bodyMedium)
                     }
-                    items(catalog.sites, key = { it.key }) { candidate ->
+                    // 我的片库骨架：当前源置顶，其余按内容类型分组（真实分类判定）。
+                    val groupedSites = groupSourcesByKind(catalog.sites,
+                        isCurrent = { it == site },
+                        kindOf = { ImportZoneRules.classify(it.record.name, it.adapter,
+                            emptyList()).kind })
+                    groupedSites.forEach { (groupTitle, groupSites) ->
+                        item(key = "site-group:$groupTitle") {
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) {
+                                dev.yingzhou.app.ui.YzWakeMark(height = 14.dp)
+                                Text(groupTitle, style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold, color = Spark)
+                                Text("${groupSites.size} 个源",
+                                    style = MaterialTheme.typography.bodySmall, color = Pearl)
+                            }
+                        }
+                        items(groupSites, key = { it.key }) { candidate ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)
                             .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp))
                             .background(if (candidate == site) Spark.copy(alpha = .13f)
@@ -157,6 +174,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                             }
                             if (candidate == site) Icon(dev.yingzhou.app.ui.appGlyph("check"), "使用中",
                                 Modifier.size(20.dp), tint = Spark)
+                        }
                         }
                     }
                     item {

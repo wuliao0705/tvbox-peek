@@ -116,18 +116,39 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
+/**
+ * 海报图（性能审计 P1-3/P0-3 补齐）：走 CoverUrl 统一解析
+ * （协议相对/@headers/Referer），按卡形定尺寸解码（网格 360×540
+ * 与预取同键、列表缩略图 180×270），列表/网格内关 crossfade；
+ * 真图成功后卸占位层，不再每张海报永久多一层绘制；失败自动
+ * 去 Referer 重试一次（与 MediaPoster 同口径）。
+ */
 @Composable
 private fun HomeCardImage(vod: Vod, modifier: Modifier) {
+    val spec = LocalHomeLayout.current
     val poster = vod.vodPic.trim()
-    // 占位垫底：加载中/失败不再是透明空洞（审计缺口），真图到后覆盖占位。
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var ready by remember(poster) { mutableStateOf(false) }
+    var attempt by remember(poster) { mutableIntStateOf(0) }
+    val (widthPx, heightPx) = when (spec.cardStyle) {
+        "list" -> 180 to 270
+        "landscape" -> 540 to 304
+        else -> 360 to 540
+    }
     Box(modifier) {
-        PosterPlaceholder(Modifier.fillMaxSize(),
+        if (!ready) PosterPlaceholder(Modifier.fillMaxSize(),
             vod.vodName.trim().take(4).ifBlank { "影片" })
         if (poster.isNotBlank()) AsyncImage(
-            model = poster,
+            model = remember(context, poster, vod.vodPicHeaders, attempt, widthPx, heightPx) {
+                dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                    context, poster, vod.vodPicHeaders, attempt = attempt,
+                    onError = { if (attempt == 0) attempt = 1 },
+                ).newBuilder().size(widthPx, heightPx).crossfade(false).build()
+            },
             contentDescription = vod.vodName.trim().ifBlank { "影片海报" },
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
+            onSuccess = { ready = true },
         )
     }
 }

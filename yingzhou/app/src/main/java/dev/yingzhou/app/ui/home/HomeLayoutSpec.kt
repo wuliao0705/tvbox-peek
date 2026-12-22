@@ -79,7 +79,7 @@ data class HomeLayoutSpec(
         schemaVersion = 2,
         id = id.takeIf { it in HomeThemeOptions.presets.map { p -> p.id } || it == "custom" } ?: "custom",
         heroStyle = when (heroStyle) { "coverflow" -> "portrait"; else -> heroStyle }
-            .takeIf { it in HomeThemeOptions.heroes.map { o -> o.value } } ?: "portrait",
+            .takeIf { it in HomeThemeOptions.heroes.map { o -> o.value } } ?: "cinema",
         filterStyle = when (filterStyle) { "rounded-rows" -> "compact"; else -> filterStyle }
             .takeIf { it in HomeThemeOptions.filters.map { o -> o.value } } ?: "compact",
         cardStyle = when (cardStyle) { "poster" -> "posterGrid"; else -> cardStyle }
@@ -96,9 +96,13 @@ data class HomeLayoutSpec(
             if (text.isNullOrBlank()) return null
             val j = JSONObject(text)
             require(j.optInt("schemaVersion", 1) in 1..2)
+            // 缺字段回退新默认（cinema/400）：旧回退 portrait/224 会让存量
+            // 布局永远触发不了新首页骨架（审计机制 3）。显式写了值的
+            // 存量布局由 HomeThemeStore 一次性迁移判定，不在此处改写——
+            // 主题文件经此解析，主题作者的显式 portrait 必须原样保留。
             HomeLayoutSpec(detail = HomeDetail.parse(j), id = j.optString("id", "layered-default"),
-                heroStyle = j.optString("heroStyle", "portrait"),
-                heroHeightDp = j.optInt("heroHeightDp", 224),
+                heroStyle = j.optString("heroStyle", "cinema"),
+                heroHeightDp = j.optInt("heroHeightDp", 400),
                 filterStyle = j.optString("filterStyle", "compact"),
                 cardStyle = j.optString("cardStyle", "posterGrid"),
                 gridColumns = j.optInt("gridColumns", 3), radiusDp = j.optInt("radiusDp", 8),
@@ -107,6 +111,29 @@ data class HomeLayoutSpec(
         }.getOrNull()
         fun parse(text: String): HomeLayoutSpec = parseOrNull(text) ?: HomeLayoutSpec()
         fun load(context: Context): HomeLayoutSpec = HomeThemeStore.get(context).state.value
+
+        /**
+         * 存量布局一次性迁移判定（纯函数）：旧出厂默认对 portrait/224
+         * 迁到新默认 cinema/400，其余原样返回。
+         *
+         * 为什么只认这一对：旧版只要存过布局（哪怕从没打开过布局设置，
+         * Store 初始化就会落盘），JSON 里 heroStyle/heroHeightDp 都是
+         * 显式值，与用户亲手选的 portrait 分不开。portrait 且高度恰为
+         * 旧默认 224 是「没动过」的最佳代理信号；改过高度、选过其他
+         * 轮播（含无轮播 none）、调过列数圆角等显式设置全部保留，
+         * 只换轮播形态与高度。亲手选了 portrait+224 的用户会被迁一次，
+         * 迁移后在首页布局设置里重选即永久保留（Store 标记防二次迁移）。
+         * 不升 schemaVersion、不加 JSON 字段：布局 JSON 会被主题导出
+         * 嵌入清单并按字段白名单+schemaVersion=2 严格校验，加字段或
+         * 升版本会让导出的主题自己导入不回来。
+         */
+        internal fun migrateLegacyDefault(spec: HomeLayoutSpec): HomeLayoutSpec =
+            if (spec.heroStyle == "portrait" && spec.heroHeightDp == LEGACY_HERO_HEIGHT_DP) {
+                spec.copy(heroStyle = "cinema", heroHeightDp = 400)
+            } else spec
+
+        /** 旧出厂轮播高度；与 portrait 组成旧默认对，见 [migrateLegacyDefault]。 */
+        internal const val LEGACY_HERO_HEIGHT_DP = 224
     }
     fun toJson(): String {
         val s = normalized()
@@ -132,7 +159,7 @@ object HomeThemeOptions {
     val tones = listOf(HomeThemeOption("inherit", "跟随全局"), HomeThemeOption("white", "纯白"), HomeThemeOption("ice", "冰蓝"))
     // Getter avoids initialization cycles with HomeLayoutSpec.normalized().
     val presets: List<HomeThemePreset> get() = listOf(
-        HomeThemePreset("layered-default", "蓝白叠层", "海报叠层 · 三列片目 · 紧凑分类", HomeLayoutSpec()),
+        HomeThemePreset("layered-default", "影院主打", "大图主打 · 三列片目 · 紧凑分类", HomeLayoutSpec()),
         HomeThemePreset("cinema-banner", "横幅影院", "大图横幅 · 双列横卡 · 行内筛选", HomeLayoutSpec(
             id = "cinema-banner", heroStyle = "banner", cardStyle = "landscape", gridColumns = 2, filterStyle = "chips")),
         HomeThemePreset("clean-library", "清爽片库", "无轮播 · 三列海报 · 行内筛选", HomeLayoutSpec(

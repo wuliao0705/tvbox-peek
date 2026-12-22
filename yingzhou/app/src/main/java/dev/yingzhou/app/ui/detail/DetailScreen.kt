@@ -188,18 +188,17 @@ fun DetailScreen(
     }
     val discoverConfig = remember(context) { discoverPrefs.read() }
     val tmdbConfigured = discoverConfig.tmdbActive
-    // 优化03：TMDB 详情形式（夜航版默认现版 / 沉浸版），设置页与详情页
-    // 快捷切换共用同一持久化；切换只换呈现，不动起播/选集状态。
-    var detailStyle by remember {
-        mutableStateOf(discoverConfig.detailStyle)
-    }
-    val cycleDetailStyle: () -> Unit = {
-        val next = detailStyle.next()
-        detailStyle = next
-        discoverPrefs.writeDetailStyle(next)
-        android.widget.Toast.makeText(
-            context, "详情形式 · ${next.label}", android.widget.Toast.LENGTH_SHORT,
-        ).show()
+    // 详情骨架唯一化：沉浸骨架是唯一默认，不再分夜航/沉浸两套。
+    // 存量夜航（含旧默认与曾手选）进详情时一次性迁移并写回同一
+    // 偏好键（口径见 DetailStyleRules.resolveSkeleton）；详情页内
+    // 的形式切换行已删，设置页选择器若再写夜航也会在此迁回。
+    LaunchedEffect(discoverPrefs) {
+        val resolution = DetailStyleRules.resolveSkeleton(
+            discoverConfig.detailStyle.name)
+        if (resolution.needsMigration) {
+            discoverPrefs.writeDetailStyle(
+                dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE)
+        }
     }
 
     // 这里只加载当前条目及已有的详情资料补齐。
@@ -395,25 +394,13 @@ fun DetailScreen(
                 }
 
                 val detailOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
-                // 优化03：沉浸版只在 TMDB 已匹配且非跳过类目时生效；
-                // 未匹配/短剧维持原生界面（夜航版呈现），不硬凑集卡评分。
+                // 骨架恒为沉浸版；showExternalDetail 只管外部数据区
+                // （评分/演职/TMDB 集卡）显隐，未匹配/短剧同骨架、
+                // 数据缺位留空，不换版式、不硬凑评分。
                 val showExternalDetail = detail.tmdbId > 0 &&
                     !TitleDetailRules.shouldSkipTmdbMatch(
                         vod.typeName, vod.vodClass,
                         vod.contentType, vod.vodRemarks)
-                val immersive = detailStyle ==
-                    dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE &&
-                    showExternalDetail
-                // 沉浸版选了却没生效（TMDB 未匹配/跳过类目）时标签明说
-                // 当前实际是原生呈现，不让用户以为沉浸版已生效。
-                val detailStyleLabel = when {
-                    immersive ||
-                        detailStyle != dev.yingzhou.app.recommendation
-                            .DetailStyle.IMMERSIVE -> detailStyle.label
-                    enriching -> "沉浸版（匹配中·原生）"
-                    detail.tmdbId <= 0 -> "沉浸版（未匹配·原生）"
-                    else -> "沉浸版（原生）"
-                }
                 key(vodId, searchTarget?.key) {
                   Column(Modifier.fillMaxSize()) {
                     inlinePlay?.let { (group, episode) ->
@@ -456,43 +443,20 @@ fun DetailScreen(
                                         vertical = 8.dp))
                             }
                         }
+                        // 首屏骨架（唯一）：半屏 backdrop+大标题+元信息/评分/
+                        // 简介（ImmersiveDetailHeader）→ 线路 chip+主播放键+
+                        // 图标行（play item）→ 选集集卡 → 演职。未匹配/短剧
+                        // 同骨架，外部数据缺位留空。
                         item(key = "header", contentType = "detail-header") {
-                          if (immersive) {
                             ImmersiveDetailHeader(
                                 vod, detail,
                                 inlinePlaying = inlinePlay != null,
                                 onOpenDetail = { showDetailInfo = true },
-                            ) {
-                                // 与夜航版同口径：内联播放时不叠悬浮键压画面。
-                                if (inlinePlay == null) Row(
-                                    Modifier.fillMaxWidth()
-                                        .statusBarsPadding()
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    HeaderButton("arrow", "返回", onBack)
-                                    Spacer(Modifier.weight(1f))
-                                    if (searchName.isNotBlank()) {
-                                        HeaderButton(
-                                            "search",
-                                            "搜同名影片",
-                                        ) {
-                                            manualSearch(searchName)
-                                        }
-                                    }
-                                }
-                            }
-                          } else TitleDetailHeader(
-                                vod, detail,
-                                dev.yingzhou.app.AppGraph.content.describeActive(),
-                                onOpenDetail = { showDetailInfo = true },
-                                // 36 分型：短剧/未匹配不显示 TMDB/豆瓣评分导演，不硬凑。
                                 showExternal = showExternalDetail,
                             ) {
-                                // 优化05：内联播放时返回在视频控件里、找片源
-                                // 在下方按键行，头图悬浮键只会压海报卡并与
-                                // 信息卡右上「详情」重叠，内联时不显示；
-                                // 非内联（头图贴屏顶）保留并吃状态栏留白。
+                                // 内联播放时返回在视频控件里，头图不叠悬浮键；
+                                // 头图右上「搜同名」已删——与下方图标行「找片源」
+                                // 同一动作，首屏只留一处。
                                 if (inlinePlay == null) Row(
                                     Modifier.fillMaxWidth()
                                         .statusBarsPadding()
@@ -500,79 +464,16 @@ fun DetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     HeaderButton("arrow", "返回", onBack)
-                                    Spacer(Modifier.weight(1f))
-                                    if (searchName.isNotBlank()) {
-                                        HeaderButton(
-                                            "search",
-                                            "搜同名影片",
-                                        ) {
-                                            manualSearch(searchName)
-                                        }
-                                    }
                                 }
-                            }
-                        }
-
-                        // 优化03：详情形式快捷切换（两种形式都在，方便对比；
-                        // 内联播放时头图悬浮键不显示，靠这行切换）。
-                        item(key = "detail-style", contentType = "detail-style") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(
-                                    horizontal = dev.yingzhou.app.ui.YzSpace.page,
-                                    vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Spacer(Modifier.weight(1f))
-                                Row(
-                                    Modifier.clip(detailSlimBow)
-                                        .background(MaterialTheme.colorScheme
-                                            .surfaceContainerHigh.copy(alpha = .55f))
-                                        .border(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.outlineVariant
-                                                .copy(alpha = .6f),
-                                            detailSlimBow)
-                                        .clickable(
-                                            role = androidx.compose.ui.semantics.Role.Button,
-                                            onClickLabel = "切换详情形式，当前$detailStyleLabel",
-                                        ) { cycleDetailStyle() }
-                                        .heightIn(min = 48.dp)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        appGlyph("layers"), contentDescription = null,
-                                        modifier = Modifier.size(15.dp),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Text(
-                                        "详情形式 · $detailStyleLabel",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                    Icon(
-                                        appGlyph("switch"), contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            if (immersive && groups.isNotEmpty()) {
-                                ImmersiveSourceChip(
-                                    groupName = groups.getOrNull(selected)?.name.orEmpty(),
-                                    episodeCount = episodes.size,
-                                    onClick = { showSourceSheet = true },
-                                )
                             }
                         }
 
                         item(key = "play", contentType = "play-actions") {
-                            // 按键按频率×拇指热区重排：播放最高频——右置、最高、最宽，
-                            // 落在右拇指自然弧内；收藏次频贴邻其左同高；
-                            // 找片源/分享低频降为第二行矮键（找片源宽于分享）。
-                            // 选集紧随其后（见下方 episodes），TMDB 入口再往后。
+                            // 行动区重排：线路 chip 压播放键上方一行（当前线路
+                            // 一眼可见、点开选源面板），主播放键全宽独占一行
+                            // （带续播集数/进度），收藏/找片源/分享/全部资料
+                            // 并成等宽图标行。旧「收藏+播放」同行与「找片源+
+                            // 分享」第二行两段式已合并，不再两行按键墙。
                             Column(
                                 Modifier.fillMaxWidth()
                                     .padding(
@@ -581,23 +482,18 @@ fun DetailScreen(
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                if (groups.isNotEmpty()) {
+                                    ImmersiveSourceChip(
+                                        groupName = groups.getOrNull(selected)?.name.orEmpty(),
+                                        episodeCount = episodes.size,
+                                        onClick = { showSourceSheet = true },
+                                    )
+                                }
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    DetailSecondaryAction(
-                                        glyph = if (isFavorite) {
-                                            "heart-filled"
-                                        } else {
-                                            "heart"
-                                        },
-                                        label = if (isFavorite) "已收藏" else "收藏",
-                                        active = isFavorite,
-                                        modifier = Modifier.width(86.dp),
-                                        minHeight = 56.dp,
-                                        onClick = vm::toggleFavorite,
-                                    )
                                     val playInteraction = remember { MutableInteractionSource() }
                                     val playHaptic = rememberYzTapHaptic()
                                     // 优化10：主播放键去大面积平涂粉——反色
@@ -605,8 +501,8 @@ fun DetailScreen(
                                     // 圆钮，克制但一眼是主行动。
                                     val playEnabled = playEpisode != null || syncDisplay.statusHere != null
                                     Row(
-                                        Modifier.weight(1f)
-                                            .heightIn(min = 56.dp)
+                                        Modifier.fillMaxWidth()
+                                            .heightIn(min = 60.dp)
                                             .yzPressScale(playInteraction, .975f)
                                             .shadow(10.dp, detailPlayBow, clip = false)
                                             .clip(detailPlayBow)
@@ -713,15 +609,25 @@ fun DetailScreen(
                                         }
                                     }
                                 }
+                                // 图标行：收藏/找片源/分享/全部资料等宽一排，
+                                // 不再与播放键抢同一行宽度。
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     DetailSecondaryAction(
+                                        glyph = if (isFavorite) "heart-filled" else "heart",
+                                        label = if (isFavorite) "已收藏" else "收藏",
+                                        active = isFavorite,
+                                        modifier = Modifier.weight(1f),
+                                        minHeight = 48.dp,
+                                        onClick = vm::toggleFavorite,
+                                    )
+                                    DetailSecondaryAction(
                                         glyph = "search",
                                         label = "找片源",
                                         enabled = searchName.isNotBlank(),
-                                        modifier = Modifier.weight(1.35f),
+                                        modifier = Modifier.weight(1f),
                                         minHeight = 48.dp,
                                         onClick = { manualSearch(searchName) },
                                     )
@@ -732,6 +638,13 @@ fun DetailScreen(
                                         modifier = Modifier.weight(1f),
                                         minHeight = 48.dp,
                                         onClick = share,
+                                    )
+                                    DetailSecondaryAction(
+                                        glyph = "info",
+                                        label = "全部资料",
+                                        modifier = Modifier.weight(1f),
+                                        minHeight = 48.dp,
+                                        onClick = { showDetailInfo = true },
                                     )
                                 }
                             }
@@ -744,9 +657,9 @@ fun DetailScreen(
                             ) {
                                 Spacer(Modifier.height(2.dp))
 
-                              if (immersive && detail.tmdbSeasons.isNotEmpty()) {
-                                // 优化03：集卡横滑行上首屏替代数字选集一行；
-                                // 高亮/标记复用优化04 同一判定（syncDisplay），
+                              if (showExternalDetail && detail.tmdbSeasons.isNotEmpty()) {
+                                // 集卡横滑行上首屏替代数字选集一行；
+                                // 高亮/标记复用同一判定（syncDisplay），
                                 // 点卡可信映射才播、不可信只弹集详情。
                                 // 续播决策无总时长，进度条不画假条（传 null）。
                                 val repository = remember(context) {
@@ -771,21 +684,15 @@ fun DetailScreen(
                                     },
                                     onOpenAllEpisodes = { showAllEpisodes = true },
                                 )
-                              } else DetailEpisodeSection(
-                                    oneRow = true,
-                                    onOpenSources = { showSourceSheet = true },
-                                    onOpenAllEpisodes = { showAllEpisodes = true },
-                                    groups = groups,
-                                    selectedGroup = selected,
-                                    selectedEpisode = syncDisplay.highlightEpisode,
-                                    selectedTag = syncDisplay.tag,
-                                    locatorPrefix = syncDisplay.locatorPrefix,
-                                    progressText = if (syncDisplay.showResumeProgress) {
-                                        progressText
-                                    } else {
-                                        ""
-                                    },
-                                    onSelectGroup = vm::selectGroup,
+                              } else {
+                                // 未匹配/短剧/无季集：站源集卡横滑同骨架，
+                                // 数字格只进全部选集面板。高亮同一判定。
+                                SiteEpisodeCardSection(
+                                    episodes = episodes,
+                                    stillUrl = detail.backdrop.ifBlank {
+                                        detail.poster.ifBlank { vod.vodPic } },
+                                    highlightEpisode = syncDisplay.highlightEpisode,
+                                    highlightTag = syncDisplay.tag,
                                     onPick = { index ->
                                         if (episodes.getOrNull(index)
                                                 ?.url?.isNotBlank() == true
@@ -793,12 +700,9 @@ fun DetailScreen(
                                             startPlay(selected, index)
                                         }
                                     },
-                                    onReload = reload,
-                                    canSearch = searchName.isNotBlank(),
-                                    onFindSource = {
-                                        manualSearch(searchName)
-                                    },
+                                    onOpenAllEpisodes = { showAllEpisodes = true },
                                 )
+                              }
                             }
                         } else {
                             item(
@@ -817,7 +721,7 @@ fun DetailScreen(
                             }
                         }
 
-                        if (immersive) {
+                        if (detail.cast.isNotEmpty() || detail.directors.isNotEmpty()) {
                             item(key = "cast", contentType = "cast") {
                                 DetailCastSection(
                                     castWithDirectors(detail.cast, detail.directors),

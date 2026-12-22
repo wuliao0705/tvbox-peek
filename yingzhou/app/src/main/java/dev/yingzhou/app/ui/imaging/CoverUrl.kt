@@ -15,6 +15,9 @@ import org.json.JSONObject
 internal object CoverUrl {
     data class Parsed(val url: String, val headers: Map<String, String>)
 
+    /** 海报预取上限（P0-3 收敛值，单测锁定防回退到 18）。 */
+    const val PREFETCH_LIMIT = 6
+
     @Volatile private var animationsOffCached: Boolean? = null
 
     // 优化17：正则预编译（同 CoverHiRes）。parse() 在组合/图片线程高频调用。
@@ -106,10 +109,15 @@ internal object CoverUrl {
             ?: largest).first
     }
 
-    /** 预取下一屏海报：360×540 档入缓存，滚动到时直接命中。 */
+    /**
+     * 预取下一屏海报：360×540 档入缓存，滚动到时直接命中。
+     * 上限 6 张（2026-12-23 卡顿审计 P0-3：旧 18 张与首屏可见图抢
+     * 并发与解码；调用方传多少都以此为顶，不必逐页改调用点）。
+     */
     fun prefetch(context: Context, raws: List<String>) {
         val loader = coil.Coil.imageLoader(context)
-        raws.asSequence().filter { it.isNotBlank() }.distinct().take(18).forEach { raw ->
+        raws.asSequence().filter { it.isNotBlank() }.distinct()
+            .take(PREFETCH_LIMIT).forEach { raw ->
             loader.enqueue(request(context, raw).newBuilder().size(360, 540).build())
         }
     }
@@ -177,6 +185,9 @@ internal object CoverUrl {
         // 无可见差别），省解码/内存/GC；同时关 crossfade，模糊层逐帧
         // 动画是滑动掉帧大头。0 = 按布局尺寸（原行为）。
         targetPx: Int = 0,
+        // crossfade 默认关（P0-3：列表/网格海报墙逐张淡入是滚动掉帧源）；
+        // 单图大图场景（详情头图等）显式传 true，查看器 originalSize 自动开。
+        crossfade: Boolean = false,
         onError: (() -> Unit)? = null, onSuccess: (() -> Unit)? = null): ImageRequest {
         // 查看器要原图：直接预升最大档；普通请求留给拦截器按布局尺寸选档
         // （含 srcset 候选，构建时不提前选走最大图）。
@@ -184,10 +195,10 @@ internal object CoverUrl {
             else parse(raw, headersJson, upgrade = false, resolveSrcset = false)
         val builder = ImageRequest.Builder(context)
             .data(parsed.url)
-            // 请求级 crossfade 会覆盖全局 ImageLoader 的关动画设置：
-            // 系统关动画（无障碍/开发者选项）时这里也关，与 YingzhouApp
-            // 全局口径一致。进程内只读一次系统设置，海报墙不逐张查。
-            .crossfade(targetPx <= 0 && !animationsOff(context))
+            // 请求级 crossfade 覆盖全局（全局已关）：只显式要求或查看器
+            // 原图时开；系统关动画时一律关。进程内只读一次系统设置。
+            .crossfade((crossfade || originalSize) && targetPx <= 0 &&
+                !animationsOff(context))
         // 查看器缩放要原图：不按布局尺寸降采样，避免放大后糊。
         if (originalSize) builder.size(coil.size.Size.ORIGINAL)
         if (targetPx > 0) builder.size(targetPx, targetPx)

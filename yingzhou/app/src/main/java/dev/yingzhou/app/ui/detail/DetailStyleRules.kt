@@ -15,6 +15,46 @@ package dev.yingzhou.app.ui.detail
  */
 object DetailStyleRules {
 
+    /**
+     * 详情骨架唯一化（2026-12-23 大升级）：沉浸骨架是唯一默认骨架，
+     * 不再按存量偏好分夜航/沉浸两套呈现。
+     *
+     * 存量处理口径（写清，勿改回双骨架）：
+     * - 存量为 IMMERSIVE：原样保留，不写盘。
+     * - 存量为 NIGHT_VOYAGE（旧默认或用户曾在详情页/设置页选过夜航）：
+     *   一次性迁移为 IMMERSIVE 并写回同一偏好键，之后设置页读到的
+     *   也是沉浸版，不再出现「设置写夜航、详情显沉浸」的账实不符。
+     * - 存量缺失/未知值（新装、旧版 JSON 无此字段）：同样落 IMMERSIVE
+     *   并写回，避免下次仍走旧默认 NIGHT_VOYAGE。
+     * - TMDB 未匹配/短剧等跳过类目不换骨架：同沉浸骨架，外部数据
+     *   缺位留空（评分/演职不硬凑），只影响数据区显隐，不影响骨架。
+     * 设置页的详情形式选择器不在本模块范围；其若再写入夜航，
+     * 下次进详情仍按本规则迁回沉浸（选择器应由设置侧下线）。
+     */
+    data class SkeletonResolution(
+        val styleName: String,
+        val needsMigration: Boolean,
+    )
+
+    const val SKELETON_STYLE_NAME = "IMMERSIVE"
+
+    fun resolveSkeleton(storedStyleName: String?): SkeletonResolution =
+        SkeletonResolution(
+            styleName = SKELETON_STYLE_NAME,
+            needsMigration = storedStyleName != SKELETON_STYLE_NAME,
+        )
+
+    /**
+     * 站源集卡横滑的初始定位：高亮集（正在播放/续播）在合法范围内
+     * 就定位到它（前面留一卡上下文，首集不负），否则回首卡。
+     * 高亮为 null 表示正在播的集不在本线路，不乱定位。
+     */
+    fun episodeCardScrollTarget(highlightEpisode: Int?, total: Int): Int {
+        if (total <= 0 || highlightEpisode == null) return 0
+        if (highlightEpisode !in 0 until total) return 0
+        return (highlightEpisode - 1).coerceAtLeast(0)
+    }
+
     private val episodeNumberPatterns = listOf(
         Regex("""第\s*0*(\d{1,4})\s*[集期话回]"""),
         Regex("""(?i)\bS\d{1,2}\s*E\s*0*(\d{1,4})\b"""),
