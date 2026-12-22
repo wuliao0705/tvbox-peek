@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.core.graphics.ColorUtils as AndroidColorUtils
-import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
@@ -24,8 +23,12 @@ import io.legado.app.utils.dpToPx
  */
 object ReaderSheetStyle {
 
-    /** 栏底玻璃感不透明度：透一点正文氛围，但不透出可读的乱字。 */
-    private const val SURFACE_ALPHA = 0.92f
+    /**
+     * 栏底不透明（17）：玻璃感靠内层面板分层+发丝描边，不靠透正文。
+     * 旧 0.92 在深底亮字正文上透出可读重影，用户明确投诉，故顶/底栏
+     * 与阅读弹层一律实底；readMenuAlpha 不再降低栏底不透明度。
+     */
+    private const val SURFACE_ALPHA = 1f
 
     /** 文字与栏底的最小对比度，低于此值改用按明暗推导的黑/白。 */
     private const val MIN_TEXT_CONTRAST = 3.0
@@ -73,28 +76,29 @@ object ReaderSheetStyle {
             accentColor
         )
 
-        // 内层面板：自定义 muted 色优先，否则在栏底上轻混 accent，保持同色系。
-        val panel = ColorUtils.stripAlpha(
+        // 内层面板：自定义 muted 色优先；与栏底太接近时向文字色推一档，
+        // 保证滑杆槽/chip 在实底上仍分得开（投影 muted=variant 通常已够）。
+        val rawPanel = ColorUtils.stripAlpha(
             if (uiPalette.hasCustomMutedColor) {
                 uiPalette.mutedColor
             } else {
                 ColorUtils.blendColors(surfaceBase, accentColor, if (isLight) 0.05f else 0.08f)
             }
         )
-        val panelStrong = ColorUtils.blendColors(
-            surfaceBase,
-            accentColor,
-            if (isLight) 0.12f else 0.18f
-        )
-        val stroke = ColorUtils.withAlpha(textColor, if (isLight) 0.12f else 0.16f)
-
-        // 用户 readMenuAlpha 显式调低时尊重其值；默认 100 时取玻璃感 0.92。
-        // 墨水屏不透，避免残影透字。
-        val surfaceAlpha = if (AppConfig.isEInkMode) {
-            1f
+        val panel = if (contrast(rawPanel, surfaceBase) >= 1.12) {
+            rawPanel
         } else {
-            minOf(SURFACE_ALPHA, AppConfig.readMenuAlpha / 100f)
+            ColorUtils.blendColors(surfaceBase, textColor, if (isLight) 0.07f else 0.10f)
         }
+        val panelStrong = ColorUtils.blendColors(
+            panel,
+            accentColor,
+            if (isLight) 0.14f else 0.20f
+        )
+        // 发丝描边：与主界面玻璃卡同口径，夜间略强一档。
+        val stroke = ColorUtils.withAlpha(textColor, if (isLight) 0.10f else 0.14f)
+
+        val surfaceAlpha = SURFACE_ALPHA
 
         return Palette(
             surface = ColorUtils.withAlpha(surfaceBase, surfaceAlpha),

@@ -806,10 +806,21 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val horizontalPadding = resources.getDimensionPixelSize(R.dimen.main_bottom_nav_horizontal_padding)
         val standardContentHeight = resources.getDimensionPixelSize(R.dimen.main_bottom_standard_height)
         val floatingContentHeight = resources.getDimensionPixelSize(R.dimen.main_bottom_bar_height)
+        // 优化16：与映舟主界面 dock 同规格——居中簇而非整宽平铺。
+        // 簇宽按每键 61dp（主界面自然格 54dp×频率权重均值）+ 内边距 8dp，
+        // 两侧对称内收、最小留边 12dp；键数变化时簇宽随之变、高/图标不变。
+        val dockSidePadding = if (standardMode) 0 else {
+            val screenWidthDp = resources.displayMetrics.widthPixels /
+                resources.displayMetrics.density
+            val itemCount = bottomNavigationView.menu.size().coerceAtLeast(1)
+            val clusterWidthDp = itemCount * 61f + 8f
+            val sideDp = ((screenWidthDp - clusterWidthDp) / 2f).coerceAtLeast(12f)
+            (sideDp * resources.displayMetrics.density).toInt()
+        }
         bottomControls.setPadding(
-            if (standardMode) 0 else resources.getDimensionPixelSize(R.dimen.main_bottom_controls_horizontal_padding),
+            dockSidePadding,
             bottomControls.paddingTop,
-            if (standardMode) 0 else resources.getDimensionPixelSize(R.dimen.main_bottom_controls_horizontal_padding),
+            dockSidePadding,
             if (standardMode) 0 else floatingBottomControlsBottomPadding()
         )
         bottomControls.requestLayout()

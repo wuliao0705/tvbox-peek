@@ -8,7 +8,14 @@ import android.view.SubMenu
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +59,7 @@ import io.legado.app.databinding.ActivityBookSourceBinding
 import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.model.CheckSource
+import io.legado.app.model.ReadBook
 import io.legado.app.model.Debug
 import io.legado.app.ui.association.ImportBookSourceDialog
 import io.legado.app.ui.association.showShibbolethDialog
@@ -138,6 +146,11 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
     private val sourceHostHeaders = mutableStateMapOf<String, String?>()
     private val debugMessagesState = mutableStateMapOf<String, String>()
     private val isCheckingState = mutableStateOf(Debug.isChecking)
+    // 18 总览前置层：先总览后列表，列表返回先回总览。
+    private val showOverviewState = mutableStateOf(true)
+    private val allSourcesState = mutableStateListOf<BookSourcePart>()
+    private val recentUsesState = mutableStateListOf<BookSourceRecentUse>()
+    private var overviewBooks: List<io.legado.app.data.entities.Book> = emptyList()
     private val qrResult = registerForActivityResult(QrCodeResult()) {
         it ?: return@registerForActivityResult
         showDialogFragment(ImportBookSourceDialog(it))
@@ -172,6 +185,16 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         initComposeContent()
         upBookSource()
+        initOverviewData()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!showOverviewState.value) {
+                    showOverviewState.value = true
+                } else {
+                    finish()
+                }
+            }
+        })
         initLiveDataGroup()
         resumeCheckSource()
         if (!LocalConfig.bookSourcesHelpVersionIsLast) {
@@ -192,6 +215,45 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setContent {
+                AnimatedContent(
+                    targetState = showOverviewState.value,
+                    transitionSpec = {
+                        // 层级转场：进列表右滑入、回总览左滑回，带淡入淡出。
+                        if (targetState) {
+                            (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { it / 4 } + fadeOut())
+                        } else {
+                            (slideInHorizontally { it / 4 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { -it / 4 } + fadeOut())
+                        }
+                    },
+                    label = "bookSourceOverview"
+                ) { showOverview ->
+                if (showOverview) {
+                    BookSourceOverview(
+                        allSources = allSourcesState,
+                        currentBookName = ReadBook.book?.name,
+                        currentSourceName = ReadBook.bookSource?.bookSourceName
+                            ?: ReadBook.book?.originName?.takeIf { it.isNotBlank() },
+                        recentUses = recentUsesState,
+                        checkSuccess = debugMessagesState.values.count { it.contains("成功") },
+                        checkFailed = debugMessagesState.values.count { it.contains("失败") },
+                        isChecking = isCheckingState.value,
+                        onBack = { finish() },
+                        onOpenList = { query -> openSourceList(query) },
+                        onImportOnline = { showImportDialog() },
+                        onImportLocal = {
+                            importDoc.launch {
+                                mode = HandleFileContract.FILE
+                                allowExtensions = arrayOf("txt", "json")
+                            }
+                        },
+                        onImportQr = { qrResult.launch() },
+                        onAddSource = { startActivity<BookSourceEditActivity>() },
+                        onEnableAll = { confirmEnableAll(true) },
+                        onDisableAll = { confirmEnableAll(false) }
+                    )
+                } else {
                 AppManagementScaffold(
                     title = getString(R.string.book_source_manage),
                     selectedCount = selectedUrls.value.size,
@@ -276,7 +338,7 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
                             onClick = ::onClickSelectBarMainAction
                         )
                     ),
-                    onBack = { finish() },
+                    onBack = { showOverviewState.value = true },
                     onSelectAll = { selectAll(true) },
                     onInvertSelection = { revertSelection() }
                 ) {
@@ -304,6 +366,8 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
                         onEdit = ::edit,
                         sourceMenuActions = ::sourceMenuActions
                     )
+                }
+                }
                 }
             }
         }
@@ -421,6 +485,87 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
         return super.onCompatOptionsItemSelected(item)
     }
 
+
+    private fun openSourceList(query: String?) {
+        val resolved = when (query) {
+            QUERY_ENABLED -> getString(R.string.enabled)
+            QUERY_DISABLED -> getString(R.string.disabled)
+            QUERY_NEED_LOGIN -> getString(R.string.need_login)
+            else -> query.orEmpty()
+        }
+        showOverviewState.value = false
+        updateSearchQuery(resolved)
+    }
+
+    private fun confirmEnableAll(enable: Boolean) {
+        val targets = allSourcesState.filter { it.enabled != enable }
+        if (targets.isEmpty()) {
+            toastOnUi(if (enable) "书源已全部启用" else "书源已全部停用")
+            return
+        }
+        showComposeConfirmDialog(
+            title = if (enable) "全部启用" else "全部停用",
+            message = "将${if (enable) "启用" else "停用"} ${targets.size} 个书源，确定吗？",
+            positiveText = getString(R.string.yes),
+            negativeText = getString(R.string.no),
+            onPositive = {
+                if (enable) viewModel.enableSelection(targets)
+                else viewModel.disableSelection(targets)
+            }
+        )
+    }
+
+    /** 总览数据：全量书源（不受列表筛选影响）+ 书架最近阅读所用源。 */
+    private fun initOverviewData() {
+        lifecycleScope.launch {
+            appDb.bookSourceDao.flowAll()
+                .flowWithLifecycleAndDatabaseChange(
+                    lifecycle,
+                    table = AppDatabase.BOOK_SOURCE_TABLE_NAME
+                )
+                .conflate()
+                .collect { data ->
+                    allSourcesState.replaceByIndex(data, ::sameBookSourcePartContent)
+                    refreshRecentUses()
+                    delay(500)
+                }
+        }
+        lifecycleScope.launch {
+            appDb.bookDao.flowAll()
+                .flowWithLifecycleAndDatabaseChange(
+                    lifecycle,
+                    table = AppDatabase.BOOK_TABLE_NAME
+                )
+                .conflate()
+                .collect { books ->
+                    overviewBooks = books
+                    refreshRecentUses()
+                    delay(500)
+                }
+        }
+    }
+
+    private fun refreshRecentUses() {
+        val sourceNames = allSourcesState.associate {
+            it.bookSourceUrl to it.bookSourceName
+        }
+        val recent = overviewBooks
+            .filter { it.origin in sourceNames }
+            .sortedByDescending { it.durChapterTime }
+            .distinctBy { it.origin }
+            .take(5)
+            .map {
+                BookSourceRecentUse(
+                    bookName = it.name,
+                    sourceName = sourceNames[it.origin] ?: it.originName,
+                    sourceUrl = it.origin,
+                    lastReadTime = it.durChapterTime
+                )
+            }
+        recentUsesState.clear()
+        recentUsesState.addAll(recent)
+    }
+
     private fun showSortMenu() {
         val labels = listOf(
             getString(R.string.sort_desc),
@@ -521,12 +666,7 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
             AppManagementMenuAction(getString(R.string.import_by_qr_code)) {
                 qrResult.launch()
             },
-            AppManagementMenuAction(getString(R.string.group_sources_by_domain)) {
-                setGroupSourcesByDomain(!groupSourcesByDomain)
-            },
-            AppManagementMenuAction(getString(R.string.help)) {
-                showHelp("SourceMBookHelp")
-            }
+            // 17 瘦身：按域名分组/帮助入口删除（实现保留，分组在总览页）。
         )
     }
 

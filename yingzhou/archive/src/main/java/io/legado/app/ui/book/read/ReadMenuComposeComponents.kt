@@ -3,6 +3,7 @@ package io.legado.app.ui.book.read
 import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -163,7 +164,7 @@ fun ReadMenuTitleBar(
             Text(
                 text = state.bookName ?: "",
                 color = style.primaryText,
-                fontSize = 18.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -339,8 +340,8 @@ fun ReadMenuActionBar(
                 state.chapterName?.takeIf { it.isNotBlank() }?.let {
                     Text(
                         text = it,
-                        color = style.primaryText,
-                        fontSize = 14.sp,
+                        color = style.secondaryText,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -393,6 +394,7 @@ fun ReadMenuActionBar(
                         .height(34.dp)
                         .clip(RoundedCornerShape(style.actionRadius))
                         .background(style.fieldSurface)
+                        .border(1.dp, style.stroke, RoundedCornerShape(style.actionRadius))
                         .onGloballyPositioned { coordinates ->
                             val pos = coordinates.localToWindow(androidx.compose.ui.geometry.Offset.Zero)
                             val size = coordinates.size
@@ -429,7 +431,7 @@ fun ReadMenuActionBar(
                 ) {
                     Text(
                         text = state.sourceName ?: bookSourceTitle,
-                        color = style.primaryText,
+                        color = style.secondaryText,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -457,7 +459,7 @@ fun ReadMenuSeekBarRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 上一章图标
@@ -487,8 +489,8 @@ fun ReadMenuSeekBarRow(
             onValueChangeFinished = { onSeekStop(localProgress) },
             palette = style.toMiuixPalette(),
             modifier = Modifier.weight(1f),
-            trackHeight = 28.dp,
-            thumbSize = 22.dp,
+            trackHeight = 26.dp,
+            thumbSize = 20.dp,
             endpointWidth = 24.dp
         )
 
@@ -526,22 +528,33 @@ fun ReadMenuBrightnessRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 自动按钮（左侧图标）
-        Icon(
-            painter = painterResource(R.drawable.ic_brightness_auto),
-            contentDescription = "自动亮度",
-            tint = if (isAuto) style.accent else style.secondaryText,
+        // 自动亮度：小圆 chip，开启时浅主色底+主色图标，不再整块星芒徽标。
+        Box(
             modifier = Modifier
                 .size(26.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isAuto) style.accent.copy(alpha = 0.16f)
+                    else style.surface.copy(alpha = 0.55f)
+                )
+                .border(1.dp, style.stroke, CircleShape)
                 .clickable(
                     interactionSource = null,
                     indication = null,
                     onClick = onAutoClick
-                )
-        )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_brightness_auto),
+                contentDescription = "自动亮度",
+                tint = if (isAuto) style.accent else style.secondaryText,
+                modifier = Modifier.size(15.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.width(10.dp))
 
@@ -559,8 +572,8 @@ fun ReadMenuBrightnessRow(
             palette = style.toMiuixPalette(),
             enabled = !isAuto,
             modifier = Modifier.weight(1f),
-            trackHeight = 28.dp,
-            thumbSize = 22.dp,
+            trackHeight = 26.dp,
+            thumbSize = 20.dp,
             endpointWidth = 24.dp
         )
 
@@ -693,7 +706,9 @@ private fun ReadMenuButton(
         ReadMenuButtonConfig.Builtin.NIGHT_THEME -> isNightTheme
         else -> false
     }
+    // 激活态克制主色：浅主色底胶囊+主色图标，文字保持正文色，不整键染色。
     val contentColor = if (isActive) style.accent else style.primaryText
+    val labelColor = style.primaryText
     val customIconPath = if (ref.type == ReadMenuButtonConfig.TYPE_CUSTOM) {
         ref.id.toLongOrNull()?.let { customButtonMetadata[it]?.iconPath }
     } else null
@@ -701,11 +716,17 @@ private fun ReadMenuButton(
     Column(
         modifier = modifier
             .heightIn(min = READ_MENU_BUTTON_MIN_HEIGHT)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (isActive) style.accent.copy(alpha = 0.14f)
+                else Color.Transparent
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { onLongClick() }
             )
-            .padding(vertical = 6.dp),
+            .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AndroidView(
@@ -730,7 +751,7 @@ private fun ReadMenuButton(
         )
         Text(
             text = title,
-            color = contentColor,
+            color = labelColor,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -836,17 +857,12 @@ private fun buildOverflowActions(
     onLogClick: () -> Unit,
     onHelpClick: () -> Unit
 ): List<ModernActionPopup.Action> {
+    // 17 瘦身：右上菜单只留高频三项。编辑内容/翻页动画/菜单编辑/
+    // 云端进度拉取与覆盖/反转内容/模拟追读/移除重复标题/重新分段/
+    // 图片样式/段落规则/高亮规则/起效的替换/日志/帮助入口删除，
+    // 内部实现保留（翻页动画在「界面」里，替换规则在设置链路里）。
     val actions = mutableListOf<ModernActionPopup.Action>()
     actions.add(ModernActionPopup.Action(title = "添加书签", invoke = onAddBookmarkClick))
-    if (!isEpub) actions.add(ModernActionPopup.Action(title = "编辑内容", invoke = onEditContentClick))
-    actions.add(ModernActionPopup.Action(title = "翻页动画", invoke = onPageAnimClick))
-    actions.add(ModernActionPopup.Action(title = "菜单编辑", invoke = onMenuEditClick))
-    if (!isLocalBook) {
-        actions.add(ModernActionPopup.Action(title = "拉取云端进度", invoke = onGetProgressClick))
-        actions.add(ModernActionPopup.Action(title = "覆盖云端进度", invoke = onCoverProgressClick))
-    }
-    if (!isEpub) actions.add(ModernActionPopup.Action(title = "反转内容", invoke = onReverseContentClick))
-    actions.add(ModernActionPopup.Action(title = "模拟追读", invoke = onSimulatedReadingClick))
     if (supportsReplaceRules) {
         val isReplaceEnabled = io.legado.app.model.ReadBook.book?.getUseReplaceRule() == true
         actions.add(ModernActionPopup.Action(
@@ -856,30 +872,6 @@ private fun buildOverflowActions(
             invoke = onChangeReplaceRuleClick
         ))
     }
-    if (!isEpub) {
-    val isSameTitleRemoved = io.legado.app.model.ReadBook.curTextChapter?.sameTitleRemoved == true
-    actions.add(ModernActionPopup.Action(
-        title = "移除重复标题",
-        checked = isSameTitleRemoved,
-        persistent = true,
-        invoke = onSameTitleRemovedClick
-    ))
-    val isReSegment = io.legado.app.model.ReadBook.book?.getReSegment() == true
-    actions.add(ModernActionPopup.Action(
-        title = "重新分段",
-        checked = isReSegment,
-        persistent = true,
-        invoke = onReSegmentClick
-    ))
-    actions.add(ModernActionPopup.Action(title = "图片样式", invoke = onImageStyleClick))
-    }
     actions.add(ModernActionPopup.Action(title = "更新目录", invoke = onUpdateTocClick))
-    if (!isEpub) {
-        actions.add(ModernActionPopup.Action(title = "段落规则", invoke = onParagraphRuleClick))
-    }
-    actions.add(ModernActionPopup.Action(title = "高亮规则", invoke = onHighlightRuleClick))
-    if (!isEpub) actions.add(ModernActionPopup.Action(title = "起效的替换", invoke = onEffectiveReplacesClick))
-    actions.add(ModernActionPopup.Action(title = "日志", invoke = onLogClick))
-    actions.add(ModernActionPopup.Action(title = "帮助", invoke = onHelpClick))
     return actions
 }

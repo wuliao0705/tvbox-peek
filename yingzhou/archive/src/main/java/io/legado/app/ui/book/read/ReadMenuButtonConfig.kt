@@ -5,6 +5,7 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.utils.GSON
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.putPrefString
+import io.legado.app.utils.fromJsonSafe
 
 object ReadMenuButtonConfig {
 
@@ -58,14 +59,17 @@ object ReadMenuButtonConfig {
 
     fun load(context: Context): ButtonLayout {
         val raw = context.getPrefString(PreferKey.readMenuButtonLayout).orEmpty()
-        val parsed = if (raw.isBlank()) null else runCatching {
-            GSON.fromJson(raw, ButtonLayout::class.java)
-        }.getOrNull()
+        val parsed = if (raw.isBlank()) null else {
+            GSON.fromJsonSafe(raw, ButtonLayout::class.java)
+        }
         val layout = sanitize(parsed ?: defaultLayout())
         return when {
             layout.isMisplacedAiDefault() -> defaultLayout()
             parsed != null && layout.isLegacyDefaultBeforeBubble() -> defaultLayout()
             parsed != null && layout.isDefaultWithBubbleInSecondRow() -> defaultLayout()
+            // 17 瘦身：仍是旧出厂默认（9+4 分页键）才换新核心布局，
+            // 用户在菜单编辑里自排过的布局原样保留。
+            parsed != null && layout.isLegacyFullDefault() -> defaultLayout()
             else -> layout
         }
     }
@@ -78,8 +82,27 @@ object ReadMenuButtonConfig {
         return ButtonLayout(defaultFirstRow(), defaultSecondRow())
     }
 
+    // 17 瘦身默认：只留高频核心 3+3（目录/搜索/朗读 + 界面/夜间/设置）。
+    // 自动翻页/替换/角色/段落/气泡/助手/AI 入口删出默认面板，
+    // 内部实现保留，用户仍可在菜单编辑里加回。
     private fun defaultFirstRow(): List<ButtonRef> {
         return listOf(
+            builtin(Builtin.CATALOG),
+            builtin(Builtin.SEARCH),
+            builtin(Builtin.READ_ALOUD)
+        )
+    }
+
+    private fun defaultSecondRow(): List<ButtonRef> {
+        return listOf(
+            builtin(Builtin.READ_STYLE),
+            builtin(Builtin.NIGHT_THEME),
+            builtin(Builtin.SETTING)
+        )
+    }
+
+    private fun ButtonLayout.isLegacyFullDefault(): Boolean {
+        return firstRow.map { it.type to it.id } == listOf(
             builtin(Builtin.SEARCH),
             builtin(Builtin.AUTO_PAGE),
             builtin(Builtin.REPLACE_RULE),
@@ -89,16 +112,13 @@ object ReadMenuButtonConfig {
             builtin(Builtin.BUBBLE),
             builtin(Builtin.READ_ASSISTANT),
             builtin(Builtin.AI_SUMMARY)
-        )
-    }
-
-    private fun defaultSecondRow(): List<ButtonRef> {
-        return listOf(
+        ).map { it.type to it.id } &&
+                secondRow.map { it.type to it.id } == listOf(
             builtin(Builtin.CATALOG),
             builtin(Builtin.READ_ALOUD),
             builtin(Builtin.READ_STYLE),
             builtin(Builtin.SETTING)
-        )
+        ).map { it.type to it.id }
     }
 
     fun builtin(id: String): ButtonRef {

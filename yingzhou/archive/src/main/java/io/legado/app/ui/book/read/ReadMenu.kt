@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,6 +26,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,9 +36,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -46,10 +50,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.legado.app.R
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
@@ -61,6 +67,7 @@ import io.legado.app.help.book.library.LibraryCloudState
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
+import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.source.getSourceType
@@ -76,6 +83,8 @@ import io.legado.app.model.SourceCallBack
 import io.legado.app.ui.browser.WebViewActivity
 import io.legado.app.ui.widget.ModernActionPopup
 import io.legado.app.ui.widget.compose.AppDialogStyle
+import io.legado.app.ui.widget.compose.AppThemedStepperSlider
+import io.legado.app.ui.widget.compose.toMiuixPalette
 import io.legado.app.utils.activity
 import io.legado.app.utils.buildMainHandler
 import io.legado.app.utils.getPrefBoolean
@@ -456,6 +465,13 @@ class ReadMenu @JvmOverloads constructor(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                    // 发丝底边：实底顶栏与正文之间一条界，不透字不重影。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(style.stroke)
+                    )
                 }
             }
 
@@ -494,6 +510,8 @@ class ReadMenu @JvmOverloads constructor(
         val navigationBarBottom = WindowInsets.navigationBars
             .asPaddingValues()
             .calculateBottomPadding()
+        // 船头形顶角（左大右小）+ 发丝描边，与主界面面板同语言；实底不透正文。
+        val panelShape = RoundedCornerShape(topStart = 24.dp, topEnd = 10.dp)
 
         Surface(
             modifier = Modifier
@@ -506,89 +524,113 @@ class ReadMenu @JvmOverloads constructor(
                         pos.x + size.width, pos.y + size.height
                     )
                 },
-            shape = RoundedCornerShape(topStart = style.panelRadius, topEnd = style.panelRadius),
+            shape = panelShape,
             color = style.surface,
             contentColor = style.primaryText,
             tonalElevation = 0.dp,
-            shadowElevation = 8.dp
+            shadowElevation = 10.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, style.stroke)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
                         start = 14.dp,
-                        top = 10.dp,
+                        top = 12.dp,
                         end = 14.dp,
                         bottom = 10.dp + navigationBarBottom
                     ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // SeekBar 区域
-                ReadMenuSeekBarRow(
-                    seekProgress = seekProgress,
-                    seekMax = seekMax,
-                    canGoPrev = canGoPrev,
-                    canGoNext = canGoNext,
-                    style = style,
-                    onPrevClick = {
-                        if (callBack.isEpubCoreBook()) {
-                            callBack.openPreviousEpubCoreChapter()
-                        } else {
-                            ReadBook.moveToPrevChapter(upContent = true, toLast = false)
-                        }
-                    },
-                    onNextClick = {
-                        if (callBack.isEpubCoreBook()) {
-                            callBack.openNextEpubCoreChapter()
-                        } else {
-                            ReadBook.moveToNextChapter(true)
-                        }
-                    },
-                    onSeekStart = {
-                        // 拖拽开始时禁用遮罩点击
-                    },
-                    onSeekStop = { progress ->
-                        when (AppConfig.progressBarBehavior) {
-                            "page" -> {
-                                if (!callBack.skipToEpubCorePage(progress)) {
-                                    ReadBook.skipToPage(progress)
-                                }
+                // 玻璃分组卡：章节进度 / 字号 / 亮度收进一张内层面板，
+                // 不再三条滑杆裸贴在栏底上。
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 18.dp, topEnd = 7.dp,
+                                bottomEnd = 18.dp, bottomStart = 7.dp
+                            )
+                        )
+                        .background(style.fieldSurface)
+                        .border(
+                            1.dp, style.stroke,
+                            RoundedCornerShape(
+                                topStart = 18.dp, topEnd = 7.dp,
+                                bottomEnd = 18.dp, bottomStart = 7.dp
+                            )
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReadMenuSeekBarRow(
+                        seekProgress = seekProgress,
+                        seekMax = seekMax,
+                        canGoPrev = canGoPrev,
+                        canGoNext = canGoNext,
+                        style = style,
+                        onPrevClick = {
+                            if (callBack.isEpubCoreBook()) {
+                                callBack.openPreviousEpubCoreChapter()
+                            } else {
+                                ReadBook.moveToPrevChapter(upContent = true, toLast = false)
                             }
-                            "chapter" -> {
-                                if (confirmSkipToChapter) {
-                                    callBack.skipToChapter(progress)
-                                } else {
-                                    context.alert("章节跳转确认", "确定要跳转章节吗？") {
-                                        yesButton {
-                                            confirmSkipToChapter = true
-                                            callBack.skipToChapter(progress)
+                        },
+                        onNextClick = {
+                            if (callBack.isEpubCoreBook()) {
+                                callBack.openNextEpubCoreChapter()
+                            } else {
+                                ReadBook.moveToNextChapter(true)
+                            }
+                        },
+                        onSeekStart = {
+                            // 拖拽开始时禁用遮罩点击
+                        },
+                        onSeekStop = { progress ->
+                            when (AppConfig.progressBarBehavior) {
+                                "page" -> {
+                                    if (!callBack.skipToEpubCorePage(progress)) {
+                                        ReadBook.skipToPage(progress)
+                                    }
+                                }
+                                "chapter" -> {
+                                    if (confirmSkipToChapter) {
+                                        callBack.skipToChapter(progress)
+                                    } else {
+                                        context.alert("章节跳转确认", "确定要跳转章节吗？") {
+                                            yesButton {
+                                                confirmSkipToChapter = true
+                                                callBack.skipToChapter(progress)
+                                            }
+                                            noButton { upSeekBar() }
+                                            onCancelled { upSeekBar() }
                                         }
-                                        noButton { upSeekBar() }
-                                        onCancelled { upSeekBar() }
                                     }
                                 }
                             }
                         }
-                    }
-                )
-
-                // 亮度区
-                if (showBrightness) {
-                    ReadMenuBrightnessRow(
-                        brightness = AppConfig.readBrightness,
-                        isAuto = brightnessAuto,
-                        showBrightnessView = true,
-                        style = style,
-                        onAutoClick = {
-                            context.putPrefBoolean("brightnessAuto", !brightnessAuto)
-                            upBrightnessState()
-                        },
-                        onBrightnessChange = { setScreenBrightness(it.toFloat()) },
-                        onBrightnessStop = { AppConfig.readBrightness = it }
                     )
+
+                    // 字号（17 新增进面板：高频项不再藏进「界面」二级页）
+                    ReadMenuFontSizeRow(style = style)
+
+                    if (showBrightness) {
+                        ReadMenuBrightnessRow(
+                            brightness = AppConfig.readBrightness,
+                            isAuto = brightnessAuto,
+                            showBrightnessView = true,
+                            style = style,
+                            onAutoClick = {
+                                context.putPrefBoolean("brightnessAuto", !brightnessAuto)
+                                upBrightnessState()
+                            },
+                            onBrightnessChange = { setScreenBrightness(it.toFloat()) },
+                            onBrightnessStop = { AppConfig.readBrightness = it }
+                        )
+                    }
                 }
 
-                // 按钮区
                 if (hasButtons) {
                     ReadMenuButtonGrid(
                         firstRow = layout.firstRow,
@@ -602,6 +644,50 @@ class ReadMenu @JvmOverloads constructor(
                     )
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun ReadMenuFontSizeRow(style: AppDialogStyle) {
+        // colorTick 在菜单 reset 时递增，字号在「界面」里改过后回来同步。
+        var fontSize by remember(colorTick) { mutableIntStateOf(ReadBookConfig.textSize) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "A",
+                color = style.secondaryText,
+                fontSize = 13.sp,
+                modifier = Modifier.width(26.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            AppThemedStepperSlider(
+                value = fontSize,
+                range = 12..36,
+                onValueChange = {
+                    fontSize = it
+                    ReadBookConfig.textSize = it
+                    postEvent(EventBus.UP_CONFIG, arrayListOf(8, 5))
+                },
+                onValueChangeFinished = { ReadBookConfig.save() },
+                palette = style.toMiuixPalette(),
+                modifier = Modifier.weight(1f),
+                trackHeight = 26.dp,
+                thumbSize = 20.dp,
+                endpointWidth = 24.dp
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = fontSize.toString(),
+                color = style.secondaryText,
+                fontSize = 12.sp,
+                modifier = Modifier.width(26.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 

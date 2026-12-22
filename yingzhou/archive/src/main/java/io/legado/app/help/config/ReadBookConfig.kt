@@ -948,7 +948,7 @@ object ReadBookConfig {
         var textSize: Int = 20,//文字大小
         var letterSpacing: Float = 0.1f,//字间距
         var lineSpacingExtra: Int = 12,//行间距
-        var paragraphSpacing: Int = 2,//段距
+        var paragraphSpacing: Int = 5,//段距（17 默认：段间呼吸感）
         var paperEffect: Boolean = false,//纸质化
         var paperInkStrength: Int = 0,//纸墨融合强度
         var titleMode: Int = 0,//标题位置 0:居左 1:居中 2:隐藏
@@ -960,10 +960,10 @@ object ReadBookConfig {
         var underlineMode: Int = 0, //下划线
         var underlineStrokeWidth: Float = defaultUnderlineStrokeWidth,
         var underlineDashLength: Float = defaultUnderlineDashLength,
-        var paddingBottom: Int = 6,
-        var paddingLeft: Int = 16,
-        var paddingRight: Int = 16,
-        var paddingTop: Int = 6,
+        var paddingBottom: Int = 8,
+        var paddingLeft: Int = 20,
+        var paddingRight: Int = 20,
+        var paddingTop: Int = 10,
         var headerPaddingBottom: Int = 0,
         var headerPaddingLeft: Int = 16,
         var headerPaddingRight: Int = 16,
@@ -1085,10 +1085,11 @@ object ReadBookConfig {
             if (!initColorInt) {
                 initColorInt()
             }
+            // 17 正文跟随：出厂字色换映舟投影色，自选字色不动（墨水屏不跟随）。
             return when {
                 AppConfig.isEInkMode -> textColorIntEInk
-                AppConfig.isNightTheme -> textColorIntNight
-                else -> textColorInt
+                AppConfig.isNightTheme -> ReaderThemeFollow.textColor(textColorNight, night = true)
+                else -> ReaderThemeFollow.textColor(textColor, night = false)
             }
         }
 
@@ -1115,10 +1116,11 @@ object ReadBookConfig {
             if (!initAccentColorInt) {
                 initAccentColorInt()
             }
+            // 17 正文跟随：出厂红强调换映舟主色，自选强调色不动。
             return when {
                 AppConfig.isEInkMode -> textAccentColorIntEInk
-                AppConfig.isNightTheme -> textAccentColorIntNight
-                else -> textAccentColorInt
+                AppConfig.isNightTheme -> ReaderThemeFollow.accentColor(textAccentColorNight, night = true)
+                else -> ReaderThemeFollow.accentColor(textAccentColor, night = false)
             }
         }
 
@@ -1172,10 +1174,14 @@ object ReadBookConfig {
         }
 
         fun curBgStr(): String {
+            // 17 正文跟随：仅纯色背景且为出厂底色时换映舟投影色，
+            // 背景图（bgType!=0）与自选底色原样保留。
             return when {
                 AppConfig.isEInkMode -> bgStrEInk
-                AppConfig.isNightTheme -> bgStrNight
-                else -> bgStr
+                AppConfig.isNightTheme ->
+                    if (bgTypeNight == 0) ReaderThemeFollow.bgStr(bgStrNight, night = true) else bgStrNight
+                else ->
+                    if (bgType == 0) ReaderThemeFollow.bgStr(bgStr, night = false) else bgStr
             }
         }
 

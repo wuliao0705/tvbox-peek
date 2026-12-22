@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -504,12 +505,29 @@ fun AppThemedStepperSlider(
             },
             contentColor = palette.primaryText,
             tonalElevation = 0.dp,
-            shadowElevation = if (enabled) 1.dp else 0.dp
+            shadowElevation = 0.dp,
+            // 发丝描边与主界面玻璃同口径，槽在实底面板上不糊成一团。
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp, palette.secondaryText.copy(alpha = if (enabled) 0.16f else 0.08f)
+            )
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
+                // 已走进度填充（17）：克制主色低透明，不再整槽一个色看不出进度。
+                if (fraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction)
+                            .background(
+                                palette.accent.copy(alpha = if (enabled) 0.30f else 0.14f),
+                                CircleShape
+                            )
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -537,7 +555,13 @@ fun AppThemedStepperSlider(
                     color = if (enabled) palette.surface else palette.surface.copy(alpha = 0.62f),
                     contentColor = palette.primaryText,
                     tonalElevation = 0.dp,
-                    shadowElevation = if (enabled) 3.dp else 0.dp
+                    shadowElevation = if (enabled) 2.dp else 0.dp,
+                    // 滑块描边环：与槽同色系时靠环定位，不再是看不清的暗圆。
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.5.dp,
+                        if (enabled) palette.accent.copy(alpha = 0.55f)
+                        else palette.secondaryText.copy(alpha = 0.25f)
+                    )
                 ) {}
             }
         }
@@ -557,9 +581,10 @@ private fun StepperEndpointText(
     ) {
         Text(
             text = text,
-            color = if (enabled) palette.accent else palette.secondaryText.copy(alpha = 0.36f),
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
+            // 端点符号走次级文字色，主色只留给进度填充与滑块环（克制主色）。
+            color = if (enabled) palette.secondaryText else palette.secondaryText.copy(alpha = 0.36f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1
         )
     }

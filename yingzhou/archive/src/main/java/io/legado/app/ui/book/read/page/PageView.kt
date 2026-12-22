@@ -280,12 +280,16 @@ class PageView(context: Context) : FrameLayout(context) {
         upTipStyle()
         ReadBookConfig.let {
             val textColor = it.textColor
+            // 17 页脚层级：自动色时页眉/页脚（章名/页码/百分比）走正文色
+            // 62% 次级层级，分割线走 16% 发丝；用户自选 tip 色原样保留。
             val tipColor = with(ReadTipConfig) {
-                if (tipColor == 0) textColor else tipColor
+                if (tipColor == 0) {
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, 158)
+                } else tipColor
             }
             val tipDividerColor = with(ReadTipConfig) {
                 when (tipDividerColor) {
-                    -1 -> ContextCompat.getColor(context, R.color.divider)
+                    -1 -> androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, 41)
                     0 -> textColor
                     else -> tipDividerColor
                 }

@@ -337,10 +337,9 @@ fun TocComposeScreen(
                     )
                 },
                 bookmarkActions = {
+                    // 17 瘦身：书签页只留导出，导出MD/日志入口删除（实现保留）。
                     listOf(
-                        AppManagementMenuAction(text = exportText, onClick = onExportBookmark),
-                        AppManagementMenuAction(text = exportMdText, onClick = onExportBookmarkMd),
-                        AppManagementMenuAction(text = logText, onClick = onShowLog)
+                        AppManagementMenuAction(text = exportText, onClick = onExportBookmark)
                     )
                 }
             )
@@ -1078,17 +1077,7 @@ private fun buildChapterActions(
             }
         )
     )
-    actions.add(
-        AppManagementMenuAction(
-            text = labels.loadWordCount,
-            checked = AppConfig.tocCountWords,
-            onClick = {
-                AppConfig.tocCountWords = !AppConfig.tocCountWords
-                onToggleWordCount()
-            }
-        )
-    )
-    actions.add(AppManagementMenuAction(text = labels.log, onClick = onShowLog))
+    // 17 瘦身：字数统计开关/日志入口删除（配置与实现保留）。
     return actions
 }
 

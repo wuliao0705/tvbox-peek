@@ -200,12 +200,6 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                                 summary = getString(R.string.page_touch_click_summary),
                                 onClick = ::showPageTouchClickDialog
                             ),
-                            SettingActionSpec(
-                                key = PreferKey.readMenuAlpha,
-                                title = getString(R.string.read_menu_alpha),
-                                summary = getString(R.string.ui_layout_alpha_value, AppConfig.readMenuAlpha),
-                                onClick = ::showReadMenuAlphaDialog
-                            ),
                             switch(
                                 key = PreferKey.autoChangeSource,
                                 title = getString(R.string.auto_change_source),
@@ -442,25 +436,6 @@ class MoreConfigDialog : BasePrefDialogFragment() {
             )
         }
 
-        private fun showReadMenuAlphaDialog() {
-            showComposeNumberPickerDialog(
-                title = getString(R.string.read_menu_alpha),
-                value = AppConfig.readMenuAlpha,
-                minValue = 35,
-                maxValue = 100,
-                customText = getString(R.string.btn_default_s),
-                onCustom = {
-                    AppConfig.readMenuAlpha = 100
-                    refreshSettings()
-                    postEvent(EventBus.UPDATE_READ_ACTION_BAR, true)
-                },
-                onValue = {
-                    AppConfig.readMenuAlpha = it.coerceIn(35, 100)
-                    refreshSettings()
-                    postEvent(EventBus.UPDATE_READ_ACTION_BAR, true)
-                }
-            )
-        }
 
         companion object {
             private const val KEY_CLICK_REGIONAL_CONFIG = "clickRegionalConfig"
