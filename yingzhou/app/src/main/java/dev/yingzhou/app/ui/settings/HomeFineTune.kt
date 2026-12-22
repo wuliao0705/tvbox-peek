@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.yzPressable
+
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import dev.yingzhou.app.ui.YzSlider
 
 import androidx.compose.foundation.*
@@ -127,7 +133,7 @@ private fun ColorField(label: String, text: String, custom: Boolean, onColor: (S
         if (open) {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 listOf("FFFFFF", "152335", "118172", "FF965C", "4563C2", "A797FF", "EF6282", "FFDC89").forEach { hex ->
-                    Box(Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "使用 #$hex") { onColor("#$hex") }.padding(6.dp)
+                    Box(Modifier.size(48.dp).yzPressable(onClick = { onColor("#$hex") }, pressedScale = .92f, onClickLabel = "使用 #$hex").padding(6.dp)
                         .background(Color(android.graphics.Color.parseColor("#$hex")), CircleShape).border(
                             if (text.equals("#$hex", true)) 3.dp else 1.dp, if (text.equals("#$hex", true)) c.primary else c.outlineVariant, CircleShape))
                 }
@@ -138,7 +144,7 @@ private fun ColorField(label: String, text: String, custom: Boolean, onColor: (S
                     code = filtered
                     if (filtered.matches(Regex("[0-9A-F]{6}"))) onColor("#$filtered")
                 }, Modifier.weight(1f), label = { Text("RGB 色值") }, singleLine = true,
-                    prefix = { Text("#") }, isError = code.isNotEmpty() && !valid)
+                    prefix = { Text("#") }, isError = code.isNotEmpty() && !valid, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                 TextButton({ code = ""; onColor(null) }, enabled = custom || code.isNotEmpty()) { Text("跟随主题") }
             }
         }

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.recommendation.DetailStyle
 import dev.yingzhou.app.recommendation.DiscoverConfig
 import dev.yingzhou.app.recommendation.DiscoverPreferences
 import dev.yingzhou.app.recommendation.TmdbEndpoints
@@ -35,6 +36,9 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
     val prefs = remember(context) { DiscoverPreferences(context) }
     var config by remember { mutableStateOf(prefs.read()) }
     var hasSavedToken by remember { mutableStateOf(config.token.isNotBlank()) }
+    // 状态舱只报已落盘的代理：代理选择是表单草稿（连同地址一起保存），
+    // 未保存前状态舱不得跟着草稿变，免得看似已生效其实没存。
+    var savedProxy by remember { mutableStateOf(config.proxy) }
     // Token 输入框永远从空开始：已保存的只显示「已保存」，不回显明文。
     var tokenInput by remember { mutableStateOf("") }
     var proxy2Api by remember { mutableStateOf(config.proxy2ApiBase) }
@@ -45,6 +49,23 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
     var message by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var probing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    /**
+     * 开关/样式/详情形式即时落盘：单字段写（复用 writeDetailStyle 同款通道），
+     * 成功才更新 UI 并回调 onSaved 立即生效；失败不改 UI 并报原因，
+     * 不再出现「状态舱显示已开、实际没保存、退出即丢」。
+     * Token/代理/地址/地区仍是表单草稿，点「保存设置」才落盘。
+     */
+    fun persistInstant(updated: DiscoverConfig, write: () -> Unit) {
+        runCatching(write)
+            .onSuccess {
+                config = updated
+                onSaved(prefs.read())
+            }
+            .onFailure {
+                message = false to dev.yingzhou.app.diagnostics.HumanError.describe(it, "保存失败")
+            }
+    }
 
     fun openUrl(url: String) {
         runCatching {
@@ -96,10 +117,10 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             listOf(
                 "集成" to if (config.tmdbEnabled) "已开启" else "已关闭",
                 "令牌" to if (hasSavedToken) "已保存" else "未填写",
-                "代理" to when (config.proxy) {
+                "代理" to when (savedProxy) {
                     TmdbProxy.OFFICIAL -> "官方"; TmdbProxy.PROXY1 -> "Proxy 1"
                     TmdbProxy.PROXY2 -> "Proxy 2"; TmdbProxy.CUSTOM -> "自定义" },
-                "样式" to if (config.style == TmdbStyle.STYLE1) "海报卡" else "横版大图",
+                "详情" to config.detailStyle.label,
             ).forEach { (k, v) ->
                 Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                     Text(v, style = MaterialTheme.typography.titleSmall,
@@ -112,12 +133,16 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
         Text("01 · 集成开关", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
             style = MaterialTheme.typography.titleSmall,
             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        Text("开关与下方样式点选即保存生效；Token、代理与地址填完点底部「保存设置」。",
+            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         SettingsSwitchRow(
             "TMDB 集成",
             if (config.tmdbEnabled) "已开启 · 榜单/搜索/详情补齐会调用 TMDB"
             else "已关闭 · 完全不调用 TMDB，豆瓣等公开榜单不受影响",
             checked = config.tmdbEnabled,
-            onCheckedChange = { config = config.copy(tmdbEnabled = it) },
+            onCheckedChange = { v -> persistInstant(config.copy(tmdbEnabled = v)) { prefs.writeTmdbEnabled(v) } },
             icon = "globe",
         )
         SettingsDivider()
@@ -125,7 +150,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             "详情页内联播放",
             if (config.detailInlinePlay) "点播在详情页顶部展开播放" else "点播进入独立播放页",
             checked = config.detailInlinePlay,
-            onCheckedChange = { config = config.copy(detailInlinePlay = it) },
+            onCheckedChange = { v -> persistInstant(config.copy(detailInlinePlay = v)) { prefs.writeDetailInlinePlay(v) } },
             icon = "play",
         )
         SettingsDivider()
@@ -133,7 +158,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             "预告片内联播放",
             if (config.inlinePlayer) "预告片在详情页内播放" else "预告片交给外部应用打开",
             checked = config.inlinePlayer,
-            onCheckedChange = { config = config.copy(inlinePlayer = it) },
+            onCheckedChange = { v -> persistInstant(config.copy(inlinePlayer = v)) { prefs.writeInlinePlayer(v) } },
             icon = "play-circle",
         )
         SettingsDivider()
@@ -141,18 +166,36 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             "影视推荐",
             if (config.enabled) "推荐页公开榜单已开启" else "推荐页已停用",
             checked = config.enabled,
-            onCheckedChange = { config = config.copy(enabled = it) },
+            onCheckedChange = { v -> persistInstant(config.copy(enabled = v)) { prefs.writeEnabled(v) } },
             icon = "compass",
         )
         Column(
             Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("02 · 详情样式", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            // 优化03：两种样式分开说清——推荐货架样式 vs TMDB 详情形式，
+            // 旧文案把货架样式叫「详情样式」易混，现拆两行。
+            Text("02 · 推荐样式", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                dev.yingzhou.app.ui.YzChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { config = config.copy(style = TmdbStyle.STYLE1) })
-                dev.yingzhou.app.ui.YzChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { config = config.copy(style = TmdbStyle.STYLE2) })
+                dev.yingzhou.app.ui.YzChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE1)) { prefs.writeStyle(TmdbStyle.STYLE1) } })
+                dev.yingzhou.app.ui.YzChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE2)) { prefs.writeStyle(TmdbStyle.STYLE2) } })
             }
+            Text("详情形式", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DetailStyle.entries.forEach { style ->
+                    dev.yingzhou.app.ui.YzChip(
+                        style.label,
+                        selected = config.detailStyle == style,
+                        onClick = { persistInstant(config.copy(detailStyle = style)) { prefs.writeDetailStyle(style) } },
+                    )
+                }
+            }
+            Text(
+                config.detailStyle.hint + "；详情页右上也可快捷切换对比，未匹配 TMDB 的条目仍走原生界面。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             Text("03 · Access Token", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             OutlinedTextField(
@@ -181,12 +224,11 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { showGuide = !showGuide }) {
-                    Text(if (showGuide) "收起获取教程" else "如何获取 Token")
-                }
-                OutlinedButton(onClick = { openUrl(TmdbEndpoints.APPLY_URL) }) {
-                    Text("打开 TMDB 官网申请页")
-                }
+                dev.yingzhou.app.ui.YzChip(
+                    if (showGuide) "收起获取教程" else "如何获取 Token",
+                    selected = showGuide, onClick = { showGuide = !showGuide })
+                dev.yingzhou.app.ui.YzChip("打开 TMDB 官网申请页", selected = false,
+                    onClick = { openUrl(TmdbEndpoints.APPLY_URL) })
             }
             if (showGuide) {
                 Text(
@@ -198,9 +240,8 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = { openUrl(TmdbEndpoints.SIGNUP_URL) }) {
-                    Text("没有账号？打开 TMDB 注册页")
-                }
+                dev.yingzhou.app.ui.YzGhostButton("没有账号？打开 TMDB 注册页",
+                    onClick = { openUrl(TmdbEndpoints.SIGNUP_URL) })
             }
 
             Text("04 · 代理与地区", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
@@ -265,7 +306,8 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
+                dev.yingzhou.app.ui.YzDangerButton(
+                    "清除 Token",
                     onClick = {
                         prefs.clearToken()
                         tokenInput = ""
@@ -274,9 +316,10 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                         message = true to "已清除 Token，其余 TMDB 设置保留"
                         onSaved(prefs.read())
                     },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("清除 Token") }
-                Button(
+                    modifier = Modifier.weight(1f),
+                )
+                dev.yingzhou.app.ui.YzPrimaryButton(
+                    "保存设置",
                     onClick = {
                         val (built, error) = buildConfig()
                         if (error != null) {
@@ -285,6 +328,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                             runCatching { prefs.write(built) }
                                 .onSuccess {
                                     config = prefs.read()
+                                    savedProxy = config.proxy
                                     hasSavedToken = config.token.isNotBlank()
                                     tokenInput = ""
                                     proxy2Api = config.proxy2ApiBase
@@ -303,10 +347,11 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                                 }
                         }
                     },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("保存设置") }
+                    modifier = Modifier.weight(1.4f),
+                )
             }
-            FilledTonalButton(
+            dev.yingzhou.app.ui.YzTonalButton(
+                if (probing) "探活中…" else "探活测试（用当前填写/已保存配置）",
                 onClick = {
                     val (built, error) = buildConfig()
                     if (error != null) {
@@ -328,8 +373,8 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                     }
                 },
                 enabled = !probing,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) { Text(if (probing) "探活中…" else "探活测试（用当前填写/已保存配置）") }
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

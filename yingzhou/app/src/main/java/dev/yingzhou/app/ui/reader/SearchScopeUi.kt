@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -65,7 +71,7 @@ internal fun SearchGroupPickerSheet(
 ) {
     val groups = remember(sources) { availableSearchGroups(sources) }
     var picked by remember(current) { mutableStateOf(current.intersect(groups.map { it.first }.toSet())) }
-    ModalBottomSheet(onDismissRequest = dismiss,
+    YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.7f).navigationBarsPadding()
             .padding(horizontal = 16.dp)) {
@@ -115,7 +121,7 @@ internal fun SearchSinglePickerSheet(
         sources.filter { it.usable && (query.isBlank() ||
             it.name.contains(query, true) || it.groups.any { group -> group.contains(query, true) }) }
     }
-    ModalBottomSheet(onDismissRequest = dismiss,
+    YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding()
             .padding(horizontal = 16.dp)) {
@@ -129,8 +135,8 @@ internal fun SearchSinglePickerSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(query, { query = it.take(120) },
                 Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
-                shape = RoundedCornerShape(12.dp), placeholder = { Text("搜索书源或分组") },
-                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) })
+                shape = YzShape.prowControl, placeholder = { Text("搜索书源或分组") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors())
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(shown, key = { it.id }) { source ->
                     Row(Modifier.fillMaxWidth().clickable { choose(source) }
@@ -176,8 +182,8 @@ internal fun PasteBookUrlDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(text, { text = it.take(2000) }, Modifier.fillMaxWidth(),
-                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("https://…") }, enabled = !busy)
+                    minLines = 2, maxLines = 4, shape = YzShape.prowControl,
+                    placeholder = { Text("https://…") }, enabled = !busy, colors = yzOutlinedTextFieldColors())
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
@@ -198,7 +204,7 @@ internal fun BookUrlAmbiguousSheet(
     dismiss: () -> Unit,
     choose: (UrlSourceCandidate) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = dismiss,
+    YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
             Text("多个书源都能打开这个网址", style = MaterialTheme.typography.titleMedium,
@@ -229,7 +235,7 @@ internal fun MergedHitSourceSheet(
     dismiss: () -> Unit,
     choose: (SourceSearchResult, String) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = dismiss,
+    YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
             Text(merged.primary.payload.vod.vodName, style = MaterialTheme.typography.titleMedium,

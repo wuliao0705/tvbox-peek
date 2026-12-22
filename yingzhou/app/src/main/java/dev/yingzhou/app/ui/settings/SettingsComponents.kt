@@ -168,27 +168,22 @@ internal fun SettingsSwitchRow(
 ) {
     val source = remember { MutableInteractionSource() }
     val c = MaterialTheme.colorScheme
+    val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
         .clip(YzShape.prowControl)
-        .background(if (checked) c.primaryContainer.copy(alpha = .30f)
-            else androidx.compose.ui.graphics.Color.Transparent)
+        // 开启态只染描边不平涂（优化21 选中口径），状态靠开关本体+描边。
+        .then(if (checked) Modifier.border(1.dp,
+            yzSelectedEdgeBrush(c.primary), YzShape.prowControl) else Modifier)
         .toggleable(value = checked, interactionSource = source,
             indication = ripple(), role = Role.Switch,
-            onValueChange = onCheckedChange)
+            onValueChange = { tapHaptic(); onCheckedChange(it) })
         .semantics(mergeDescendants = true) { stateDescription = if (checked) "已开启" else "已关闭" }
         .heightIn(min = 70.dp)
-        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, top = 11.dp, bottom = 11.dp),
+        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsRowIcon(icon, active = checked)
         SettingsRowText(title, subtitle, Modifier.weight(1f), emphasized = checked)
-        Switch(checked = checked, onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = c.onPrimary,
-                checkedTrackColor = c.primary,
-                checkedBorderColor = c.primary.copy(alpha = .55f),
-                uncheckedThumbColor = c.onSurfaceVariant,
-                uncheckedTrackColor = c.surfaceContainerHigh.copy(alpha = .70f),
-                uncheckedBorderColor = c.outlineVariant.copy(alpha = YzAlpha.border)))
+        dev.yingzhou.app.ui.YzSwitch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -196,27 +191,33 @@ internal fun SettingsSwitchRow(
 internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val c = MaterialTheme.colorScheme
+    val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
         .clip(YzShape.prowControl)
-        .background(if (selected) Brush.linearGradient(listOf(
-                c.primaryContainer.copy(alpha = .55f),
-                c.primaryContainer.copy(alpha = .28f)))
-            else Brush.linearGradient(listOf(
-                androidx.compose.ui.graphics.Color.Transparent,
-                androidx.compose.ui.graphics.Color.Transparent)))
-        .then(if (selected) Modifier.border(1.dp,
+        // 选中只染描边+圆点不平涂（优化21），与 YzOptionRow 同口径。
+        .then(if (selected) Modifier.border(1.5.dp,
             yzSelectedEdgeBrush(c.primary), YzShape.prowControl) else Modifier)
         .selectable(selected = selected, interactionSource = source,
-            indication = ripple(), role = Role.RadioButton, onClick = onClick)
+            indication = ripple(), role = Role.RadioButton,
+            onClick = { tapHaptic(); onClick() })
         .semantics(mergeDescendants = true) { stateDescription = if (selected) "已选中" else "未选中" }
         .heightIn(min = 70.dp)
-        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, top = 11.dp, bottom = 11.dp),
+        .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            RadioButton(selected = selected, onClick = null,
-                colors = RadioButtonDefaults.colors(
-                    selectedColor = c.primary,
-                    unselectedColor = c.onSurfaceVariant.copy(alpha = .75f)))
+            Box(
+                Modifier.size(20.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .border(1.5.dp,
+                        if (selected) c.primary else c.outlineVariant,
+                        androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) Box(
+                    Modifier.size(10.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(c.primary))
+            }
         }
         SettingsRowText(title, subtitle, Modifier.weight(1f), emphasized = selected)
     }

@@ -8,7 +8,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.convenience.SmartHit
 import dev.yingzhou.app.convenience.SmartImport
 import dev.yingzhou.app.convenience.SmartKind
@@ -61,14 +60,29 @@ internal fun QuickImportSection(
                 }
             }
             SmartKind.BACKUP -> {
+                // 与设置页同一恢复链（优化27-C）：历史/收藏/追剧/接口/设置
+                // 全恢复、逐项明示，不再只恢复两样还逐条写盘。
                 val bundle = dev.yingzhou.app.data.DataBackup.parse(hit.payload)
-                if (bundle == null) onMessage("备份格式不正确")
+                if (bundle == null) onMessage("备份格式不正确，请确认是映舟导出的 JSON")
+                else if (bundle.isEmpty) onMessage("这份备份里没有可恢复的内容，未做任何恢复")
                 else {
-                    bundle.history.forEach { AppGraph.library.upsertHistory(it) }
-                    bundle.favorites.forEach { AppGraph.library.addFavorite(it) }
-                    onMessage("已恢复：历史 ${bundle.history.size} 条 · 收藏 ${bundle.favorites.size} 条")
+                    busy = true
+                    onMessage("正在恢复备份，接口会逐个校验导入…")
+                    scope.launch {
+                        val summary = dev.yingzhou.app.data.BackupRestore
+                            .apply(context, bundle)
+                        onMessage(summary.message)
+                        busy = false
+                    }
                 }
             }
+            SmartKind.SHARE_TITLE -> {
+                // 剧目口令：按片名进全局搜索跨源找片（真实入口总线）。
+                dev.yingzhou.app.convenience.AppEntry.request(
+                    dev.yingzhou.app.convenience.AppEntry.Request.Search(hit.payload))
+                onMessage("正在按《${hit.payload}》搜索片源…")
+            }
+            SmartKind.SHARE_INVALID -> onMessage(hit.note.ifBlank { "映舟口令无法识别" })
             SmartKind.INTERFACE, SmartKind.LIVE_SOURCE -> onInterfaces(hit.payload)
             SmartKind.BOOK_SOURCE -> {
                 // 直达 Archive 书源库，不再复制剪贴板绕旧阅读页；
@@ -100,7 +114,7 @@ internal fun QuickImportSection(
     }
 
     SettingsSection("快捷导入",
-        description = "粘贴或读剪贴板，自动识别接口/直播/书源/音源/弹幕/磁力/网盘/备份") {
+        description = "粘贴或读剪贴板，自动识别分享口令/接口/直播/书源/音源/弹幕/磁力/网盘/备份") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (message.isNotBlank()) Text(message,
                 style = MaterialTheme.typography.bodySmall,
@@ -108,13 +122,14 @@ internal fun QuickImportSection(
             OutlinedTextField(text, { text = it }, label = { Text("粘贴链接或整段文本") },
                 minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { hits = SmartImport.recognize(text) },
-                    enabled = text.isNotBlank(), modifier = Modifier.weight(1f)) { Text("识别") }
-                OutlinedButton(onClick = {
+                dev.yingzhou.app.ui.YzTonalButton("读剪贴板识别", onClick = {
                     val clip = clipboard.getText()?.text.orEmpty()
                     if (clip.isBlank()) onMessage("剪贴板是空的")
                     else { text = clip; hits = SmartImport.recognize(clip) }
-                }, modifier = Modifier.weight(1f)) { Text("读剪贴板识别") }
+                }, modifier = Modifier.weight(1f))
+                dev.yingzhou.app.ui.YzPrimaryButton("识别",
+                    onClick = { hits = SmartImport.recognize(text) },
+                    enabled = text.isNotBlank(), modifier = Modifier.weight(1.2f))
             }
             hits.forEach { hit ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -126,7 +141,14 @@ internal fun QuickImportSection(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary)
                     }
-                    Button(onClick = { act(hit) }, enabled = !busy) { Text("导入") }
+                    dev.yingzhou.app.ui.YzPrimaryButton(
+                        when (hit.kind) {
+                            SmartKind.SHARE_TITLE -> "找片"
+                            SmartKind.SHARE_INVALID -> "无法导入"
+                            else -> "导入"
+                        },
+                        onClick = { act(hit) },
+                        enabled = !busy && hit.kind != SmartKind.SHARE_INVALID)
                 }
             }
         }

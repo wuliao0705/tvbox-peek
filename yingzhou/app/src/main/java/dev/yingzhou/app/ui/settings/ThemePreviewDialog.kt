@@ -29,6 +29,7 @@ internal fun ThemePreviewDialog(
     entry: LibraryTheme?, homeVm: HomeViewModel, onDismiss: () -> Unit,
     layout: HomeLayoutSpec? = null, busy: Boolean = false, onApply: (() -> Unit)? = null,
     applied: Boolean = false, startWithSource: Boolean = false, focus: String? = null, initialDark: Boolean? = null,
+    onEdit: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val theme = entry?.manifest
@@ -74,6 +75,13 @@ internal fun ThemePreviewDialog(
                     } else {
                         Text("theme.json", Modifier.weight(1f), fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
+                    if (canApply && onEdit != null && !source) {
+                        TextButton(enabled = !busy, onClick = onEdit) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("palette"), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("以此为底制作", fontSize = 14.sp)
+                        }
                     }
                     if (canApply) {
                         Spacer(Modifier.weight(.08f))

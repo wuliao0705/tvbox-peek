@@ -16,6 +16,9 @@ import dev.yingzhou.app.plugin.InstalledPlugin
 import dev.yingzhou.app.plugin.PluginPackage
 import dev.yingzhou.app.plugin.PluginRuntime
 import dev.yingzhou.app.plugin.PluginStore
+import dev.yingzhou.app.plugin.PluginSlots
+import dev.yingzhou.app.plugin.PluginExamples
+import dev.yingzhou.app.plugin.YzPluginManifestRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,6 +40,21 @@ fun PluginManagerScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var pendingForce by remember { mutableStateOf<PluginPackage?>(null) }
+    // 优化25：安装前权限确认（危险权限明示），确认后才真正落盘。
+    var pendingInstall by remember { mutableStateOf<PluginPackage?>(null) }
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("读不到所选文件")
+                    PluginPackage.read(bytes, BuildConfig.VERSION_NAME)
+                }
+            }.onSuccess { pendingInstall = it }
+                .onFailure { message = dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "插件解析失败") }
+        }
+    }
     // 功能设计升级（37H）：搜索 + 启用状态筛选，插件多了不用逐个翻。
     var query by remember { mutableStateOf("") }
     var statusFilter by remember { mutableIntStateOf(0) } // 0 全部 1 已启用 2 已禁用
@@ -68,20 +86,50 @@ fun PluginManagerScreen(onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
+                // 优化25 总览舱（11/18 同语言）：规模与插槽一眼看清。
+                val slotMap = PluginSlots.resolve(plugins)
+                SettingsSection("插件总览",
+                    description = "共 ${plugins.size} 个 · 已启用 $enabledCount · 已禁用 ${plugins.size - enabledCount} · 已注册插槽 ${PluginSlots.totalCount(plugins)} 个",
+                    trailing = "${plugins.size}") {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (slotMap.isEmpty()) Text("暂无插槽入口：启用声明了插槽的插件后，入口会出现在这里与对应位置。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        slotMap.entries.sortedBy { it.key }.forEach { (slot, entries) ->
+                            Text("${YzPluginManifestRules.slotLabel(slot)}：" +
+                                entries.joinToString("、") { "${it.title}（${it.pluginName}）" },
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            dev.yingzhou.app.ui.YzTonalButton("从文件导入插件", onClick = {
+                                filePicker.launch(arrayOf("*/*"))
+                            }, modifier = Modifier.weight(1f))
+                            dev.yingzhou.app.ui.YzTonalButton("安装示例阅读插件", onClick = {
+                                runCatching { PluginPackage.read(
+                                    PluginExamples.readingDemoJson().toByteArray(Charsets.UTF_8),
+                                    BuildConfig.VERSION_NAME) }
+                                    .onSuccess { pendingInstall = it }
+                                    .onFailure { message = "示例插件解析失败：${it.message}" }
+                            }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            item {
                 SettingsSection("安装插件", description = "粘贴单 JSON 插件，或填 https 插件包地址（.yzp/JSON）。脚本在沙箱运行，只描述取流。") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(pasteText, { pasteText = it }, label = { Text("粘贴插件 JSON") },
                             minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth())
-                        Button(onClick = {
+                        dev.yingzhou.app.ui.YzPrimaryButton("安装粘贴的插件", onClick = {
                             runCatching { PluginPackage.read(pasteText.toByteArray(Charsets.UTF_8), BuildConfig.VERSION_NAME) }
-                                .onSuccess { if (install(it)) pasteText = "" }
+                                .onSuccess { pendingInstall = it; pasteText = "" }
                                 .onFailure { message = dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "插件解析失败") }
-                        }, enabled = pasteText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("安装粘贴的插件")
-                        }
+                        }, enabled = pasteText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(urlText, { urlText = it }, label = { Text("插件包 URL（https）") },
                             singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(onClick = {
+                        dev.yingzhou.app.ui.YzTonalButton(
+                            if (busy) "下载中…" else "从 URL 安装", onClick = {
                             busy = true
                             scope.launch {
                                 runCatching {
@@ -90,18 +138,16 @@ fun PluginManagerScreen(onBack: () -> Unit) {
                                         val text = PluginRuntime.httpGet(urlText.trim())
                                         PluginPackage.read(text.toByteArray(Charsets.UTF_8), BuildConfig.VERSION_NAME)
                                     }
-                                }.onSuccess { install(it) }
+                                }.onSuccess { pendingInstall = it }
                                     .onFailure { message = dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "下载失败") }
                                 busy = false
                             }
-                        }, enabled = urlText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (busy) "下载中…" else "从 URL 安装")
-                        }
+                        }, enabled = urlText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth())
                         pendingForce?.let { pkg ->
-                            OutlinedButton(onClick = { install(pkg, force = true); pendingForce = null },
-                                modifier = Modifier.fillMaxWidth()) {
-                                Text("强制重装 ${pkg.manifest.name} ${pkg.manifest.version}")
-                            }
+                            dev.yingzhou.app.ui.YzDangerButton(
+                                "强制重装 ${pkg.manifest.name} ${pkg.manifest.version}",
+                                onClick = { install(pkg, force = true); pendingForce = null },
+                                modifier = Modifier.fillMaxWidth())
                         }
                         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (message.isNotBlank()) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -170,6 +216,31 @@ fun PluginManagerScreen(onBack: () -> Unit) {
             }
         }
     }
+    pendingInstall?.let { pkg ->
+        val m = pkg.manifest
+        val perms = YzPluginManifestRules.effectivePermissions(m)
+        val danger = perms intersect YzPluginManifestRules.DANGEROUS_PERMISSIONS
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "安装「${m.name}」${m.version}？",
+            body = buildString {
+                if (m.description.isNotBlank()) append(m.description + "\n\n")
+                append("作者 ${m.author} · 类型 ${typeLabel(m.type?.name)}\n")
+                append("权限：" + if (perms.isEmpty()) "无" else
+                    perms.sorted().joinToString("、") { YzPluginManifestRules.permissionLabel(it) })
+                if (m.permissions.isEmpty()) append("（旧包未声明，按遗留兼容）")
+                if (m.networkDomains.isNotEmpty())
+                    append("\n可访问域名：" + m.networkDomains.joinToString("、"))
+                if (m.slots.isNotEmpty()) append("\n入口位置：" +
+                    m.slots.joinToString("、") { YzPluginManifestRules.slotLabel(it.slot) + "「" + it.title + "」" })
+                if (danger.isNotEmpty()) append("\n\n⚠ 含危险权限：" +
+                    danger.sorted().joinToString("、") { YzPluginManifestRules.permissionLabel(it) } +
+                    "，只装你信任来源的插件。")
+                append("\n插件在沙箱运行，拿不到系统权限与其它插件数据。")
+            },
+            confirmLabel = "确认安装",
+            onConfirm = { pendingInstall = null; install(pkg) },
+            onDismiss = { pendingInstall = null })
+    }
 }
 
 @Composable
@@ -193,10 +264,21 @@ private fun PluginRow(
                 if (m.homeGroup.isNotBlank()) " · 首页分组 ${m.homeGroup}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (m.description.isNotBlank()) Text(m.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("权限：" + YzPluginManifestRules.effectivePermissions(m).sorted()
+                .joinToString("、") { YzPluginManifestRules.permissionLabel(it) } +
+                if (m.slots.isNotEmpty()) " · 入口：" + m.slots.joinToString("、") {
+                    YzPluginManifestRules.slotLabel(it.slot) + "「" + it.title + "」" } else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 dev.yingzhou.app.ui.YzChip(if (plugin.enabled) "已启用" else "已禁用", selected = plugin.enabled, onClick = { store.setEnabled(m.id, !plugin.enabled); onChanged() })
-                OutlinedButton(enabled = !checking, onClick = {
-                    if (m.updateUrl.isBlank()) { onMessage("${m.name} 未声明更新地址"); return@OutlinedButton }
+                dev.yingzhou.app.ui.YzChip(
+                    if (checking) "检查中…" else "检查更新", selected = false,
+                    enabled = !checking, onClick = {
+                    if (m.updateUrl.isBlank()) { onMessage("${m.name} 未声明更新地址"); return@YzChip }
                     checking = true
                     scope.launch {
                         runCatching {
@@ -213,13 +295,22 @@ private fun PluginRow(
                         }.onFailure { onMessage("检查更新失败：${it.message}") }
                         checking = false
                     }
-                }) { Text(if (checking) "检查中…" else "检查更新") }
+                })
+                if (store.hasBackup(m.id)) dev.yingzhou.app.ui.YzChip("回退上一版",
+                    selected = false, onClick = {
+                        val restored = store.rollback(m.id)
+                        if (restored != null) {
+                            onMessage("已回退 ${m.name} 到 ${restored.manifest.version}"); onChanged()
+                        } else onMessage("没有可回退的备份")
+                    })
                 // 危险操作降为三级文字键 + 二次确认，不再与检查更新同级误触。
                 TextButton(onClick = { confirmingRemove = true }) {
                     Text("卸载", color = MaterialTheme.colorScheme.error)
                 }
             }
-            OutlinedButton(onClick = {
+            dev.yingzhou.app.ui.YzTonalButton(
+                if (testing) "试运行中…" else if (!plugin.enabled) "试运行（需先启用）" else "试运行",
+                onClick = {
                 testing = true
                 scope.launch {
                     runCatching {
@@ -229,29 +320,31 @@ private fun PluginRow(
                             val kv = store.kv(m.id)
                             PluginRuntime.callAny(plugin, store.scriptText(m.id), capability,
                                 """{"keyword":"测试","page":1}""", kv,
-                                onKvChanged = { store.saveKv(m.id, it) })
+                                onKvChanged = { store.saveKv(m.id, it) },
+                                // 优化28：连续失败达上限自动停用并刷新列表，防坏插件反复拖慢。
+                                onAutoDisable = { store.setEnabled(it, false) })
                         }
                     }.onSuccess { onMessage("${m.name} 试运行成功，返回 ${it.length} 字符 JSON") }
                         .onFailure { onMessage("${m.name} 试运行失败：${it.message}") }
                     testing = false
                 }
-            }, enabled = plugin.enabled && !testing) {
-                Text(if (testing) "试运行中…" else if (!plugin.enabled) "试运行（需先启用）" else "试运行")
-            }
+            }, enabled = plugin.enabled && !testing, modifier = Modifier.fillMaxWidth())
             if (checking || testing) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
-    if (confirmingRemove) AlertDialog(onDismissRequest = { confirmingRemove = false },
-        title = { Text("卸载插件？") },
-        text = { Text("将卸载「${m.name} ${m.version}」${if (plugin.enabled) "，它当前已启用，卸载后相关入口会消失" else ""}。插件的本地数据一并移除，重新安装需再次提供插件包。") },
-        confirmButton = { TextButton(onClick = {
+    if (confirmingRemove) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "卸载插件？",
+        body = "将卸载「${m.name} ${m.version}」${if (plugin.enabled) "，它当前已启用，卸载后相关入口会消失" else ""}。插件的本地数据一并移除，重新安装需再次提供插件包。",
+        confirmLabel = "确认卸载", destructive = true,
+        onConfirm = {
             confirmingRemove = false; store.remove(m.id); onChanged(); onMessage("已卸载 ${m.name}")
-        }) { Text("确认卸载", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmingRemove = false }) { Text("取消") } })
+        },
+        onDismiss = { confirmingRemove = false })
 }
 
 private fun typeLabel(type: String?): String = when (type) {
     "VIDEO" -> "影视"; "SHORTDRAMA" -> "短剧"; "COMIC" -> "漫画"; "LIVE" -> "直播"
     "MUSIC" -> "音乐"; "NOVEL" -> "小说"; "AUDIOBOOK" -> "听书"; "SLEEP" -> "音频"
+    "TOOL" -> "工具"; "FEATURE" -> "功能"
     else -> "插件"
 }

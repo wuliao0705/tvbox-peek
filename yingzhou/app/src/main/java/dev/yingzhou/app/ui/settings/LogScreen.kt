@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,7 +23,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.diagnostics.AppLog
 import dev.yingzhou.app.diagnostics.LogDiagnose
@@ -102,14 +100,16 @@ fun LogScreen(onBack: () -> Unit) {
     }
 
     BackHandler(onBack = onBack)
-    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("清空日志？") },
-        text = { Text("将移除本机已记录的 ${rows.size} 条诊断条目，包括上次退出报告。") },
-        confirmButton = { TextButton(onClick = {
+    if (confirmClear) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "清空日志？",
+        body = "将移除本机已记录的 ${rows.size} 条诊断条目，包括上次退出报告，清空后不能恢复。",
+        confirmLabel = "清空", destructive = true,
+        onConfirm = {
             message = runCatching { AppLog.clear(); frozen = emptyList(); "日志已清空" }
                 .getOrElse { "部分日志清理失败，请重试" }
             confirmClear = false
-        }) { Text("清空") } },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
+        },
+        onDismiss = { confirmClear = false })
 
     Scaffold(containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.appearance.ZoneSubHeader(
@@ -117,13 +117,14 @@ fun LogScreen(onBack: () -> Unit) {
             eyebrow = "设置", onBack = onBack) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconButton(onClick = {
-                if (!paused) frozen = liveRows
-                paused = !paused
-                message = if (paused) "已暂停刷新，列表停在当前快照" else "已恢复实时刷新"
-            }) { SvgIcon(if (paused) "play" else "pause", if (paused) "恢复刷新" else "暂停刷新") }
+            // 页头功能键统一玻璃座（优化16）：低频清空最左、导出次之、
+            // 暂停/恢复最高频贴右缘；不再裸 IconButton + 红字 TextButton 混排。
+            dev.yingzhou.app.ui.YzIconButton("delete", "清空日志",
+                onClick = { confirmClear = true }, enabled = rows.isNotEmpty(),
+                tint = MaterialTheme.colorScheme.error)
             Box {
-                IconButton(onClick = { exportMenu = true }) { SvgIcon("download", "导出日志") }
+                dev.yingzhou.app.ui.YzIconButton("download", "导出日志",
+                    onClick = { exportMenu = true })
                 DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
                     DropdownMenuItem(text = { Text("导出诊断报告（可读）") },
                         onClick = { exportMenu = false; launchExport(ExportKind.READABLE) })
@@ -147,11 +148,14 @@ fun LogScreen(onBack: () -> Unit) {
                     })
                 }
             }
-            TextButton(onClick = { confirmClear = true }, enabled = rows.isNotEmpty()) {
-                SvgIcon("delete", "删除全部日志", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(4.dp))
-                Text("清空", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
-            }
+            dev.yingzhou.app.ui.YzIconButton(
+                if (paused) "play" else "pause",
+                if (paused) "恢复刷新" else "暂停刷新",
+                onClick = {
+                    if (!paused) frozen = liveRows
+                    paused = !paused
+                    message = if (paused) "已暂停刷新，列表停在当前快照" else "已恢复实时刷新"
+                }, selected = paused)
 
             }
         }
@@ -163,8 +167,7 @@ fun LogScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "stats") {
             // 统计头：总量/错误/警告/请求/占用，一眼看健康度；开关与记录级别同卡。
-            Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .92f),
-                modifier = Modifier.fillMaxWidth()) {
+            dev.yingzhou.app.ui.YzGlassCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
                 Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,8 +198,9 @@ fun LogScreen(onBack: () -> Unit) {
             // 诊断摘要：结论先行，原始条目在下方；默认只露前 3 条，点开看全部。
             item(key = "diagnosis") {
             var diagExpanded by rememberSaveable { mutableStateOf(false) }
-            if (rows.isNotEmpty()) Surface(onClick = { diagExpanded = !diagExpanded },shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-                color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            if (rows.isNotEmpty()) dev.yingzhou.app.ui.YzGlassCard(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                onClick = { diagExpanded = !diagExpanded }, contentPadding = 0.dp) {
                 Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -212,11 +216,12 @@ fun LogScreen(onBack: () -> Unit) {
             }
             }
             item(key = "report") {
-            if (report != null && "上次退出" !in categories) Surface(onClick = {
-                categories = setOf("上次退出"); minLevelName = LogLevel.DEBUG.name; query = ""
-                onlyRequests = false; slowOnly = false
-            }, color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            if (report != null && "上次退出" !in categories) dev.yingzhou.app.ui.YzGlassCard(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                onClick = {
+                    categories = setOf("上次退出"); minLevelName = LogLevel.DEBUG.name; query = ""
+                    onlyRequests = false; slowOnly = false
+                }, contentPadding = 0.dp) {
                 Row(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(report.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
@@ -264,20 +269,26 @@ fun LogScreen(onBack: () -> Unit) {
                 Text(message, style = MaterialTheme.typography.labelSmall)
             }
             if (selected.isEmpty()) item(key = "empty") {
-                Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(when {
-                        !enabled -> "日志记录已关闭，打开上方开关后自动记录。"
-                        rows.isEmpty() -> "暂无日志，操作 App 后将自动记录。"
-                        else -> "没有匹配当前筛选的日志。"
-                    }, style = MaterialTheme.typography.bodyMedium)
-                    if (rows.isNotEmpty()) TextButton(onClick = {
+                // 空态与全 App 同面（InlineEmptyState），下一步行动收进卡内。
+                dev.yingzhou.app.ui.InlineEmptyState(
+                    title = when {
+                        !enabled -> "日志记录已关闭"
+                        rows.isEmpty() -> "暂无日志"
+                        else -> "没有匹配的日志"
+                    },
+                    hint = when {
+                        !enabled -> "打开上方开关后自动记录。"
+                        rows.isEmpty() -> "操作 App 后将自动记录。"
+                        else -> "换个关键词，或清除筛选看全部。"
+                    },
+                    icon = dev.yingzhou.app.ui.appGlyph("logs"),
+                    modifier = Modifier.padding(top = 24.dp),
+                    actionLabel = if (rows.isNotEmpty()) "清除筛选" else "",
+                    onAction = if (rows.isNotEmpty()) ({
                         query = ""; minLevelName = LogLevel.DEBUG.name; categories = emptySet()
                         onlyRequests = false; slowOnly = false
-                    }) { Text("清除全部筛选") }
-                }
-                }
+                    }) else null,
+                )
             } else items(selected, key = { it.id }) { entry -> LogCard(entry) {
                 clipboard.setText(AnnotatedString(AppLog.exportReadable(listOf(entry), "单条")))
                 message = "已复制该条日志"
@@ -306,19 +317,22 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
     val level = e.levelEnum()
     var expanded by rememberSaveable(e.id) { mutableStateOf(e.category == "上次退出") }
     val hasDetail = e.detail.isNotBlank() || e.address.isNotBlank()
-    Surface(shape = MaterialTheme.shapes.medium,
+    Surface(shape = dev.yingzhou.app.ui.YzShape.prowCard,
         color = when (level) {
             LogLevel.ERROR -> MaterialTheme.colorScheme.errorContainer.copy(alpha = .36f)
             LogLevel.WARN -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .30f)
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f)
         },
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(
+                alpha = dev.yingzhou.app.ui.YzAlpha.border)),
         modifier = Modifier.fillMaxWidth().then(
             if (hasDetail) Modifier.clickable { expanded = !expanded } else Modifier)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(shape = RoundedCornerShape(8.dp), color = levelColor(level).copy(alpha = .14f)) {
+                Surface(shape = dev.yingzhou.app.ui.YzShape.prowBadge, color = levelColor(level).copy(alpha = .14f)) {
                     Text("${level.label} ${level.name}", Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                         color = levelColor(level))

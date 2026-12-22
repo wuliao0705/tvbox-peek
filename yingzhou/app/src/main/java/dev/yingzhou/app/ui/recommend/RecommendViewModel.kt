@@ -39,6 +39,8 @@ internal data class RecommendState(
     val selectedGroupIds: Set<String> = emptySet(), val selectedSourceIds: Set<String> = emptySet(),
     val singleSourceId: String = "", val quickOnly: Boolean = false,
     val catalog: List<SearchSource> = emptyList(), val catalogLoading: Boolean = false,
+    // 22轮31：目录读取超时/失败与「没有可搜索接口」分开说，可重试。
+    val catalogError: String = "",
     val currentGroupId: String = "", val currentSourceId: String = "",
     val playbackSearched: Int = 0, val playbackTotal: Int = 0,
     // 精确命中 id 集合：找源回调入表时算一次，UI 不再随每次发布全量重算评分。
@@ -104,7 +106,7 @@ internal class RecommendViewModel(
     fun loadCatalog(force: Boolean = false) {
         if (!force && (_state.value.catalog.isNotEmpty() || catalogJob?.isActive == true)) return
         catalogJob?.cancel()
-        _state.value = _state.value.copy(catalogLoading = true)
+        _state.value = _state.value.copy(catalogLoading = true, catalogError = "")
         catalogJob = viewModelScope.launch {
             try {
                 val captured = withTimeoutOrNull(10_000) {
@@ -114,13 +116,16 @@ internal class RecommendViewModel(
                     }
                 }
                 if (captured == null) {
-                    _state.value = _state.value.copy(catalogLoading = false); return@launch
+                    _state.value = _state.value.copy(catalogLoading = false,
+                        catalogError = "读取接口目录超时，可重试"); return@launch
                 }
                 val (catalog, snap) = captured
                 _state.value = _state.value.copy(catalog = catalog, catalogLoading = false,
+                    catalogError = "",
                     currentGroupId = snap.site?.groupId ?: "local", currentSourceId = snap.sourceId)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { _state.value = _state.value.copy(catalogLoading = false) }
+            catch (_: Exception) { _state.value = _state.value.copy(catalogLoading = false,
+                catalogError = "读取接口目录失败，可重试") }
         }
     }
 
@@ -286,8 +291,9 @@ internal class RecommendViewModel(
             catch (_: Exception) { remoteFailed = true; DiscoverRepository.SearchPage(emptyList(), false) }
             currentCoroutineContext().ensureActive()
             if (generation != searchGeneration) return@launch
+            if (remote.failed) remoteFailed = true
             val rows = (remote.items + local).distinctBy { it.key }
-            if (rows.isNotEmpty()) searchCache[q.lowercase()] = Triple(rows, remote.hasMore, 0)
+            if (rows.isNotEmpty() && !remoteFailed) searchCache[q.lowercase()] = Triple(rows, remote.hasMore, 0)
             _state.update { cur -> if (generation == searchGeneration)
                 cur.copy(search = rows, searching = false, searchHasMore = remote.hasMore,
                     searchError = if (remoteFailed && rows.isEmpty())
@@ -302,19 +308,28 @@ internal class RecommendViewModel(
         val nextPage = searchPage + 1
         _state.value = _state.value.copy(searchLoadingMore = true)
         searchJob = viewModelScope.launch {
+            var loadFailed = false
             val remote = try {
                 withTimeoutOrNull(15_000) {
                     withContext(Dispatchers.IO) { repository.searchPage(q, nextPage) }
-                } ?: DiscoverRepository.SearchPage(emptyList(), false)
+                } ?: run { loadFailed = true; DiscoverRepository.SearchPage(emptyList(), false) }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { DiscoverRepository.SearchPage(emptyList(), false) }
+            catch (_: Exception) { loadFailed = true; DiscoverRepository.SearchPage(emptyList(), false) }
             currentCoroutineContext().ensureActive()
             if (generation != searchGeneration) return@launch
+            // 22轮25：加载更多失败不推进页码、不关 hasMore，明说可重试，
+            // 不冒充「没有更多了」。
+            if (loadFailed || remote.failed) {
+                _state.update { cur -> if (generation == searchGeneration) cur.copy(
+                    searchLoadingMore = false,
+                    searchError = "加载更多失败，可点重试") else cur }
+                return@launch
+            }
             searchPage = nextPage
             val rows = (_state.value.search + remote.items).distinctBy { it.key }
             searchCache[q.lowercase()] = Triple(rows, remote.hasMore && remote.items.isNotEmpty(), nextPage)
             _state.update { cur -> if (generation == searchGeneration) cur.copy(
-                search = rows, searchLoadingMore = false,
+                search = rows, searchLoadingMore = false, searchError = "",
                 searchHasMore = remote.hasMore && remote.items.isNotEmpty()) else cur }
         }
     }
@@ -342,9 +357,14 @@ internal class RecommendViewModel(
             try {
                 // 目录此刻才读（用户已主动找源）；当前接口可能已切换，组别以最新快照为准重算。
                 val snap = currentSnapshot()
+                var catalogFailed = false
                 val catalog = _state.value.catalog.ifEmpty {
                     val remain = (deadlineMs - System.currentTimeMillis()).coerceIn(0, 10_000)
-                    withTimeoutOrNull(remain) { SourceSearchCatalog.capture(snap) } ?: emptyList()
+                    try {
+                        withTimeoutOrNull(remain) { SourceSearchCatalog.capture(snap) }
+                            ?: run { catalogFailed = true; emptyList() }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { catalogFailed = true; emptyList() }
                 }
                 val st = _state.value
                 val sources = selectRecommendSources(catalog, snap.site?.groupId ?: "local", snap.sourceId,
@@ -355,9 +375,10 @@ internal class RecommendViewModel(
                 if (sources.isEmpty()) {
                     _state.update { cur -> if (round != playbackGeneration ||
                         cur.selected?.key != title.key) cur else cur.copy(playbackLoading = false,
-                        playbackError = when (st.sourceScope) {
-                            RecommendSourceScope.SELECTED_INTERFACES -> "还没勾选接口，点「选择」勾几个接口再找源"
-                            RecommendSourceScope.SELECTED_SOURCES -> "还没勾选站源，点「选择」勾几个站源再找源"
+                        playbackError = when {
+                            catalogFailed -> "读取接口目录超时或失败，可点找源重试"
+                            st.sourceScope == RecommendSourceScope.SELECTED_INTERFACES -> "还没勾选接口，点「选择」勾几个接口再找源"
+                            st.sourceScope == RecommendSourceScope.SELECTED_SOURCES -> "还没勾选站源，点「选择」勾几个站源再找源"
                             else -> "当前范围没有可搜索的播放源，请先添加或启用接口，或换个范围"
                         }) }
                     return@launch

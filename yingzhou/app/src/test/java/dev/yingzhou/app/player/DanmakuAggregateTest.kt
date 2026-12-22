@@ -21,6 +21,14 @@ class DanmakuAggregateTest {
         assertTrue(good > bad)
     }
 
+    @Test fun titleVariantsForSeasonedShortDrama() {
+        // 短剧带季后缀：原题、剧名+第N季、剧名本体三查。
+        assertEquals(
+            listOf("万妖图录传第十六季", "万妖图录传 第16季", "万妖图录传"),
+            DanmakuMatcher.titleVariants("万妖图录传第十六季"))
+        assertEquals(listOf("庆余年"), DanmakuMatcher.titleVariants("庆余年"))
+    }
+
     @Test fun prefsDensityAndOffset() {
         val comments = (0 until 10).map { DanmakuComment(it * 1000L, "c$it") }
         val thinned = DanmakuPrefs(density = 0.5f).apply(comments)

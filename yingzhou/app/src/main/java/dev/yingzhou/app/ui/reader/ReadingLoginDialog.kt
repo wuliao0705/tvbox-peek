@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -282,7 +286,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
                 when (item.type) {
                     "text", "password" -> OutlinedTextField(values[item.title].orEmpty(), { update(it.take(4000)) },
                         Modifier.fillMaxWidth(), label = { Text(item.label) }, enabled = !busy, singleLine = true,
-                        visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None)
+                        visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                     "select", "toggle" -> DiscoverControl(item, values[item.title], !busy) { value -> value?.let(::update) }
                     else -> if (item.action.isNotBlank()) OutlinedButton(onClick = { run { execute(item.action) } },
                         Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { Text(item.label) }

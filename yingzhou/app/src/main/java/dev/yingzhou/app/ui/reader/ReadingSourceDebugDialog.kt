@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -151,8 +155,8 @@ internal fun ReadingSourceDebugDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(keyword, { keyword = it.take(64) },
                         Modifier.weight(1f), singleLine = true, enabled = !running,
-                        shape = RoundedCornerShape(12.dp),
-                        label = { Text("测试关键词") })
+                        shape = YzShape.prowControl,
+                        label = { Text("测试关键词") }, colors = yzOutlinedTextFieldColors())
                     Button(enabled = !running && keyword.isNotBlank(), onClick = { run() }) {
                         Text(if (running) "调试中…" else if (started) "重新调试" else "开始调试")
                     }

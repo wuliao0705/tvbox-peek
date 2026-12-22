@@ -1,5 +1,4 @@
 package dev.yingzhou.app.ui.telegram
-import dev.yingzhou.app.ui.background
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -91,6 +90,9 @@ fun TelegramScreen(onBack: () -> Unit) {
     var showAuth by remember { mutableStateOf(false) }
     var inviteSeed by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
+    // 22轮32：添加频道提交后忙碌可见且防重复提交（旧版弹窗一关
+    // 就无反馈，可连点重复添加同一频道）。
+    var addingBusy by remember { mutableStateOf("") }
 
     val channel = current
     // 详情页系统返回先回频道列表，不直接退出 TG 区块（顶栏返回同口径）。
@@ -99,7 +101,8 @@ fun TelegramScreen(onBack: () -> Unit) {
         Scaffold(containerColor = Color.Transparent, topBar = {
             MediaTopBar("TG 频道", onBack, count = channels.size) {
                 MediaAction(appGlyph("lock"), "私有频道授权") { showAuth = true }
-                MediaAction(appGlyph("add"), "添加频道") { adding = true }
+                MediaAction(appGlyph("add"), "添加频道",
+                    enabled = addingBusy.isBlank()) { adding = true }
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
@@ -135,12 +138,29 @@ fun TelegramScreen(onBack: () -> Unit) {
                             modifier = Modifier.weight(1f))
                     }
                 }
+                if (addingBusy.isNotBlank()) {
+                    Row(Modifier.fillMaxWidth()
+                        .padding(horizontal = YzSpace.page, vertical = 4.dp)
+                        .clip(YzShape.prowControl)
+                        .background(MaterialTheme.colorScheme.primaryContainer
+                            .copy(alpha = .55f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(
+                            Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("正在添加 @$addingBusy…",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f))
+                    }
+                }
                 if (channels.isEmpty()) {
                     // 按钮收进空态内部：旧写法 EmptyBlock 占满屏把按钮挤到屏外。
                     EmptyBlock(
                         "还没有 TG 频道", "粘贴频道链接添加，例如 t.me/telegram，公开频道免登录直接看。",
                         modifier = Modifier.weight(1f),
-                        actionLabel = "添加频道", onAction = { adding = true },
+                        actionLabel = "添加频道",
+                        onAction = { if (addingBusy.isBlank()) adding = true },
                     )
                 } else LazyColumn(Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = YzSpace.page, vertical = 8.dp),
@@ -167,30 +187,40 @@ fun TelegramScreen(onBack: () -> Unit) {
         onDismiss = { adding = false },
         onAdd = { link ->
             adding = false
-            when (link) {
-                is TgLink.Channel -> scope.launch {
-                    runCatching { repo.page(link.username) }
-                        .onSuccess { page ->
-                            val resolved = page.channel ?: TgChannel(link.username)
-                            store.upsert(resolved); channels = store.list()
-                            notice = ""; current = resolved
+            val username = when (link) {
+                is TgLink.Channel -> link.username
+                is TgLink.Post -> link.username
+                else -> ""
+            }
+            when {
+                username.isNotBlank() -> {
+                    if (addingBusy.isBlank()) {
+                        addingBusy = username
+                        notice = ""
+                        scope.launch {
+                            try {
+                                val page = repo.page(username)
+                                val resolved = page.channel ?: TgChannel(username)
+                                store.upsert(resolved); channels = store.list()
+                                notice = ""; current = resolved
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                notice = tgErrorText(e, "添加失败")
+                            } finally {
+                                if (addingBusy == username) addingBusy = ""
+                            }
                         }
-                        .onFailure { notice = tgErrorText(it, "添加失败") }
+                    } else {
+                        notice = "正在添加 @$addingBusy，等它完成再添加下一个。"
+                    }
                 }
-                is TgLink.Post -> scope.launch {
-                    runCatching { repo.page(link.username) }
-                        .onSuccess { page ->
-                            val resolved = page.channel ?: TgChannel(link.username)
-                            store.upsert(resolved); channels = store.list()
-                            notice = ""; current = resolved
-                        }
-                        .onFailure { notice = tgErrorText(it, "添加失败") }
-                }
-                is TgLink.Invite -> { inviteSeed = link.raw; showAuth = true }
-                is TgLink.PrivatePost -> notice =
+                link is TgLink.Invite -> { inviteSeed = link.raw; showAuth = true }
+                link is TgLink.PrivatePost -> notice =
                     "这是私有频道消息链接（t.me/c/${link.chatId}/${link.postId}），网页读不了正文；" +
                     "点右上角锁用机器人转发新帖，或在 Telegram 里打开原消息。"
-                is TgLink.Invalid -> notice = link.reason
+                link is TgLink.Invalid -> notice = link.reason
+                else -> Unit
             }
         })
     if (showAuth) TgAuthDialog(inviteSeed, onDismiss = { showAuth = false; inviteSeed = "" },
@@ -494,8 +524,12 @@ private fun AddChannelDialog(onDismiss: () -> Unit, onAdd: (TgLink) -> Unit) {
     var input by remember { mutableStateOf("") }
     var pasteHint by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("添加 TG 频道") },
-        text = {
+    dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "添加 TG 频道", body = "",
+        confirmLabel = "添加", confirmEnabled = input.isNotBlank(),
+        onConfirm = { onAdd(TgLinkParser.parse(input)) },
+        onDismiss = onDismiss,
+        extraContent = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("粘贴公开频道链接或用户名，免登录直接看视频。单条消息链接也能添加其频道。",
                     style = MaterialTheme.typography.bodySmall)
@@ -514,12 +548,7 @@ private fun AddChannelDialog(onDismiss: () -> Unit, onAdd: (TgLink) -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
             }
-        },
-        confirmButton = {
-            YzPrimaryButton("添加", onClick = { onAdd(TgLinkParser.parse(input)) },
-                enabled = input.isNotBlank(), icon = "add")
-        },
-        dismissButton = { YzGhostButton("取消", onClick = onDismiss) })
+        })
 }
 
 /**
@@ -555,8 +584,11 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
         }.onFailure { message = "没找到能打开链接的应用，请装 Telegram 后重试" }
     }
 
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("私有频道（免申请）") },
-        text = {
+    dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "私有频道（免申请）", body = "",
+        confirmLabel = "关闭", cancelLabel = "",
+        onConfirm = onDismiss, onDismiss = onDismiss,
+        extraContent = {
             Column(Modifier.heightIn(max = 560.dp)
                 .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -727,8 +759,7 @@ private fun TgAuthDialog(inviteSeed: String, onDismiss: () -> Unit, onNotice: (S
                     }
                 }
             }
-        },
-        confirmButton = { YzPrimaryButton("关闭", onClick = onDismiss) })
+        })
 }
 
 /** 私有频道三条路的编号节头：编号徽标 + 标题 + 水痕引线，与外观分组同形。 */

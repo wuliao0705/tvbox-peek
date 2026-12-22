@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -110,7 +114,7 @@ fun SettingsScreen(
                 eyebrow = "设置",
                 onBack = if (isRoot) null else onBack)
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { dev.yingzhou.app.ui.YzSnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
@@ -141,8 +145,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         placeholder = { Text("https://…/api.php/provide/vod") },
-                        shape = RoundedCornerShape(14.dp),
-                    )
+                        shape = YzShape.prowControl, colors = yzOutlinedTextFieldColors())
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = vm::saveCmsUrl) { Text("保存") }
@@ -196,8 +199,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = { Text("源参数 extend（可空）") },
-                        shape = RoundedCornerShape(14.dp),
-                    )
+                        shape = YzShape.prowControl, colors = yzOutlinedTextFieldColors())
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = vm::saveExtend) { Text("保存 extend") }

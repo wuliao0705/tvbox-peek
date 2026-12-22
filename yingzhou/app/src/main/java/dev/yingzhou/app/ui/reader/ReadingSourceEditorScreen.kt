@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import dev.yingzhou.app.ui.YzSwitch
 
 import androidx.compose.foundation.BorderStroke
@@ -154,8 +158,8 @@ internal fun ReadingSourceEditorScreen(
                             color = colors.onSurfaceVariant)
                         OutlinedTextField(jsonText, { jsonText = it },
                             Modifier.weight(1f).fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                            shape = YzShape.prowControl,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), colors = yzOutlinedTextFieldColors())
                     }
                 } else {
                     // Archive-style tab strip: pill tabs on one scrollable row,
@@ -250,7 +254,7 @@ internal fun ReadingSourceEditorScreen(
                                                     OutlinedTextField(value,
                                                         { values = values + (spec.path to it) },
                                                         Modifier.fillMaxWidth(),
-                                                        shape = RoundedCornerShape(12.dp),
+                                                        shape = YzShape.prowControl,
                                                         colors = OutlinedTextFieldDefaults.colors(
                                                             focusedContainerColor = colors.surface,
                                                             unfocusedContainerColor = colors.surface,
@@ -291,9 +295,9 @@ internal fun ReadingSourceEditorScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(keyword, { keyword = it.take(64) },
                                 Modifier.weight(1f), singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = YzShape.prowControl,
                                 placeholder = { Text("测试关键词") },
-                                label = { Text("测试关键词") })
+                                label = { Text("测试关键词") }, colors = yzOutlinedTextFieldColors())
                         }
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {

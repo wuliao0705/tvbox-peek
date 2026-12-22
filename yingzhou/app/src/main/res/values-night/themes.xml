@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 系统深色时冷启动窗口即深色，不闪白；与 ThemeStartupGate 深色底一致 -->
+    <!-- 系统深色时冷启动窗口即深色，不闪白；与 ThemeStartupGate 深色底 #10151D 同色（优化26-B 对齐） -->
     <style name="Theme.Yingzhou" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E1116</item>
-        <item name="android:statusBarColor">#0E1116</item>
-        <item name="android:navigationBarColor">#0E1116</item>
+        <item name="android:windowBackground">#10151D</item>
+        <item name="android:statusBarColor">#10151D</item>
+        <item name="android:navigationBarColor">#10151D</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

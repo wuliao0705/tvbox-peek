@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面长按快捷（优化27-C）：四项都是真实入口。intent 不写死包名
+     （debug 包名带后缀），走 yingzhou:// 深链过滤器落 MainActivity，
+     深链由 MainActivity
+     转 AppEntry 总线、导航根消费。继续播放的动态标题（最近一部片名）
+     由 AppShortcuts 以同 id 覆盖静态项。 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="continue"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_continue"
+        android:shortcutShortLabel="@string/shortcut_continue_short"
+        android:shortcutLongLabel="@string/shortcut_continue_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="yingzhou://open/continue" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="yingzhou://open/search" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="reading"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_reading"
+        android:shortcutShortLabel="@string/shortcut_reading_short"
+        android:shortcutLongLabel="@string/shortcut_reading_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="yingzhou://open/reading" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="live"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_live"
+        android:shortcutShortLabel="@string/shortcut_live_short"
+        android:shortcutLongLabel="@string/shortcut_live_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="yingzhou://open/live" />
+    </shortcut>
+</shortcuts>

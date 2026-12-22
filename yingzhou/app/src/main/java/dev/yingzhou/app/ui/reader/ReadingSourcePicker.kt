@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -23,7 +29,7 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
     val groups = sources.map { it.groupName }.distinct()
     val shown = sources.filter { (group.isBlank() || it.groupName == group) &&
         (query.isBlank() || it.name.contains(query, true) || it.groupName.contains(query, true)) }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    YzBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("筛选发现源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -31,7 +37,7 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
                 IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选源") }
             }
             OutlinedTextField(query, { query = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("搜索书源或分组") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) })
+                placeholder = { Text("搜索书源或分组") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
             Text("轻按切换站点 · 长按完整预览该源发现页样式", Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

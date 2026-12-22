@@ -236,12 +236,13 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
             } else StudioNote(if (s.cardStyle == "list") "信息列表固定一列" else "横向卡片固定两列")
         }
         LayoutSection.TYPE -> {
-            PreciseRange("标题字号", s.fontScale, .9, 1.1, .01, "${(s.fontScale*100).roundToInt()}%",
+            PreciseRange("首页标题字号", s.fontScale, .9, 1.1, .01, "${(s.fontScale*100).roundToInt()}%",
                 { edit(s.copy(fontScale = 1f)) }) { v, done -> edit(s.copy(fontScale = v.toFloat()), done) }
             PreciseRange("通用圆角", s.radiusDp.toFloat(), 8.0, 20.0, 1.0, "${s.radiusDp} dp",
                 { edit(s.copy(radiusDp = 14)) }) { v, done -> edit(s.copy(radiusDp = v.toInt()), done) }
             PreciseRange("边框", s.borderWidthDp, 0.0, 1.0, .1, "%.1f dp".format(s.borderWidthDp),
                 { edit(s.copy(borderWidthDp = .5f)) }) { v, done -> edit(s.copy(borderWidthDp = v.toFloat()), done) }
+            StudioNote("这里只调首页标题大小；全 App 字号在外观页「字号 · 玻璃 · 防剧透」组。")
             if (s.detail.has("cardRadius") || s.detail.has("heroRadiusDp")) StudioNote("单独调整的卡片或轮播圆角优先，重置对应单项后会跟随通用圆角。")
         }
         else -> Unit

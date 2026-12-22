@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.selection
 
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import dev.yingzhou.app.ui.medialist.MediaQuery
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,8 +86,7 @@ fun SelectionSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -
     }
     if (open) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheet,
-            shape = YzShape.prowSheet,
+        YzBottomSheet(onDismissRequest = { open = false }, sheetState = sheet,
             containerColor = colors.surface) {
             BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(.88f).imePadding().padding(horizontal = YzSpace.page)) {
                 val toolsLimit = maxHeight * .55f

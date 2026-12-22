@@ -1,5 +1,11 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
+import dev.yingzhou.app.ui.YzChip
+
 import dev.yingzhou.app.ui.YzSwitch
 
 import android.content.Intent
@@ -321,24 +327,18 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
             if (groups.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp)
                 .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(groupFilter == null, { groupFilter = null },
-                    label = { Text("全部分组 ${all.size}") })
+                YzChip("全部分组 ${all.size}", selected = groupFilter == null, onClick = { groupFilter = null })
                 groups.forEach { (group, count) ->
-                    FilterChip(groupFilter == group,
-                        { groupFilter = if (groupFilter == group) null else group },
-                        label = { Text("$group $count") })
+                    YzChip("$group $count", selected = groupFilter == group, onClick = { groupFilter = if (groupFilter == group) null else group })
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp)
                 .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SourceStatusFilter.entries.forEach { status ->
-                    FilterChip(statusFilter == status, { statusFilter = status },
-                        label = { Text(status.label) })
+                    YzChip(status.label, selected = statusFilter == status, onClick = { statusFilter = status })
                 }
-                if (checkResults.values.any { !it.ok }) FilterChip(onlyFailed,
-                    { onlyFailed = !onlyFailed },
-                    label = { Text("校验失败 ${checkResults.values.count { !it.ok }}") })
+                if (checkResults.values.any { !it.ok }) YzChip("校验失败 ${checkResults.values.count { !it.ok }}", selected = onlyFailed, onClick = { onlyFailed = !onlyFailed })
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -365,24 +365,22 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
             }
         }
         if (emptyState == SourceCatalogEmptyState.ALL_DISABLED) {
-            Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
-                shape = RoundedCornerShape(8.dp)) {
-                Text("没有启用的书源。下方书源仍保留，可用开关重新启用。",
-                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-            }
+            dev.yingzhou.app.ui.InlineEmptyState(
+                "没有启用的书源", "下方书源仍保留，可用开关重新启用。",
+                icon = dev.yingzhou.app.ui.appGlyph("source"),
+                modifier = Modifier.padding(vertical = 6.dp))
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (emptyState == SourceCatalogEmptyState.NO_SOURCES && state.loaded &&
                 state.catalogError.isBlank()) item { EmptyReadingSources(importer) }
             if (shown.isEmpty() && all.isNotEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("没有匹配的书源", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { query = ""; groupFilter = null
-                        statusFilter = SourceStatusFilter.ALL }) { Text("清除筛选") }
-                }
+                dev.yingzhou.app.ui.InlineEmptyState(
+                    "没有匹配的书源", "换个关键词，或清除筛选看全部。",
+                    icon = dev.yingzhou.app.ui.appGlyph("search"),
+                    actionLabel = "清除筛选",
+                    onAction = { query = ""; groupFilter = null
+                        statusFilter = SourceStatusFilter.ALL })
             }
             itemsIndexed(shown, key = { _, row -> row.id }, contentType = { _, _ -> "source" }) { index, row ->
                 val enabled = effectiveEnabled(row)
@@ -506,8 +504,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     Text("并发数", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(1, 3, 5, 10).forEach { value ->
-                            FilterChip(concurrency == value, { concurrency = value },
-                                enabled = !batchRunning, label = { Text("$value") })
+                            YzChip("$value", selected = concurrency == value, onClick = { concurrency = value }, enabled = !batchRunning)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -642,7 +639,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 OutlinedTextField(groupText, { groupText = it.take(256) },
                     Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("分组名") },
-                    placeholder = { Text("多个分组用逗号分隔") })
+                    placeholder = { Text("多个分组用逗号分隔") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                 if (groups.isNotEmpty()) Text("现有分组：" +
                     groups.joinToString("、") { it.first },
                     style = MaterialTheme.typography.bodySmall,

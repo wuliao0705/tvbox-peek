@@ -559,16 +559,38 @@ def _norm_header(raw):
     return out
 
 
+def _parse_flag(value):
+    """parse/jx 混写：1/"1"/True/"true"/2 都算需解析；0/False/"0"/缺失为直链。"""
+    if isinstance(value, bool):
+        return 1 if value else 0
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, str) and value.strip().lower() == "true":
+        return 1
+    return _int(value, 0)
+
+
 def _norm_player(raw):
     data = _as_dict(raw, "playerContent")
     out = dict(data)
+    # parse 缺失时看 jx 同义字段；旧版 _int("true")=0 把需解析误报直链。
+    parse = _parse_flag(data.get("parse")) or _parse_flag(data.get("jx"))
+    # url 缺失时回退 playUrl/play_url；header 为空时回退 headers 复数形态
+    # （旧版 data.get("header", headers) 在 header={} 时把 headers 吞掉）。
+    url = _http_pick(data.get("url", "")) or _http_pick(data.get("playUrl", "")) \
+        or _http_pick(data.get("play_url", ""))
+    header = _norm_header(data.get("header")) or _norm_header(data.get("headers"))
     out.update({
-        "parse": _int(data.get("parse"), 0),
-        "url": _http_pick(data.get("url", "")),
+        "parse": parse,
+        "url": url,
         "playUrl": _http_pick(data.get("playUrl", "")),
-        "header": _norm_header(data.get("header", data.get("headers", {}))),
+        "header": header,
+        "headers": header,
         "format": _text(data.get("format", "")),
         "flag": _text(data.get("flag", "")),
+        # subtitle/danmaku 数组形态取首个可用地址，不把 JSON 文本当字幕链。
+        "subtitle": _http_pick(data.get("subtitle", "")) or _http_pick(data.get("subt", "")),
+        "danmaku": _http_pick(data.get("danmaku", "")) or _http_pick(data.get("danmu", "")),
     })
     if "jx" in data:
         out["jx"] = data["jx"]

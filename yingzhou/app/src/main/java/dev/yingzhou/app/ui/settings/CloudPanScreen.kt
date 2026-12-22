@@ -1,6 +1,9 @@
 package dev.yingzhou.app.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -118,8 +121,9 @@ fun CloudPanScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 36.dp))
-                    FilledTonalButton(onClick = {
-                        if (testingAll) return@FilledTonalButton
+                    dev.yingzhou.app.ui.YzTonalButton(
+                        if (testingAll) "测试中…" else "一键测试全部登录", onClick = {
+                        if (testingAll) return@YzTonalButton
                         testingAll = true
                         scope.launch {
                             var ok = 0; var total = 0
@@ -134,9 +138,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                             refresh()
                         }
                     }, enabled = !testingAll && loggedIn > 0,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if (testingAll) "测试中…" else "一键测试全部登录")
-                    }
+                        modifier = Modifier.fillMaxWidth())
                 }
             }
             if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodySmall,
@@ -161,7 +163,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                         label = { Text("配置 JSON") }, minLines = 3, maxLines = 6,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth())
-                    Button(onClick = {
+                    dev.yingzhou.app.ui.YzPrimaryButton("保存配置", onClick = {
                         val parsed = CloudPanConfigImport.parse(importText)
                         result = if (parsed.values.isEmpty())
                             "未识别到网盘配置，请检查键名（如 quark_cookie、alist_server）"
@@ -172,9 +174,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                             }.distinct().joinToString("、")
                         }
                     }, enabled = importText.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text("保存配置")
-                    }
+                        modifier = Modifier.fillMaxWidth())
                 }
             }
             Text("说明：登录在映舟内打开各网盘官方页面完成，不跳外部浏览器，映舟不收集账号密码；" +
@@ -229,18 +229,15 @@ private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
             }
         }
         Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onLogin, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(if (loggedIn) "重新登录" else "一键登录")
-            }
+            dev.yingzhou.app.ui.YzPrimaryButton(
+                if (loggedIn) "重新登录" else "一键登录", onLogin,
+                Modifier.weight(1f))
             if (loggedIn) {
-                OutlinedButton(onClick = onTest, enabled = !testing,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text(if (testing) "测试中…" else "测试")
-                }
-                OutlinedButton(onClick = onLogout,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text("退出登录")
-                }
+                dev.yingzhou.app.ui.YzTonalButton(
+                    if (testing) "测试中…" else "测试", onTest,
+                    Modifier.weight(1f), enabled = !testing)
+                dev.yingzhou.app.ui.YzTonalButton(
+                    "退出登录", onLogout, Modifier.weight(1f))
             }
         }
     }
@@ -253,7 +250,20 @@ private fun StatusChip(status: CloudPanLoginStatus) {
         CloudPanLoginStatus.EXPIRED -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Text(status.label, style = MaterialTheme.typography.labelSmall, color = fg)
+    // 状态小舱：圆点 + 发丝描边胶囊，与页头计数舱同语言，不再裸彩字。
+    Row(
+        Modifier.clip(dev.yingzhou.app.ui.YzShape.prowBadge)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
+            .border(1.dp, fg.copy(alpha = .45f), dev.yingzhou.app.ui.YzShape.prowBadge)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(fg))
+        Text(status.label, style = MaterialTheme.typography.labelSmall, color = fg,
+            fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -283,13 +293,13 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
         }
     }
 
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("${spec.provider.label}一键登录") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()),
+    dev.yingzhou.app.ui.YzDialog(onDismissRequest = onDismiss,
+        title = "${spec.provider.label}一键登录",
+        content = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (spec.methods.size > 1) {
-                    Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         spec.methods.forEach { m ->
                             dev.yingzhou.app.ui.YzChip(m.label, selected = method == m, onClick = { method = m })
                         }
@@ -298,10 +308,10 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
                 Text(method.detail, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (method == CloudPanLoginMethod.WEB || method == CloudPanLoginMethod.SCAN) {
-                    Button(onClick = { webLogin = true },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text("在映舟内打开${spec.provider.label}登录页")
-                    }
+                    dev.yingzhou.app.ui.YzPrimaryButton(
+                        "在映舟内打开${spec.provider.label}登录页",
+                        onClick = { webLogin = true },
+                        modifier = Modifier.fillMaxWidth())
                     Text("登录全程在映舟内完成，不跳外部浏览器/App；" +
                         "登录成功后自动保存${spec.credentialLabel}，无需手动复制。",
                         style = MaterialTheme.typography.bodySmall,
@@ -322,14 +332,12 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
                             modifier = Modifier.fillMaxWidth())
                     }
                     if (spec.provider == CloudPanProvider.ALIST) {
-                        OutlinedButton(onClick = {
+                        dev.yingzhou.app.ui.YzTonalButton(
+                            "打开服务登录页自动获取令牌", onClick = {
                             if (alistWebLoginSpec(fields["alist_server"].orEmpty()) == null)
                                 error = "请先填写以 http:// 或 https:// 开头的服务地址，再打开登录页"
                             else webLogin = true
-                        },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text("打开服务登录页自动获取令牌")
-                        }
+                        }, modifier = Modifier.fillMaxWidth())
                         Text("填好服务地址后点上面按钮，在映舟内登录你的 AList，令牌自动保存；" +
                             "也可以直接粘贴令牌保存。",
                             style = MaterialTheme.typography.bodySmall,
@@ -348,18 +356,24 @@ private fun CloudPanLoginDialog(spec: CloudPanLoginSpec, store: CloudPanStore,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = {
-            if (method == CloudPanLoginMethod.PASTE || method == CloudPanLoginMethod.SERVICE) {
-                Button(onClick = {
-                    val values = fields.mapValues { it.value.trim() }
-                    val problem = CloudPanCredentialCheck.check(spec.provider, values)
-                    if (problem != null) error = problem
-                    else {
-                        store.putAll(values)
-                        onSaved("已登录${spec.provider.label}，凭据已加密保存并将分发给相关源")
-                    }
-                }) { Text("保存并登录") }
+        actions = {
+            Spacer(Modifier.height(dev.yingzhou.app.ui.YzSpace.heroGap))
+            Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(
+                    dev.yingzhou.app.ui.YzSpace.actionGap)) {
+                dev.yingzhou.app.ui.YzTonalButton("取消", onDismiss, Modifier.weight(1f))
+                if (method == CloudPanLoginMethod.PASTE ||
+                    method == CloudPanLoginMethod.SERVICE) {
+                    dev.yingzhou.app.ui.YzPrimaryButton("保存并登录", onClick = {
+                        val values = fields.mapValues { it.value.trim() }
+                        val problem = CloudPanCredentialCheck.check(spec.provider, values)
+                        if (problem != null) error = problem
+                        else {
+                            store.putAll(values)
+                            onSaved("已登录${spec.provider.label}，凭据已加密保存并将分发给相关源")
+                        }
+                    }, modifier = Modifier.weight(1.4f))
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+        })
 }

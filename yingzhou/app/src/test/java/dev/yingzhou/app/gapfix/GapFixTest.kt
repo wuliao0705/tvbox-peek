@@ -186,6 +186,20 @@ class GapFixTest {
         assertEquals(0, A11yPolicy.touchPaddingDp(48))
     }
 
+    @Test fun `字号三乘数复合封顶不压系统档`() {
+        // 常规：系统1.0 × App0.95 × 主题1.0 原样生效
+        assertEquals(0.95f, A11yPolicy.effectiveFontScale(1f, .95f, 1f), 0.001f)
+        // 系统正常时 App+主题合力封顶 1.6（1.30×1.20=1.56 未触顶、1.30×1.30 触顶）
+        assertEquals(1.56f, A11yPolicy.effectiveFontScale(1f, 1.30f, 1.20f), 0.001f)
+        assertEquals(1.6f, A11yPolicy.effectiveFontScale(1f, 1.30f, 1.30f), 0.001f)
+        // 系统已放大 2.0：不再叠加，但也不压低系统档
+        assertEquals(2.0f, A11yPolicy.effectiveFontScale(2f, 1.30f, 1.20f), 0.001f)
+        // 用户主动调小照常生效（系统2.0 × 0.85 = 1.7）
+        assertEquals(1.7f, A11yPolicy.effectiveFontScale(2f, .85f, 1f), 0.001f)
+        // 坏入参回退
+        assertEquals(1.0f, A11yPolicy.effectiveFontScale(Float.NaN, 0f, -1f), 0.001f)
+    }
+
     // ---- LooseJson ----
     @Test fun `宽松JSON规范化不误伤字符串`() {
         assertEquals("{\n\"a\":1}", LooseJson.normalize("{// 注释\n\"a\":1,}"))

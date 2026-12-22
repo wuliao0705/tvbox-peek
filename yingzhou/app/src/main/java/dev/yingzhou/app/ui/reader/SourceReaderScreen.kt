@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -590,7 +592,7 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
         if (panel == ReaderPanel.TYPE || panel == ReaderPanel.THEME || panel == ReaderPanel.TOUCH ||
             panel == ReaderPanel.BOOKMARKS || panel == ReaderPanel.REPLACE ||
             panel == ReaderPanel.TEXT_SEARCH || panel == ReaderPanel.COMFORT || panel == ReaderPanel.CACHE) {
-            ModalBottomSheet(onDismissRequest = dismiss, containerColor = palette.surface,
+            YzBottomSheet(onDismissRequest = dismiss, containerColor = palette.surface,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                 when (panel) {
                     ReaderPanel.TOUCH -> InkTouchSettings(zones = zones, speed = speed,

@@ -99,4 +99,21 @@ class TmdbSettingsTest {
         assertEquals(TmdbStyle.STYLE1, TmdbEndpoints.styleOf("STYLE1"))
         assertEquals(TmdbStyle.STYLE2, TmdbEndpoints.styleOf(null))
     }
+
+    @Test fun `detail style defaults to night voyage and cycles for quick switch`() {
+        // 优化03：默认保持现版夜航版，未知/旧存档无键回落夜航版。
+        assertEquals(DetailStyle.NIGHT_VOYAGE, DiscoverConfig().detailStyle)
+        assertEquals(
+            DetailStyle.IMMERSIVE, TmdbEndpoints.detailStyleOf("IMMERSIVE"))
+        assertEquals(
+            DetailStyle.NIGHT_VOYAGE, TmdbEndpoints.detailStyleOf("bogus"))
+        assertEquals(
+            DetailStyle.NIGHT_VOYAGE, TmdbEndpoints.detailStyleOf(null))
+        // 快捷切换轮换：两种互换，预留第三种时自动轮转。
+        assertEquals(DetailStyle.IMMERSIVE, DetailStyle.NIGHT_VOYAGE.next())
+        assertEquals(DetailStyle.NIGHT_VOYAGE, DetailStyle.IMMERSIVE.next())
+        // 与推荐货架样式互不影响。
+        val config = DiscoverConfig(detailStyle = DetailStyle.IMMERSIVE)
+        assertEquals(TmdbStyle.STYLE2, config.style)
+    }
 }

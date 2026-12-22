@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.selection
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -434,7 +436,7 @@ private fun SelectionJumpDialog(total: Int, unit: String, onDismiss: () -> Unit,
             label = { Text("第几$unit（1–$total）") }, supportingText = { Text("按当前线路或卷册的原始目录序号定位") },
             isError = input.isNotEmpty() && !valid, shape = YzShape.prowControl,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { if (valid) jump(number!! - 1) }))
+            keyboardActions = KeyboardActions(onGo = { if (valid) jump(number!! - 1) }), colors = yzOutlinedTextFieldColors())
     }, confirmButton = {
         YzPrimaryButton("定位", onClick = { if (valid) jump(number!! - 1) }, enabled = valid)
     }, dismissButton = { YzGhostButton("取消", onClick = onDismiss) })

@@ -49,7 +49,8 @@ class DistillRound3PlayerTest {
             dedupeWindowMs = 5000,
         )
         val kept = DanmakuFilterRules.apply(comments, rules).map { it.text }
-        assertEquals(listOf("前方高能", "前方高能", "微信公众号更新了"), kept)
+        // 优化22：窗口内重复合并计数 ×N，不再静默丢弃。
+        assertEquals(listOf("前方高能 ×2", "前方高能", "微信公众号更新了"), kept)
         // 无效正则不崩且可查出；合并时白名单只认本地。
         val merged = DanmakuFilterRules.merge(
             DanmakuFilterRules.Rules(allowedKeywords = listOf("本地放行")),

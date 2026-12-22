@@ -159,6 +159,16 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
                         style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            if (state.warning.isNotBlank()) item {
+                Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
+                    Text(state.warning,
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             if (state.loaded && entries.isEmpty()) item {
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     InlineEmptyState(
@@ -247,13 +257,15 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
         }
     }
     if (adding || editing != null) CustomSourceEditor(editing, vm) { adding = false; editing = null }
-    deleting?.let { record -> AlertDialog(onDismissRequest = { if (!busy || busyEscape) deleting = null },
-        title = { Text("删除这个站源？") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("将从列表移除「${dev.yingzhou.app.data.FriendlySourceName.of(record.name)}」。${if (record.id == state.selectedId) "当前选择会清空，请重新选择站源。" else ""}脚本保留供后台播放与历史使用，不会再次自动导入。")
-            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
-        } },
-        confirmButton = { TextButton(enabled = !busy, onClick = { vm.remove(record.id) { deleting = null } }) { Text("确认删除") } },
-        dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = { deleting = null }) { Text("取消") } }) }
+    deleting?.let { record -> dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "删除这个站源？",
+        body = "将从列表移除「${dev.yingzhou.app.data.FriendlySourceName.of(record.name)}」。${if (record.id == state.selectedId) "当前选择会清空，请重新选择站源。" else ""}脚本保留供后台播放与历史使用，不会再次自动导入。",
+        confirmLabel = "确认删除", destructive = true,
+        confirmEnabled = !busy, cancelEnabled = !busy || busyEscape,
+        dismissible = !busy || busyEscape,
+        extraContent = { if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint() },
+        onConfirm = { vm.remove(record.id) { deleting = null } },
+        onDismiss = { if (!busy || busyEscape) deleting = null }) }
     if (rename) CustomNameDialog("接口名称", state.groupName, busy, busyEscape, error,
         { rename = false }) { vm.rename(it) { rename = false } }
     cloning?.let { record -> CustomNameDialog("克隆为新站源", record.name + " 副本", busy, busyEscape, error,
@@ -308,13 +320,21 @@ internal fun customKindLabel(source: LocalSource): String = when (source.kind) {
 private fun CustomNameDialog(title: String, initial: String, busy: Boolean, busyEscape: Boolean, error: String,
     dismiss: () -> Unit, save: (String) -> Unit) {
     var name by remember(initial) { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = { if (!busy || busyEscape) dismiss() }, title = { Text(title) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true)
-            if (title.startsWith("克隆")) Text("创建独立副本，原站源不会改变。", style = MaterialTheme.typography.bodySmall)
-            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        }
-    }, confirmButton = { TextButton(enabled = !busy && name.isNotBlank(), onClick = { save(name) }) { Text("保存") } },
-        dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = dismiss) { Text("取消") } })
+    dev.yingzhou.app.ui.YzConfirmDialog(
+        title = title, body = "",
+        confirmLabel = "保存",
+        confirmEnabled = !busy && name.isNotBlank(),
+        cancelEnabled = !busy || busyEscape,
+        dismissible = !busy || busyEscape,
+        onConfirm = { save(name) },
+        onDismiss = { if (!busy || busyEscape) dismiss() },
+        extraContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("名称") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (title.startsWith("克隆")) Text("创建独立副本，原站源不会改变。", style = MaterialTheme.typography.bodySmall)
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        })
 }

@@ -15,8 +15,9 @@ import dev.yingzhou.app.data.*
 import dev.yingzhou.app.subscription.AdapterKind
 
 @Composable
-internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel, dismiss: () -> Unit) {
-    var kind by remember(record?.id) { mutableStateOf(record?.kind ?: LocalSourceKind.PYTHON) }
+internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel, dismiss: () -> Unit,
+    initialKind: LocalSourceKind? = null) {
+    var kind by remember(record?.id, initialKind) { mutableStateOf(record?.kind ?: initialKind ?: LocalSourceKind.PYTHON) }
     var name by remember(record?.id) { mutableStateOf(record?.name.orEmpty()) }
     var key by remember(record?.id) { mutableStateOf(record?.sourceKey.orEmpty()) }
     var url by remember(record?.id) { mutableStateOf(record?.url.orEmpty()) }
@@ -46,19 +47,37 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
     }
     val isHttp = kind == LocalSourceKind.HTTP
     val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
-    AlertDialog(onDismissRequest = { if (!busy || busyEscape) dismiss() },
-        title = { Text(if (record == null) "导入自定义站源" else "编辑站源") },
-        text = {
+    dev.yingzhou.app.ui.YzConfirmDialog(
+        title = when {
+            record != null -> "编辑站源"
+            initialKind == LocalSourceKind.HTTP -> "新增单 HTTP 站源"
+            initialKind != null -> "导入手机 py/js 文件"
+            else -> "导入自定义站源"
+        },
+        body = "",
+        confirmLabel = if (busy) "正在校验…" else if (record == null) "导入" else "保存",
+        confirmEnabled = !busy && name.isNotBlank() && (isHttp || uri != null || record != null),
+        cancelEnabled = !busy || busyEscape,
+        dismissible = !busy || busyEscape,
+        onConfirm = {
+            localError = ""
+            val adapter = if (httpType == 2 || (httpType == 0 &&
+                (url.contains("t4", true) || url.contains("type=4", true)))) AdapterKind.T4 else AdapterKind.CMS_JSON
+            vm.save(record?.id, LocalSourceDraft(name, kind, url, key, ext, headers, adapter), uri, dismiss)
+        },
+        onDismiss = { if (!busy || busyEscape) dismiss() },
+        extraContent = {
             Column(Modifier.fillMaxWidth().heightIn(max = 510.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (record == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (record == null && initialKind == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     dev.yingzhou.app.ui.YzChip("本地 py/js", selected = !isHttp, onClick = { kind = LocalSourceKind.PYTHON; uri = null }, enabled = !busy)
                     dev.yingzhou.app.ui.YzChip("单 HTTP 站源", selected = isHttp, onClick = { kind = LocalSourceKind.HTTP; uri = null }, enabled = !busy)
                 }
                 if (!isHttp) {
-                    OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
-                        Text(if (record != null) "选择替换脚本（可选）" else "选择手机 py/js 文件")
-                    }
+                    dev.yingzhou.app.ui.YzTonalButton(
+                        if (record != null) "选择替换脚本（可选）" else "选择手机 py/js 文件",
+                        onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth())
                     Text(if (fileName.isBlank() && record == null) "未选择文件" else "已选择脚本文件", style = MaterialTheme.typography.bodySmall)
                     if (kind == LocalSourceKind.JS) Text("仅保存脚本与元信息，当前未启用 JS runtime。", color = MaterialTheme.colorScheme.error)
                 }
@@ -84,13 +103,5 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
                 if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 if (localError.isNotBlank() || error.isNotBlank()) Text(localError.ifBlank { error }, color = MaterialTheme.colorScheme.error)
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !busy && name.isNotBlank() && (isHttp || uri != null || record != null), onClick = {
-                localError = ""
-                val adapter = if (httpType == 2 || (httpType == 0 &&
-                    (url.contains("t4", true) || url.contains("type=4", true)))) AdapterKind.T4 else AdapterKind.CMS_JSON
-                vm.save(record?.id, LocalSourceDraft(name, kind, url, key, ext, headers, adapter), uri, dismiss)
-            }) { Text(if (busy) "正在校验…" else if (record == null) "导入" else "保存") }
-        }, dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = dismiss) { Text("取消") } })
+        })
 }

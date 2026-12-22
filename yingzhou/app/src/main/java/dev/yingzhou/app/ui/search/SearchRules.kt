@@ -185,3 +185,146 @@ internal fun normalizeSearchRemarks(raw: String): String {
     Regex("第(\\d+)集").find(s)?.let { return "更新至${it.groupValues[1]}集" }
     return raw.trim().take(24)
 }
+
+/** 聚合排序：相关度（精确置顶）/ 集数最多 / 最近更新（真实更新时间，缺失沉底）。 */
+internal enum class SearchAggregateSort(val label: String) {
+    RELEVANCE("相关度"), EPISODES("集数最多"), UPDATED("最近更新"),
+}
+
+/** 同一部片在多个来源的聚合卡：primary 为信息最全的一条，variants 为全部来源条目。 */
+internal data class AggregatedSearchHit(
+    val key: String,
+    val primary: SourceSearchResult,
+    val primarySource: SearchSource,
+    val variants: List<Pair<SearchSource, SourceSearchResult>>,
+    val sourceCount: Int,
+    val maxEpisodes: Int,
+    val qualityLabel: String?,
+    val titleRank: Int,
+)
+
+private val SEARCH_YEAR = Regex("(19|20)\\d{2}")
+private val SEARCH_SEASON = Regex(
+    "(第[0-9一二三四五六七八九十]+季|season\\s*[0-9]+|s[0-9]{1,2}(?![0-9]))",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * 聚合键：归一标题 + 季 + 年份。SearchRank.normalizeKey 会剥季/年后缀，
+ * 这里把季与年份单独拼回，避免第一季/第二季、不同年份同名片误合并；
+ * 年份优先 vodYear，缺失再取标题尾年份，都没有留空（只与同样无年份的合并）。
+ */
+internal fun searchAggregateKey(vod: Vod): String {
+    val season = SEARCH_SEASON.find(vod.vodName)?.value
+        ?.lowercase()?.replace(Regex("\\s+"), "") ?: ""
+    val year = SEARCH_YEAR.find(vod.vodYear)?.value
+        ?: SEARCH_YEAR.findAll(vod.vodName).lastOrNull()?.value ?: ""
+    return SearchRank.normalizeKey(vod.vodName) + "|" + season + "|" + year
+}
+
+/** 集数解析：只认备注里的真实集数说法，解析不到返回 0（不编造）。 */
+internal fun searchEpisodeCount(vod: Vod): Int {
+    val remarks = vod.vodRemarks.replace(Regex("\\s+"), "")
+    return Regex("(?:更新至第?|全|第)(\\d+)集").find(remarks)
+        ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+}
+
+/** 画质标注：只认片名/备注里明写的规格，缺失返回 null 由 UI 隐藏。 */
+internal fun searchQualityLabel(vod: Vod): String? {
+    val text = (vod.vodName + " " + vod.vodRemarks).uppercase()
+    return when {
+        "4K" in text || "2160" in text -> "4K"
+        "1080" in text -> "1080P"
+        "720" in text -> "720P"
+        "蓝光" in text -> "蓝光"
+        "高清" in text || Regex("\\bHD\\b").containsMatchIn(text) -> "高清"
+        else -> null
+    }
+}
+
+private fun searchQualityRank(label: String?): Int = when (label) {
+    "4K" -> 5; "1080P" -> 4; "蓝光" -> 3; "720P" -> 2; "高清" -> 1; else -> 0
+}
+
+/** 更新时间数值化：抽数字串比较（2026-12-22 / 12-22 10:00 皆可），无时间返回 0。 */
+internal fun searchUpdatedValue(vod: Vod): Long =
+    vod.updateTime.filter { it.isDigit() }.take(14).toLongOrNull() ?: 0L
+
+/**
+ * 多源聚合：同名（归一标题+季+年份）合并一卡多源。
+ * - sourceFilterId 非空只看该来源；filter 为本地文本筛选（片名/来源名命中）。
+ * - primary 取信息最全：标题贴近 > 有海报 > 集数多 > 画质高 > 有评分。
+ * - 排序：相关度=标题等级升序、同级来源多者前；集数/更新同理，精确命中恒置顶组内。
+ */
+internal fun aggregateSearchResults(
+    keyword: String,
+    groups: List<SourceSearchGroup>,
+    sourceFilterId: String? = null,
+    filter: String = "",
+    sort: SearchAggregateSort = SearchAggregateSort.RELEVANCE,
+): List<AggregatedSearchHit> {
+    val query = filter.trim()
+    val flat = groups
+        .filter { sourceFilterId == null || it.source.id == sourceFilterId }
+        .flatMap { group -> group.items.map { group.source to it } }
+        .filter { (source, result) ->
+            query.isEmpty() ||
+                result.vod.vodName.contains(query, ignoreCase = true) ||
+                source.name.contains(query, ignoreCase = true) ||
+                source.groupName.contains(query, ignoreCase = true)
+        }
+        .distinctBy { (source, result) -> source.id + "\u0000" + result.key }
+    val byKey = LinkedHashMap<String, MutableList<Pair<SearchSource, SourceSearchResult>>>()
+    flat.forEach { entry ->
+        val key = searchAggregateKey(entry.second.vod)
+            .ifBlank { entry.second.key }
+        byKey.getOrPut(key) { mutableListOf() } += entry
+    }
+    val hits = byKey.map { (key, variants) ->
+        val ordered = variants.sortedWith(
+            compareBy<Pair<SearchSource, SourceSearchResult>>(
+                { searchTitleRank(keyword, it.second.vod.vodName) },
+                { if (it.second.vod.vodPic.isBlank()) 1 else 0 },
+                { -searchEpisodeCount(it.second.vod) },
+                { -searchQualityRank(searchQualityLabel(it.second.vod)) },
+                { if (searchScoreLabel(it.second.vod) == null) 1 else 0 },
+            ))
+        val (primarySource, primary) = ordered.first()
+        AggregatedSearchHit(
+            key = key,
+            primary = primary,
+            primarySource = primarySource,
+            variants = ordered,
+            sourceCount = ordered.map { it.first.id }.distinct().size,
+            maxEpisodes = ordered.maxOf { searchEpisodeCount(it.second.vod) },
+            qualityLabel = ordered.mapNotNull { searchQualityLabel(it.second.vod) }
+                .maxByOrNull { searchQualityRank(it) },
+            titleRank = searchTitleRank(keyword, primary.vod.vodName),
+        )
+    }
+    return when (sort) {
+        SearchAggregateSort.RELEVANCE -> hits.sortedWith(
+            compareBy<AggregatedSearchHit>({ it.titleRank }, { -it.sourceCount },
+                { -it.maxEpisodes }, { it.primary.vod.vodName }))
+        SearchAggregateSort.EPISODES -> hits.sortedWith(
+            compareBy<AggregatedSearchHit>({ it.titleRank }, { -it.maxEpisodes },
+                { -it.sourceCount }, { it.primary.vod.vodName }))
+        SearchAggregateSort.UPDATED -> hits.sortedWith(
+            compareBy<AggregatedSearchHit>({ it.titleRank },
+                { -it.variants.maxOf { v -> searchUpdatedValue(v.second.vod) } },
+                { -it.maxEpisodes }, { it.primary.vod.vodName }))
+    }
+}
+
+/** 每源状态汇总：成功（有结果）/ 无结果 / 失败 / 搜索中，均为真实计数。 */
+internal data class SearchSourceStatusSummary(
+    val withResults: Int, val empty: Int, val failed: Int, val loading: Int,
+)
+
+internal fun searchSourceStatusSummary(groups: List<SourceSearchGroup>): SearchSourceStatusSummary =
+    SearchSourceStatusSummary(
+        withResults = groups.count { it.items.isNotEmpty() },
+        empty = groups.count { !it.loading && it.error == null && it.items.isEmpty() },
+        failed = groups.count { !it.loading && it.error != null && it.items.isEmpty() },
+        loading = groups.count { it.loading },
+    )

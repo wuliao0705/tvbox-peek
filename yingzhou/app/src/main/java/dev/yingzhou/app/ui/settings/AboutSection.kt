@@ -1,13 +1,10 @@
 package dev.yingzhou.app.ui.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,27 +124,24 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
     }
 
     dialog?.let { text ->
-        AlertDialog(
-            onDismissRequest = { if (!updateForced) { dialog = null; updateUrl = ""; updateForced = false } },
-            title = { Text("映舟") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(text)
-                    Spacer(Modifier.height(4.dp))
-                }
-            },
-            confirmButton = {
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "映舟",
+            body = "",
+            confirmLabel = if (updateUrl.isNotBlank()) "下载更新" else "知道了",
+            cancelLabel = if (updateUrl.isNotBlank() && !updateForced) "以后再说" else "",
+            dismissible = !updateForced,
+            onConfirm = {
                 if (updateUrl.isNotBlank()) {
-                    TextButton(onClick = { val url = updateUrl; dialog = null; updateUrl = ""; updateForced = false; open(url) }) {
-                        Text("下载更新")
-                    }
-                } else {
-                    TextButton(onClick = { dialog = null; updateForced = false }) { Text("知道了") }
-                }
+                    val url = updateUrl; dialog = null; updateUrl = ""; updateForced = false; open(url)
+                } else { dialog = null; updateForced = false }
             },
-            dismissButton = if (updateUrl.isNotBlank() && !updateForced) {
-                { TextButton(onClick = { dialog = null; updateUrl = ""; updateForced = false }) { Text("以后再说") } }
-            } else null,
+            onDismiss = { if (!updateForced) { dialog = null; updateUrl = ""; updateForced = false } },
+            extraContent = {
+                Column(
+                    Modifier.heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) { Text(text) }
+            },
         )
     }
 }

@@ -40,6 +40,28 @@ class DanmuApiProtocolTest {
             DanmuApi.normalizeServiceInput("127.0.0.1:9321/ep1.json"))
     }
 
+    @Test fun tokenPrefixPreservedInProbeAndMatchUrls() {
+        // 公网实例带 token 路径段：探活/匹配 URL 必须保留前缀再拼 api，
+        // 真机实证该形态服务端可达（search 返回 success）。
+        assertEquals(
+            "https://dm.example.xyz/6996/api/v2/search/anime?keyword=test",
+            DanmuApi.searchAnimeUrl("https://dm.example.xyz/6996", "test"))
+        assertEquals(
+            "https://dm.example.xyz/6996/api/v2/fongmi/danmaku?name=%E4%B8%87%E5%A6%96%E5%9B%BE%E5%BD%95%E4%BC%A0&episode=%E7%AC%AC1%E9%9B%86",
+            DanmuApi.fongmiUrl("https://dm.example.xyz/6996/", "万妖图录传", "第1集"))
+    }
+
+    @Test fun failureMessagesDistinguishLocalAndPublic() {
+        val refused = java.net.ConnectException("refused")
+        org.junit.Assert.assertTrue(
+            DanmuApi.describeFailure(refused, DanmuApi.LOCAL_BASE).contains("danmu-api-android"))
+        org.junit.Assert.assertTrue(
+            DanmuApi.describeFailure(refused, "https://dm.example.xyz/6996").contains("检查地址"))
+        org.junit.Assert.assertTrue(
+            DanmuApi.describeFailure(Exception("弹幕接口 HTTP 403"), "https://dm.example.xyz/6996")
+                .contains("403"))
+    }
+
     @Test fun invalidInputRejected() {
         assertEquals("", DanmuApi.normalizeServiceInput(""))
         assertEquals("", DanmuApi.normalizeServiceInput("notahost"))

@@ -185,16 +185,23 @@ internal fun RecommendScreen(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
+                val recCollapsed by remember {
+                    derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 24 }
+                }
+                val recCollapse by androidx.compose.animation.core.animateFloatAsState(
+                    if (recCollapsed) 1f else 0f,
+                    androidx.compose.animation.core.tween(220), label = "recommend-header-collapse")
                 dev.yingzhou.app.ui.YzPageHeader(
                     "榜单墙",
                     "豆瓣 / TMDB 榜单与资料",
                     Modifier.statusBarsPadding(),
+                    collapseFraction = recCollapse,
+                    // 返回恒左上（优化16），此前误置右侧动作区。
+                    leading = {
+                        if (onBack != null) dev.yingzhou.app.ui.YzIconButton(
+                            "arrow", "返回搜索", onBack)
+                    },
                 ) {
-                    if (onBack != null) dev.yingzhou.app.ui.YzIconButton(
-                        "arrow",
-                        "返回搜索",
-                        onBack,
-                    )
                     dev.yingzhou.app.ui.YzIconButton(
                         "globe",
                         "影视资料设置",
@@ -227,7 +234,7 @@ internal fun RecommendScreen(
                             onValueChange = { vm.onQueryChange(it) },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 62.dp),
+                                .heightIn(min = 52.dp),
                             singleLine = true,
                             placeholder = {
                                 Text(
@@ -278,7 +285,7 @@ internal fun RecommendScreen(
                             label = if (state.searching) "搜索中" else "搜索",
                             onClick = { vm.submitSearch() },
                             enabled = query.isNotBlank() && !state.searching,
-                            modifier = Modifier.heightIn(min = 62.dp),
+                            modifier = Modifier.heightIn(min = 52.dp),
                             icon = "search",
                         )
                     }
@@ -1118,7 +1125,7 @@ internal fun RecommendDetailScreen(
                 title = "影视详情",
                 subtitle = listOf(discoverDisplayYear(info.year), info.kind.name)
                     .filter { it.isNotBlank() }.joinToString(" · "),
-                eyebrow = "榜单详情 · DETAIL",
+                eyebrow = "榜单详情",
                 onBack = onBack,
             )
         },
@@ -1331,7 +1338,7 @@ internal fun RecommendDetailScreen(
                         YzSectionHeader(
                             title = "${group.source.groupName} · ${group.source.name}",
                             subtitle = "${group.items.size} 项可播放",
-                            eyebrow = "PLAYBACK",
+                            
                         )
                     }
                 }
@@ -1423,7 +1430,7 @@ internal fun RecommendDetailScreen(
                 if (cast.isNotEmpty()) {
                     item(key = "cast") {
                         Column(Modifier.padding(top = 24.dp)) {
-                            YzSectionHeader("演员", subtitle = "${cast.size} 位", eyebrow = "CAST")
+                            YzSectionHeader("演员", subtitle = "${cast.size} 位", )
                         }
                         LazyRow(
                             contentPadding = PaddingValues(
@@ -1464,7 +1471,7 @@ internal fun RecommendDetailScreen(
                 if (seasons.isEmpty()) {
                     item(key = "seasons-empty") {
                         Column(Modifier.padding(top = 24.dp, bottom = 8.dp)) {
-                            YzSectionHeader("剧季与集数", eyebrow = "SEASONS")
+                            YzSectionHeader("剧季与集数")
                         }
                         Text(
                             when {
@@ -1486,7 +1493,7 @@ internal fun RecommendDetailScreen(
                     item(key = "seasons-header") {
                         Column(Modifier.padding(top = 24.dp, bottom = 8.dp)) {
                             YzSectionHeader("剧季与集数",
-                                subtitle = "${seasons.size} 季", eyebrow = "SEASONS")
+                                subtitle = "${seasons.size} 季")
                         }
                     }
                 }
@@ -1503,7 +1510,7 @@ internal fun RecommendDetailScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = YzSpace.page, vertical = 4.dp)
-                                .heightIn(min = 62.dp)
+                                .heightIn(min = 52.dp)
                                 .yzPressScale(seasonSource, .985f)
                                 .then(if (expanded) Modifier.shadow(YzElevation.selected,
                                     YzShape.prowControl, clip = false,
@@ -1645,7 +1652,7 @@ internal fun RecommendDetailScreen(
 
                 item(key = "plot-and-info") {
                     Column(Modifier.padding(top = 24.dp)) {
-                        YzSectionHeader("剧情与资料", eyebrow = "STORY")
+                        YzSectionHeader("剧情与资料")
                     }
                     YzGlassCard(Modifier.fillMaxWidth()
                         .padding(horizontal = YzSpace.page, vertical = 10.dp),

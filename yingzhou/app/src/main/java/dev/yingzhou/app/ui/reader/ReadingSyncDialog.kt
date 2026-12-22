@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -105,12 +109,12 @@ fun ReadingSyncDialog(onDismiss: () -> Unit) {
             Text("WebDAV 账号", style = MaterialTheme.typography.titleSmall)
             Text("仅在点击验证、上传或查看备份时连接服务器。凭据加密保存在本机。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(url, { url = it.take(2048); changed() }, Modifier.fillMaxWidth(), enabled = !busy,
-                label = { Text("HTTPS 服务地址") }, placeholder = { Text("https://dav.example.com/dav/") }, singleLine = true)
-            OutlinedTextField(username, { username = it.take(512); changed() }, Modifier.fillMaxWidth(), enabled = !busy, label = { Text("用户名") }, singleLine = true)
+                label = { Text("HTTPS 服务地址") }, placeholder = { Text("https://dav.example.com/dav/") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+            OutlinedTextField(username, { username = it.take(512); changed() }, Modifier.fillMaxWidth(), enabled = !busy, label = { Text("用户名") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
             OutlinedTextField(password, { password = it.take(4000); changed() }, Modifier.fillMaxWidth(), enabled = !busy,
-                label = { Text("密码 / 应用专用密码") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                label = { Text("密码 / 应用专用密码") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
             OutlinedTextField(directory, { directory = it.take(1024); changed() }, Modifier.fillMaxWidth(), enabled = !busy,
-                label = { Text("备份子目录") }, supportingText = { Text("相对于服务地址；上传时创建子目录") }, singleLine = true)
+                label = { Text("备份子目录") }, supportingText = { Text("相对于服务地址；上传时创建子目录") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { action { val c = config(); withContext(Dispatchers.IO) { ReadingDavConfig.save(c) }; "账号已加密保存；尚未验证连接" } },
                     enabled = !busy, modifier = Modifier.weight(1f)) { Text("保存账号") }

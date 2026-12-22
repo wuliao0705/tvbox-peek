@@ -1,8 +1,6 @@
 package dev.yingzhou.app.ui.settings
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -95,16 +93,15 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
         MagnetCacheRow(refresh)
     }
     val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
-    if (confirm) AlertDialog(
-        onDismissRequest = { if (!busy || busyEscape) confirm = false },
-        title = { Text("清除应用缓存？") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("将清理图片和网络请求缓存（封面及图集图片），需要时会重新下载。")
-            Text("保留书源、书架、收藏、历史、阅读进度、主题和壁纸，以及账户数据。当前播放和下载暂存不会清理。")
-            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
-        } },
-        confirmButton = { TextButton(enabled = !busy,
-            modifier = Modifier.heightIn(min = 48.dp), onClick = {
+    if (confirm) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "清除应用缓存？",
+        body = "将清理图片和网络请求缓存（封面及图集图片），需要时会重新下载。\n\n" +
+            "保留书源、书架、收藏、历史、阅读进度、主题和壁纸，以及账户数据。当前播放和下载暂存不会清理。",
+        confirmLabel = "确认清理", destructive = true,
+        confirmEnabled = !busy, cancelEnabled = !busy || busyEscape,
+        dismissible = !busy || busyEscape,
+        extraContent = { if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint() },
+        onConfirm = {
             if (!busy) {
                 busy = true
                 confirm = false
@@ -127,10 +124,8 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
                     finally { busy = false }
                 }
             }
-        }) { Text("确认清理") } },
-        dismissButton = { TextButton(enabled = !busy || busyEscape,
-            modifier = Modifier.heightIn(min = 48.dp),
-            onClick = { confirm = false }) { Text("取消") } },
+        },
+        onDismiss = { if (!busy || busyEscape) confirm = false },
     )
 }
 
@@ -154,6 +149,7 @@ private fun MagnetCacheRow(refresh: Int) {
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
+    var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(refresh, reload) {
         val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             dev.yingzhou.app.push.TorrentCacheManager.entries(
@@ -168,8 +164,19 @@ private fun MagnetCacheRow(refresh: Int) {
             bytes == 0L -> "暂无磁力缓存"
             else -> "${formatCacheBytes(bytes)} · $entries 个种子，点按清理"
         },
-        onClick = {
-            if (busy || bytes <= 0L) return@SettingsNavigationRow
+        // 优化27-A 防误触：与上方应用缓存同口径，点按先确认再清理，
+        // 不再一触即删（最高 8GB，误删要重新下载）。
+        onClick = { if (!busy && bytes > 0L) confirm = true },
+        enabled = !busy && bytes > 0L, icon = "storage")
+    if (confirm) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "清除磁力缓存？",
+        body = "将清理 ${formatCacheBytes(bytes)} 磁力缓存（$entries 个种子）。" +
+            "正在播放的种子和历史引用的种子本体不会删；其余下次播放需重新下载。",
+        confirmLabel = "确认清理", destructive = true,
+        confirmEnabled = !busy,
+        onConfirm = {
+            confirm = false
+            if (busy || bytes <= 0L) return@YzConfirmDialog
             busy = true; note = ""
             scope.launch {
                 val freed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -194,7 +201,8 @@ private fun MagnetCacheRow(refresh: Int) {
                     else "没有可清理的磁力缓存"
                 busy = false; reload++
             }
-        }, enabled = !busy && bytes > 0L, icon = "storage")
+        },
+        onDismiss = { confirm = false })
     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))

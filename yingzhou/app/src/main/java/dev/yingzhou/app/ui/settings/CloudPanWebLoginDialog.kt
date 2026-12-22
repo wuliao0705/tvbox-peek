@@ -79,8 +79,15 @@ fun CloudPanWebLoginDialog(
         }
     }
 
+    // 22轮39：系统返回先走网页历史，无历史才关弹窗（旧版一按返回
+    // 整页关闭，登录中途误触全丢）。
     Dialog(onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnBackPress = false)) {
+        androidx.activity.compose.BackHandler {
+            val view = webView
+            if (view != null && view.canGoBack()) view.goBack() else onDismiss()
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),

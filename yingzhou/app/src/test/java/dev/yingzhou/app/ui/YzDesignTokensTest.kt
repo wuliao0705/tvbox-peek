@@ -80,6 +80,22 @@ class YzDesignTokensTest {
         assertFalse(YzMotion.isReducedMotion(0.5f))
     }
 
+    @Test fun selectionMotionSnapsWhenReduced() {
+        // 优化23：选中切换正常走 short4 原地交叉，关动画直接落位。
+        val normal = YzMotion.selection<Float>(reducedMotion = false)
+        assertTrue(normal is androidx.compose.animation.core.TweenSpec<*>)
+        assertEquals(YzMotion.short4,
+            (normal as androidx.compose.animation.core.TweenSpec<*>).durationMillis)
+        assertTrue(YzMotion.selection<Float>(reducedMotion = true)
+            is androidx.compose.animation.core.SnapSpec<*>)
+    }
+
+    @Test fun spinnerTiersAreOrdered() {
+        assertTrue(YzSpinnerSize.inline < YzSpinnerSize.standard)
+        assertTrue(YzSpinnerSize.standard < YzSpinnerSize.large)
+        assertEquals(28f, YzSpinnerSize.standard.value, .01f)
+    }
+
     @Test fun iconTouchTargetNeverShrinks() {
         assertTrue(YzIcon.inline < YzIcon.standard)
         assertTrue(YzIcon.standard < YzIcon.header)

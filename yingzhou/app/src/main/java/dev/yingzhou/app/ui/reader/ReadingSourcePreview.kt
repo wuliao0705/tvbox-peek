@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.YzBottomSheet
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -58,7 +60,7 @@ internal fun ReadingSourcePreview(
     val widgets = remember(home) { DiscoverItem.parse(home?.exploreItems.orEmpty()) }
     val filters = remember(widgets, home) { discoveryFilters(widgets, home?.classes.orEmpty()) }
     val c = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = dismiss,
+    YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).navigationBarsPadding()
             .padding(horizontal = 16.dp)) {

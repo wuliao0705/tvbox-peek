@@ -70,10 +70,22 @@ class ArchiveThemeProjectionTest {
             "panelBackgroundImage", "panelBackgroundImageNight",
             "panelBorderColor", "panelBorderColorNight"
         )) assertEquals(key, "", entries[key])
-        // themeMode + 底栏 3 键 + 日/夜各 16 键，不多不少。
+        // themeMode + 底栏 3 键 + 日/夜各 19 键，不多不少。
         assertEquals("floating", entries["bottomBarLayoutMode"])
         assertEquals("glass", entries["bottomBarEffectMode"])
         assertEquals(true, entries["floatingBottomBarHideSearch"])
-        assertEquals(36, entries.size)
+        assertEquals(42, entries.size)
+    }
+
+    @Test fun readBodyFollowColors() {
+        val entries = ArchiveThemeProjection.prefsEntries("dark", 12, light, dark)
+        // 日间纸感：主题底向纸色混 45%，字色向底柔化 8%。
+        assertEquals("#FFF7F4EE", entries["yzReadBg"])
+        assertEquals("#FF262A30", entries["yzReadText"])
+        assertEquals("#FF2563EB", entries["yzReadAccent"])
+        // 夜间深而不灰：主题底压深 18% 保留色相，字色柔化 14% 防眩光。
+        assertEquals("#FF0D1015", entries["yzReadBgNight"])
+        assertEquals("#FFD2D4D8", entries["yzReadTextNight"])
+        assertEquals("#FF8FB4FF", entries["yzReadAccentNight"])
     }
 }

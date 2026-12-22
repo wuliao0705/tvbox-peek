@@ -74,4 +74,54 @@ class ThemeDraftTest {
             ("background" to "#FFFFFF") + ("onBackground" to "#EEEEEE"))
         assertTrue(draft.contrastWarnings().any { "浅色" in it })
     }
+
+    // 21-B：detail/首页字号/壁纸参数以现有主题为底改时不被抹掉。
+    @Test fun detailAndHomeScaleSurviveEditRoundTrip() {
+        val source = ThemeDraft(detailJson = "{\"heroDim\":0.7,\"cardRadius\":18}",
+            homeFontScale = 1.05f, fontScale = 0.95f, sourceHadWallpaper = true,
+            wallpaperOpacity = 0.6f)
+        val manifest = ThemeManifest.parse(source.toJson().toByteArray())
+        assertEquals(0.7f, manifest.home.detail.n("heroDim"), 0.001f)
+        assertEquals(1.05f, manifest.home.fontScale, 0.001f)
+        assertEquals(0.95f, manifest.fontScale, 0.001f)
+        val back = ThemeDraft.fromManifest(manifest)
+        assertNotNull(back.detailJson)
+        assertEquals(1.05f, back.effectiveHomeFontScale, 0.001f)
+        assertNull(back.validate())
+    }
+
+    @Test fun fixContrastRaisesInkWithoutTouchingBackground() {
+        val draft = ThemeDraft(light = ThemeDraft.DEFAULT_LIGHT +
+            ("background" to "#FFFFFF") + ("onBackground" to "#EEEEEE"))
+        val fixed = draft.fixContrast()
+        assertEquals("#FFFFFF", fixed.light["background"])
+        assertTrue(ThemeDraft.contrastRatio(
+            fixed.light.getValue("onBackground"), "#FFFFFF") >= 4.5)
+        assertTrue(fixed.contrastWarnings().none { "浅色正文" in it })
+    }
+
+    @Test fun deriveOtherModeKeepsHueFamily() {
+        val draft = ThemeDraft().withColor(darkSet = false, role = "primary", hex = "#C2437B")
+        val derived = draft.deriveOtherMode(fromDark = false)
+        assertNotEquals(ThemeDraft.DEFAULT_DARK["primary"], derived.dark["primary"])
+        assertEquals(12, derived.dark.size)
+        assertNull(derived.validate())
+        assertTrue(derived.contrastWarnings().none { "深色正文" in it })
+    }
+
+    @Test fun suggestedIdAlwaysLegal() {
+        listOf("桃雾", "My Neon Night!", "", "123").forEach { name ->
+            val id = ThemeDraft.suggestedId(name, 42)
+            assertTrue(id, Regex("[a-z][a-z0-9._-]{2,63}").matches(id))
+        }
+    }
+
+    // 21-B：cinema 轮播与 400dp 高度是默认布局真值，协议必须收下，
+    // 否则导出当前配置的主题导入不回来。
+    @Test fun cinemaHeroAndTallHeightImportable() {
+        val draft = ThemeDraft(heroStyle = "cinema", heroHeightDp = 400)
+        val manifest = ThemeManifest.parse(draft.toJson().toByteArray())
+        assertEquals("cinema", manifest.home.heroStyle)
+        assertEquals(400, manifest.home.heroHeightDp)
+    }
 }

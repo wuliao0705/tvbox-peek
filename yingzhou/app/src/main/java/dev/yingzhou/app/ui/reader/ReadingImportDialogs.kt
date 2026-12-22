@@ -1,5 +1,9 @@
 package dev.yingzhou.app.ui.reader
 
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
+
+import dev.yingzhou.app.ui.YzShape
+
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
@@ -71,7 +75,7 @@ internal fun ReadingImportInput(kind: ReadingImportKind, history: List<String>, 
                     label = { Text(if (url) "书源网址 URL" else "书源 JSON") },
                     placeholder = { Text(if (url) "https://…" else "粘贴单个书源或书源数组") },
                     keyboardOptions = KeyboardOptions(keyboardType = if (url) KeyboardType.Uri else KeyboardType.Text),
-                    minLines = if (url) 1 else 3, maxLines = if (url) 3 else 6)
+                    minLines = if (url) 1 else 3, maxLines = if (url) 3 else 6, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
                 if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 Row {
                     TextButton(onClick = {
@@ -127,7 +131,7 @@ internal fun ReadingImportSelection(data: ReadingImportPreview, dismiss: () -> U
                     }
                 }
                 if (groupOpen || group.isNotEmpty()) OutlinedTextField(group, { group = it.take(100) }, Modifier.fillMaxWidth(),
-                    label = { Text("分组（留空随导入源）") }, singleLine = true, shape = RoundedCornerShape(18.dp))
+                    label = { Text("分组（留空随导入源）") }, singleLine = true, shape = YzShape.prowControl, colors = yzOutlinedTextFieldColors())
                 val note = buildList {
                     if (hasUpdates) add("标「有更新」的已有项已默认勾选，确认后更新规则；「无变化」默认不勾。保留原名指沿用本地名称。")
                     if (batch.duplicates > 0) add("${batch.duplicates} 项同址重复，以最后一项为准。")

@@ -12,6 +12,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.diagnostics.AppLog
+import kotlinx.coroutines.launch
 
 /**
  * 设置页船头形别名：统一派生自设计系统 [dev.yingzhou.app.ui.YzShape]，
@@ -103,17 +107,29 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
         if (inline != null) inline = null else query = ""
     }
     val inlineEntry = inline?.let { k -> SettingsCatalog.ENTRIES.firstOrNull { it.key == k } }
+    // 优化15 滑动收缩：列表离开顶部页头收一档（副标题淡出），回顶展开。
+    val hubList = rememberLazyListState()
+    val hubCollapsed by remember {
+        derivedStateOf { hubList.firstVisibleItemIndex > 0 || hubList.firstVisibleItemScrollOffset > 24 }
+    }
+    val hubCollapse by animateFloatAsState(
+        if (hubCollapsed) 1f else 0f, tween(220), label = "settings-header-collapse")
     Scaffold(containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.YzPageHeader(
             inlineEntry?.title ?: "设置",
             inlineEntry?.subtitle ?: "分组列表 · 搜索直达，一屏扫完",
             Modifier.statusBarsPadding(),
-            eyebrow = if (inlineEntry != null) "设置" else "") {
-            if (inlineEntry != null) dev.yingzhou.app.ui.appearance.ZoneHeaderPill(
-                label = "返回", icon = "arrow", onClick = { inline = null })
-        }
+            eyebrow = if (inlineEntry != null) "设置" else "",
+            collapseFraction = hubCollapse,
+            leading = {
+                if (inlineEntry != null) dev.yingzhou.app.ui.YzIconButton(
+                    "arrow", "返回", onClick = { inline = null })
+            }) {}
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding),
+        // 优化26-B 大屏适配：平板/折叠屏展开时设置行不再横贯全屏拉长，
+        // 内容限宽 840dp 居中（手机宽度不受影响）；首页网格等宽屏受益页不动。
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state = hubList,
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page,
                 end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp,
                 bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
@@ -148,12 +164,13 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 }
                 if (shown.isEmpty()) {
                     item(key = "empty") {
-                        SettingsSection("没找到") {
-                            Text("换个词试试，如「接口」「弹幕」「缓存」；或清空搜索按分组找。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
-                        }
+                        dev.yingzhou.app.ui.InlineEmptyState(
+                            title = "没找到「$query」",
+                            hint = "换个词试试，如「接口」「弹幕」「缓存」；或清空搜索按分组找。",
+                            icon = dev.yingzhou.app.ui.appGlyph("search"),
+                            actionLabel = "清空搜索",
+                            onAction = { query = "" },
+                        )
                     }
                 }
                 SettingsCatalog.CATEGORIES.forEach { category ->
@@ -214,39 +231,70 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 else -> item(key = "in-update") { AboutUpdateSection(onLogs) }
             }
         }
+        }
     }
 }
 
-/** 数据备份：历史/收藏/追剧进度导出 JSON（文件/分享/剪贴板），文件或粘贴恢复合并；不含任何凭据。书架与阅读进度走书架页「阅读备份与恢复」。 */
+/** 数据备份：历史/收藏/追剧/接口链接/白名单设置导出 JSON（文件/分享/剪贴板），
+ *  文件或粘贴恢复合并（优化27-C 扩分区）；不含任何登录凭据、Cookie、
+ *  本地 py 文件与壁纸文件，接口链接本身可能带 token 请勿公开分享。
+ *  书架与阅读进度走书架页「阅读备份与恢复」。 */
 @Composable
 private fun BackupSection() {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var restoring by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    // 优化26-B 恢复预览：此前选文件/粘贴即直接合并，无预览无确认，
+    // 拿错旧档也照单全收。先解析出条数与导出时间给用户看，确认才合并。
+    var pendingRestore by remember {
+        mutableStateOf<dev.yingzhou.app.data.DataBackup.Bundle?>(null) }
     fun backupText() = dev.yingzhou.app.data.DataBackup.export(
         AppGraph.library.history(), AppGraph.library.favorites(),
-        dev.yingzhou.app.follow.FollowStore(context).list(), System.currentTimeMillis())
+        dev.yingzhou.app.follow.FollowStore(context).list(), System.currentTimeMillis(),
+        dev.yingzhou.app.data.BackupRestore.captureInterfaces(),
+        dev.yingzhou.app.data.BackupRestore.captureSettings(context))
     fun restore(text: String) {
         val bundle = dev.yingzhou.app.data.DataBackup.parse(text)
-        message = if (bundle == null) "备份格式不正确，请确认是映舟导出的 JSON"
-        else {
-            val ok = runCatching {
-                AppGraph.library.mergeImport(bundle.history, bundle.favorites)
-            }.getOrDefault(false)
-            if (!ok) {
-                // 历史/收藏没落盘就停：不继续导入追剧、不清输入、不谎报未改动。
-                "恢复未完成：历史与收藏未能保存，已保留你粘贴的内容，请重试"
-            } else {
-                val follows = runCatching {
-                    dev.yingzhou.app.follow.FollowStore(context).importAll(bundle.follows)
-                }.getOrDefault(-1)
-                importText = ""
-                if (follows >= 0)
-                    "已恢复：历史 ${bundle.history.size} 条 · 收藏 ${bundle.favorites.size} 条 · 追剧 $follows 条（与现有合并）"
-                else "历史与收藏已恢复，追剧进度未能导入，可重新恢复一次"
-            }
+        if (bundle == null) message = "备份格式不正确，请确认是映舟导出的 JSON"
+        else if (bundle.isEmpty)
+            message = "这份备份里没有历史、收藏、追剧、接口或设置，未做任何恢复"
+        else pendingRestore = bundle
+    }
+    fun applyRestore(bundle: dev.yingzhou.app.data.DataBackup.Bundle) {
+        if (restoring) return
+        restoring = true
+        message = "正在恢复，接口会逐个校验导入，请稍候…"
+        scope.launch {
+            val summary = dev.yingzhou.app.data.BackupRestore.apply(context, bundle)
+            if (summary.librarySaved) importText = ""
+            message = summary.message
+            restoring = false
         }
+    }
+    pendingRestore?.let { bundle ->
+        val exportedText = if (bundle.exportedAt > 0)
+            "导出于 " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
+                .format(java.util.Date(bundle.exportedAt)) + "。"
+        else "这份备份没有导出时间记录。"
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "恢复这份备份？",
+            body = exportedText +
+                "含历史 ${bundle.history.size} 条 · 收藏 ${bundle.favorites.size} 条 · " +
+                "追剧 ${bundle.follows.size} 条 · 接口 ${bundle.interfaces.size} 个" +
+                (if (bundle.settings != null) " · 一份设置（外观/播放开关/搜索词）" else "") +
+                "，将与现有记录合并（同片取较新进度），" +
+                "不会清空现有数据；接口逐个校验导入、已有同链接跳过，失败不影响原有接口。" +
+                "现有历史 ${AppGraph.library.history().size} 条 · " +
+                "收藏 ${AppGraph.library.favorites().size} 条。" +
+                (if (bundle.warnings.isNotEmpty())
+                    "注意：" + bundle.warnings.joinToString("；") + "。" else "") +
+                "备份不含登录凭据与 Cookie。",
+            confirmLabel = "合并恢复",
+            onConfirm = { pendingRestore = null; applyRestore(bundle) },
+            onDismiss = { pendingRestore = null })
     }
     val exportFile = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -282,7 +330,7 @@ private fun BackupSection() {
             else restore(text)
         }
     }
-    SettingsSection("数据备份", description = "历史、收藏与追剧进度；不含网盘凭据。书架走书架页「阅读备份与恢复」") {
+    SettingsSection("数据备份", description = "历史、收藏、追剧、接口链接与设置；不含登录凭据/Cookie/本地文件，接口链接可能带 token 请勿公开分享。书架走书架页「阅读备份与恢复」") {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             dev.yingzhou.app.ui.YzPrimaryButton("导出备份文件", onClick = {
@@ -328,7 +376,7 @@ private fun BackupSection() {
                         message = "粘贴内容过大，请改用「从备份文件恢复」"
                     else restore(importText)
                 },
-                enabled = importText.isNotBlank(),
+                enabled = importText.isNotBlank() && !restoring,
                 modifier = Modifier.fillMaxWidth())
             if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,

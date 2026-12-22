@@ -1,5 +1,4 @@
 package dev.yingzhou.app.ui.recommend
-import dev.yingzhou.app.ui.background
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +79,8 @@ internal fun RecommendSourceScopeBar(state: RecommendState, vm: RecommendViewMod
             Text(
                 when {
                     state.catalogLoading && state.catalog.isEmpty() -> "正在读取接口目录…"
+                    state.catalogError.isNotBlank() && state.catalog.isEmpty() ->
+                        state.catalogError
                     state.catalog.isEmpty() -> state.sourceScope.hint
                     else -> summary
                 },
@@ -151,9 +152,22 @@ private fun RecommendSourcePickerSheet(state: RecommendState, vm: RecommendViewM
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text("正在读取接口目录…", style = MaterialTheme.typography.bodyMedium)
                     }
-                state.catalog.isEmpty() -> Text("没有可搜索的接口，请先在接口管理里添加或启用接口。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                state.catalog.isEmpty() -> Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        state.catalogError.ifBlank {
+                            "没有可搜索的接口，请先在接口管理里添加或启用接口。"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.catalogError.isNotBlank())
+                            MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (state.catalogError.isNotBlank()) {
+                        YzTonalButton("重试读取目录",
+                            onClick = { vm.loadCatalog(force = true) },
+                            icon = "refresh")
+                    }
+                }
                 state.sourceScope == RecommendSourceScope.SELECTED_SOURCES ->
                     SearchSourcePicker(
                         recommendEligibleSources(state.catalog, state.quickOnly),

@@ -1,18 +1,40 @@
 package dev.yingzhou.app.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.player.kernel.*
-import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.YzShape
+import dev.yingzhou.app.ui.YzSpace
+import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.appearance.yzGlassCard
+import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 播放器设置（优化13 重排）：设置页管全局默认，播放页功能面板管当前会话细项，
+ * 两处共用同一份落盘值，不造冲突入口。本页改动自动保存、对下一次播放生效
+ * （内核/解码/缓冲在内核构造期定型）；播放页里改可保存并立即应用。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlaybackPreferencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -26,104 +48,144 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
     }
     // 观看历史上限（默认 500，可选 200/300/500）：改小当场裁最旧记录。
     var historyCap by remember { mutableStateOf(dev.yingzhou.app.AppGraph.library.historyCap()) }
-    // 全局默认倍速（学 MyDouyin）：播放页倍速本就持久化，设置页给入口，
-    // 不用先进一集才能改；与播放页共用 PlaybackUiPreferences 同一份值。
+    // 全局默认倍速：与播放页倍速菜单共用 PlaybackUiPreferences 同一份值。
     val speedPrefs = remember { dev.yingzhou.app.player.PlaybackUiPreferences(context) }
     var defaultSpeed by remember { mutableFloatStateOf(speedPrefs.normalSpeed) }
     var confirmingReset by remember { mutableStateOf(false) }
+    // 优化26-B：开启后台播放时顺势申请通知权限（此前从未申请，媒体通知被压）。
+    var notificationRequestSignal by remember { mutableIntStateOf(0) }
     var appliedNote by remember { mutableStateOf("") }
-    // 功能设计升级（37H）：场景预设一次套用解码+缓冲+升级开关（批量操作），
-    // 不动字幕/镜像等播放页细项；当前组合与预设一致时芯片标选中。
-    fun applyPreset(name: String, decoder: DecoderMode, buffer: BufferPreset) {
-        update(options.copy(decoderMode = decoder, hardwareDecoding = decoder != DecoderMode.SOFTWARE,
-            buffer = buffer))
+    // 场景预设一次套用解码+缓冲+自动换源+去广告；手动改任一项即变自定义组合。
+    val matchedPreset = ScenePresets.match(options.decoderMode, options.buffer,
+        advanced.autoSwitchSource, advanced.adFilter)
+    fun applyPreset(preset: ScenePreset) {
+        update(options.copy(decoderMode = preset.decoder,
+            hardwareDecoding = preset.decoder != DecoderMode.SOFTWARE, buffer = preset.buffer))
         updateAdvanced(advanced.copy(autoSwitchSource = true, adFilter = true))
-        appliedNote = "已套用「$name」，对下一次播放生效"
+        appliedNote = "已套用「${preset.name}」，对下一次播放生效"
     }
-    val presets = listOf(
-        Triple("均衡推荐", DecoderMode.AUTO, BufferPreset.BALANCED),
-        Triple("弱网稳定", DecoderMode.AUTO, BufferPreset.STABLE),
-        Triple("快速起播", DecoderMode.HARDWARE, BufferPreset.QUICK),
-    )
-    val switchesOn = listOf(advanced.autoSwitchSource, advanced.adFilter,
-        advanced.backgroundPlay, options.audioFocus).count { it }
-    Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    val upgradeOn = listOf(advanced.autoSwitchSource, advanced.adFilter,
+        advanced.backgroundPlay).count { it }
+    // 22轮6：所选内核当前设备不可用时，页眉明说实际回退 Exo，
+    // 不再顶着不可用内核的名字冒充在用。capabilities 只算一次。
+    val kernelCaps = remember(context) { KernelRegistry.capabilities(context) }
+    val selectedCap = kernelCaps.firstOrNull { it.id == options.preferredKernel }
+    val kernelTitle = when {
+        selectedCap != null && !selectedCap.available ->
+            "Exo / Media3（${selectedCap.title} 不可用，已回退）"
+        options.preferredKernel == "ijk" -> "IJKPlayer"
+        options.preferredKernel == "mpv" -> "MPV"
+        else -> "Exo / Media3"
+    }
+    Scaffold(containerColor = Color.Transparent,
         topBar = {
             dev.yingzhou.app.ui.appearance.ZoneSubHeader(
-                title = "播放器设置", subtitle = "解码、缓冲、去广告、自动换源与后台播放", eyebrow = "设置", onBack = onBack)
+                title = "播放器设置", subtitle = "内核 · 解码 · 缓冲 · 换源",
+                eyebrow = "设置", onBack = onBack)
         }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page).padding(top = 14.dp,
+            .padding(horizontal = YzSpace.page).padding(top = 14.dp,
                 bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(color = MaterialTheme.colorScheme.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        when (options.preferredKernel) {
-                            "ijk" -> "IJKPlayer 内核"
-                            "mpv" -> "MPV 内核"
-                            else -> "Exo / Media3 内核"
-                        }, style = MaterialTheme.typography.titleMedium)
-                    // 状态一目了然：当前解码/缓冲/开关数一行看清，不用逐节翻。
-                    Text("当前：${options.decoderMode.title} · ${options.buffer.title} · 升级开关已开 $switchesOn/4",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary)
-                    Text("设置自动保存，对下一次播放生效。也可在播放页保存并立即应用。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("场景预设（一次套用解码、缓冲、自动换源与去广告）",
-                        style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        presets.forEach { (name, decoder, buffer) ->
-                            dev.yingzhou.app.ui.YzChip(name,
-                                selected = options.decoderMode == decoder && options.buffer == buffer &&
-                                    advanced.autoSwitchSource && advanced.adFilter,
-                                onClick = { applyPreset(name, decoder, buffer) })
-                        }
-                    }
-                    if (appliedNote.isNotBlank()) Row(
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(appliedNote, Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary)
-                        TextButton(onClick = { appliedNote = "" }) { Text("关闭") }
+
+            // ── 当前状态舱：内核/预设/解码/缓冲/开关一眼看清，不用逐节翻 ──
+            Column(Modifier.fillMaxWidth().yzGlassCard()
+                .padding(horizontal = YzSpace.page, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    YzWakeMark(height = 20.dp)
+                    Text("当前组合", style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    StatusPod(matchedPreset?.name ?: "自定义组合", emphasized = matchedPreset != null)
+                }
+                Text("$kernelTitle 内核", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusPod("解码 ${options.decoderMode.title}")
+                    StatusPod("缓冲 ${options.buffer.title}")
+                    StatusPod("自动换源 ${if (advanced.autoSwitchSource) "开" else "关"}")
+                    StatusPod("去广告 ${if (advanced.adFilter) "开" else "关"}")
+                    StatusPod("后台播放 ${if (advanced.backgroundPlay) "开" else "关"}")
+                    StatusPod("默认倍速 ${dev.yingzhou.app.player.PlaybackSpeedRules.label(defaultSpeed)}")
+                }
+                Text("本页是全局默认，自动保存、对下一次播放生效；播放页功能面板可对当前播放立即应用。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (appliedNote.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(appliedNote, Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    TextButton(onClick = { appliedNote = "" }) { Text("关闭") }
+                }
+            }
+
+            // ── 场景预设：卡片化，差异一句话+套用值小舱 ──
+            SettingsSection("场景预设",
+                description = "一次套用解码、缓冲、自动换源与去广告。套用后手动改任一项，状态舱会显示「自定义组合」。") {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ScenePresets.all.forEach { preset ->
+                        PresetCard(preset, selected = matchedPreset == preset) { applyPreset(preset) }
                     }
                 }
             }
-            SettingsSection("播放内核", description = "Exo 为默认；IJK/MPV 兼容更多格式，加载或播放失败自动回退 Exo。对下一次播放生效。杜比音轨（AC3/EAC3）在 Exo 无声时会自动切 IJK 一次；直播自动用小缓冲从直播边缘起播。") {
-                Column(Modifier.selectableGroup()) {
-                    KernelRegistry.capabilities(context).forEachIndexed { index, cap ->
-                        if (index > 0) SettingsDivider()
-                        SettingsChoiceRow(cap.title,
-                            if (cap.available) cap.detail else "当前设备不可用，将自动使用 Exo",
-                            options.preferredKernel == cap.id) {
+
+            // ── 播放内核：选择卡，适用/解码/回退小舱，长说明收敛 ──
+            SettingsSection("播放内核",
+                description = "没有单独的「自动」档：Exo 为默认，IJK/MPV 加载或播放失败自动回退 Exo。对下一次播放生效。") {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    kernelCaps.forEach { cap ->
+                        KernelCard(cap, selected = options.preferredKernel == cap.id) {
                             if (cap.available) update(options.copy(preferredKernel = cap.id))
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                SettingsDivider()
+                AutoRuleRow("杜比音轨自动切 IJK",
+                    "AC3/EAC3 在 Exo 无声时自动切 IJK 一次，切集后恢复所选内核")
+                SettingsDivider()
+                AutoRuleRow("直播小缓冲",
+                    "直播自动从直播边缘起播，不套用下面的点播缓冲预设")
             }
-            SettingsSection("解码策略", description = "遇到花屏或无法播放时，可尝试其他策略。") {
+
+            SettingsSection("解码策略",
+                description = "三档在 Exo 全生效；IJK/MPV 只分硬解/软解（自动与硬解优先同为硬解）。花屏或无法播放时可换一档试。") {
                 Column(Modifier.selectableGroup()) {
                     DecoderMode.entries.forEachIndexed { index, mode ->
                         if (index > 0) SettingsDivider()
                         SettingsChoiceRow(mode.title, mode.detail, options.decoderMode == mode) {
-                            update(options.copy(decoderMode = mode, hardwareDecoding = mode != DecoderMode.SOFTWARE))
+                            update(options.copy(decoderMode = mode,
+                                hardwareDecoding = mode != DecoderMode.SOFTWARE))
                         }
                     }
                 }
             }
-            SettingsSection("网络缓冲", description = "根据当前网络选择起播速度与缓冲余量。") {
+
+            SettingsSection("网络缓冲",
+                description = "点播缓冲：Exo 按下表参数生效，MPV 映射为缓存秒数，IJK 不套用此预设。") {
                 Column(Modifier.selectableGroup()) {
                     BufferPreset.entries.forEachIndexed { index, preset ->
                         if (index > 0) SettingsDivider()
-                        SettingsChoiceRow(preset.title, when (preset) {
-                            BufferPreset.QUICK -> "更快开始播放，适合稳定网络"
-                            BufferPreset.BALANCED -> "兼顾起播速度与连续播放"
-                            BufferPreset.STABLE -> "预留更多缓冲，适合网络波动时使用"
-                        }, options.buffer == preset) { update(options.copy(buffer = preset)) }
+                        SettingsChoiceRow(preset.title,
+                            "${when (preset) {
+                                BufferPreset.QUICK -> "更快开始播放，适合稳定网络"
+                                BufferPreset.BALANCED -> "兼顾起播速度与连续播放"
+                                BufferPreset.STABLE -> "预留更多缓冲，适合网络波动时使用"
+                            }} · 攒 ${preset.startMs / 1000.0} 秒起播 · 上限 ${preset.maxMs / 1000} 秒",
+                            options.buffer == preset) { update(options.copy(buffer = preset)) }
                     }
                 }
             }
-            SettingsSection("播放升级") {
+
+            SettingsSection("播放升级", trailing = "$upgradeOn/3") {
                 SettingsSwitchRow("失败自动换源", "播放失败时自动换线路重试，不用手动切换",
                     advanced.autoSwitchSource, { updateAdvanced(advanced.copy(autoSwitchSource = it)) },
                     icon = "refresh")
@@ -133,10 +195,53 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     icon = "eye-off")
                 SettingsDivider()
                 SettingsSwitchRow("后台播放", "切到后台继续播放，迷你播放器控制",
-                    advanced.backgroundPlay, { updateAdvanced(advanced.copy(backgroundPlay = it)) },
+                    advanced.backgroundPlay, {
+                        updateAdvanced(advanced.copy(backgroundPlay = it))
+                        if (it) notificationRequestSignal++
+                    },
                     icon = "headphones")
+                SettingsDivider()
+                NotificationPermissionRow(notificationRequestSignal)
             }
-            SettingsSection("观看历史", description = "保留最近多少条观看记录（续播进度随记录保存）。改小会当场删掉最旧的记录。") {
+
+            SettingsSection("声音",
+                description = "响度均衡与音频焦点目前只在 Exo 内核生效，IJK/MPV 不套用。对下一次播放生效。") {
+                Column(Modifier.selectableGroup()) {
+                    LoudnessLevel.entries.forEachIndexed { index, level ->
+                        if (index > 0) SettingsDivider()
+                        SettingsChoiceRow("响度均衡 · ${level.title}", level.detail,
+                            options.loudness == level) { update(options.copy(loudness = level)) }
+                    }
+                }
+                SettingsDivider()
+                SettingsSwitchRow("音频焦点", "协调来电及其他应用音频，减少声音同时播放（Exo 生效）",
+                    options.audioFocus, { update(options.copy(audioFocus = it)) }, icon = "play")
+            }
+
+            SettingsSection("默认倍速",
+                description = "进播放页的起始倍速，与播放页倍速菜单共用同一设置；按剧记住的倍速优先。") {
+                FlowRow(Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp)
+                    .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 22轮5：播放页可设任意倍速（0.25–8），当前值不在
+                    // 常用档里时补一枚已选中的自定义档，不出现无选中项。
+                    val speedOptions = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+                        .let { base ->
+                            if (base.any { it == defaultSpeed }) base
+                            else (base + defaultSpeed).sorted()
+                        }
+                    speedOptions.forEach { speed ->
+                        SpeedPod(dev.yingzhou.app.player.PlaybackSpeedRules.label(speed),
+                            selected = defaultSpeed == speed) {
+                            defaultSpeed = speed; speedPrefs.normalSpeed = speed
+                        }
+                    }
+                }
+            }
+
+            SettingsSection("观看历史",
+                description = "保留最近多少条观看记录（续播进度随记录保存）。改小会当场删掉最旧的记录。") {
                 Column(Modifier.selectableGroup()) {
                     dev.yingzhou.app.data.LibraryStore.HISTORY_CAP_OPTIONS.forEachIndexed { index, cap ->
                         if (index > 0) SettingsDivider()
@@ -151,44 +256,20 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            SettingsSection("声音与中断") {
-                SettingsSwitchRow("音频焦点", "协调来电及其他应用音频，减少声音同时播放",
-                    options.audioFocus, { update(options.copy(audioFocus = it)) }, icon = "play")
-            }
-            SettingsSection("响度均衡", description = "小声片源自动抬增益并限幅防爆音（Exo 内核生效，IJK/MPV 暂不套用）。对下一次播放生效。") {
-                Column(Modifier.selectableGroup()) {
-                    LoudnessLevel.entries.forEachIndexed { index, level ->
-                        if (index > 0) SettingsDivider()
-                        SettingsChoiceRow(level.title, level.detail, options.loudness == level) {
-                            update(options.copy(loudness = level))
-                        }
-                    }
-                }
-            }
-            SettingsSection("默认倍速", description = "进播放页的起始倍速，与播放页倍速菜单共用同一设置。") {
-                Column(Modifier.selectableGroup()) {
-                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->
-                        if (index > 0) SettingsDivider()
-                        SettingsChoiceRow(dev.yingzhou.app.player.PlaybackSpeedRules.label(speed),
-                            if (speed == 1f) "原速（默认）" else "进播放页自动按此倍速",
-                            defaultSpeed == speed) {
-                            defaultSpeed = speed; speedPrefs.normalSpeed = speed
-                        }
-                    }
-                }
-            }
+
             // 恢复默认是三级文字键 + 确认，不与日常开关同级。
             TextButton(onClick = { confirmingReset = true }) {
                 Text("恢复播放默认设置", color = MaterialTheme.colorScheme.error)
             }
-            Text("字幕轨道、弹幕、倍速和屏幕显示在播放页的功能面板中调整。退出播放页会停止播放并保存进度。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text("字幕轨道、弹幕和屏幕显示在播放页的功能面板中调整（当前会话细项）。退出播放页会停止播放并保存进度。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         }
     }
     if (confirmingReset) AlertDialog(onDismissRequest = { confirmingReset = false },
         title = { Text("恢复播放默认？") },
-        text = { Text("解码回到自动选择、缓冲回到均衡，自动换源与去广告打开，后台播放关闭，音频焦点打开。字幕、弹幕等播放页细项不受影响。") },
+        text = { Text("播放内核回到 Exo、解码回到自动选择、缓冲回到快速起播、响度均衡回到关闭，自动换源与去广告打开，后台播放关闭，音频焦点打开。默认倍速、观看历史与字幕、弹幕等播放页细项不受影响。") },
         confirmButton = { TextButton(onClick = {
             confirmingReset = false
             update(KernelOptions())
@@ -197,4 +278,159 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
             appliedNote = "已恢复播放默认设置"
         }) { Text("确认恢复", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmingReset = false }) { Text("取消") } })
+}
+
+/** 状态小舱：玻璃描边小标签，强调档只染描边与圆点，不整面平涂主色。 */
+@Composable
+private fun StatusPod(text: String, emphasized: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.clip(YzShape.prowBadge)
+        .background(if (emphasized) c.primary.copy(alpha = .14f)
+            else c.surfaceContainerHigh.copy(alpha = .45f))
+        .border(1.dp, if (emphasized) yzSelectedEdgeBrush(c.primary)
+            else Brush.linearGradient(listOf(
+                c.outlineVariant.copy(alpha = .55f), c.outlineVariant.copy(alpha = .30f))),
+            YzShape.prowBadge)
+        .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (emphasized) Box(Modifier.size(6.dp).clip(YzShape.prowBadge).background(c.primary))
+        Text(text, style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
+            color = if (emphasized) c.primary else c.onSurfaceVariant)
+    }
+}
+
+/** 场景预设卡：名称+差异一句话+套用值小舱；选中玻璃底+1.5dp 主色描边+圆点。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PresetCard(preset: ScenePreset, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
+        .background(if (selected) c.primary.copy(alpha = .12f)
+            else c.surfaceContainerHigh.copy(alpha = .35f))
+        .border(if (selected) 1.5.dp else 1.dp,
+            if (selected) yzSelectedEdgeBrush(c.primary)
+            else Brush.linearGradient(listOf(
+                c.outlineVariant.copy(alpha = .50f), c.outlineVariant.copy(alpha = .25f))),
+            YzShape.prowCard)
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .semantics(mergeDescendants = true) {
+            stateDescription = if (selected) "已套用" else "未套用"
+        }
+        .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).clip(YzShape.prowBadge)
+                .background(if (selected) c.primary else c.onSurfaceVariant.copy(alpha = .35f)))
+            Text(preset.name, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Black, color = c.onSurface)
+            Spacer(Modifier.weight(1f))
+            if (selected) Text("已套用", style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold, color = c.primary)
+        }
+        Text(preset.tagline, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPod("解码 ${preset.decoder.title}")
+            StatusPod("缓冲 ${preset.buffer.title} · 攒 ${preset.buffer.startMs / 1000.0} 秒起播")
+            StatusPod("自动换源 开")
+            StatusPod("去广告 开")
+        }
+    }
+}
+
+/** 内核选择卡：适用场景/解码方式/回退策略小舱呈现，不可用时说明原因且不可选。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val pods = when (cap.id) {
+        "ijk" -> listOf("适用 直播/老格式", "FFmpeg + MediaCodec", "失败回退 Exo")
+        "mpv" -> listOf("适用 MKV/ASS/多音轨", "libmpv · gpu-next 修 HDR 偏色",
+            "需 Android 8.0+", "失败回退 Exo")
+        else -> listOf("适用 日常点播", "系统硬/软解", "HLS/DASH/字幕", "起播最快")
+    }
+    Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
+        .alpha(if (cap.available) 1f else .55f)
+        .background(if (selected) c.primary.copy(alpha = .12f)
+            else c.surfaceContainerHigh.copy(alpha = .35f))
+        .border(if (selected) 1.5.dp else 1.dp,
+            if (selected) yzSelectedEdgeBrush(c.primary)
+            else Brush.linearGradient(listOf(
+                c.outlineVariant.copy(alpha = .50f), c.outlineVariant.copy(alpha = .25f))),
+            YzShape.prowCard)
+        .selectable(selected = selected, enabled = cap.available,
+            role = Role.RadioButton, onClick = onClick)
+        .semantics(mergeDescendants = true) {
+            stateDescription = when {
+                !cap.available && selected -> "已选中但当前设备不可用，将自动使用 Exo"
+                !cap.available -> "当前设备不可用"
+                selected -> "已选中"
+                else -> "未选中"
+            }
+        }
+        .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).clip(YzShape.prowBadge)
+                .background(if (selected) c.primary else c.onSurfaceVariant.copy(alpha = .35f)))
+            Text(cap.title, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Black, color = c.onSurface)
+            Spacer(Modifier.weight(1f))
+            when {
+                !cap.available -> Text(
+                    if (selected) "已选 · 不可用" else "不可用",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold, color = c.error)
+                selected -> Text("使用中", style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold, color = c.primary)
+            }
+        }
+        if (cap.available) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pods.forEach { StatusPod(it) }
+        } else Text("当前设备不可用（缺内核库或系统版本不足），将自动使用 Exo",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+    }
+}
+
+/** 自动规则说明行：只说明不设开关（杜比切 IJK/直播小缓冲是自动策略）。 */
+@Composable
+private fun AutoRuleRow(title: String, subtitle: String) {
+    Row(Modifier.fillMaxWidth()
+        .padding(start = YzSpace.page, end = YzSpace.page, top = 11.dp, bottom = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        SettingsRowIcon("info", active = false)
+        SettingsRowText(title, subtitle, Modifier.weight(1f))
+        StatusPod("自动")
+    }
+}
+
+/** 倍速小舱：选中玻璃底+主色描边+圆点，与预设/内核卡同语言。 */
+@Composable
+private fun SpeedPod(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.clip(YzShape.prowBadge)
+        .background(if (selected) c.primary.copy(alpha = .14f)
+            else c.surfaceContainerHigh.copy(alpha = .45f))
+        .border(if (selected) 1.5.dp else 1.dp,
+            if (selected) yzSelectedEdgeBrush(c.primary)
+            else Brush.linearGradient(listOf(
+                c.outlineVariant.copy(alpha = .55f), c.outlineVariant.copy(alpha = .30f))),
+            YzShape.prowBadge)
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .semantics { contentDescription = "默认倍速 $label" }
+        .heightIn(min = 44.dp)
+        .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (selected) Box(Modifier.size(6.dp).clip(YzShape.prowBadge).background(c.primary))
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) c.primary else c.onSurfaceVariant)
+    }
 }

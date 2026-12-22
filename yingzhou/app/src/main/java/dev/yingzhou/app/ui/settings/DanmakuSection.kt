@@ -92,9 +92,21 @@ private fun BlockCard(
 internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val store = remember { dev.yingzhou.app.player.DanmakuPrefsStore(context) }
+    // 优化07：地址/历史与播放功能区弹幕页同一数据源 DanmakuConfigStore，
+    // 两处改一处另一处打开即同步（启用项同步回 serviceBase，播放链不变）。
+    val configStore = remember { dev.yingzhou.app.player.DanmakuConfigStore(context) }
     var prefs by remember { mutableStateOf(store.read()) }
-    var baseText by remember { mutableStateOf(store.serviceBase) }
-    var savedBase by remember { mutableStateOf(store.serviceBase) }
+    var baseText by remember { mutableStateOf(configStore.activeBase()) }
+    var savedBase by remember { mutableStateOf(configStore.activeBase()) }
+    fun saveBase(raw: String): String {
+        // 空=清除全部历史与启用地址（防旧历史把已清地址复活）；
+        // 非空校验后入历史并启用，校验失败返回空串由调用方提示。
+        if (raw.isBlank()) { configStore.clearAll(); return "" }
+        val check = dev.yingzhou.app.player.DanmakuConfigs.validateInput(raw)
+        if (!check.ok) return ""
+        configStore.upsert("", check.base, activate = true)
+        return configStore.activeBase()
+    }
     fun update(next: dev.yingzhou.app.player.DanmakuPrefs) {
         prefs = next.normalized(); store.write(prefs)
     }
@@ -124,23 +136,50 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
                 label = { Text("弹幕 API 地址") },
                 placeholder = { Text("http://127.0.0.1:9321") }, singleLine = true,
                 modifier = Modifier.weight(1f))
-            Button(onClick = {
-                store.serviceBase = baseText; baseText = store.serviceBase
-                savedBase = store.serviceBase
-                onMessage(if (baseText.isBlank()) "已清空弹幕 API 地址" else "弹幕 API 地址已保存")
-            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("保存") }
-            OutlinedButton(onClick = {
+            dev.yingzhou.app.ui.YzPrimaryButton("保存", onClick = {
+                val wasBlank = baseText.isBlank()
+                val saved = saveBase(baseText)
+                if (!wasBlank && saved.isBlank()) {
+                    onMessage(dev.yingzhou.app.player.DanmakuConfigs
+                        .validateInput(baseText).error)
+                } else {
+                    baseText = saved; savedBase = saved
+                    onMessage(if (wasBlank) "已清空弹幕 API 地址" else "弹幕 API 地址已保存")
+                }
+            })
+            dev.yingzhou.app.ui.YzTonalButton(
+                if (probeBusy) "探活中…" else "探活", onClick = {
+                // 探活先保存：旧版只探不存，用户探活成功没点保存，
+                // 播放页仍是旧/空地址，表现为弹幕用不了。
+                val saved = saveBase(baseText)
+                if (saved.isBlank()) {
+                    probeStatus = dev.yingzhou.app.player.DanmakuConfigs
+                        .validateInput(baseText).error
+                    return@YzTonalButton
+                }
+                baseText = saved; savedBase = saved
                 probeBusy = true
                 probeScope.launch {
                     val result = dev.yingzhou.app.player.DanmakuRepository
-                        .probe(baseText.ifBlank { savedBase })
+                        .probe(savedBase)
                     probeStatus = result.message
                     probeBusy = false
                 }
-            }, enabled = !probeBusy && baseText.isNotBlank(),
-                modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (probeBusy) "探活中…" else "探活") }
+            }, enabled = !probeBusy && baseText.isNotBlank())
         }
+        // 本机一键连接：填默认口+保存+探活一步到位（口径只给本机
+        // API 填写口，不预置/推荐公共实例）。
+        dev.yingzhou.app.ui.YzTonalButton(
+            "一键连接本机 danmu-api（127.0.0.1:9321）", onClick = {
+            baseText = dev.yingzhou.app.player.DanmuApi.LOCAL_BASE
+            savedBase = saveBase(baseText); baseText = savedBase
+            probeBusy = true
+            probeScope.launch {
+                val result = dev.yingzhou.app.player.DanmakuRepository.probe(savedBase)
+                probeStatus = result.message
+                probeBusy = false
+            }
+        }, enabled = !probeBusy, modifier = Modifier.fillMaxWidth())
         if (probeStatus.isNotBlank()) Text(probeStatus,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

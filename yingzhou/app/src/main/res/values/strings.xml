@@ -3,5 +3,12 @@
     <string name="app_name">映舟</string>
     <string name="app_name_sigma">映舟 · 阅读</string>
     <string name="receiving_shared_label">映舟·搜索</string>
-    <string name="app_launcher_name">映舟</string>
+    <string name="shortcut_continue_short">继续播放</string>
+    <string name="shortcut_continue_long">继续播放最近一部</string>
+    <string name="shortcut_search_short">搜索</string>
+    <string name="shortcut_search_long">搜索影片</string>
+    <string name="shortcut_reading_short">阅读</string>
+    <string name="shortcut_reading_long">打开阅读专区</string>
+    <string name="shortcut_live_short">直播</string>
+    <string name="shortcut_live_long">打开直播区块</string>
 </resources>

@@ -38,6 +38,31 @@ class NavDockRulesTest {
         assertTrue(navDockWidthDp(412f, 5, 1f) < 412f - 24f)
     }
 
+    @Test fun chromeSpecIsSingleSourceForAllZones() {
+        // 优化16：主界面/音乐/导入源/阅读底栏与功能键同一规格令牌，
+        // Archive 阅读底栏 dimens 同值对齐（高62/图标22/底距12/透镜52）。
+        assertEquals(62, YzChromeSpec.dockHeightDp)
+        assertEquals(62, navigationHeight(1f))
+        assertEquals(12, YzChromeSpec.dockLiftDp)
+        assertEquals(12, NavLift)
+        assertEquals(22, YzChromeSpec.dockIconDp)
+        assertEquals(11, YzChromeSpec.dockLabelSp)
+        assertEquals(52, YzChromeSpec.dockHeightDp - 2 * YzChromeSpec.dockInsetDp)
+        assertEquals(48, YzChromeSpec.actionSeatDp)
+        assertEquals(22, YzChromeSpec.actionIconDp)
+        assertEquals(8, YzChromeSpec.actionGapDp)
+    }
+
+    @Test fun largeFontGrowsDockHeightFromScaleOne() {
+        // 22轮18：高度从 1.0 起随字号增长，大字体标签不被裁。
+        assertEquals(62, navigationHeight(1f))
+        assertEquals(62, navigationHeight(0.85f))
+        assertTrue(navigationHeight(1.15f) > 62)
+        assertTrue(navigationHeight(1.3f) > navigationHeight(1.15f))
+        assertEquals(78, navigationHeight(2f))
+        assertTrue(navigationHeight(3f) > navigationHeight(2f))
+    }
+
     @Test fun largeFontWidensCellsSlightly() {
         assertTrue(navDockCellDp(412f, 4, 1.3f) > navDockCellDp(412f, 4, 1f))
         assertEquals(0f, navDockCellDp(412f, 0, 1f), .01f)

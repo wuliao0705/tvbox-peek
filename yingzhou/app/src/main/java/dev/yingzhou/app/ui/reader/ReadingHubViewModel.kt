@@ -303,9 +303,14 @@ class ReadingHubViewModel : ViewModel() {
             val next = enabled.firstOrNull { it.id == preferred } ?: enabled.firstOrNull { it.id == current?.id }
                 ?: enabled.firstOrNull()
             preferred = null
-            _state.value = state.value.copy(sources = list, loaded = true, refreshing = false)
+            // 22轮24：Legado 档案损坏时 catalog() 只回其余源，损坏原因
+            // 进 catalogError 横幅明说，不冒充书源整批没导入。
+            val legadoCorruption = LegadoStore.corruption.value.orEmpty()
+            _state.value = state.value.copy(sources = list, loaded = true,
+                refreshing = false, catalogError = legadoCorruption)
             when {
-                next == null -> { clearBrowser(); _state.value = ReadingHubState(sources = list, loaded = true) }
+                next == null -> { clearBrowser(); _state.value = ReadingHubState(
+                    sources = list, loaded = true, catalogError = legadoCorruption) }
                 preserveReadingSelectionAfterCatalogRefresh(state.value, next, requestGeneration, generation) -> {
                     val latestSnapshot = requireNotNull(state.value.selected).snapshot
                     _state.value = state.value.copy(selected = next.copy(snapshot = latestSnapshot))

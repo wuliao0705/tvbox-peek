@@ -91,7 +91,8 @@ private fun CoverArt(entry: LibraryTheme) {
 
 @Composable
 internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Boolean, enabled: Boolean,
-    preview: () -> Unit, source: () -> Unit, export: () -> Unit, delete: () -> Unit, stop: () -> Unit) {
+    preview: () -> Unit, source: () -> Unit, export: () -> Unit, delete: () -> Unit, stop: () -> Unit,
+    edit: () -> Unit = {}) {
     var expanded by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val theme = entry.manifest
@@ -128,6 +129,8 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                         }
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(text = { Text("以此为底制作") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("palette"), null) },
+                            onClick = { expanded = false; edit() })
                         DropdownMenuItem(text = { Text("查看源码") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("code"), null) },
                             onClick = { expanded = false; source() })
                         DropdownMenuItem(text = { Text("导出主题文件") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("upload"), null) },

@@ -186,4 +186,28 @@ class LiveRulesTest {
         assertTrue(LiveRules.matchesQuery("湖南卫视", "卫视", "hunan", "hunan"))
         assertFalse(LiveRules.matchesQuery("湖南卫视", "卫视", "", "东方"))
     }
+
+    @Test fun qualityLabelOnlyFromWrittenTokens() {
+        assertEquals("4K", LiveRules.qualityLabel("CCTV-4K"))
+        assertEquals("4K", LiveRules.qualityLabel("湖南卫视", "UHD"))
+        assertEquals("1080p", LiveRules.qualityLabel("东方卫视1080p"))
+        assertEquals("1080p", LiveRules.qualityLabel("浙江卫视", "全高清"))
+        assertEquals("720p", LiveRules.qualityLabel("江苏卫视 720P"))
+        assertEquals("HD", LiveRules.qualityLabel("湖南卫视HD"))
+        assertEquals("高清", LiveRules.qualityLabel("湖南卫视（高清）"))
+        assertEquals("标清", LiveRules.qualityLabel("地方台", "标清"))
+        // 没明写不猜；英文名里的字母组合不误标
+        assertNull(LiveRules.qualityLabel("湖南卫视"))
+        assertNull(LiveRules.qualityLabel("SHDTV Channel"))
+        assertNull(LiveRules.qualityLabel("CCTV-1 综合"))
+    }
+
+    @Test fun memoryChannelMatchesAcrossLines() {
+        val memory = LiveChannelMemory("site1", "http://a/1", "湖南卫视HD")
+        assertTrue(LiveRules.isMemoryChannel(memory, "site1", "湖南卫视"))
+        assertFalse(LiveRules.isMemoryChannel(memory, "site2", "湖南卫视"))
+        assertFalse(LiveRules.isMemoryChannel(memory, "site1", "东方卫视"))
+        assertFalse(LiveRules.isMemoryChannel(null, "site1", "湖南卫视"))
+        assertFalse(LiveRules.isMemoryChannel(memory, null, "湖南卫视"))
+    }
 }

@@ -58,6 +58,25 @@ class EpisodeLayoutRulesTest {
         assertEquals(0, EpisodeLayoutRules.gridRowTarget(false, 28, 0..29))
     }
 
+    @Test fun gridColumnsShrinkForNarrowWindowFontAndLongNumbers() {
+        // 常规屏两位数 8 列封顶（与详情页 38dp 基宽同口径）。
+        assertEquals(8, EpisodeLayoutRules.gridColumns(360f, 1f, 2))
+        assertEquals(8, EpisodeLayoutRules.gridColumns(800f, 1f, 2))
+        // 小窗 240dp 减列，不把 8 格硬挤截断。
+        assertEquals(5, EpisodeLayoutRules.gridColumns(240f, 1f, 2))
+        // 大字体减列。
+        assertEquals(4, EpisodeLayoutRules.gridColumns(360f, 2f, 2))
+        // 三/四位集号基宽变大再减列。
+        assertEquals(6, EpisodeLayoutRules.gridColumns(360f, 1f, 3))
+        assertEquals(5, EpisodeLayoutRules.gridColumns(360f, 1f, 4))
+        // 极窄至少 1 列；宽度未知回退 8 列。
+        assertEquals(1, EpisodeLayoutRules.gridColumns(30f, 1f, 2))
+        assertEquals(8, EpisodeLayoutRules.gridColumns(0f, 1f, 2))
+        // 行号换算跟随实际列数。
+        assertEquals(5, EpisodeLayoutRules.gridRowTarget(true, 28, 0..29, 5))
+        assertEquals(3, EpisodeLayoutRules.gridRowTarget(true, 28, 0..29))
+    }
+
     @Test fun cellLabelCompactsOnlyNumeric() {
         assertEquals("47", EpisodeLayoutRules.cellLabel("第47集", 46))
         assertEquals("正片", EpisodeLayoutRules.cellLabel("正片", 0))

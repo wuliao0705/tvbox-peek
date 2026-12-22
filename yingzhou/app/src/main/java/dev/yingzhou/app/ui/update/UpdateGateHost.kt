@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,12 +25,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,10 +48,6 @@ import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.update.UpdateDecision
 import dev.yingzhou.app.update.UpdateGate
 import kotlinx.coroutines.launch
-
-/** 夜航船头不对称圆角：左上/右下大、右上/左下小。 */
-private val GateShape = RoundedCornerShape(
-    topStart = 28.dp, topEnd = 12.dp, bottomEnd = 28.dp, bottomStart = 12.dp)
 
 /**
  * 更新/拉闸宿主：包在主界面外层。
@@ -125,17 +118,36 @@ fun UpdateGateHost(content: @Composable () -> Unit) {
             onRecheck = recheck,
         )
         is UpdateDecision.UpdateAvailable -> {
-            AlertDialog(
-                onDismissRequest = {
+            dev.yingzhou.app.ui.YzConfirmDialog(
+                title = if (d.forced) "需要更新映舟" else "映舟有新版本",
+                body = "",
+                confirmLabel = "下载更新",
+                cancelLabel = if (d.forced) "" else "跳过此版本",
+                dismissible = !d.forced,
+                onConfirm = {
+                    // 直达 GitHub Releases APK 地址，浏览器下载后安装。
+                    linkCopied = false
+                    val opened = runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(d.downloadUrl.ifBlank { d.latest.apkUrl }))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                    openFailed = opened.isFailure
+                    openFailureReason = opened.exceptionOrNull()?.message.orEmpty()
+                },
+                onCancel = {
+                    UpdateGate.dismiss(context, d.latest.versionCode)
+                    decision = UpdateDecision.Ok
+                },
+                onDismiss = {
                     // 点外面/返回只是「以后再说」：24 小时内不再弹，不永久跳过。
                     if (!d.forced) {
                         UpdateGate.snooze(context, d.latest.versionCode)
                         decision = UpdateDecision.Ok
                     }
                 },
-                shape = GateShape, containerColor = MaterialTheme.colorScheme.surface,
-                title = { Text(if (d.forced) "需要更新映舟" else "映舟有新版本", style = MaterialTheme.typography.headlineSmall) },
-                text = {
+                extraContent = {
                     Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                         Text("新版本 ${d.latest.versionName}（当前 ${UpdateGate.currentVersionName(context)}）")
                         if (d.latest.notes.isNotBlank()) {
@@ -169,56 +181,29 @@ fun UpdateGateHost(content: @Composable () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             val clipboard = LocalClipboardManager.current
-                            TextButton(onClick = {
-                                clipboard.setText(AnnotatedString(d.latest.apkUrl))
-                                linkCopied = true
-                            }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(if (linkCopied) "链接已复制" else "复制下载链接")
-                            }
+                            dev.yingzhou.app.ui.YzGhostButton(
+                                if (linkCopied) "链接已复制" else "复制下载链接",
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(d.latest.apkUrl))
+                                    linkCopied = true
+                                })
                         }
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        // 直达 GitHub Releases APK 地址，浏览器下载后安装。
-                        linkCopied = false
-                        val opened = runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(d.downloadUrl.ifBlank { d.latest.apkUrl }))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                        openFailed = opened.isFailure
-                        openFailureReason = opened.exceptionOrNull()?.message.orEmpty()
-                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("下载更新") }
-                },
-                dismissButton = {
-                    if (!d.forced) {
-                        TextButton(onClick = {
-                            UpdateGate.dismiss(context, d.latest.versionCode)
-                            decision = UpdateDecision.Ok
-                        }, modifier = Modifier.heightIn(min = 48.dp)) { Text("跳过此版本") }
                     }
                 },
             )
         }
-        is UpdateDecision.ForcedUpdate -> AlertDialog(
-            onDismissRequest = { /* 强制更新不可跳过 */ },
-            shape = GateShape, containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("需要更新映舟", style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    // 原因可长按复制：强制更新弹窗关不掉、到不了设置页，
-                    // 下载失败必须原地给可复制链接/原因（R10）。
-                    SelectionContainer { Text(d.message) }
-                    if (openFailed && d.downloadUrl.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        DownloadFailureHelp(d.downloadUrl, openFailureReason)
-                    }
-                }
-            },
-            confirmButton = {
-                if (d.downloadUrl.isNotBlank()) Button(onClick = {
+        is UpdateDecision.ForcedUpdate -> dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "需要更新映舟", body = "",
+            // 有下载地址时主行动下载、次行动重新检查；无地址时重新检查升主行动。
+            confirmLabel = if (d.downloadUrl.isNotBlank()) "下载更新"
+                else if (checking) "检查中…" else "重新检查",
+            confirmEnabled = d.downloadUrl.isNotBlank() || !checking,
+            cancelLabel = if (d.downloadUrl.isNotBlank())
+                if (checking) "检查中…" else "重新检查" else "",
+            cancelEnabled = !checking,
+            dismissible = false, // 强制更新不可跳过
+            onConfirm = {
+                if (d.downloadUrl.isNotBlank()) {
                     val opened = runCatching {
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse(d.downloadUrl))
@@ -227,12 +212,19 @@ fun UpdateGateHost(content: @Composable () -> Unit) {
                     }
                     openFailed = opened.isFailure
                     openFailureReason = opened.exceptionOrNull()?.message.orEmpty()
-                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("下载更新") }
+                } else recheck()
             },
-            dismissButton = {
-                TextButton(onClick = recheck, enabled = !checking,
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (checking) "检查中…" else "重新检查")
+            onCancel = recheck,
+            onDismiss = { /* 强制更新不可跳过 */ },
+            extraContent = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    // 原因可长按复制：强制更新弹窗关不掉、到不了设置页，
+                    // 下载失败必须原地给可复制链接/原因（R10）。
+                    SelectionContainer { Text(d.message) }
+                    if (openFailed && d.downloadUrl.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        DownloadFailureHelp(d.downloadUrl, openFailureReason)
+                    }
                 }
             },
         )
@@ -258,14 +250,13 @@ private fun KilledScreen(message: String, downloadUrl: String = "", checking: Bo
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier.shadow(24.dp, GateShape).clip(GateShape)
+                modifier = Modifier.shadow(24.dp, dev.yingzhou.app.ui.YzShape.prow).clip(dev.yingzhou.app.ui.YzShape.prow)
                     .background(Brush.verticalGradient(listOf(
                         scheme.surfaceVariant.copy(alpha = 0.92f), scheme.surface)))
-                    .border(1.dp, scheme.primary.copy(alpha = 0.35f), GateShape)
+                    .border(1.dp, scheme.primary.copy(alpha = 0.35f), dev.yingzhou.app.ui.YzShape.prow)
                     .padding(horizontal = 28.dp, vertical = 36.dp),
             ) {
-                Text("YZ · NIGHT VOYAGE", style = MaterialTheme.typography.labelMedium,
-                    color = scheme.primary)
+                dev.yingzhou.app.ui.YzWakeMark(height = 22.dp)
                 Spacer(Modifier.height(12.dp))
                 Text("映舟暂时停用", style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Assertive })
@@ -292,7 +283,7 @@ private fun KilledScreen(message: String, downloadUrl: String = "", checking: Bo
                     val ctx = LocalContext.current
                     var downloadFailed by remember(downloadUrl) { mutableStateOf(false) }
                     var downloadFailureReason by remember(downloadUrl) { mutableStateOf("") }
-                    Button(onClick = {
+                    dev.yingzhou.app.ui.YzPrimaryButton("下载最新版本", onClick = {
                         val opened = runCatching {
                             ctx.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
@@ -301,7 +292,7 @@ private fun KilledScreen(message: String, downloadUrl: String = "", checking: Bo
                         }
                         downloadFailed = opened.isFailure
                         downloadFailureReason = opened.exceptionOrNull()?.message.orEmpty()
-                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("下载最新版本") }
+                    }, modifier = Modifier.fillMaxWidth())
                     if (downloadFailed) {
                         Spacer(Modifier.height(8.dp))
                         // 拉闸页同样到不了别处：原地给可复制链接/原因（R10）。
@@ -309,10 +300,10 @@ private fun KilledScreen(message: String, downloadUrl: String = "", checking: Bo
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                Button(onClick = onRecheck, enabled = !checking,
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (checking) "检查中…" else "重新检查")
-                }
+                dev.yingzhou.app.ui.YzTonalButton(
+                    if (checking) "检查中…" else "重新检查",
+                    onClick = onRecheck, enabled = !checking,
+                    modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 Text("当前版本 ${UpdateGate.currentVersionName(LocalContext.current)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -343,15 +334,11 @@ private fun DownloadFailureHelp(url: String, reason: String) {
             Text(url, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = {
-            clipboard.setText(AnnotatedString(url)); copied = "link"
-        }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(if (copied == "link") "链接已复制" else "复制下载链接")
-        }
-        if (reason.isNotBlank()) TextButton(onClick = {
-            clipboard.setText(AnnotatedString(reason)); copied = "reason"
-        }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(if (copied == "reason") "原因已复制" else "复制失败原因")
-        }
+        dev.yingzhou.app.ui.YzGhostButton(
+            if (copied == "link") "链接已复制" else "复制下载链接",
+            onClick = { clipboard.setText(AnnotatedString(url)); copied = "link" })
+        if (reason.isNotBlank()) dev.yingzhou.app.ui.YzGhostButton(
+            if (copied == "reason") "原因已复制" else "复制失败原因",
+            onClick = { clipboard.setText(AnnotatedString(reason)); copied = "reason" })
     }
 }

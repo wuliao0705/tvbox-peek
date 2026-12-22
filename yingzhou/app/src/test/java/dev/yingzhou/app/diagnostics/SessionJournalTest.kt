@@ -81,6 +81,20 @@ class SessionJournalTest {
         assertTrue(reviewExit(mark.copy(crash = "java.lang.OutOfMemoryError"), null, "no record").title.contains("内存溢出"))
         assertEquals("WARN", reviewExit(mark, null, "unknown").level)
     }
+    @Test fun signaledFatalSignalsAreNativeCrashNotNormalExit() {
+        val mark = SessionMark(1000, 7, "v")
+        // 真机 0.16.36 实证：reason=2 status=11(SIGSEGV)/7(SIGBUS) 曾误判正常。
+        for ((signal, name) in mapOf(11 to "SIGSEGV", 7 to "SIGBUS", 6 to "SIGABRT")) {
+            val r = reviewExit(mark, SystemExit(1500, 7, 2, signal), "")
+            assertEquals("ERROR", r.level)
+            assertTrue(r.title.contains("原生崩溃")); assertTrue(r.title.contains(name))
+        }
+        // 非致命信号（SIGKILL=9 系统回收、SIGTERM=15）仍是警告级终止。
+        for (signal in listOf(9, 15)) {
+            val r = reviewExit(mark, SystemExit(1500, 7, 2, signal), "")
+            assertEquals("WARN", r.level); assertTrue(r.title.contains("终止信号"))
+        }
+    }
     @Test fun systemTraceKeepsFramesAndSignalsWhileDroppingPrivateStrings() {
         val trace = """
             signal 11 (SIGSEGV), code 1

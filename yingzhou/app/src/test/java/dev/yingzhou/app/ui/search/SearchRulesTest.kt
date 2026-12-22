@@ -163,4 +163,62 @@ class SearchRulesTest {
         // 空关键词不重排。
         assertSame(items, sortSearchResultsByTitle("  ", items))
     }
+
+    @Test fun aggregateMergesSameTitleAcrossSources() {
+        val a = source("a", "甲站"); val b = source("b", "乙站"); val c = source("c", "丙站")
+        fun r(src: SearchSource, id: String, name: String, year: String = "2024",
+              remarks: String = "", pic: String = "") =
+            SourceSearchResult(Vod(vodId = id, vodName = name, vodYear = year,
+                vodRemarks = remarks, vodPic = pic),
+                RecommendationSnapshot(src.id, "", "", "CMS", null))
+        val groups = listOf(
+            SourceSearchGroup(a, listOf(r(a, "1", "庆余年", remarks = "更新至12集"))),
+            SourceSearchGroup(b, listOf(r(b, "2", "庆余年（2024）", remarks = "更新至36集 4K", pic = "p"))),
+            SourceSearchGroup(c, listOf(r(c, "3", "庆余年", year = "2019"),
+                r(c, "4", "庆余年第二季"))),
+        )
+        val hits = aggregateSearchResults("庆余年", groups)
+        // 2024 版两源合并；2019 版与第二季不误合并。
+        assertEquals(3, hits.size)
+        val merged = hits.first { it.sourceCount == 2 }
+        assertEquals(36, merged.maxEpisodes)
+        assertEquals("4K", merged.qualityLabel)
+        assertEquals("b", merged.primarySource.id)
+        // 来源筛选只看甲站：只剩甲站那条聚合。
+        val onlyA = aggregateSearchResults("庆余年", groups, sourceFilterId = "a")
+        assertEquals(1, onlyA.size)
+        assertEquals(1, onlyA[0].sourceCount)
+    }
+
+    @Test fun aggregateSortEpisodesAndExactFirst() {
+        val a = source("a")
+        fun r(id: String, name: String, remarks: String) = SourceSearchResult(
+            Vod(vodId = id, vodName = name, vodRemarks = remarks),
+            RecommendationSnapshot(a.id, "", "", "CMS", null))
+        val groups = listOf(SourceSearchGroup(a, listOf(
+            r("1", "庆余年外传", "全80集"),
+            r("2", "庆余年", "更新至5集"),
+            r("3", "新版庆余年传", "全40集"),
+        )))
+        val byEpisodes = aggregateSearchResults("庆余年", groups,
+            sort = SearchAggregateSort.EPISODES)
+        // 精确命中恒置顶，其余按集数降序。
+        assertEquals(listOf("2", "1", "3"), byEpisodes.map { it.primary.vod.vodId })
+        assertEquals(12, searchEpisodeCount(Vod(vodRemarks = "更新至第12集")))
+        assertEquals(0, searchEpisodeCount(Vod(vodRemarks = "已完结")))
+        assertEquals("1080P", searchQualityLabel(Vod(vodRemarks = "1080P高清")))
+        assertNull(searchQualityLabel(Vod(vodRemarks = "更新至12集")))
+    }
+
+    @Test fun sourceStatusSummaryCountsRealStates() {
+        val a = source("a"); val b = source("b"); val c = source("c"); val d = source("d")
+        val groups = listOf(
+            SourceSearchGroup(a, listOf(result(a, "1", "片"))),
+            SourceSearchGroup(b, emptyList()),
+            SourceSearchGroup(c, emptyList(), error = "搜索超时，可重试"),
+            SourceSearchGroup(d, emptyList(), loading = true),
+        )
+        assertEquals(SearchSourceStatusSummary(1, 1, 1, 1),
+            searchSourceStatusSummary(groups))
+    }
 }
