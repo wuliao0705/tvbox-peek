@@ -204,9 +204,11 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
     val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
         .clip(YzShape.prowControl)
-        // 选中只染描边+圆点不平涂（优化21），与 YzOptionRow 同口径。
-        .then(if (selected) Modifier.border(1.5.dp,
-            yzSelectedEdgeBrush(c.primary), YzShape.prowControl) else Modifier)
+        // 优化51：选中加浅主色底+2dp 描边+尾部「使用中」实心徽标，
+        // 此前只染描边，用户判切换不清晰（解码/缓冲/响度/历史共用此行）。
+        .then(if (selected) Modifier.background(c.primary.copy(alpha = .10f))
+            .border(2.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowControl)
+            else Modifier)
         .selectable(selected = selected, interactionSource = source,
             indication = ripple(), role = Role.RadioButton,
             onClick = { tapHaptic(); onClick() })
@@ -230,6 +232,11 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
             }
         }
         SettingsRowText(title, subtitle, Modifier.weight(1f), emphasized = selected)
+        if (selected) Row(Modifier.clip(YzShape.prowBadge).background(c.primary)
+            .padding(horizontal = 9.dp, vertical = 3.dp)) {
+            Text("✓ 使用中", style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold, color = c.onPrimary)
+        }
     }
 }
 

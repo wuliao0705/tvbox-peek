@@ -3,8 +3,8 @@ package dev.yingzhou.app.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -81,7 +81,18 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
         options.preferredKernel == "mpv" -> "MPV"
         else -> "Exo / Media3"
     }
+    // 优化51：切换反馈就近弹 Snackbar——此前提示只写在顶部状态舱，
+    // 滚到下方切内核/解码时完全看不见，用户判「切换不清晰」。
+    val snackbarHost = remember { SnackbarHostState() }
+    LaunchedEffect(appliedNote) {
+        if (appliedNote.isNotBlank()) {
+            snackbarHost.showSnackbar(appliedNote, duration = SnackbarDuration.Short)
+            appliedNote = ""
+        }
+    }
     Scaffold(containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbarHost,
+            Modifier.padding(bottom = dev.yingzhou.app.ui.LocalBottomBarClearance.current)) },
         topBar = {
             dev.yingzhou.app.ui.appearance.ZoneSubHeader(
                 title = "播放器设置", subtitle = "内核 · 解码 · 缓冲 · 换源",
@@ -119,25 +130,21 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                 Text("本页是全局默认，自动保存、对下一次播放生效；播放页功能面板可对当前播放立即应用。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (appliedNote.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(appliedNote, Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    TextButton(onClick = { appliedNote = "" }) { Text("关闭") }
-                }
             }
 
             // ── 场景预设：卡片化，差异一句话+套用值小舱 ──
             SettingsSection("场景预设",
                 description = "一次套用解码、缓冲、自动换源与去广告。套用后手动改任一项，状态舱会显示「自定义组合」。") {
-                // 预设横滑大卡（大升级骨架）：场景卡横排一屏扫完，不再纵列三张小卡。
-                LazyRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                // 优化51：预设改纵列全宽——横滑卡第二张被截断、选中态
+                // 只靠小圆点，用户看不清当前套的哪档；纵列三档全露。
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                     .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(ScenePresets.all, key = { it.name }) { preset ->
-                        Box(Modifier.width(248.dp)) {
-                            PresetCard(preset, selected = matchedPreset == preset) {
-                                applyPreset(preset) }
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ScenePresets.all.forEach { preset ->
+                        PresetCard(preset, selected = matchedPreset == preset) {
+                            if (matchedPreset == preset)
+                                appliedNote = "当前已是「${preset.name}」预设"
+                            else applyPreset(preset)
                         }
                     }
                 }
@@ -151,7 +158,14 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     kernelCaps.forEach { cap ->
                         KernelCard(cap, selected = options.preferredKernel == cap.id) {
-                            if (cap.usable) update(options.copy(preferredKernel = cap.id))
+                            if (cap.usable) {
+                                if (options.preferredKernel == cap.id)
+                                    appliedNote = "当前已是 ${cap.title} 内核"
+                                else {
+                                    update(options.copy(preferredKernel = cap.id))
+                                    appliedNote = "内核已切换为 ${cap.title}，对下一次播放生效"
+                                }
+                            }
                         }
                     }
                 }
@@ -170,8 +184,11 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     DecoderMode.entries.forEachIndexed { index, mode ->
                         if (index > 0) SettingsDivider()
                         SettingsChoiceRow(mode.title, mode.detail, options.decoderMode == mode) {
-                            update(options.copy(decoderMode = mode,
-                                hardwareDecoding = mode != DecoderMode.SOFTWARE))
+                            if (options.decoderMode != mode) {
+                                update(options.copy(decoderMode = mode,
+                                    hardwareDecoding = mode != DecoderMode.SOFTWARE))
+                                appliedNote = "解码已切换为「${mode.title}」，对下一次播放生效"
+                            }
                         }
                     }
                 }
@@ -188,7 +205,12 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                                 BufferPreset.BALANCED -> "兼顾起播速度与连续播放"
                                 BufferPreset.STABLE -> "预留更多缓冲，适合网络波动时使用"
                             }} · 攒 ${preset.startMs / 1000.0} 秒起播 · 上限 ${preset.maxMs / 1000} 秒",
-                            options.buffer == preset) { update(options.copy(buffer = preset)) }
+                            options.buffer == preset) {
+                            if (options.buffer != preset) {
+                                update(options.copy(buffer = preset))
+                                appliedNote = "缓冲已切换为「${preset.title}」"
+                            }
+                        }
                     }
                 }
             }
@@ -218,7 +240,12 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     LoudnessLevel.entries.forEachIndexed { index, level ->
                         if (index > 0) SettingsDivider()
                         SettingsChoiceRow("响度均衡 · ${level.title}", level.detail,
-                            options.loudness == level) { update(options.copy(loudness = level)) }
+                            options.loudness == level) {
+                            if (options.loudness != level) {
+                                update(options.copy(loudness = level))
+                                appliedNote = "响度均衡已切换为「${level.title}」"
+                            }
+                        }
                     }
                 }
                 SettingsDivider()
@@ -242,7 +269,10 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     speedOptions.forEach { speed ->
                         SpeedPod(dev.yingzhou.app.player.PlaybackSpeedRules.label(speed),
                             selected = defaultSpeed == speed) {
-                            defaultSpeed = speed; speedPrefs.normalSpeed = speed
+                            if (defaultSpeed != speed) {
+                                defaultSpeed = speed; speedPrefs.normalSpeed = speed
+                                appliedNote = "默认倍速已设为 ${dev.yingzhou.app.player.PlaybackSpeedRules.label(speed)}"
+                            }
                         }
                     }
                 }
@@ -258,8 +288,11 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                             300 -> "适中"
                             else -> "更省存储"
                         }, historyCap == cap) {
-                            historyCap = cap
-                            dev.yingzhou.app.AppGraph.library.setHistoryCap(cap)
+                            if (historyCap != cap) {
+                                historyCap = cap
+                                dev.yingzhou.app.AppGraph.library.setHistoryCap(cap)
+                                appliedNote = "观看历史上限已设为 $cap 条"
+                            }
                         }
                     }
                 }
@@ -309,34 +342,57 @@ private fun StatusPod(text: String, emphasized: Boolean = false) {
     }
 }
 
-/** 场景预设卡：名称+差异一句话+套用值小舱；选中玻璃底+1.5dp 主色描边+圆点。 */
+/** 优化51 选中徽标：实心主色 pill+对勾，一眼可辨；未选中给动作提示。 */
+@Composable
+private fun SelectedBadge(selected: Boolean, selectedText: String, unselectedText: String) {
+    val c = MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        if (selected) c.primary else c.surfaceContainerHigh.copy(alpha = .45f),
+        tween(180), label = "selectedBadge")
+    Row(Modifier.clip(YzShape.prowBadge).background(bg)
+        .border(1.dp, if (selected) c.primary else c.outlineVariant.copy(alpha = .55f),
+            YzShape.prowBadge)
+        .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (selected) "✓ $selectedText" else unselectedText,
+            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+            color = if (selected) c.onPrimary else c.onSurfaceVariant)
+    }
+}
+
+/** 场景预设卡（优化51）：纵列全宽，选中实心徽标+2dp 描边+加深底色动画。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PresetCard(preset: ScenePreset, selected: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
+    val cardBg by animateColorAsState(
+        if (selected) c.primary.copy(alpha = .18f)
+        else c.surfaceContainerHigh.copy(alpha = .35f), tween(180), label = "presetBg")
     Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
-        .background(if (selected) c.primary.copy(alpha = .12f)
-            else c.surfaceContainerHigh.copy(alpha = .35f))
-        .border(if (selected) 1.5.dp else 1.dp,
+        .background(cardBg)
+        .border(if (selected) 2.dp else 1.dp,
             if (selected) yzSelectedEdgeBrush(c.primary)
             else Brush.linearGradient(listOf(
                 c.outlineVariant.copy(alpha = .50f), c.outlineVariant.copy(alpha = .25f))),
             YzShape.prowCard)
-        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .selectable(selected = selected, role = Role.RadioButton,
+            onClick = { tapHaptic(); onClick() })
         .semantics(mergeDescendants = true) {
-            stateDescription = if (selected) "已套用" else "未套用"
+            stateDescription = if (selected) "已套用" else "未套用，点按套用"
         }
         .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).clip(YzShape.prowBadge)
+            Box(Modifier.size(10.dp).clip(YzShape.prowBadge)
                 .background(if (selected) c.primary else c.onSurfaceVariant.copy(alpha = .35f)))
-            Text(preset.name, style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Black, color = c.onSurface)
+            Text(preset.name, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Black,
+                color = if (selected) c.primary else c.onSurface)
             Spacer(Modifier.weight(1f))
-            if (selected) Text("已套用", style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold, color = c.primary)
+            SelectedBadge(selected, "已套用", "点按套用")
         }
         Text(preset.tagline, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -360,17 +416,20 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
             "需 Android 8.0+", "失败回退 Exo")
         else -> listOf("适用 日常点播", "系统硬/软解", "HLS/DASH/字幕", "起播最快")
     }
+    val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
+    val cardBg by animateColorAsState(
+        if (selected) c.primary.copy(alpha = .18f)
+        else c.surfaceContainerHigh.copy(alpha = .35f), tween(180), label = "kernelBg")
     Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
         .alpha(if (cap.usable) 1f else .55f)
-        .background(if (selected) c.primary.copy(alpha = .12f)
-            else c.surfaceContainerHigh.copy(alpha = .35f))
-        .border(if (selected) 1.5.dp else 1.dp,
+        .background(cardBg)
+        .border(if (selected) 2.dp else 1.dp,
             if (selected) yzSelectedEdgeBrush(c.primary)
             else Brush.linearGradient(listOf(
                 c.outlineVariant.copy(alpha = .50f), c.outlineVariant.copy(alpha = .25f))),
             YzShape.prowCard)
         .selectable(selected = selected, enabled = cap.usable,
-            role = Role.RadioButton, onClick = onClick)
+            role = Role.RadioButton, onClick = { tapHaptic(); onClick() })
         .semantics(mergeDescendants = true) {
             stateDescription = when {
                 !cap.enabled -> "内核插件已停用，在插件中心启用后可选"
@@ -384,10 +443,11 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).clip(YzShape.prowBadge)
+            Box(Modifier.size(10.dp).clip(YzShape.prowBadge)
                 .background(if (selected) c.primary else c.onSurfaceVariant.copy(alpha = .35f)))
-            Text(cap.title, style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Black, color = c.onSurface)
+            Text(cap.title, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Black,
+                color = if (selected) c.primary else c.onSurface)
             Spacer(Modifier.weight(1f))
             when {
                 !cap.enabled -> Text("已停用",
@@ -397,8 +457,7 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
                     if (selected) "已选 · 不可用" else "不可用",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold, color = c.error)
-                selected -> Text("使用中", style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold, color = c.primary)
+                else -> SelectedBadge(selected, "使用中", "点按切换")
             }
         }
         if (!cap.enabled) Text("内核插件已停用：不被选择/自动回退选中，在插件中心「区块」页签启用。",
@@ -442,7 +501,8 @@ private fun SpeedPod(label: String, selected: Boolean, onClick: () -> Unit) {
         .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (selected) Box(Modifier.size(6.dp).clip(YzShape.prowBadge).background(c.primary))
+        if (selected) Text("✓", style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Black, color = c.primary)
         Text(label, style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) c.primary else c.onSurfaceVariant)
