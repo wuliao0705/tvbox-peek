@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -525,90 +524,5 @@ private fun HomeRailRankCard(vod: Vod, rank: Int, modifier: Modifier = Modifier,
             if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
                 color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-/**
- * 继续观看横滑（大升级 32）：真实历史进度卡，首屏分类轨下第一架。
- * 取材规则见 HomeRules.continueWatching（当前源/真播过/未看完）；
- * 点卡进详情续播（详情页按历史坐标恢复），「全部」进历史页。
- */
-@Composable
-fun HomeContinueRail(
-    entries: List<dev.yingzhou.app.data.LibraryStore.HistoryEntry>,
-    index: Int,
-    onOpen: (dev.yingzhou.app.data.LibraryStore.HistoryEntry) -> Unit,
-    onOpenAll: () -> Unit,
-) {
-    if (entries.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        NightShelfHeader(
-            index = index,
-            title = "继续观看",
-            meta = "${entries.size} 部未看完",
-            actionLabel = "全部",
-            onAction = onOpenAll,
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(
-                entries,
-                key = { it.sourceId + ":" + it.vodId },
-                contentType = { "continue" },
-            ) { entry ->
-                val onClick = remember(entry) { { onOpen(entry) } }
-                HomeContinueCard(entry, onClick = onClick)
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeContinueCard(
-    entry: dev.yingzhou.app.data.LibraryStore.HistoryEntry,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
-    val displayName = entry.vodName.ifBlank { "未知片名" }
-    val shape = NightSailCardShape
-    val progress = HomeRules.continueProgress(entry)
-    Column(
-        modifier.width(232.dp)
-            .semantics { contentDescription = "继续观看：$displayName" }
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).shadow(6.dp, shape).clip(shape)) {
-            HomeRailImage(
-                Vod(vodId = entry.vodId, vodName = entry.vodName, vodPic = entry.vodPic),
-                entry.vodPic, 540, 304, Modifier.fillMaxSize(),
-            )
-            // 播放圆钮压左下：这是续播入口不是普通海报，一眼可辨。
-            Box(
-                Modifier.align(Alignment.BottomStart).padding(8.dp).size(36.dp)
-                    .clip(CircleShape).background(Color.Black.copy(alpha = .55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                SvgIcon("play", null, tint = Color.White, size = 18.dp)
-            }
-            // 真实进度条贴图底：时长未知时 progress=0 不画假条。
-            if (progress > 0f) {
-                Box(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .height(3.dp).background(Color.Black.copy(alpha = .45f)),
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth(progress).fillMaxHeight()
-                            .background(c.primary),
-                    )
-                }
-            }
-        }
-        Text(displayName, style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold, color = c.onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val subtitle = HomeRules.continueSubtitle(entry)
-        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelSmall,
-            color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

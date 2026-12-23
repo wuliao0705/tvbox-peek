@@ -126,7 +126,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                         .padding(bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
 
-                        // 优化47 回到五页签/四宫格：四宫格显真实值一键达，页签分工。
+                        // 优化47 在之前五页签/四宫格骨架上升级：四宫格显真实值一键达，页签分工去重复。
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             StateTile(appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed), speed != 1f) { onSpeed() }
                             StateTile(appGlyph("crop"), "画面比例", FunctionPanelRules.ratioLabel(ratio), ratio != 0) {
@@ -145,7 +145,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(colors.surfaceContainerHigh.copy(alpha = .6f)).padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("播放", "画面", "声音字幕", "屏显", "弹幕").forEachIndexed { i, label ->
+                            FunctionPanelRules.tabLabels.forEachIndexed { i, label ->
                                 Box(Modifier.weight(1f)
                                     .clip(if (tab == i) YzShape.prowControl else RoundedCornerShape(10.dp))
                                     .background(if (tab == i) colors.primary else colors.surface.copy(alpha = 0f))
@@ -165,6 +165,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             .border(1.dp, colors.outlineVariant.copy(alpha = .4f), YzShape.prowCard)
                             .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (tab == 0) {
                             ControlHead(appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed))
                             Segmented(
                                 labels = FunctionPanelRules.speedQuickChoices.map {
@@ -180,13 +181,14 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     onSpeedValue(FunctionPanelRules.speedQuickChoices[index])
                                 else onSpeed()
                             }
-                            Hairline()
+                            }
+                            if (tab == 1) {
                             ControlHead(appGlyph("crop"), "画面比例",
                                 FunctionPanelRules.ratioLabel(ratio))
                             Segmented(FunctionPanelRules.ratioLabels, ratio, "画面比例") { index ->
                                 onOptions(options.copy(resizeMode = index))
                             }
-                            Hairline()
+                            }
                             Row(Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 StateTile(

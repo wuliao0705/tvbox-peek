@@ -32,7 +32,7 @@ import dev.yingzhou.app.ui.*
 /**
  * 首页骨架（大升级 32，布局级重排不是换材质）：
  * 通栏大图主打（站源胶囊压图上沿、问候并入眉题）→ 分类轨吸顶
- * （搜索+船舱菜单恒右）→ 筛选 → 继续观看横滑 → 多卡形货架 →
+ * （搜索+船舱菜单恒右）→ 筛选 → 多卡形货架 →
  * 为你精选网格。旧骨架的头卡、七键快捷行、滑后吸顶小条、三层
  * 氛围渐变全部删除：首屏先见片目，工具收进船舱菜单一处。
  * 站源/接口/推送/刷新/收藏/历史/筛选入口与旧版一一对应不丢。
@@ -145,14 +145,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         dev.yingzhou.app.ui.plugin.rememberPluginSlotEntries("home_card")
     val filtersShown = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty() && filtersVisible
     val hasFilters = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty()
-    // 继续观看：真实历史（当前源/真播过/未看完），只在精选模式出现；
-    // 分类/文件夹模式用户在找片，不插续播架打断。预览同构显示、点按禁用。
-    val continueEntries = remember(mode, reloadKey, librarySourceId) {
-        if (mode != HomeViewModel.Mode.HOME) emptyList()
-        else runCatching {
-            HomeRules.continueWatching(AppGraph.library.history(), librarySourceId)
-        }.getOrDefault(emptyList())
-    }
+    // 优化48：首页继续观看区块整块移除；历史入口保留在船舱菜单与片库。
     // 优化17：货架排序/分类去重/海报 key 只在数据变时算。此前写在
     // LazyGrid 内容 lambda 里，每次重组（任一状态发射）全量重算，
     // 且海报 key 带 index，列表一变全部卡失去身份、图片重走一遍。
@@ -177,7 +170,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val d = layout.detail
     val pageInset = d.n("pageInsetDp").dp
     // 大图高度按屏高占比钳制：主题高度与 46% 屏高取小，保证首屏内
-    // 见分类轨与继续观看/货架标题；用户调小轮播高度仍按其设置。
+    // 见分类轨与货架标题；用户调小轮播高度仍按其设置。
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val heroHeightDp = minOf(layout.heroHeightDp, (screenHeightDp * 46 / 100).coerceAtLeast(300))
     val eyebrow = rememberTimeKicker() + " · " + rememberTimeGreeting()
@@ -322,23 +315,6 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     HomeThemeFilters(filters, chosen, { k, v -> if (!preview) vm.setFilter(k, v) }, { if (!preview) vm.clearFilters() }, layout.filterStyle)
                 }
             }
-        if (continueEntries.isNotEmpty())
-            item(key = "continue-watching", span = { GridItemSpan(maxLineSpan) }) {
-                HomeContinueRail(
-                    entries = continueEntries,
-                    index = 0,
-                    onOpen = { entry ->
-                        if (!preview) openItem(
-                            Vod(
-                                vodId = entry.vodId, vodName = entry.vodName,
-                                vodPic = entry.vodPic, vodRemarks = entry.vodRemarks,
-                                typeName = entry.typeName, vodTag = entry.vodTag,
-                            )
-                        )
-                    },
-                    onOpenAll = { if (!preview) onOpenHistory() },
-                )
-            }
         if (!preview && mode == HomeViewModel.Mode.HOME && pluginHomeEntries.isNotEmpty())
             item(key = "plugin-home-cards", span = { GridItemSpan(maxLineSpan) }) {
                 dev.yingzhou.app.ui.plugin.PluginHomeCards(pluginHomeEntries, onOpenPlugin)
@@ -350,7 +326,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 dev.yingzhou.app.ui.plugin.PluginHomeShelves()
             }
         // 板块横滑（仅首页模式）：rails 已在上方 remember 计算；
-        // 卡形按序号轮换，货架头编号在继续观看之后顺延。
+        // 卡形按序号轮换，货架头编号从 01 起。
         itemsIndexed(rails, key = { _, it -> "rail:" + it.typeId + ":" + it.title },
             span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "rail" }) { railIndex, section ->
             val onOpenAll: (() -> Unit)? = remember(section.typeId, section.title, preview) {
@@ -363,13 +339,13 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 } else null
             }
             HomeSectionRail(section, openItem,
-                index = railIndex + if (continueEntries.isNotEmpty()) 1 else 0,
+                index = railIndex,
                 onOpenAll = onOpenAll)
         }
         if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty() && blockShown("featured"))
             item(key = "featured-header", span = { GridItemSpan(maxLineSpan) }) {
                 NightShelfHeader(
-                    index = rails.size + if (continueEntries.isNotEmpty()) 1 else 0,
+                    index = rails.size,
                     title = "为你精选",
                     meta = "向下继续航行",
                     modifier = Modifier.padding(top = 6.dp),
@@ -497,7 +473,7 @@ private fun Modifier.bleedHorizontal(inset: Dp): Modifier = layout { measurable,
 }
 
 internal fun previewItemIndex(target: String, hasHero: Boolean, hasFilters: Boolean): Int {
-    // 新骨架顺序：大图/站源细条(0) → 吸顶分类轨(1) → 筛选 → 继续观看/货架 → 网格。
+    // 新骨架顺序：大图/站源细条(0) → 吸顶分类轨(1) → 筛选 → 货架 → 网格。
     // 预览恒显分类轨；hasHero 只区分大图与细条，两者同为第 0 项。
     return when (target) {
         "tags" -> 1

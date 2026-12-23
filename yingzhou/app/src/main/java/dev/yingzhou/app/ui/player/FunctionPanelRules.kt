@@ -13,6 +13,10 @@ internal object FunctionPanelRules {
     /** 画面比例三档，顺序与 PlaybackDisplayOptions.resizeMode 一致。 */
     val ratioLabels = listOf("适应", "裁切填满", "拉伸")
 
+    /** 优化47 五页签（回 0.16.37 形态）：顺序固定，面板与单测同源。 */
+    val tabLabels = listOf("播放", "画面", "声音字幕", "屏显", "弹幕")
+    fun tabIndex(raw: Int): Int = raw.coerceIn(0, tabLabels.lastIndex)
+
     fun ratioLabel(resizeMode: Int): String =
         ratioLabels[resizeMode.coerceIn(0, ratioLabels.lastIndex)]
 

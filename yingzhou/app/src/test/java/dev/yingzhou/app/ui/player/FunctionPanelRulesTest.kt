@@ -82,4 +82,11 @@ class FunctionPanelRulesTest {
         assertEquals("已启用 · example.com · danmu-api",
             FunctionPanelRules.danmakuAggregateLabel(true, "example.com", "danmu-api", "127.0.0.1:9321"))
     }
+
+    @Test fun fiveTabsFixedOrder() {
+        assertEquals(listOf("播放", "画面", "声音字幕", "屏显", "弹幕"),
+            FunctionPanelRules.tabLabels)
+        assertEquals(0, FunctionPanelRules.tabIndex(-1))
+        assertEquals(4, FunctionPanelRules.tabIndex(99))
+    }
 }
