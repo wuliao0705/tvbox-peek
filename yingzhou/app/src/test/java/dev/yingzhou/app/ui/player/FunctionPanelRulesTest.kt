@@ -44,14 +44,6 @@ class FunctionPanelRulesTest {
         assertEquals("播完本集", FunctionPanelRules.timerValueLabel("播完本集"))
     }
 
-    @Test fun summaryLineShowsRealCurrentValues() {
-        assertEquals("1.25× · 裁切填满 · 弹幕开 · 定时未设",
-            FunctionPanelRules.summaryLine("1.25×", 1, true, "未设置"))
-        assertEquals("1× · 适应 · 弹幕关 · 播完本集关闭",
-            FunctionPanelRules.summaryLine("1×", 0, false, "播完本集"))
-        assertEquals("2× · 拉伸 · 弹幕开 · 定时 14:59",
-            FunctionPanelRules.summaryLine("2×", 2, true, "14:59"))
-    }
 
     @Test fun kernelAliasAndDetail() {
         assertTrue(FunctionPanelRules.isCurrentKernel("exo", "exo-media3"))
@@ -83,10 +75,18 @@ class FunctionPanelRulesTest {
             FunctionPanelRules.danmakuAggregateLabel(true, "example.com", "danmu-api", "127.0.0.1:9321"))
     }
 
-    @Test fun fiveTabsFixedOrder() {
+    @Test fun groupOrderFixedAndQuickPanelToggles() {
         assertEquals(listOf("播放", "画面", "声音字幕", "屏显", "弹幕"),
-            FunctionPanelRules.tabLabels)
-        assertEquals(0, FunctionPanelRules.tabIndex(-1))
-        assertEquals(4, FunctionPanelRules.tabIndex(99))
+            FunctionPanelRules.groupLabels)
+        assertEquals(FunctionPanelRules.QuickPanel.SPEED,
+            FunctionPanelRules.toggleQuickPanel(null,
+                FunctionPanelRules.QuickPanel.SPEED))
+        assertEquals(null, FunctionPanelRules.toggleQuickPanel(
+            FunctionPanelRules.QuickPanel.SPEED,
+            FunctionPanelRules.QuickPanel.SPEED))
+        assertEquals(FunctionPanelRules.QuickPanel.TIMER,
+            FunctionPanelRules.toggleQuickPanel(
+                FunctionPanelRules.QuickPanel.SPEED,
+                FunctionPanelRules.QuickPanel.TIMER))
     }
 }

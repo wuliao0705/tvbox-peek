@@ -55,6 +55,10 @@ import dev.yingzhou.app.ui.yzPressable
 // 且会把单集循环误改成播完暂停）、快捷行重载弹幕（弹幕组保留唯一
 // 入口）、快捷格副文案、完成文字钮（改 48dp 关闭键）。
 // autoNext/onAutoNext 参数保留只为回调签名兼容，面板内不再渲染。
+// 优化49 按真机截图形态定稿：四宫格状态舱+三快捷+分组列表单列滚动，
+// 删五页签与页签卡（倍速/比例/弹幕/定时曾在宫格与页签卡各出现一遍，
+// 分组里再现倍速/定时行+chips）。倍速/比例/定时点宫格就地展开唯一
+// 编辑区（同时只开一个），弹幕宫格直接开关；分组只留长尾功能。
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -78,7 +82,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     pluginTitle: String = "", pluginEpisode: String = "") {
     val colors = MaterialTheme.colorScheme
     val ratio = options.resizeMode.coerceIn(0, 2)
-    var tab by remember { mutableIntStateOf(0) }
+    var expanded by remember { mutableStateOf<FunctionPanelRules.QuickPanel?>(null) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
@@ -108,16 +112,15 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("播放功能", style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text(FunctionPanelRules.summaryLine(
-                                    PlaybackSpeedRules.label(speed), ratio,
-                                    options.showDanmaku, timerLabel),
+                            Text("常用一屏 · 点按即生效",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.primary, fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                            Icon(appGlyph("close"), "关闭播放功能", Modifier.size(22.dp),
-                                tint = colors.onSurfaceVariant)
+                        TextButton(onClick = onDismiss,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("完成", style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold)
                         }
                     }
                     Column(Modifier.fillMaxWidth().weight(1f)
@@ -126,11 +129,20 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                         .padding(bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
 
-                        // 优化47 在之前五页签/四宫格骨架上升级：四宫格显真实值一键达，页签分工去重复。
+                        // 优化49 四宫格状态舱：值即状态，点按就地展开唯一编辑区。
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StateTile(appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed), speed != 1f) { onSpeed() }
-                            StateTile(appGlyph("crop"), "画面比例", FunctionPanelRules.ratioLabel(ratio), ratio != 0) {
-                                onOptions(options.copy(resizeMode = (ratio + 1) % 3)) }
+                            StateTile(appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed),
+                                speed != 1f, chevron = true,
+                                expanded = expanded == FunctionPanelRules.QuickPanel.SPEED) {
+                                expanded = FunctionPanelRules.toggleQuickPanel(
+                                    expanded, FunctionPanelRules.QuickPanel.SPEED) }
+                            StateTile(appGlyph("crop"), "画面比例",
+                                FunctionPanelRules.ratioLabel(ratio), ratio != 0,
+                                chevron = true,
+                                expanded = expanded == FunctionPanelRules.QuickPanel.RATIO) {
+                                expanded = FunctionPanelRules.toggleQuickPanel(
+                                    expanded, FunctionPanelRules.QuickPanel.RATIO) }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             StateTile(appGlyph(if (options.showDanmaku) "danmaku" else "danmaku-off"), "弹幕",
@@ -140,107 +152,91 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             StateTile(appGlyph("timer"), "定时关闭",
                                 FunctionPanelRules.timerValueLabel(timerLabel),
                                 FunctionPanelRules.timerState(timerLabel) != FunctionPanelRules.TimerState.OFF,
-                                chevron = true, onClick = onTimer)
+                                chevron = true,
+                                expanded = expanded == FunctionPanelRules.QuickPanel.TIMER) {
+                                expanded = FunctionPanelRules.toggleQuickPanel(
+                                    expanded, FunctionPanelRules.QuickPanel.TIMER) }
                         }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(colors.surfaceContainerHigh.copy(alpha = .6f)).padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FunctionPanelRules.tabLabels.forEachIndexed { i, label ->
-                                Box(Modifier.weight(1f)
-                                    .clip(if (tab == i) YzShape.prowControl else RoundedCornerShape(10.dp))
-                                    .background(if (tab == i) colors.primary else colors.surface.copy(alpha = 0f))
-                                    .yzPressable(onClick = { tab = i }, pressedScale = .95f)
-                                    .semantics { selected = tab == i }
-                                    .heightIn(min = 46.dp),
-                                    contentAlignment = Alignment.Center) {
-                                    Text(label, style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (tab == i) colors.onPrimary else colors.onSurfaceVariant,
-                                        maxLines = 1)
-                                }
-                            }
-                        }
-                        if (tab == 0 || tab == 1) Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
+                        // 唯一编辑区：倍速/比例/定时三选一展开，不再在分组里重复出现。
+                        if (expanded != null) Column(Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
                             .background(colors.surfaceContainerLow)
-                            .border(1.dp, colors.outlineVariant.copy(alpha = .4f), YzShape.prowCard)
+                            .border(1.dp, colors.primary.copy(alpha = .35f),
+                                RoundedCornerShape(18.dp))
                             .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            if (tab == 0) {
-                            ControlHead(appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed))
-                            Segmented(
-                                labels = FunctionPanelRules.speedQuickChoices.map {
-                                    PlaybackSpeedRules.label(it) } + "自定义",
-                                selectedIndex = FunctionPanelRules.speedQuickChoices
-                                    .indexOfFirst { FunctionPanelRules.isSpeedSelected(speed, it) }
-                                    .takeIf { it >= 0 }
-                                    ?: if (FunctionPanelRules.isCustomSpeed(speed))
-                                        FunctionPanelRules.speedQuickChoices.size else -1,
-                                semanticsPrefix = "倍速",
-                            ) { index ->
-                                if (index < FunctionPanelRules.speedQuickChoices.size)
-                                    onSpeedValue(FunctionPanelRules.speedQuickChoices[index])
-                                else onSpeed()
-                            }
-                            }
-                            if (tab == 1) {
-                            ControlHead(appGlyph("crop"), "画面比例",
-                                FunctionPanelRules.ratioLabel(ratio))
-                            Segmented(FunctionPanelRules.ratioLabels, ratio, "画面比例") { index ->
-                                onOptions(options.copy(resizeMode = index))
-                            }
-                            }
-                            Row(Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                StateTile(
-                                    icon = appGlyph(if (options.showDanmaku) "danmaku" else "danmaku-off"),
-                                    label = "弹幕",
-                                    value = if (options.showDanmaku) "已开启" else "已关闭",
-                                    active = options.showDanmaku,
-                                ) {
-                                    if (onToggleDanmaku != null) onToggleDanmaku()
-                                    else onOptions(options.copy(
-                                        showDanmaku = !options.showDanmaku))
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            when (expanded) {
+                                FunctionPanelRules.QuickPanel.SPEED -> {
+                                    ControlHead(appGlyph("speed"), "播放速度",
+                                        PlaybackSpeedRules.label(speed))
+                                    Segmented(
+                                        labels = FunctionPanelRules.speedQuickChoices.map {
+                                            PlaybackSpeedRules.label(it) } + "自定义",
+                                        selectedIndex = FunctionPanelRules.speedQuickChoices
+                                            .indexOfFirst {
+                                                FunctionPanelRules.isSpeedSelected(speed, it) }
+                                            .takeIf { it >= 0 }
+                                            ?: if (FunctionPanelRules.isCustomSpeed(speed))
+                                                FunctionPanelRules.speedQuickChoices.size else -1,
+                                        semanticsPrefix = "倍速",
+                                    ) { index ->
+                                        if (index < FunctionPanelRules.speedQuickChoices.size)
+                                            onSpeedValue(
+                                                FunctionPanelRules.speedQuickChoices[index])
+                                        else onSpeed()
+                                    }
                                 }
-                                StateTile(
-                                    icon = appGlyph("timer"), label = "定时关闭",
-                                    value = FunctionPanelRules.timerValueLabel(timerLabel),
-                                    active = FunctionPanelRules.timerState(timerLabel) !=
-                                        FunctionPanelRules.TimerState.OFF,
-                                    chevron = true, onClick = onTimer)
-                            }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("定时快捷", style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                if (FunctionPanelRules.timerState(timerLabel) ==
-                                    FunctionPanelRules.TimerState.COUNTDOWN)
-                                    Text("剩余 ${timerLabel.trim()}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.primary, fontWeight = FontWeight.SemiBold)
-                            }
-                            Segmented(
-                                labels = FunctionPanelRules.timerQuickMinutes.map { "$it 分" } +
-                                    "播完本集",
-                                // 分钟档无法从倒计时反推，不假亮；只有播完本集可证实。
-                                selectedIndex = if (FunctionPanelRules.timerState(timerLabel) ==
-                                    FunctionPanelRules.TimerState.END_OF_EPISODE)
-                                    FunctionPanelRules.timerQuickMinutes.size else -1,
-                                semanticsPrefix = "定时关闭",
-                            ) { index ->
-                                if (index < FunctionPanelRules.timerQuickMinutes.size)
-                                    onTimerMinutes(FunctionPanelRules.timerQuickMinutes[index])
-                                else onTimerEndOfEpisode()
+                                FunctionPanelRules.QuickPanel.RATIO -> {
+                                    ControlHead(appGlyph("crop"), "画面比例",
+                                        FunctionPanelRules.ratioLabel(ratio))
+                                    Segmented(FunctionPanelRules.ratioLabels, ratio,
+                                        "画面比例") { index ->
+                                        onOptions(options.copy(resizeMode = index))
+                                    }
+                                }
+                                FunctionPanelRules.QuickPanel.TIMER -> {
+                                    ControlHead(appGlyph("timer"), "定时关闭",
+                                        FunctionPanelRules.timerValueLabel(timerLabel))
+                                    Segmented(
+                                        labels = FunctionPanelRules.timerQuickMinutes
+                                            .map { "$it 分" } + "播完本集",
+                                        // 分钟档无法从倒计时反推，不假亮；
+                                        // 只有播完本集可证实。
+                                        selectedIndex = if (FunctionPanelRules
+                                                .timerState(timerLabel) ==
+                                            FunctionPanelRules.TimerState.END_OF_EPISODE)
+                                            FunctionPanelRules.timerQuickMinutes.size else -1,
+                                        semanticsPrefix = "定时关闭",
+                                    ) { index ->
+                                        if (index < FunctionPanelRules.timerQuickMinutes.size)
+                                            onTimerMinutes(
+                                                FunctionPanelRules.timerQuickMinutes[index])
+                                        else onTimerEndOfEpisode()
+                                    }
+                                    // 自定义分钟/关闭定时走原对话框，功能不丢。
+                                    TextButton(onClick = onTimer,
+                                        modifier = Modifier.align(Alignment.End)
+                                            .heightIn(min = 44.dp)) {
+                                        Text(if (FunctionPanelRules.timerState(timerLabel) ==
+                                                FunctionPanelRules.TimerState.OFF)
+                                            "自定义分钟" else "自定义 / 关闭定时")
+                                    }
+                                }
+                                null -> Unit
                             }
                         }
+                        }
 
-                        if (tab == 0) Row(Modifier.fillMaxWidth(),
+                        Row(Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Shortcut(appGlyph("refresh"), "重载视频", onReload)
-                            Shortcut(appGlyph("info"), "播放信息", onInformation)
+                            Shortcut(appGlyph("refresh"), "重载视频", "重新取链", onReload)
+                            Shortcut(appGlyph("info"), "播放信息", "编码码率", onInformation)
                             if (pipSupported)
-                                Shortcut(appGlyph("corner"), "画中画", onPictureInPicture)
+                                Shortcut(appGlyph("corner"), "画中画", "小窗续播",
+                                    onPictureInPicture)
                         }
 
-                        if (tab == 0) FunctionGroup("播放") {
+                        FunctionGroup("播放") {
                             FunctionAction(appGlyph("touch"), "长按加速",
                                 PlaybackSpeedRules.label(holdSpeed), onHoldSpeed)
                             Hairline(inset = true)
@@ -258,7 +254,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 { onAdvanced(advanced.copy(autoSwitchSource = it)) },
                                 icon = appGlyph("globe"))
                         }
-                        if (tab == 1) FunctionGroup("画面") {
+                        FunctionGroup("画面") {
                             FunctionToggle("左右翻转", advanced.mirrorX,
                                 { onAdvanced(advanced.copy(mirrorX = it)) },
                                 icon = appGlyph("mirror"))
@@ -272,7 +268,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             Hairline(inset = true)
                             FunctionAction(appGlyph("kernel"), "解码与缓冲", "") { onDecoder() }
                         }
-                        if (tab == 2) FunctionGroup("声音字幕") {
+                        FunctionGroup("声音字幕") {
                             FunctionToggle("听视频", advanced.audioMode,
                                 { onAdvanced(advanced.copy(audioMode = it)) },
                                 icon = appGlyph("headphones"))
@@ -293,7 +289,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 dev.yingzhou.app.player.advanced.SubtitleSizeTiers
                                     .label(advanced.subtitleSizeSp), onSubtitleStyle)
                         }
-                        if (tab == 3) FunctionGroup("屏显", caption = "点亮即显示") {
+                        FunctionGroup("屏显", caption = "点亮即显示") {
                             val overlays = listOf(
                                 Triple("影片标题", options.showTitle,
                                     { v: Boolean -> onOptions(options.copy(showTitle = v)) }),
@@ -326,7 +322,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 }
                             }
                         }
-                        if (tab == 4) FunctionGroup("弹幕") {
+                        FunctionGroup("弹幕") {
                             // 弹幕链接输入保留在弹幕组首行。
                             Box(Modifier.padding(vertical = 10.dp)) {
                                 DanmakuSourcePanel(
@@ -412,16 +408,19 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
 /** 状态舱：弹幕/定时半宽舱，激活态主色描边+浅底，值大字。 */
 @Composable
 private fun RowScope.StateTile(icon: ImageVector, label: String, value: String,
-    active: Boolean, chevron: Boolean = false, onClick: () -> Unit) {
+    active: Boolean, chevron: Boolean = false, expanded: Boolean = false,
+    onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.weight(1f).clip(YzShape.prowControl)
-        .background(if (active) c.primaryContainer.copy(alpha = .55f)
+    Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+        .background(if (active || expanded) c.primaryContainer.copy(alpha = .55f)
                     else c.surfaceContainerHigh.copy(alpha = .5f))
-        .border(1.dp, if (active) c.primary.copy(alpha = .5f)
-                      else c.outlineVariant.copy(alpha = .4f), YzShape.prowControl)
+        .border(1.dp, if (expanded) c.primary
+                      else if (active) c.primary.copy(alpha = .5f)
+                      else c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
         .yzPressable(onClick = onClick, pressedScale = .96f)
-        .semantics { contentDescription = "$label，$value" }
-        .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        .semantics { contentDescription = "$label，$value" +
+            if (expanded) "，已展开" else "" }
+        .heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(icon, null, Modifier.size(24.dp),
@@ -434,23 +433,29 @@ private fun RowScope.StateTile(icon: ImageVector, label: String, value: String,
                 color = if (active) c.onSurface else c.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (chevron) Icon(appGlyph("chevron"), null, Modifier.size(18.dp), tint = c.outline)
+        if (chevron) Icon(appGlyph("chevron"), null,
+            Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
+            tint = if (expanded) c.primary else c.outline)
     }
 }
 
 @Composable
-private fun RowScope.Shortcut(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun RowScope.Shortcut(icon: ImageVector, label: String, caption: String,
+    onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.weight(1f).clip(YzShape.prowCard)
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
         .background(c.surfaceContainerLow)
-        .border(1.dp, c.outlineVariant.copy(alpha = .4f), YzShape.prowCard)
+        .border(1.dp, c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
         .yzPressable(onClick = onClick, pressedScale = .96f)
-        .heightIn(min = 68.dp).padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+        .semantics { contentDescription = "$label，$caption" }
+        .heightIn(min = 84.dp).padding(vertical = 12.dp, horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(22.dp), tint = c.primary)
+        Icon(icon, null, Modifier.size(24.dp), tint = c.primary)
         Text(label, style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1)
+        Text(caption, style = MaterialTheme.typography.labelSmall,
+            color = c.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
 
@@ -477,9 +482,9 @@ private fun FunctionGroup(title: String, caption: String = "",
             if (caption.isNotEmpty()) Text(caption,
                 style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         }
-        Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(c.surfaceContainerLow)
-            .border(1.dp, c.outlineVariant.copy(alpha = .4f), YzShape.prowCard)
+            .border(1.dp, c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
             .padding(horizontal = 14.dp, vertical = 4.dp), content = content)
     }
 }

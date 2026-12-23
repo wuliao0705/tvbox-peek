@@ -13,9 +13,15 @@ internal object FunctionPanelRules {
     /** 画面比例三档，顺序与 PlaybackDisplayOptions.resizeMode 一致。 */
     val ratioLabels = listOf("适应", "裁切填满", "拉伸")
 
-    /** 优化47 五页签（回 0.16.37 形态）：顺序固定，面板与单测同源。 */
-    val tabLabels = listOf("播放", "画面", "声音字幕", "屏显", "弹幕")
-    fun tabIndex(raw: Int): Int = raw.coerceIn(0, tabLabels.lastIndex)
+    /** 优化49 分组列表顺序固定：单列滚动，不再用页签藏功能。 */
+    val groupLabels = listOf("播放", "画面", "声音字幕", "屏显", "弹幕")
+
+    /** 四宫格可展开编辑的三项；弹幕宫格直接开关，不展开。 */
+    enum class QuickPanel { SPEED, RATIO, TIMER }
+
+    /** 点同一宫格收起、点另一宫格切换，保证编辑区同时只开一个。 */
+    fun toggleQuickPanel(current: QuickPanel?, tapped: QuickPanel): QuickPanel? =
+        if (current == tapped) null else tapped
 
     fun ratioLabel(resizeMode: Int): String =
         ratioLabels[resizeMode.coerceIn(0, ratioLabels.lastIndex)]
@@ -51,20 +57,6 @@ internal object FunctionPanelRules {
     fun timerValueLabel(timerLabel: String): String =
         if (timerState(timerLabel) == TimerState.OFF) "未设置" else timerLabel.trim()
 
-    /**
-     * 面板头状态摘要：倍速 · 比例 · 弹幕 · 定时，四项全是真实当前值，
-     * 打开面板不用滚动就知道现在什么状态。
-     */
-    fun summaryLine(speedLabel: String, resizeMode: Int, danmakuOn: Boolean,
-        timerLabel: String): String {
-        val timer = when (timerState(timerLabel)) {
-            TimerState.OFF -> "定时未设"
-            TimerState.END_OF_EPISODE -> "播完本集关闭"
-            TimerState.COUNTDOWN -> "定时 ${timerLabel.trim()}"
-        }
-        return "$speedLabel · ${ratioLabel(resizeMode)} · " +
-            "弹幕${if (danmakuOn) "开" else "关"} · $timer"
-    }
 
     /** 内核当前判定：exo 与 exo-media3 是同一内核的两个 id，别名等价。 */
     fun isCurrentKernel(capabilityId: String, currentId: String): Boolean =
