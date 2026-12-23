@@ -8,7 +8,7 @@ import java.util.Base64
  * 支持 BEP9/BEP52：xt=urn:btih:<40位hex|32位base32>（v1）、
  * xt=urn:btmh:<1220+64位hex multihash>（v2，sha2-256），混合种子两者可并存；
  * dn 显示名、tr tracker、xl 大小。非法 hash 在进入下载流程前就拒绝，
- * 不再只验 "magnet:" 前缀。ed2k 明确不路由到 BT；thunder:// 先解出内层地址再分流。
+ * 不再只验 "magnet:" 前缀。ed2k 走 Ed2kLease 不路由到 BT；thunder:// 先解出内层地址再分流。
  */
 data class MagnetInfo(
     val infoHashV1Hex: String? = null,
@@ -132,8 +132,7 @@ object MagnetLink {
                 if (decodeThunder(text) == null)
                     "迅雷链接解不出内层地址，请换磁力链接或导入 .torrent 种子文件"
                 else ""
-            text.startsWith("ed2k://", ignoreCase = true) ->
-                "电驴（ed2k）链接暂不支持，请换磁力链接或导入 .torrent 种子文件"
+            text.startsWith("ed2k://", ignoreCase = true) -> Ed2kLink.errorMessage(text)
             !text.startsWith("magnet:", ignoreCase = true) ->
                 "请输入 magnet:?xt=urn:btih:… 磁力链接，或导入 .torrent 种子文件"
             parse(text) == null ->

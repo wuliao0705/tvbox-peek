@@ -290,14 +290,14 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f),
                 focusedBorderColor = MaterialTheme.colorScheme.primary),
             label = { Text(when {
-                state.mode == PushMode.MAGNET -> "磁力链接"
+                state.mode == PushMode.MAGNET -> "磁力 / 电驴链接"
                 state.mode == PushMode.CLOUD -> "网盘分享链接或文件路径"
                 importing -> "接口配置地址"
                 state.mode == PushMode.INTERFACE -> "媒体 JSON 或接口地址"
                 else -> "播放地址"
             }) },
             placeholder = { Text(when {
-                state.mode == PushMode.MAGNET -> "magnet:?xt=urn:btih:…"
+                state.mode == PushMode.MAGNET -> "magnet:?xt=urn:btih:… 或 ed2k://|file|…"
                 state.mode == PushMode.CLOUD -> "粘贴阿里/夸克/115/天翼/百度/UC/123 分享链接（可带提取码），或 AList 路径如 /夸克/电影.mkv"
                 importing -> "输入 HTTP(S) 配置地址"
                 state.mode == PushMode.INTERFACE -> "粘贴媒体 JSON 或 ?play= 接口 URL"
@@ -654,7 +654,7 @@ private fun PushModeDescription(mode: PushMode) {
             PushMode.DIRECT -> "直接播放媒体链接，也支持选择本地文件。"
             PushMode.PARSE -> "先解析页面或链接，再交给播放器。"
             PushMode.INTERFACE -> "读取媒体信息，或将配置地址导入接口管理。"
-            PushMode.MAGNET -> "粘贴磁力或导入 .torrent，选文件后边下边播；同目录字幕自动匹配。"
+            PushMode.MAGNET -> "粘贴磁力、电驴 ed2k 或导入 .torrent，选文件后边下边播；同目录字幕自动匹配。"
             PushMode.CLOUD -> "粘贴网盘分享自动识别；配置 AList/WebDAV 后粘贴文件路径观看。"
         }, style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,

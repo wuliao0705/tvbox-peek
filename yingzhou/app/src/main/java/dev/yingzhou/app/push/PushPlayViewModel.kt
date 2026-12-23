@@ -28,6 +28,7 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
     val state = _state.asStateFlow()
     private var job: Job? = null
     private var torrent: TorrentLease? = null
+    private var ed2k: Ed2kLease? = null
     val services: List<Pair<String, String>> get() = runCatching { PushResolver(getApplication<Application>()).parseServices() }.getOrDefault(emptyList())
     init { refreshCache() }
     private fun cacheRoot() = File(getApplication<Application>().cacheDir, "push-torrent")
@@ -176,7 +177,10 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
     fun cancel() { job?.cancel(); job = null; discard(); _state.value = _state.value.copy(busy = false, progress = "已取消", files = emptyList(), selected = -1) }
     private fun discard() {
         val old = torrent; torrent = null
-        if (old != null) CoroutineScope(Dispatchers.IO).launch { runCatching { old.close() } }
+        val oldEd2k = ed2k; ed2k = null
+        if (old != null || oldEd2k != null) CoroutineScope(Dispatchers.IO).launch {
+            runCatching { old?.close() }; runCatching { oldEd2k?.close() }
+        }
     }
     fun play() {
         if (_state.value.busy) return
@@ -206,6 +210,40 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                     }
                 } else if (request.mode == PushMode.MAGNET) {
                     val raw = request.input.trim()
+                    val ed2kLink = Ed2kLink.extract(raw) ?: raw.takeIf {
+                        it.startsWith("thunder://", true)
+                    }?.let { MagnetLink.decodeThunder(it) }?.let { Ed2kLink.extract(it) }
+                    if (ed2kLink != null) {
+                        historyToken = ed2kLink
+                        val lease = ed2k ?: Ed2kLease.open(ed2kLink,
+                            File(getApplication<Application>().cacheDir, "push-ed2k")) { text ->
+                            _state.value = _state.value.copy(progress = text)
+                        }.also { opened ->
+                            ed2k = opened
+                            _state.value = _state.value.copy(
+                                files = listOf(opened.file), selected = 0)
+                        }
+                        selected = lease.file
+                        if (request.files.isEmpty()) {
+                            _state.value = _state.value.copy(busy = false,
+                                progress = "已找到电驴文件，点播放边下边播")
+                            return@launch
+                        }
+                        val url = lease.select()
+                        _state.value = _state.value.copy(progress = "正在缓冲电驴首块（最多 60 秒）…")
+                        try {
+                            withContext(Dispatchers.IO) { lease.awaitBytes(0) }
+                        } catch (e: IllegalStateException) {
+                            if (e.message?.contains("等待电驴下载片段超时") == true) {
+                                _state.value = _state.value.copy(busy = false, progress = "",
+                                    error = "电驴首块缓冲超时，做种者较慢。会话已保留，再点播放继续等待")
+                                return@launch
+                            }
+                            throw e
+                        }
+                        payload = PushPayload(url, lease.info.name, lease.info.extension,
+                            subtitle = request.subtitleUri)
+                    } else {
                     val source = when {
                         raw.startsWith("torrent-file:") -> {
                             val file = File(File(getApplication<Application>().filesDir, "push-torrents"),
@@ -257,14 +295,15 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                         ?: request.subtitleUri
                     payload = PushPayload(url, chosen.name.substringAfterLast('/'),
                         chosen.name.substringAfterLast('.'), subtitle = subtitle)
+                    }
                 } else {
                     val resolved = PushResolver(getApplication<Application>()).resolve(request.input, request.mode, request.parseService) { text -> _state.value = _state.value.copy(progress = text) }
                     payload = if (resolved.subtitle.isBlank() && request.subtitleUri.isNotBlank())
                         resolved.copy(subtitle = request.subtitleUri) else resolved
                 }
                 ensureActive()
-                val lease = torrent
-                torrent = null // PushPlayback owns cleanup from this point, even if binding fails.
+                val lease: AutoCloseable? = torrent ?: ed2k
+                torrent = null; ed2k = null // PushPlayback owns cleanup from this point, even if binding fails.
                 PushPlayback.play(getApplication<Application>(), payload, historyToken, request.mode, lease, selected)
                 _state.value = _state.value.copy(busy = false, progress = "已交给播放器", opened = System.nanoTime(), files = emptyList())
             } catch (e: CancellationException) {

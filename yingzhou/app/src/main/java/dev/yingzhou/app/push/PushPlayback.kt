@@ -13,7 +13,7 @@ import dev.yingzhou.app.data.getStringSafe
 
 /** Push owns source identity and transient leases; PlaybackService remains the only player owner. */
 object PushPlayback {
-    private val leases = ConcurrentHashMap<String, TorrentLease>()
+    private val leases = ConcurrentHashMap<String, AutoCloseable>()
     private val restoring = ConcurrentHashMap.newKeySet<String>()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     fun release(key: String): Boolean {
@@ -23,7 +23,7 @@ object PushPlayback {
     }
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("push_history_v1", Context.MODE_PRIVATE)
     suspend fun play(context: Context, payload: PushPayload, token: String, mode: PushMode,
-        torrent: TorrentLease? = null, selected: TorrentMedia? = null, id: String = UUID.randomUUID().toString(),
+        torrent: AutoCloseable? = null, selected: TorrentMedia? = null, id: String = UUID.randomUUID().toString(),
         resumeMs: Long = 0): PlaybackItem {
         val source = "push:$id"
         val title = payload.title.ifBlank { selected?.name?.substringAfterLast('/') ?: android.net.Uri.parse(payload.url).lastPathSegment?.takeIf { it.isNotBlank() } ?: "推送媒体" }
@@ -93,11 +93,19 @@ object PushPlayback {
         }
         val token = obj.optString("token").takeIf { it.isNotBlank() }
             ?: error("推送记录已损坏并清理，请重新推送")
-        var lease: TorrentLease? = null
+        var lease: AutoCloseable? = null
         try {
             val file: TorrentMedia?
             var payload: PushPayload
-            if (mode == PushMode.MAGNET) {
+            if (mode == PushMode.MAGNET && Ed2kLink.extract(token) != null) {
+                val link = Ed2kLink.extract(token)!!
+                val ed2k = Ed2kLease.open(link, java.io.File(context.cacheDir, "push-ed2k")) { }
+                lease = ed2k
+                file = ed2k.file
+                payload = PushPayload(ed2k.select(), obj.optString("title").ifBlank { ed2k.info.name },
+                    obj.optString("format").ifBlank { ed2k.info.extension },
+                    subtitle = obj.optString("subtitle"))
+            } else if (mode == PushMode.MAGNET) {
                 // token 或为 magnet 链接，或为 torrent-file:<sha256>.torrent 标记
                 // （种子已复制到私有目录，恢复不依赖 SAF 授权）。
                 val source = if (token.startsWith("torrent-file:")) {
@@ -116,10 +124,11 @@ object PushPlayback {
                         else -> MagnetLink.extract(raw) ?: error(MagnetLink.errorMessage(raw))
                     }
                 }
-                lease = TorrentLease.open(source, java.io.File(context.cacheDir, "push-torrent")) { }
-                file = lease.files.firstOrNull { it.index == obj.optInt("fileIndex", -1) } ?: error("原媒体文件已不存在")
-                val subtitle = lease.subtitleUrl(file) ?: obj.optString("subtitle")
-                payload = PushPayload(lease.select(file), obj.optString("title"),
+                val torrentLease = TorrentLease.open(source, java.io.File(context.cacheDir, "push-torrent")) { }
+                lease = torrentLease
+                file = torrentLease.files.firstOrNull { it.index == obj.optInt("fileIndex", -1) } ?: error("原媒体文件已不存在")
+                val subtitle = torrentLease.subtitleUrl(file) ?: obj.optString("subtitle")
+                payload = PushPayload(torrentLease.select(file), obj.optString("title"),
                     obj.optString("format"), subtitle = subtitle)
             } else if (mode == PushMode.PARSE || mode == PushMode.INTERFACE || mode == PushMode.CLOUD) {
                 // 解析/接口/网盘的存档直链多为过期签名地址：用原 token 重新解析，

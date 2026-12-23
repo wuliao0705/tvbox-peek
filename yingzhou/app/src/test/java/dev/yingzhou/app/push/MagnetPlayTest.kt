@@ -44,7 +44,7 @@ class MagnetPlayTest {
         assertNull(MagnetLink.parse("magnet:?dn=only-name"))
         assertNull(MagnetLink.parse("https://example.com/a.mkv"))
         assertTrue(MagnetLink.errorMessage("magnet:?xt=urn:btih:xyz").contains("infohash"))
-        assertTrue(MagnetLink.errorMessage("ed2k://|file|a.mkv|1|ABC|/").contains("电驴"))
+        assertTrue(MagnetLink.errorMessage("ed2k://|file|a.mkv|1|ABC|/").contains("无效"))
     }
 
     @Test fun `整段文本抽取合法磁力`() {
@@ -61,9 +61,13 @@ class MagnetPlayTest {
         assertEquals("magnet:?xt=urn:btih:$hex", hit.extracted)
     }
 
-    @Test fun `ed2k不误路由为可播磁力`() {
-        val hit = PushRecognizer.recognize("ed2k://|file|movie.mkv|123|ABCDEF|/")!!
-        assertTrue(hit.reason.contains("暂不支持"))
+    @Test fun `ed2k合法路由磁力模式非法报格式`() {
+        val ok = PushRecognizer.recognize(
+            "ed2k://|file|movie.mkv|123|0123456789abcdef0123456789abcdef|/")!!
+        assertEquals(PushMode.MAGNET, ok.mode)
+        assertTrue(ok.reason.contains("movie.mkv"))
+        val bad = PushRecognizer.recognize("ed2k://|file|movie.mkv|123|ABCDEF|/")!!
+        assertTrue(bad.reason.contains("格式无效"))
     }
 
     @Test fun `种子文件嗅探`() {

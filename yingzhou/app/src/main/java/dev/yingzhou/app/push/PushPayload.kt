@@ -13,7 +13,7 @@ data class PushPayload(val url: String, val title: String = "", val format: Stri
     fun playerData() = PlayerData(url = url, header = headers, format = format, subtitle = subtitle)
 }
 
-enum class PushMode(val label: String) { DIRECT("直链"), PARSE("解析"), INTERFACE("接口"), MAGNET("磁力"), CLOUD("网盘") }
+enum class PushMode(val label: String) { DIRECT("直链"), PARSE("解析"), INTERFACE("接口"), MAGNET("磁力/电驴"), CLOUD("网盘") }
 enum class InterfaceAction { MEDIA_JSON, IMPORT_CONFIG }
 
 object PushPayloadCodec {

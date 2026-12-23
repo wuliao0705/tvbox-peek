@@ -24,8 +24,12 @@ object PushRecognizer {
         Regex("(?i)magnet:\\?[^\\s\"'<>]*xt=urn:btih:[^\\s\"'<>]+").find(text)?.let {
             return Result(PushMode.MAGNET, "识别为磁力链接", it.value)
         }
+        Ed2kLink.extract(text)?.let { link ->
+            val info = Ed2kLink.parse(link)!!
+            return Result(PushMode.MAGNET, "识别为电驴链接：${Ed2kLink.describe(info)}", link)
+        }
         ed2k.find(text)?.let {
-            return Result(PushMode.MAGNET, "识别为电驴链接（暂不支持，请换磁力或 .torrent）", it.value)
+            return Result(PushMode.MAGNET, "识别为电驴链接（格式无效，请检查完整性）", it.value)
         }
         thunder.find(text)?.let { hit ->
             // thunder:// 解出内层地址再分流，不把迅雷壳当解析页。
@@ -33,6 +37,8 @@ object PushRecognizer {
             return when {
                 inner != null && MagnetLink.isValid(inner) ->
                     Result(PushMode.MAGNET, "识别为迅雷链接（内层为磁力）", inner)
+                inner != null && Ed2kLink.isValid(inner) ->
+                    Result(PushMode.MAGNET, "识别为迅雷链接（内层为电驴）", inner)
                 inner != null && PushPayloadCodec.isMedia(inner) ->
                     Result(PushMode.DIRECT, "识别为迅雷链接（内层为直链）", inner)
                 inner != null -> Result(PushMode.PARSE, "识别为迅雷链接", inner)

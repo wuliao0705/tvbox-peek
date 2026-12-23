@@ -70,6 +70,8 @@ class TorrentLease private constructor(
             val tailPiece = ((file.offset + file.size - 1) / pieceLength).toInt()
             runCatching { TorrentNative.call(handle, "setPieceDeadline", tailPiece, 0) }
         }
+        runCatching { TorrentNative.call(handle, "forceReannounce") }
+        runCatching { TorrentNative.call(handle, "forceDHTAnnounce") }
         val url = serve(file)
         startStatusPolling()
         return url
@@ -105,13 +107,16 @@ class TorrentLease private constructor(
 
     @Synchronized
     private fun prioritizeWindow(piece: Int) {
-        val window = piece..minOf(piece + 2, maxOf(piece, numPieces - 1))
+        // 播放头前 ~24MB 时间关键窗（学 streamlet）：deadline 压过 rarest-first，
+        // 多 peer 并行填窗；seek 时旧窗 deadline 清除不抢带宽。
+        val windowPieces = (24L * 1024 * 1024 / maxOf(1L, pieceLength)).toInt().coerceIn(4, 64)
+        val window = piece..minOf(piece + windowPieces - 1, maxOf(piece, numPieces - 1))
         if (window == deadlineWindow) return
         deadlineWindow.filter { it !in window }.forEach {
             runCatching { TorrentNative.call(handle, "resetPieceDeadline", it) }
         }
         window.forEachIndexed { i, p ->
-            runCatching { TorrentNative.call(handle, "setPieceDeadline", p, i * 1000) }
+            runCatching { TorrentNative.call(handle, "setPieceDeadline", p, i * 250) }
         }
         deadlineWindow = window
     }
@@ -261,6 +266,12 @@ class TorrentLease private constructor(
                 listOf("setEnableLsd", "enableLsd", "setEnableUpnp", "enableUpnp",
                     "setEnableNatPmp", "enableNatPmp").forEach {
                     runCatching { TorrentNative.call(pack, it, true) }
+                }
+                // 多 peer 提速：连接数与活跃下载放宽（best-effort，版本不支持即跳过）。
+                listOf("setConnectionsLimit" to 300, "connectionsLimit" to 300,
+                    "setActiveDownloads" to 8, "activeDownloads" to 8,
+                    "setActiveLimit" to 16, "activeLimit" to 16).forEach { (name, value) ->
+                    runCatching { TorrentNative.call(pack, name, value) }
                 }
                 val bootstrap = "router.bittorrent.com:6881,router.utorrent.com:6881," +
                     "dht.transmissionbt.com:6881,dht.aelitis.com:6881,router.bitcomet.com:6881"
