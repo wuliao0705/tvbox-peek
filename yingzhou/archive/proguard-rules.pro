@@ -22,9 +22,17 @@
 # 混合时不使用大小写混合，混合后的类名为小写
 -dontusemixedcaseclassnames
 
-# 这句话能够使我们的项目混淆后产生映射文件
-# 包含有类名->混淆后类名的映射关系
--verbose
+# 原上游 -verbose 已删（2026-12-23 路4）：它只让 R8 构建日志刷屏、
+# 拖慢构建日志处理，不影响映射文件生成（mapping.txt 由 AGP 默认产出）。
+# 回退：加回 -verbose 一行。
+#
+# keep 面口径（2026-12-23 路4 复核，规则本身未收窄）：本文件整包
+# keep 的 okhttp3/okio/jsonpath/jsoup/hutool/gsy/tm4e/joni 是书源
+# JS 可达面——RhinoClassShutter 只拦黑名单，存量书源 JS 可按全
+# 限定名调用这些库的任意公开方法，改 -keepnames（允许收缩）或
+# 放行改名都可能静默打断书源，且收益未经 release 构建实测。
+# 要收窄须先出 release 包量 dex 差、再拿存量书源/jar 猫源/py 源
+# 做真机回归，单项逐个收，不整批动。
 
 # 保留Annotation不混淆
 -keepattributes *Annotation*,InnerClasses
