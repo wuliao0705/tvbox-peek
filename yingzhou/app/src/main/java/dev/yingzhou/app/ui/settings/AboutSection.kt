@@ -88,7 +88,7 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
         SettingsNavigationRow("更新发布页", "Releases 下载与更新说明",
             { open("https://github.com/wuliao0705/wuliao/releases") }, icon = "download")
         SettingsDivider()
-        SettingsNavigationRow("关于映舟",
+        SettingsNavigationRow("版本与作者",
             "版本 ${dev.yingzhou.app.BuildConfig.VERSION_NAME} · 作者 无聊",
             {
                 dialog = "映舟 ${dev.yingzhou.app.BuildConfig.VERSION_NAME}" +

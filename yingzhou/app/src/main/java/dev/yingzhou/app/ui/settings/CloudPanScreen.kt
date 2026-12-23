@@ -53,6 +53,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
     var loginTarget by remember { mutableStateOf<CloudPanLoginSpec?>(null) }
     var testing by remember { mutableStateOf<CloudPanProvider?>(null) }
     var testingAll by remember { mutableStateOf(false) }
+    var confirmingLogout by remember { mutableStateOf<CloudPanProvider?>(null) }
     val scope = rememberCoroutineScope()
     fun refresh() { states = meta.states(store) }
     fun logout(provider: CloudPanProvider) {
@@ -93,10 +94,11 @@ fun CloudPanScreen(onBack: () -> Unit) {
 
     Scaffold(containerColor = Color.Transparent,
         topBar = {
-            dev.yingzhou.app.ui.appearance.ZoneSubHeader(
-                title = "网盘一键登录", subtitle = "夸克/UC/百度/115 等十家登录状态", eyebrow = "设置", onBack = onBack)
+            SettingsSubPageHeader("网盘一键登录",
+                "已登录 $loggedIn / ${states.size} 家 · 凭据加密存本机、不回显", onBack)
         }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+        SettingsInnerPageFrame(Modifier.padding(padding)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page).padding(top = 14.dp,
                 bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -145,14 +147,18 @@ fun CloudPanScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.primary)
 
             // 登录卡片区
-            SettingsSection("网盘登录", description = "点「登录」按引导完成；已登录可测试或退出") {
-                states.forEachIndexed { index, state ->
-                    if (index > 0) SettingsDivider()
-                    CloudPanLoginRow(state, testing = testing == state.provider,
-                        onLogin = { loginTarget = CloudPanLoginSpecs.of(state.provider) },
-                        onTest = { testOne(state.provider) },
-                        onLogout = { logout(state.provider) })
-                }
+            SettingsSection("网盘登录", description = "点「登录」按引导完成；已登录可测试或退出",
+                trailing = "$loggedIn/${states.size}") {
+                // 横屏双列、竖屏单列（行内回调不变，退出走确认层）。
+                SettingsTwoColumnSections(states.map { state ->
+                    val row: @Composable () -> Unit = {
+                        CloudPanLoginRow(state, testing = testing == state.provider,
+                            onLogin = { loginTarget = CloudPanLoginSpecs.of(state.provider) },
+                            onTest = { testOne(state.provider) },
+                            onLogout = { confirmingLogout = state.provider })
+                    }
+                    row
+                }, Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
             }
 
             // 一键导入
@@ -182,8 +188,17 @@ fun CloudPanScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        }
     }
 
+    confirmingLogout?.let { provider ->
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "退出${provider.label}登录？",
+            body = "将清除本机保存的${provider.label}凭据与网页登录态，相关源将无法使用该网盘；重新登录后恢复。",
+            confirmLabel = "确认退出", destructive = true,
+            onConfirm = { confirmingLogout = null; logout(provider) },
+            onDismiss = { confirmingLogout = null })
+    }
     loginTarget?.let { spec ->
         key(spec.provider) {
         CloudPanLoginDialog(spec, store,

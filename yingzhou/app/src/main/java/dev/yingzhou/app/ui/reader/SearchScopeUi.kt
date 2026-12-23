@@ -43,14 +43,14 @@ internal fun SearchScopeRow(
         Row(Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            dev.yingzhou.app.ui.YzChip("全部启用源", selected = scope is SearchScope.All, onClick = onAll)
-            dev.yingzhou.app.ui.YzChip(
+            ReaderChoiceChip("全部启用源", selected = scope is SearchScope.All, onClick = onAll)
+            ReaderChoiceChip(
                 if (scope is SearchScope.Groups) "分组 · ${scope.names.size} 组" else "分组多选",
                 selected = scope is SearchScope.Groups, onClick = onPickGroups)
-            dev.yingzhou.app.ui.YzChip(
+            ReaderChoiceChip(
                 if (scope is SearchScope.Single) "单源（临时）" else "单源",
                 selected = scope is SearchScope.Single, onClick = onPickSingle)
-            TextButton(onClick = onPasteUrl) { Text("粘贴网址加书") }
+            TextButton(onClick = onPasteUrl, modifier = Modifier.heightIn(min = 48.dp)) { Text("粘贴网址加书") }
         }
         Text("搜索范围：${searchScopeLabel(scope, sources)}" +
             if (scope is SearchScope.Single) "，离开搜索页恢复上次范围" else "",
@@ -73,34 +73,31 @@ internal fun SearchGroupPickerSheet(
     var picked by remember(current) { mutableStateOf(current.intersect(groups.map { it.first }.toSet())) }
     YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.7f).navigationBarsPadding()
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(.7f).navigationBarsPadding()
             .padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("选择搜索分组", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                Text("选择搜索分组", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = { picked = emptySet() }) { Text("清空") }
-                IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭分组选择") }
+                TextButton(onClick = { picked = emptySet() },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("清空") }
+                IconButton(dismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭分组选择") }
             }
             Text("只搜所选分组里启用且可搜的源；一个都不选则搜全部启用源。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (groups.isEmpty()) {
-                Text("当前启用源没有分组信息，可用「全部启用源」或「单源」搜索。",
-                    Modifier.padding(vertical = 24.dp), style = MaterialTheme.typography.bodyMedium)
-            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                ReaderEmptyState("没有分组信息", "当前启用源没有分组，可用「全部启用源」或「单源」搜索。")
+            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(groups, key = { it.first }) { (name, count) ->
-                    Row(Modifier.fillMaxWidth()
-                        .clickable { picked = if (name in picked) picked - name else picked + name }
-                        .heightIn(min = 52.dp).padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(name in picked, { picked = if (it) picked + name else picked - name })
-                        Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("$count 源", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    ReaderChoiceRow(name, selected = name in picked,
+                        subtitle = "$count 源",
+                        onClick = { picked = if (name in picked) picked - name else picked + name })
                 }
             }
-            Button(onClick = { confirm(picked) }, Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+            Button(onClick = { confirm(picked) },
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 12.dp)) {
                 Text(if (picked.isEmpty()) "搜全部启用源" else "搜所选 ${picked.size} 组")
             }
         }
@@ -123,12 +120,13 @@ internal fun SearchSinglePickerSheet(
     }
     YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding()
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding()
             .padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("只搜一个源（临时）", Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭单源选择") }
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                IconButton(dismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭单源选择") }
             }
             Text("只影响本次搜索，不切换发现页书源，离开搜索页恢复上次范围。",
                 style = MaterialTheme.typography.bodySmall,
@@ -137,26 +135,15 @@ internal fun SearchSinglePickerSheet(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
                 shape = YzShape.prowControl, placeholder = { Text("搜索书源或分组") },
                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors())
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { it.id }) { source ->
-                    Row(Modifier.fillMaxWidth().clickable { choose(source) }
-                        .heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = if (source.id == currentId) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface)
-                            if (source.groups.isNotEmpty()) Text(source.groups.joinToString("、"),
-                                style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        RadioButton(source.id == currentId, onClick = { choose(source) })
-                    }
+                    ReaderChoiceRow(source.name, selected = source.id == currentId,
+                        subtitle = source.groups.joinToString("、"),
+                        onClick = { choose(source) })
                 }
                 if (shown.isEmpty()) item {
-                    Text("没有启用且可搜的书源。", Modifier.padding(vertical = 24.dp),
-                        style = MaterialTheme.typography.bodyMedium)
+                    ReaderEmptyState("没有可搜的书源", "启用或导入书源后，再回来选单源搜索。")
                 }
             }
         }
@@ -206,8 +193,8 @@ internal fun BookUrlAmbiguousSheet(
 ) {
     YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
-            Text("多个书源都能打开这个网址", style = MaterialTheme.typography.titleMedium,
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
+            Text("多个书源都能打开这个网址", style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold)
             Text("${match.via.label}命中 ${match.candidates.size} 个源，选一个打开详情。",
                 Modifier.padding(top = 4.dp, bottom = 8.dp),
@@ -237,8 +224,8 @@ internal fun MergedHitSourceSheet(
 ) {
     YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
-            Text(merged.primary.payload.vod.vodName, style = MaterialTheme.typography.titleMedium,
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
+            Text(merged.primary.payload.vod.vodName, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("共 ${merged.sourceCount} 个来源，选一个打开详情。",
                 Modifier.padding(top = 4.dp, bottom = 8.dp),

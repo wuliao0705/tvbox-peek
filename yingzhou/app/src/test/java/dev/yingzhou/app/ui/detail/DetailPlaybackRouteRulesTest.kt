@@ -2,7 +2,6 @@ package dev.yingzhou.app.ui.detail
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 优化09：找源与直达进播放后同一套呈现，路径只认内联开关。 */
@@ -34,8 +33,9 @@ class DetailPlaybackRouteRulesTest {
         )
     }
 
-    @Test fun `auto inline only for direct entry`() {
-        assertTrue(DetailPlaybackRouteRules.autoInlineOnEnter(true, crossSource = false))
+    @Test fun `never auto plays on detail enter`() {
+        // 优化54：点视频先进详情预览，点播放才起播，任何入口不自动起播。
+        assertFalse(DetailPlaybackRouteRules.autoInlineOnEnter(true, crossSource = false))
         assertFalse(DetailPlaybackRouteRules.autoInlineOnEnter(true, crossSource = true))
         assertFalse(DetailPlaybackRouteRules.autoInlineOnEnter(false, crossSource = false))
     }

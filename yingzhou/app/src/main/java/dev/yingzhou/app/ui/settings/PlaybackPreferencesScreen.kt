@@ -91,14 +91,14 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
         }
     }
     Scaffold(containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(snackbarHost,
+        snackbarHost = { dev.yingzhou.app.ui.YzSnackbarHost(snackbarHost,
             Modifier.padding(bottom = dev.yingzhou.app.ui.LocalBottomBarClearance.current)) },
         topBar = {
-            dev.yingzhou.app.ui.appearance.ZoneSubHeader(
-                title = "播放器设置", subtitle = "内核 · 解码 · 缓冲 · 换源",
-                eyebrow = "设置", onBack = onBack)
+            SettingsSubPageHeader("播放器设置",
+                "$kernelTitle · ${matchedPreset?.name ?: "自定义组合"}", onBack)
         }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+        SettingsInnerPageFrame(Modifier.padding(padding)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = YzSpace.page).padding(top = 14.dp,
                 bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -298,27 +298,29 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                 }
             }
 
-            // 恢复默认是三级文字键 + 确认，不与日常开关同级。
-            TextButton(onClick = { confirmingReset = true }) {
-                Text("恢复播放默认设置", color = MaterialTheme.colorScheme.error)
-            }
+            // 恢复默认是三级危险行 + 确认，不与日常开关同级。
+            SettingsDangerRow("恢复播放默认设置",
+                "内核、解码、缓冲与播放开关回到默认；倍速与历史不受影响",
+                onClick = { confirmingReset = true })
             Text("字幕轨道、弹幕和屏幕显示在播放页的功能面板中调整（当前会话细项）。退出播放页会停止播放并保存进度。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         }
+        }
     }
-    if (confirmingReset) AlertDialog(onDismissRequest = { confirmingReset = false },
-        title = { Text("恢复播放默认？") },
-        text = { Text("播放内核回到 Exo、解码回到自动选择、缓冲回到快速起播、响度均衡回到关闭，自动换源与去广告打开，后台播放关闭，音频焦点打开。默认倍速、观看历史与字幕、弹幕等播放页细项不受影响。") },
-        confirmButton = { TextButton(onClick = {
+    if (confirmingReset) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "恢复播放默认？",
+        body = "播放内核回到 Exo、解码回到自动选择、缓冲回到快速起播、响度均衡回到关闭，自动换源与去广告打开，后台播放关闭，音频焦点打开。默认倍速、观看历史与字幕、弹幕等播放页细项不受影响。",
+        confirmLabel = "确认恢复",
+        onConfirm = {
             confirmingReset = false
             update(KernelOptions())
             updateAdvanced(advanced.copy(autoSwitchSource = true, adFilter = true,
                 backgroundPlay = false))
             appliedNote = "已恢复播放默认设置"
-        }) { Text("确认恢复", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmingReset = false }) { Text("取消") } })
+        },
+        onDismiss = { confirmingReset = false })
 }
 
 /** 状态小舱：玻璃描边小标签，强调档只染描边与圆点，不整面平涂主色。 */

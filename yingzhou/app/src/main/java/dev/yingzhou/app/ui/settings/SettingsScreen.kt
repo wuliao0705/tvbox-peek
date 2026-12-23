@@ -78,6 +78,8 @@ fun SettingsScreen(
     val busy by vm.busy.collectAsState()
     val interfaceState by vm.subscriptionState.collectAsState()
     var showSites by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var deletingSource by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<Pair<String, String>?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
     val picker = rememberLauncherForActivityResult(
@@ -108,16 +110,16 @@ fun SettingsScreen(
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
-            dev.yingzhou.app.ui.appearance.ZoneSubHeader(
-                title = if (isRoot) "源" else "设置",
-                subtitle = "接口与站点",
-                eyebrow = "设置",
+            SettingsSubPageHeader(
+                title = if (isRoot) "源" else "本地源与接口",
+                subtitle = "本地 Python / CMS · ${sources.size} 个源文件",
                 onBack = if (isRoot) null else onBack)
         },
         snackbarHost = { dev.yingzhou.app.ui.YzSnackbarHost(snackbar) },
     ) { padding ->
+        SettingsInnerPageFrame(Modifier.padding(padding)) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -214,7 +216,7 @@ fun SettingsScreen(
                 Text("私有目录中的源", style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold)
                 Text(
-                    AppGraph.sourcesDir.absolutePath,
+                    "保存在本机应用私有目录，不对外显示路径",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -236,7 +238,8 @@ fun SettingsScreen(
                         size = src.size,
                         active = src.path == activePath,
                         onUse = { onLocalManage?.invoke() ?: vm.useSource(src.path) },
-                        onDelete = { onLocalManage?.invoke() ?: vm.deleteSource(src.path) },
+                        onDelete = { onLocalManage?.invoke()
+                            ?: run { deletingSource = src.path to src.name } },
                     )
                 }
             }
@@ -262,6 +265,17 @@ fun SettingsScreen(
 
             item { Spacer(Modifier.height(24.dp)) }
         }
+        }
+    }
+    deletingSource?.let { (path, name) ->
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "删除这个源文件？",
+            body = "将删除「${dev.yingzhou.app.data.FriendlySourceName.of(name)}」的本地文件" +
+                (if (path == activePath) "，它正是当前使用的源，删除后需重新选择" else "") +
+                "。删除后需重新导入。",
+            confirmLabel = "确认删除", destructive = true,
+            onConfirm = { deletingSource = null; vm.deleteSource(path) },
+            onDismiss = { deletingSource = null })
     }
     when (val target = showSites) {
         "manage" -> androidx.compose.material3.AlertDialog(
@@ -315,12 +329,16 @@ internal fun SourceRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    dev.yingzhou.app.data.FriendlySourceName.of(name) + if (active) " · 使用中" else "",
+                    dev.yingzhou.app.data.FriendlySourceName.of(name),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (active) SettingsSelectedBadge()
+                }
                 Text(
                     "${size / 1024} KB",
                     style = MaterialTheme.typography.labelSmall,

@@ -229,7 +229,7 @@ private fun BlockSwitchRow(icon: ImageVector, title: String, summary: String,
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth()
         .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-        .heightIn(min = 56.dp).padding(vertical = 6.dp),
+        .heightIn(min = SettingsInnerPageRules.SECONDARY_ROW_MIN_DP.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -263,7 +263,7 @@ private fun StudioEntryCard(title: String, subtitle: String, icon: ImageVector,
     val colors = MaterialTheme.colorScheme
     Row(modifier.yzGlassCard()
         .clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp),
+        .heightIn(min = SettingsInnerPageRules.ROW_MIN_DP.dp).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(icon, null, Modifier.size(24.dp), tint = colors.primary)
@@ -280,7 +280,7 @@ private fun StudioEntryCard(title: String, subtitle: String, icon: ImageVector,
 
 /**
  * 外观页框：页头与全 App 同一 ZoneSubHeader（强调线+眉题+大标题+返回胶囊），
- * 内容限宽 720 居中；氛围背景由根层提供，本框保持透明。
+ * 内容限宽与设置主页同为 840 居中；氛围背景由根层提供，本框保持透明。
  */
 @Composable
 internal fun StudioFrame(
@@ -297,8 +297,8 @@ internal fun StudioFrame(
     Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snack) },
         topBar = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                    dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+                Box(Modifier.widthIn(max = SettingsInnerPageRules.MAX_WIDTH_DP.dp).fillMaxWidth()) {
+                    SettingsSubPageHeader(
                         title = if (hub) "外观个性化"
                             else studioPages.getOrElse(nav.page) { "外观个性化" },
                         subtitle = if (hub) "日夜、主题、首页布局与底栏区块，改动立即生效" else "",
@@ -320,7 +320,7 @@ internal fun StudioFrame(
         }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
             contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) { content() }
+            Box(Modifier.widthIn(max = SettingsInnerPageRules.MAX_WIDTH_DP.dp).fillMaxSize()) { content() }
         }
     }
 }

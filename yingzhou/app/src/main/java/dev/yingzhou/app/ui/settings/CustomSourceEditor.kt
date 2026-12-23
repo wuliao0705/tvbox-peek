@@ -81,12 +81,12 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
                     Text(if (fileName.isBlank() && record == null) "未选择文件" else "已选择脚本文件", style = MaterialTheme.typography.bodySmall)
                     if (kind == LocalSourceKind.JS) Text("仅保存脚本与元信息，当前未启用 JS runtime。", color = MaterialTheme.colorScheme.error)
                 }
-                OutlinedTextField(name, { name = it }, label = { Text("源名") }, singleLine = true, enabled = !busy)
+                OutlinedTextField(name, { name = it }, label = { Text("源名") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(key, { key = it }, label = { Text(if (record == null) "key（留空自动生成）" else "稳定 key") },
-                    singleLine = true, enabled = !busy && record == null)
+                    singleLine = true, enabled = !busy && record == null, modifier = Modifier.fillMaxWidth())
                 if (isHttp) {
                     OutlinedTextField(url, { url = it }, label = { Text("完整 HTTP API 地址") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), enabled = !busy)
+                        visualTransformation = PasswordVisualTransformation(), enabled = !busy, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("自动", "JSON CMS", "T4").forEachIndexed { index, title ->
                             dev.yingzhou.app.ui.YzChip(title, selected = httpType == index, onClick = { httpType = index }, enabled = !busy)
@@ -94,9 +94,9 @@ internal fun CustomSourceEditor(record: LocalSource?, vm: CustomSourcesViewModel
                     }
                     if (httpType == 0) Text("自动：地址带 t4 或 type=4 使用 T4，其余 JSON CMS；可手动指定。", style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedTextField(ext, { ext = it }, label = { Text("ext / 扩展参数（文本或 JSON）") }, minLines = 2, maxLines = 6, enabled = !busy)
+                OutlinedTextField(ext, { ext = it }, label = { Text("ext / 扩展参数（文本或 JSON）") }, minLines = 2, maxLines = 6, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(headers, { headers = it }, label = { Text("header JSON 对象") }, minLines = 2, maxLines = 6, enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation())
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 if (record == null) Text("重名会新增独立记录，不会覆盖已有脚本。", style = MaterialTheme.typography.bodySmall)
                 else Text("改名保留原身份和文件；替换脚本校验成功后才提交，旧版本供后台和历史使用。", style = MaterialTheme.typography.bodySmall)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

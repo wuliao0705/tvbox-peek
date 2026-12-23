@@ -152,11 +152,12 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
     }
     if (full) ThemePreviewDialog(current, homeVm, onDismiss = { full = false }, layout = editor.shown,
         focus = editor.target, initialDark = actualDark)
-    if (resetting) AlertDialog(onDismissRequest = { resetting = false }, title = { Text("恢复默认布局？") },
-        text = { Text("将恢复默认叠层布局，保留主题。可撤销这次调整。") },
-        confirmButton = { TextButton({ resetting = false; update(HomeLayoutSpec(), "top", true) }) {
-            Text("恢复默认", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ resetting = false }) { Text("取消") } })
+    if (resetting) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "恢复默认布局？",
+        body = "将恢复默认叠层布局，保留主题。可撤销这次调整。",
+        confirmLabel = "恢复默认",
+        onConfirm = { resetting = false; update(HomeLayoutSpec(), "top", true) },
+        onDismiss = { resetting = false })
 }
 
 // 功能设计升级（37H）：按节判断「相对进入时改过没有」，标签打点、

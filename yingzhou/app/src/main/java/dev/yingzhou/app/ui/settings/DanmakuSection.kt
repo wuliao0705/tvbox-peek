@@ -110,23 +110,12 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
     fun update(next: dev.yingzhou.app.player.DanmakuPrefs) {
         prefs = next.normalized(); store.write(prefs)
     }
-    val summary = "${if (prefs.enabled) "已启用" else "已关闭"} · " +
-        savedBase.ifBlank { "未设置服务地址" }
+    val summary = SettingsInnerPageRules.danmakuSummary(
+        prefs.enabled, savedBase.isNotBlank())
     BlockCard("弹幕聚合", summary, expanded, onToggle) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("启用弹幕聚合", style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                Text("按片名集号匹配弹幕库，播放页自动挂载",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
-            YzSwitch(checked = prefs.enabled,
-                onCheckedChange = { update(prefs.copy(enabled = it)) })
-        }
+        SettingsSwitchRow("启用弹幕聚合", "按片名集号匹配弹幕库，播放页自动挂载",
+            checked = prefs.enabled,
+            onCheckedChange = { update(prefs.copy(enabled = it)) }, icon = "layers")
         var probeBusy by remember { mutableStateOf(false) }
         var probeStatus by remember { mutableStateOf("") }
         val probeScope = rememberCoroutineScope()
@@ -183,20 +172,20 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
         if (probeStatus.isNotBlank()) Text(probeStatus,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            DanmakuSliderRow("密度", prefs.density, 0.1f..1f,
+        SettingsTwoColumnSections(listOf<@Composable () -> Unit>(
+            { DanmakuSliderRow("密度", prefs.density, 0.1f..1f,
                 "${(prefs.density * 100).roundToInt()}%") {
-                update(prefs.copy(density = it)) }
-            DanmakuSliderRow("速度", prefs.speed, 0.5f..2f,
+                update(prefs.copy(density = it)) } },
+            { DanmakuSliderRow("速度", prefs.speed, 0.5f..2f,
                 "×${(prefs.speed * 10).roundToInt() / 10f}") {
-                update(prefs.copy(speed = it)) }
-            DanmakuSliderRow("不透明度", prefs.opacity, 0.1f..1f,
+                update(prefs.copy(speed = it)) } },
+            { DanmakuSliderRow("不透明度", prefs.opacity, 0.1f..1f,
                 "${(prefs.opacity * 100).roundToInt()}%") {
-                update(prefs.copy(opacity = it)) }
-            DanmakuSliderRow("字号", prefs.fontScale, 0.7f..1.6f,
+                update(prefs.copy(opacity = it)) } },
+            { DanmakuSliderRow("字号", prefs.fontScale, 0.7f..1.6f,
                 "×${(prefs.fontScale * 10).roundToInt() / 10f}") {
-                update(prefs.copy(fontScale = it)) }
-        }
+                update(prefs.copy(fontScale = it)) } },
+        ))
     }
 }
 

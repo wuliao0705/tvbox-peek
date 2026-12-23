@@ -60,6 +60,36 @@ class PlayerFunctionLayoutRulesTest {
         assertEquals(300f, PlayerFunctionLayoutRules.landscapePanelWidthDp(560f), 0.1f)
     }
 
+    @Test fun `inner page specs keep touch floor and unified rows`() {
+        val r = PlayerFunctionLayoutRules
+        assertTrue(r.MIN_TOUCH_DP >= 48)
+        assertTrue(r.SELECTION_ROW_MIN_HEIGHT >= r.MIN_TOUCH_DP)
+        assertTrue(r.SOURCE_PILL_MIN_HEIGHT >= r.MIN_TOUCH_DP)
+        assertTrue(r.SEGMENT_PILL_MIN_HEIGHT >= r.MIN_TOUCH_DP)
+        assertTrue(r.EPISODE_CELL_MIN_HEIGHT >= r.MIN_TOUCH_DP)
+        assertTrue(r.EPISODE_ROW_MIN_HEIGHT >= r.MIN_TOUCH_DP)
+        // 单选行与集行同高，内页行高不零碎。
+        assertEquals(r.SELECTION_ROW_MIN_HEIGHT, r.EPISODE_ROW_MIN_HEIGHT)
+        // 遮罩压暗但不全黑；竖屏抽屉留画面可见。
+        assertTrue(r.SCRIM_ALPHA in 0.3f..0.6f)
+        assertTrue(r.PORTRAIT_EPISODE_SHEET_FRACTION in 0.7f..0.92f)
+        assertTrue(r.PORTRAIT_DETAIL_SHEET_FRACTION <
+            r.PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION)
+        assertTrue(r.PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION <= 0.92f)
+    }
+
+    @Test fun `landscape inner panels share one width rule`() {
+        // 功能面板/设置弹窗/选集抽屉横屏同宽，不再三处三宽。
+        for (w in listOf(560f, 800f, 1200f)) {
+            assertEquals(PlayerFunctionLayoutRules.landscapePanelWidthDp(w),
+                PlayerFunctionLayoutRules.landscapeInnerPanelWidthDp(w), 0.1f)
+        }
+        assertEquals(300f,
+            PlayerFunctionLayoutRules.landscapeInnerPanelWidthDp(560f), 0.1f)
+        assertEquals(400f,
+            PlayerFunctionLayoutRules.landscapeInnerPanelWidthDp(1200f), 0.1f)
+    }
+
     @Test fun `controls progress row touch height by orientation`() {
         assertTrue(PlayerControlsRules.metrics(
             PlayerControlsRules.Mode.COMPACT).progressRowHeight >= 44)

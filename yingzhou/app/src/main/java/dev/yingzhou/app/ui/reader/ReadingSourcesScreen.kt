@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -265,91 +266,101 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         message = "「${row.name}」发现已${if (turnOn) "启用" else "关闭"}"
     }
 
-    Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
-        TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            title = { Text(if (selecting) "已选 ${selected.size} 个" else "书源管理",
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleLarge) },
-            actions = {
-                if (selecting) {
-                    TextButton(onClick = { selected = shown.map { it.id }.toSet() }) { Text("全选") }
-                    TextButton(onClick = { selecting = false; selected = emptySet() }) { Text("完成") }
-                } else {
-                    Box {
-                        IconButton(enabled = !busy, onClick = { adding = true }) {
-                            Icon(dev.yingzhou.app.ui.appGlyph("add"), "添加书源") }
-                        SourceImportMenu(adding, { adding = false }, importer)
+    // 书源管理无顶栏（已删勿加回）：页头在内容区，导入/更多/批量动作都在这一行。
+    Scaffold(containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).statusBarsPadding()
+            .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp).fillMaxWidth()
+            .padding(horizontal = 14.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (selecting) "已选 ${selected.size} 个" else "书源管理",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${shown.size} 个书源 · $enabledCount 个启用" +
+                    if (sorting) " · 按住拖拽手柄排序"
+                    else if (selecting) " · 点选或长按多选" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            if (selecting) {
+                TextButton(onClick = { selected = shown.map { it.id }.toSet() },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("全选") }
+                TextButton(onClick = { selecting = false; selected = emptySet() },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("完成") }
+            } else {
+                Box {
+                    TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = { adding = true },
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(18.dp))
+                        Text("导入")
                     }
-                    Box {
-                        IconButton(enabled = !busy, onClick = { more = true }) {
-                            Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多") }
-                        DropdownMenu(more, { more = false }, shape = RoundedCornerShape(22.dp),
-                            containerColor = colors.surface,
-                            border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
-                            ReadingImportKind.entries.forEach { kind ->
-                                DropdownMenuItem(text = { Text(kind.label) },
-                                    leadingIcon = { SourceImportIcon(kind) },
-                                    onClick = { more = false; importer(kind) })
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            DropdownMenuItem(text = { Text("批量管理") },
-                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
-                                onClick = { more = false; selecting = true; sorting = false })
-                            DropdownMenuItem(text = { Text(if (sorting) "完成排序" else "拖拽排序") },
-                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null) },
-                                onClick = { more = false; sorting = !sorting
-                                    if (sorting) { query = ""; groupFilter = null
-                                        statusFilter = SourceStatusFilter.ALL } })
-                            DropdownMenuItem(text = { Text("排序方式：${sortMode.label}" +
-                                if (sortMode == SourceSortMode.MANUAL && sortAscending) ""
-                                else if (sortAscending) "（升序）" else "（降序）") },
-                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null) },
-                                onClick = { more = false; sortDialog = true })
-                            DropdownMenuItem(text = { Text("批量校验全部书源") },
-                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
-                                onClick = { more = false
-                                    selected = all.filter { it.snapshot.kind == "LEGADO" }.map { it.id }.toSet()
-                                    selecting = true; batchDialog = true })
-                            DropdownMenuItem(text = { Text("导出全部 JSON 书源") },
-                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
-                                onClick = { more = false
-                                    export(all.filter { it.snapshot.kind == "LEGADO" }) })
-                            DropdownMenuItem(text = { Text("接口管理") },
-                                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("settings"), null) },
-                                onClick = { more = false; onInterfaces() })
-                        }
-                    }
+                    SourceImportMenu(adding, { adding = false }, importer)
                 }
-            })
-    }) { padding -> Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
+                Box {
+                    IconButton(enabled = !busy, onClick = { more = true },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                        Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多书源操作") }
+        DropdownMenu(more, { more = false }, shape = RoundedCornerShape(22.dp),
+            containerColor = colors.surface,
+            border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
+            Spacer(Modifier.height(2.dp))
+            DropdownMenuItem(text = { Text("批量管理") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
+                onClick = { more = false; selecting = true; sorting = false })
+            DropdownMenuItem(text = { Text(if (sorting) "完成排序" else "拖拽排序") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null) },
+                onClick = { more = false; sorting = !sorting
+                    if (sorting) { query = ""; groupFilter = null
+                        statusFilter = SourceStatusFilter.ALL } })
+            DropdownMenuItem(text = { Text("排序方式：${sortMode.label}" +
+                if (sortMode == SourceSortMode.MANUAL && sortAscending) ""
+                else if (sortAscending) "（升序）" else "（降序）") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null) },
+                onClick = { more = false; sortDialog = true })
+            DropdownMenuItem(text = { Text("批量校验全部书源") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), null) },
+                onClick = { more = false
+                    selected = all.filter { it.snapshot.kind == "LEGADO" }.map { it.id }.toSet()
+                    selecting = true; batchDialog = true })
+            DropdownMenuItem(text = { Text("导出全部 JSON 书源") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
+                onClick = { more = false
+                    export(all.filter { it.snapshot.kind == "LEGADO" }) })
+            DropdownMenuItem(text = { Text("接口管理") },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("settings"), null) },
+                onClick = { more = false; onInterfaces() })
+        }
+
+                }
+            }
+        }
         if (!sorting) {
             SourceSearchField(query) { query = it.take(128) }
             if (groups.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp)
                 .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                YzChip("全部分组 ${all.size}", selected = groupFilter == null, onClick = { groupFilter = null })
+                ReaderChoiceChip("全部分组 ${all.size}", selected = groupFilter == null, onClick = { groupFilter = null })
                 groups.forEach { (group, count) ->
-                    YzChip("$group $count", selected = groupFilter == group, onClick = { groupFilter = if (groupFilter == group) null else group })
+                    ReaderChoiceChip("$group $count", selected = groupFilter == group, onClick = { groupFilter = if (groupFilter == group) null else group })
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp)
                 .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SourceStatusFilter.entries.forEach { status ->
-                    YzChip(status.label, selected = statusFilter == status, onClick = { statusFilter = status })
+                    ReaderChoiceChip(status.label, selected = statusFilter == status, onClick = { statusFilter = status })
                 }
-                if (checkResults.values.any { !it.ok }) YzChip("校验失败 ${checkResults.values.count { !it.ok }}", selected = onlyFailed, onClick = { onlyFailed = !onlyFailed })
+                if (checkResults.values.any { !it.ok }) ReaderChoiceChip("校验失败 ${checkResults.values.count { !it.ok }}", selected = onlyFailed, onClick = { onlyFailed = !onlyFailed })
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${shown.size} 个书源 · $enabledCount 个启用" +
-                if (sorting) " · 按住拖拽手柄排序" else if (selecting) " · 点选或长按多选" else "",
-                Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant)
-            if (sorting) TextButton(onClick = { sorting = false }) { Text("完成排序") }
-            else if (!selecting) TextButton(enabled = !busy, onClick = { adding = true }) {
-                Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(18.dp)); Text("导入书源")
-            }
+        if (sorting) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ReaderSectionHeader("拖拽排序", "按住每行右侧手柄上下拖动", Modifier.weight(1f))
+            TextButton(onClick = { sorting = false },
+                modifier = Modifier.heightIn(min = 48.dp)) { Text("完成排序") }
         }
         if (busy || !state.loaded || state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.catalogError.isNotBlank()) {
@@ -450,23 +461,23 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 val rows = all.filter { it.id in selected }
                 // Pass only ids that still exist; stale selections must not
                 // accumulate ghost entries in the persisted disabled set.
-                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                TextButton(enabled = !busy && rows.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp), onClick = {
                     task { applyEnabled(rows, true) } }) { Text("启用") }
-                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                TextButton(enabled = !busy && rows.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp), onClick = {
                     task { applyEnabled(rows, false) } }) { Text("停用") }
-                TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" }, onClick = {
+                TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" }, modifier = Modifier.heightIn(min = 48.dp), onClick = {
                     task { rows.filter { it.snapshot.kind == "LEGADO" }.forEach { row ->
                         val obj = org.json.JSONObject(LegadoStore.read(row.id)); obj.put("enabledExplore", true)
                         LegadoStore.replace(row, obj.toString()) }
                         vm.refreshSources(); message = "已启用所选书源的发现" } }) { Text("开发现") }
-                TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" }, onClick = {
+                TextButton(enabled = !busy && rows.any { it.snapshot.kind == "LEGADO" }, modifier = Modifier.heightIn(min = 48.dp), onClick = {
                     task { rows.filter { it.snapshot.kind == "LEGADO" }.forEach { row ->
                         val obj = org.json.JSONObject(LegadoStore.read(row.id)); obj.put("enabledExplore", false)
                         LegadoStore.replace(row, obj.toString()) }
                         vm.refreshSources(); message = "已关闭所选书源的发现" } }) { Text("关发现") }
-                TextButton(enabled = !busy && rows.isNotEmpty(),
+                TextButton(enabled = !busy && rows.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp),
                     onClick = { export(rows) }) { Text("导出") }
-                TextButton(enabled = !busy && rows.isNotEmpty(),
+                TextButton(enabled = !busy && rows.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp),
                     onClick = { deleting = rows }) {
                     Text("删除", color = colors.error) }
             }
@@ -474,11 +485,11 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically) {
                 val rows = all.filter { it.id in selected }
-                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                TextButton(enabled = !busy && rows.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp), onClick = {
                     sortModeName = SourceSortMode.MANUAL.name; sortAscending = true
                     task { preferences.reorder(pinToEdge(all.map { it.id }, selected, top = true))
                         message = "已置顶 ${rows.size} 个书源" } }) { Text("置顶") }
-                TextButton(enabled = !busy && rows.isNotEmpty(), onClick = {
+                TextButton(enabled = !busy && rows.isNotEmpty(), modifier = Modifier.heightIn(min = 48.dp), onClick = {
                     sortModeName = SourceSortMode.MANUAL.name; sortAscending = true
                     task { preferences.reorder(pinToEdge(all.map { it.id }, selected, top = false))
                         message = "已置底 ${rows.size} 个书源" } }) { Text("置底") }
@@ -501,17 +512,17 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
             title = { Text("批量校验 ${targets.size} 个书源") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("并发数", style = MaterialTheme.typography.labelLarge)
+                    ReaderSectionHeader("并发数", "同时校验的书源数，越大越快也越吃网络")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(1, 3, 5, 10).forEach { value ->
-                            YzChip("$value", selected = concurrency == value, onClick = { concurrency = value }, enabled = !batchRunning)
+                            ReaderChoiceChip("$value", selected = concurrency == value, onClick = { concurrency = value }, enabled = !batchRunning)
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checkSearch, { checkSearch = it }, enabled = !batchRunning)
                         Text("搜索校验（checkKeyWord）")
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checkExplore, { checkExplore = it }, enabled = !batchRunning)
                         Text("发现校验（分类/列表）")
                     }
@@ -563,7 +574,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     }) { Text("开始校验") }
             },
             dismissButton = {
-                TextButton(enabled = !batchRunning || batchEscape, onClick = { batchDialog = false }) { Text("关闭") }
+                TextButton(enabled = !batchRunning || batchEscape, modifier = Modifier.heightIn(min = 48.dp), onClick = { batchDialog = false }) { Text("关闭") }
             })
     }
 
@@ -587,21 +598,22 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         title = { Text("排序方式") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SourceSortMode.entries.forEach { mode ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(sortMode == mode, onClick = {
-                        sortModeName = mode.name; sortAscending = defaultAscending(mode) })
-                    Text(mode.label, Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyLarge)
-                    if (sortMode == mode) TextButton(onClick = {
-                        sortAscending = !sortAscending }) {
-                        Text(if (sortAscending) "升序 ↑" else "降序 ↓") }
-                }
+                ReaderChoiceRow(mode.label, selected = sortMode == mode,
+                    onClick = {
+                        sortModeName = mode.name; sortAscending = defaultAscending(mode) },
+                    trailing = {
+                        if (sortMode == mode) TextButton(onClick = {
+                            sortAscending = !sortAscending },
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (sortAscending) "升序 ↑" else "降序 ↓",
+                                color = colors.onPrimary) }
+                    })
             }
             Text("名称/响应时间/权重为视图排序，不改手动顺序；响应时间未测的源始终排最后。" +
                 "点「固化」把当前排序写成手动顺序。",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         } },
-        confirmButton = { TextButton(enabled = !busy, onClick = {
+        confirmButton = { TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = {
             sortDialog = false
             task {
                 val rank = ordered.withIndex().associate { it.value.id to it.index }
@@ -839,13 +851,22 @@ private fun SourcePaperRow(
             .graphicsLayer { translationY = dragOffset }
             .onGloballyPositioned { rowPx = it.size.height.toFloat() },
         shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-        color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
-        contentColor = colors.onSurface,
+        color = if (checked) colors.primary else
+            dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
+        contentColor = if (checked) colors.onPrimary else colors.onSurface,
         border = if (checked) BorderStroke(1.5.dp, colors.primary) else null,
         shadowElevation = if (dragging) 8.dp else 0.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) Checkbox(checked, { onOpen() }, enabled = active)
+            if (selecting) {
+                if (checked) Text("✓", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, color = colors.onPrimary)
+                Checkbox(checked, { onOpen() }, enabled = active,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = colors.onPrimary, checkmarkColor = colors.primary,
+                        uncheckedColor = colors.onSurfaceVariant))
+            }
             else Surface(shape = CircleShape,
                 color = if (enabled) colors.primary.copy(.14f) else colors.surfaceVariant,
                 contentColor = if (enabled) colors.primary else colors.onSurfaceVariant) {
@@ -883,7 +904,7 @@ private fun SourcePaperRow(
                     }
                     Text(row.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
+                        color = if (checked) colors.onPrimary else if (enabled) colors.onSurface else colors.onSurfaceVariant)
                 }
                 if (validateNote.isNotBlank()) Text(validateNote, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
@@ -898,7 +919,9 @@ private fun SourcePaperRow(
                     if (record?.exploreEnabled == false) append(" · 发现已关")
                     if (!enabled) append(" · 已停用")
                 }, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (checked) colors.onPrimary.copy(alpha = .85f)
+                        else colors.onSurfaceVariant)
             }
             if (sorting) {
                 Icon(dev.yingzhou.app.ui.appGlyph("drag"), "拖拽排序 ${row.name}",

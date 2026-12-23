@@ -112,9 +112,9 @@ fun LogScreen(onBack: () -> Unit) {
         onDismiss = { confirmClear = false })
 
     Scaffold(containerColor = Color.Transparent, topBar = {
-        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
-            title = "日志", subtitle = "记录开关与日志查看导出",
-            eyebrow = "设置", onBack = onBack) {
+        SettingsSubPageHeader("日志",
+            if (enabled) "记录中 · ${rows.size} 条" else "已关闭 · ${rows.size} 条",
+            onBack) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // 页头功能键统一玻璃座（优化16）：低频清空最左、导出次之、
@@ -162,7 +162,8 @@ fun LogScreen(onBack: () -> Unit) {
     }) { padding ->
         // 整页单 LazyColumn：统计/诊断/筛选都随列表滚动，不再固定占大半屏、
         // 下面滑不动（2026-12-16 真机反馈）。
-        LazyColumn(Modifier.fillMaxSize().padding(padding),
+        SettingsInnerPageFrame(Modifier.padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "stats") {
@@ -293,6 +294,7 @@ fun LogScreen(onBack: () -> Unit) {
                 clipboard.setText(AnnotatedString(AppLog.exportReadable(listOf(entry), "单条")))
                 message = "已复制该条日志"
             } }
+        }
         }
     }
 }

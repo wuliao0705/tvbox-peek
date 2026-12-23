@@ -146,16 +146,6 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                 Icon(dev.yingzhou.app.ui.appGlyph("more"), "主题管理")
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("制作新主题") },
-                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("palette"), null) },
-                    onClick = { menu = false; makerDraft = ThemeDraft(
-                        id = ThemeDraft.suggestedId("", (System.currentTimeMillis() % 100000).toInt())) })
-                DropdownMenuItem(text = { Text("粘贴 JSON 导入") },
-                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
-                    onClick = { menu = false; action(null) {
-                        val imported = library.importText(clipboard.getText()?.text.orEmpty())
-                        query = ""; filter = 2; showPreview(imported, false); grid.scrollToItem(0)
-                    } })
                 DropdownMenuItem(text = { Text("导入示例主题") },
                     leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("palette"), null) },
                     onClick = { menu = false; action(null) {
@@ -193,7 +183,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         }
     }) {
         LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 160.dp), state = grid, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -301,22 +291,19 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                 }
             })
     }
-    if (stopping) AlertDialog(onDismissRequest = { stopping = false },
-        title = { Text("停用当前主题？") },
-        text = { Text("首页恢复默认布局，全局配色和底栏恢复默认。日夜模式保持不变；主题文件仍保留，可在菜单撤销。") },
-        confirmButton = { TextButton(onClick = {
-            stopping = false
-            action("已停用主题") { library.deactivate() }
-        }) { Text("停用主题", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { stopping = false }) { Text("取消") } })
+    if (stopping) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "停用当前主题？",
+        body = "首页恢复默认布局，全局配色和底栏恢复默认。日夜模式保持不变；主题文件仍保留，可在菜单撤销。",
+        confirmLabel = "停用主题", destructive = true,
+        onConfirm = { stopping = false; action("已停用主题") { library.deactivate() } },
+        onDismiss = { stopping = false })
     deleting?.let { entry ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除主题？") },
-            text = { Text("将从主题库移除「${entry.manifest.name}」。无法撤销到这个主题，原始导入文件不受影响。") },
-            confirmButton = { TextButton(onClick = {
-                deleting = null
-                action("已删除主题") { library.remove(entry.key) }
-            }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "删除主题？",
+            body = "将从主题库移除「${entry.manifest.name}」。无法撤销到这个主题，原始导入文件不受影响。",
+            confirmLabel = "确认删除", destructive = true,
+            onConfirm = { deleting = null; action("已删除主题") { library.remove(entry.key) } },
+            onDismiss = { deleting = null })
     }
     error?.let { message ->
         AlertDialog(onDismissRequest = { error = null }, title = { Text("主题提示") },

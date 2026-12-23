@@ -63,7 +63,7 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
         }
         finally { loading = false }
     }
-    SettingsSection("", modifier = modifier) {
+    SettingsSection("缓存与存储", modifier = modifier) {
                 SettingsNavigationRow("应用缓存",
                     when {
                         busy -> "正在清理，请稍候"
@@ -89,6 +89,7 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
                 }
             }
         }
+        SettingsDivider()
         // 磁力缓存（最高 8GB）此前不进设置统计、清理也清不到，用户以为清了其实没清。
         MagnetCacheRow(refresh)
     }

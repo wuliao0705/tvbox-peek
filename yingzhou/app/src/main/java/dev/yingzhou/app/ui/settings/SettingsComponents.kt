@@ -128,7 +128,7 @@ internal fun SettingsNavigationRow(
             .semantics(mergeDescendants = true) {
                 if (!enabled) stateDescription = "暂不可用"
             }) {
-        Row(Modifier.heightIn(min = 70.dp)
+        Row(Modifier.heightIn(min = SettingsInnerPageRules.ROW_MIN_DP.dp)
             .padding(start = YzSpace.page - 8.dp, end = 2.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsRowIcon(icon, active = pressed)
@@ -188,7 +188,7 @@ internal fun SettingsSwitchRow(
             indication = ripple(), role = Role.Switch,
             onValueChange = { tapHaptic(); onCheckedChange(it) })
         .semantics(mergeDescendants = true) { stateDescription = if (checked) "已开启" else "已关闭" }
-        .heightIn(min = 70.dp)
+        .heightIn(min = SettingsInnerPageRules.ROW_MIN_DP.dp)
         .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp).padding(vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsRowIcon(icon, active = checked)
@@ -213,7 +213,7 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
             indication = ripple(), role = Role.RadioButton,
             onClick = { tapHaptic(); onClick() })
         .semantics(mergeDescendants = true) { stateDescription = if (selected) "已选中" else "未选中" }
-        .heightIn(min = 70.dp)
+        .heightIn(min = SettingsInnerPageRules.ROW_MIN_DP.dp)
         .padding(start = YzSpace.page - 8.dp, end = YzSpace.page - 8.dp).padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
@@ -232,11 +232,7 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
             }
         }
         SettingsRowText(title, subtitle, Modifier.weight(1f), emphasized = selected)
-        if (selected) Row(Modifier.clip(YzShape.prowBadge).background(c.primary)
-            .padding(horizontal = 9.dp, vertical = 3.dp)) {
-            Text("✓ 使用中", style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold, color = c.onPrimary)
-        }
+        if (selected) SettingsSelectedBadge()
     }
 }
 

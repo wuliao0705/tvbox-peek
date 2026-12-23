@@ -154,10 +154,10 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
     val summary = PluginCenterRules.summarize(plugins)
     Scaffold(containerColor = Color.Transparent, topBar = {
         // 优化38 自有页头：特色区块身份 + 已装/启用真值，不再挂「设置」眉题。
-        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+        SettingsSubPageHeader(
             title = PluginCenterRules.TITLE,
             subtitle = "已装 ${summary.total} · 已启用 ${summary.enabled} · 区块插件 ${summary.zonePlugins} · 接口包 ${summary.interfacePlugins}",
-            eyebrow = PluginCenterRules.EYEBROW, onBack = onBack)
+            onBack = onBack, eyebrow = PluginCenterRules.EYEBROW)
     }, bottomBar = {
         // 优化36/38 自有底栏：与阅读/直播/音乐同一 GlassBottomBar dock
         // 同规格，4 页签 + 宿主统一「返回主页」末位共 5 键。
@@ -171,7 +171,8 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
             style = dev.yingzhou.app.ui.LocalThemeNavigation.current,
             zoneTabs = PluginCenterRules.bottomTabs)
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding),
+        SettingsInnerPageFrame(Modifier.padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (message.isNotBlank()) item(key = "center-message") {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -569,6 +570,7 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
                         })
                 }
             }
+        }
         }
     }
     pendingInstall?.let { pkg ->

@@ -47,6 +47,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
     var showGuide by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var probing by remember { mutableStateOf(false) }
+    var confirmingClearToken by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     /**
@@ -291,14 +292,8 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 dev.yingzhou.app.ui.YzDangerButton(
                     "清除 Token",
-                    onClick = {
-                        prefs.clearToken()
-                        tokenInput = ""
-                        hasSavedToken = false
-                        config = config.copy(token = "")
-                        message = true to "已清除 Token，其余 TMDB 设置保留"
-                        onSaved(prefs.read())
-                    },
+                    onClick = { if (hasSavedToken) confirmingClearToken = true
+                        else message = true to "还没有保存 Token，无需清除" },
                     modifier = Modifier.weight(1f),
                 )
                 dev.yingzhou.app.ui.YzPrimaryButton(
@@ -333,6 +328,20 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                     modifier = Modifier.weight(1.4f),
                 )
             }
+            if (confirmingClearToken) dev.yingzhou.app.ui.YzConfirmDialog(
+                title = "清除 TMDB Token？",
+                body = "将删除本机加密保存的 Read Access Token，其余 TMDB 设置保留；之后榜单与详情资料不再调用 TMDB，直到重新填写。",
+                confirmLabel = "确认清除", destructive = true,
+                onConfirm = {
+                    confirmingClearToken = false
+                    prefs.clearToken()
+                    tokenInput = ""
+                    hasSavedToken = false
+                    config = config.copy(token = "")
+                    message = true to "已清除 Token，其余 TMDB 设置保留"
+                    onSaved(prefs.read())
+                },
+                onDismiss = { confirmingClearToken = false })
             dev.yingzhou.app.ui.YzTonalButton(
                 if (probing) "探活中…" else "探活测试（用当前填写/已保存配置）",
                 onClick = {

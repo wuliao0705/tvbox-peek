@@ -106,7 +106,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
         else -> "${theme.home.effectiveColumns} 列海报"
     }
     Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = colors.surfaceContainerLow.copy(alpha = .92f),
-        border = if (active) BorderStroke(1.dp, colors.primary) else null) {
+        border = if (active) BorderStroke(2.dp, colors.primary) else null) {
         Column(Modifier.fillMaxWidth().semantics { selected = active }
             .clickable(enabled, onClickLabel = "预览主题", role = Role.Button, onClick = preview)) {
             Box(Modifier.fillMaxWidth().aspectRatio(1.42f)) {
@@ -117,7 +117,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                     Row(Modifier.padding(horizontal = 7.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (active) Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(14.dp))
-                        Text(if (active) "当前" else if (builtin) "内置" else "我的",
+                        Text(if (active) "✓ 使用中" else if (builtin) "内置" else "我的",
                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }

@@ -144,10 +144,15 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         "自定义站源".contains(query, true))
     Scaffold(containerColor = Color.Transparent, topBar = {
         // 删冗余入口：导入四项常驻页内宫格（见列表尾），顶栏不再摆「+」弹层入口。
-        MediaTopBar("接口管理", onBack,
-            count = if (state.loaded) state.configs.size + 1 else null) {}
-    }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+        SettingsSubPageHeader("接口管理",
+            if (!state.loaded) "正在读取接口…" else
+                "${state.configs.size + 1} 个配置 · 当前" +
+                (state.configs.firstOrNull { it.id == state.selectedConfigId }?.label
+                    ?: if (state.selectedConfigId == "local") "本地自定义" else "未选择"),
+            onBack)
+    }, snackbarHost = { dev.yingzhou.app.ui.YzSnackbarHost(snackbar) }) { padding ->
+        SettingsInnerPageFrame(Modifier.padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -460,6 +465,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                 }
             }
         }
+        }
     }
     if (lineSelection == null) {
         if (fileImport) FileConfigurationEditor(fileTarget, vm) { fileImport = false; fileTarget = null }
@@ -503,18 +509,20 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
             }
         }, confirmButton = {}, dismissButton = { TextButton(onClick = { vm.dismissSubscriptionLines() }, enabled = !busy || busyEscape) { Text("取消") } })
     }
-    deleting?.let { config -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除接口？") },
-        text = { Text("删除「${config.label}」及其 ${config.sites.size} 个站点？" +
+    deleting?.let { config -> dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "删除接口？",
+        body = "删除「${config.label}」及其 ${config.sites.size} 个站点？" +
             (if (config.id == state.selectedConfigId) "它正是当前使用的接口，删除后需要重新选择接口。" else "") +
-            "正在播放的内容会继续，接口地址删除后需重新导入。") },
-        confirmButton = { TextButton(onClick = { deleting = null; vm.removeSubscription(config.id) }) {
-            Text("确认删除", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }) }
-    rollingBack?.let { snap -> AlertDialog(onDismissRequest = { rollingBack = null },
-        title = { Text("回滚到历史配置？") },
-        text = { Text("把「${snap.label}」恢复成 ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(snap.savedAt))} 保存的版本（${snap.siteCount} 个站点）？当前版本会先自动存一份，回滚后还能再切回来。") },
-        confirmButton = { TextButton(onClick = { rollingBack = null; vm.rollbackSubscription(snap.snapshotId) }) { Text("确认回滚") } },
-        dismissButton = { TextButton(onClick = { rollingBack = null }) { Text("取消") } }) }
+            "正在播放的内容会继续，接口地址删除后需重新导入。",
+        confirmLabel = "确认删除", destructive = true,
+        onConfirm = { deleting = null; vm.removeSubscription(config.id) },
+        onDismiss = { deleting = null }) }
+    rollingBack?.let { snap -> dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "回滚到历史配置？",
+        body = "把「${snap.label}」恢复成 ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(snap.savedAt))} 保存的版本（${snap.siteCount} 个站点）？当前版本会先自动存一份，回滚后还能再切回来。",
+        confirmLabel = "确认回滚",
+        onConfirm = { rollingBack = null; vm.rollbackSubscription(snap.snapshotId) },
+        onDismiss = { rollingBack = null }) }
     siteGroup?.let { InterfaceSiteDialog(it, vm) { siteGroup = null } }
     if (localFallback) androidx.compose.ui.window.Dialog(onDismissRequest = { localFallback = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -615,20 +623,7 @@ private fun InterfaceMetaPill(text: String, emphasized: Boolean = false, error: 
 }
 
 @Composable
-private fun CurrentUseBadge() {
-    val colors = MaterialTheme.colorScheme
-    Row(Modifier.clip(YzShape.prowBadge)
-        .background(colors.primaryContainer.copy(alpha = .85f))
-        .border(1.dp, yzSelectedEdgeBrush(colors.primary), YzShape.prowBadge)
-        .padding(horizontal = 7.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(11.dp),
-            tint = colors.onPrimaryContainer)
-        Text("当前使用", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer, maxLines = 1)
-    }
-}
+private fun CurrentUseBadge() = SettingsSelectedBadge()
 
 /** 筛选 chip：选中玻璃+主色描边+圆点（不再整面平涂粉），计数弱化等宽感。 */
 @Composable
@@ -652,7 +647,7 @@ private fun InterfaceFilterChip(label: String, count: Int?, selected: Boolean,
             shape)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { this.selected = selected }
-        .heightIn(min = 40.dp)
+        .heightIn(min = 48.dp)
         .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -688,7 +683,7 @@ private fun InterfaceGhostAction(label: String, enabled: Boolean = true,
             else yzEdgeBrush(LocalThemeDark.current, colors.primary, colors.outlineVariant),
             YzShape.prowControl)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .heightIn(min = 40.dp)
+        .heightIn(min = 48.dp)
         .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {

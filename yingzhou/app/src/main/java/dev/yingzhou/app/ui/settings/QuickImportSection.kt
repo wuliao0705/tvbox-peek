@@ -33,6 +33,8 @@ internal fun QuickImportSection(
     var text by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<SmartHit>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var pendingBackup by remember {
+        mutableStateOf<dev.yingzhou.app.data.DataBackup.Bundle?>(null) }
 
     fun act(hit: SmartHit) {
         when (hit.kind) {
@@ -65,16 +67,7 @@ internal fun QuickImportSection(
                 val bundle = dev.yingzhou.app.data.DataBackup.parse(hit.payload)
                 if (bundle == null) onMessage("备份格式不正确，请确认是映舟导出的 JSON")
                 else if (bundle.isEmpty) onMessage("这份备份里没有可恢复的内容，未做任何恢复")
-                else {
-                    busy = true
-                    onMessage("正在恢复备份，接口会逐个校验导入…")
-                    scope.launch {
-                        val summary = dev.yingzhou.app.data.BackupRestore
-                            .apply(context, bundle)
-                        onMessage(summary.message)
-                        busy = false
-                    }
-                }
+                else pendingBackup = bundle
             }
             SmartKind.SHARE_TITLE -> {
                 // 剧目口令：按片名进全局搜索跨源找片（真实入口总线）。
@@ -131,11 +124,31 @@ internal fun QuickImportSection(
                     onClick = { hits = SmartImport.recognize(text) },
                     enabled = text.isNotBlank(), modifier = Modifier.weight(1.2f))
             }
+            pendingBackup?.let { bundle ->
+                dev.yingzhou.app.ui.YzConfirmDialog(
+                    title = "恢复这份备份？",
+                    body = "含历史 ${bundle.history.size} 条 · 收藏 ${bundle.favorites.size} 条 · " +
+                        "追剧 ${bundle.follows.size} 条 · 接口 ${bundle.interfaces.size} 个" +
+                        (if (bundle.settings != null) " · 一份设置" else "") +
+                        "，将与现有记录合并，不会清空现有数据；接口逐个校验导入。",
+                    confirmLabel = "合并恢复",
+                    onConfirm = {
+                        pendingBackup = null; busy = true
+                        onMessage("正在恢复备份，接口会逐个校验导入…")
+                        scope.launch {
+                            val summary = dev.yingzhou.app.data.BackupRestore
+                                .apply(context, bundle)
+                            onMessage(summary.message); busy = false
+                        }
+                    },
+                    onDismiss = { pendingBackup = null })
+            }
             hits.forEach { hit ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(hit.kind.label, style = MaterialTheme.typography.bodyLarge)
-                        Text(hit.payload.take(80), style = MaterialTheme.typography.bodySmall,
+                        Text(SettingsInnerPageRules.maskedPreview(hit.payload),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                         if (hit.note.isNotBlank()) Text(hit.note,
                             style = MaterialTheme.typography.bodySmall,

@@ -110,14 +110,16 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
     LaunchedEffect(message) { if (message.isNotBlank()) { snackbar.showSnackbar(message); vm.message.value = "" } }
     val canEdit = enabled && drag.id == null
     Scaffold(containerColor = Color.Transparent, topBar = {
-        MediaTopBar("自定义站源", onBack) {
+        SettingsSubPageHeader("自定义站源",
+            "${state.groupName} · ${state.entries.size} 个站源", onBack) {
             MediaAction(dev.yingzhou.app.ui.appGlyph("add"), "导入站源", canEdit, tint = MaterialTheme.colorScheme.primary) {
                 vm.error.value = ""
                 adding = true
             }
         }
-    }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+    }, snackbarHost = { dev.yingzhou.app.ui.YzSnackbarHost(snackbar) }) { padding ->
+        SettingsInnerPageFrame(Modifier.padding(padding)) {
+        LazyColumn(Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding()
             .onGloballyPositioned { listTop = it.positionInRoot().y },
             state = listState, contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
             item {
@@ -254,6 +256,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
                     MediaDivider(Modifier.padding(start = 50.dp, end = 16.dp))
                 }
             }
+        }
         }
     }
     if (adding || editing != null) CustomSourceEditor(editing, vm, dismiss = { adding = false; editing = null })
