@@ -2,7 +2,6 @@ package dev.yingzhou.app.subscription
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /** 诊断分类：猫源/drpy/CMS XML/未知站文案与站点隔离原因。无 JDK 环境未实际执行。 */

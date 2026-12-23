@@ -1,7 +1,6 @@
 package dev.yingzhou.app.music
 
 import dev.yingzhou.app.ui.music.normalizeScriptUrl
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

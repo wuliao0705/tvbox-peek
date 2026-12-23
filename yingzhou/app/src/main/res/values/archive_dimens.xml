@@ -4,6 +4,4 @@
     <dimen name="ui_action_radius">14dp</dimen>
     <dimen name="main_bottom_bar_corner_radius">28dp</dimen>
     <dimen name="main_bottom_indicator_corner_radius">18dp</dimen>
-    <dimen name="bookshelf_tag_bar_radius">14dp</dimen>
-    <dimen name="bookshelf_tag_item_radius">12dp</dimen>
 </resources>
