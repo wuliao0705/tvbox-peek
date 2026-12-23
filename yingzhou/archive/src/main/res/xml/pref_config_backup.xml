@@ -55,15 +55,6 @@
             app:iconSpaceReserved="false" />
 
         <io.legado.app.lib.prefs.SwitchPreference
-            android:defaultValue="true"
-            android:key="autoSwitchS3Container"
-            android:summary="@string/s3_auto_switch_container_summary"
-            android:title="@string/s3_auto_switch_container"
-            app:allowDividerAbove="false"
-            app:allowDividerBelow="false"
-            app:iconSpaceReserved="false" />
-
-        <io.legado.app.lib.prefs.SwitchPreference
             android:defaultValue="false"
             android:key="syncThemePackages"
             android:summary="@string/sync_theme_packages_summary"
@@ -121,12 +112,6 @@
             android:key="restoreIgnore"
             android:summary="@string/restore_ignore_summary"
             android:title="@string/restore_ignore"
-            app:iconSpaceReserved="false" />
-
-        <io.legado.app.lib.prefs.Preference
-            android:key="import_old"
-            android:summary="@string/import_old_summary"
-            android:title="@string/menu_import_old_version"
             app:iconSpaceReserved="false" />
 
         <io.legado.app.lib.prefs.SwitchPreference

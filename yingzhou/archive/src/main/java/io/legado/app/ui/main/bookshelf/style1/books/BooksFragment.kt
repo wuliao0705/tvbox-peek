@@ -153,6 +153,10 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
         binding.tvEmptyMsg.setTextColor(
             readableColorIntOn(requireContext().secondaryTextColor, requireContext().backgroundColor)
         )
+        // 空书架卡点击去搜书（ReaderHomeRules.emptyAction）
+        binding.tvEmptyMsg.setOnClickListener {
+            startActivity<io.legado.app.ui.book.search.SearchActivity>()
+        }
         initRecyclerView()
         upRecyclerData()
     }
@@ -367,6 +371,12 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                             onLongClick = ::onComposeItemLongClick
                         )
                     }
+                }
+                // 分节头恒在：没有继续阅读大卡时层级也不塌
+                if (io.legado.app.ui.main.ReaderHomeRules.shelfSectionHeaderVisible(
+                        shelfPartition.bookCount, shelfPartition.folderCount
+                    )
+                ) {
                     item(
                         key = "yz_shelf_header",
                         contentType = "yz_header",
@@ -479,6 +489,11 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                             onLongClick = ::onComposeItemLongClick
                         )
                     }
+                }
+                if (io.legado.app.ui.main.ReaderHomeRules.shelfSectionHeaderVisible(
+                        shelfPartition.bookCount, shelfPartition.folderCount
+                    )
+                ) {
                     item(key = "yz_shelf_header", contentType = "yz_header") {
                         YingzhouShelfSectionHeader(
                             bookCount = shelfPartition.bookCount,

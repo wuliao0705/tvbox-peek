@@ -32,14 +32,25 @@
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+    <!-- 空书架：船头卡 + 点卡去搜书，不再是裸居中文案 -->
     <TextView
         android:id="@+id/tv_empty_msg"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:layout_margin="16dp"
+        android:layout_marginStart="28dp"
+        android:layout_marginEnd="28dp"
+        android:background="@drawable/bg_reader_empty_card"
+        android:clickable="true"
+        android:focusable="true"
         android:gravity="center"
+        android:lineSpacingMultiplier="1.25"
+        android:paddingStart="24dp"
+        android:paddingTop="28dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="28dp"
         android:text="@string/bookshelf_empty"
+        android:textSize="14sp"
         android:visibility="gone"
         tools:text="TextView" />
 

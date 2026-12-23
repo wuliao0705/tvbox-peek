@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 17 瘦身：变量设置/复制目录链接/删除提醒/日志/自动任务入口删除，处理代码保留。 -->
+<!-- 17 瘦身 + 映舟路B：顶栏只留刷新，其余进溢出菜单；复制书籍链接入口删除，处理代码保留。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
@@ -7,25 +7,25 @@
         android:id="@+id/menu_custom_btn"
         android:icon="@drawable/ic_custom"
         android:title="@string/custom_button"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_cloud_entry_mode"
         android:icon="@drawable/ic_outline_cloud_24"
         android:title="@string/book_cloud_entry_mode"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_edit"
         android:icon="@drawable/ic_edit"
         android:title="@string/edit"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_share_it"
         android:icon="@drawable/ic_share"
         android:title="@string/share"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_upload"
@@ -51,10 +51,6 @@
 
 
 
-    <item
-        android:id="@+id/menu_copy_book_url"
-        android:title="@string/copy_book_url"
-        app:showAsAction="never" />
 
 
     <item

@@ -312,16 +312,8 @@ private fun BookshelfConfigContent(
     onValuesChange: (BookshelfConfigValues) -> Unit
 ) {
     val spec = BookshelfPremiumSpec()
+    // 书架单骨架：不再提供分组样式（legado 双骨架）选项。
     val selectItems = buildList {
-        add(
-            BookshelfSelectItem(
-                key = "group",
-                label = texts.groupStyleLabel,
-                options = options.groupStyles,
-                selectedValue = values.groupStyle,
-                onSelected = { onValuesChange(values.copy(groupStyle = it)) }
-            )
-        )
         add(
             BookshelfSelectItem(
                 key = "layout",

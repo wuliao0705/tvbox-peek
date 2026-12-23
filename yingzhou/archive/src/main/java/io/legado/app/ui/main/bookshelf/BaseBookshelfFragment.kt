@@ -20,13 +20,11 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.config.AppConfig
-import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.book.cache.CacheActivity
 import io.legado.app.ui.book.group.GroupManageDialog
 import io.legado.app.ui.book.import.local.ImportBookActivity
 import io.legado.app.ui.book.import.remote.RemoteBookActivity
 import io.legado.app.ui.book.manage.BookshelfManageActivity
-import io.legado.app.ui.book.search.SearchActivity
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.main.MainFragmentInterface
 import io.legado.app.ui.main.MainViewModel
@@ -130,24 +128,23 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
     override fun onCompatOptionsItemSelected(item: MenuItem) {
         super.onCompatOptionsItemSelected(item)
         when (item.itemId) {
+            // 核心入口（大改造审计恢复）：此前菜单瘦身把网址加书/远程书籍/
+            // 分组管理/书架管理/离线缓存一并摘掉且别处无入口，功能成孤儿。
             R.id.menu_remote -> startActivity<RemoteBookActivity>()
-            R.id.menu_search -> startActivity<SearchActivity>()
+            R.id.menu_add_url -> showAddBookByUrlAlert()
+            R.id.menu_group_manage -> showDialogFragment<GroupManageDialog>()
+            R.id.menu_bookshelf_manage -> startActivity<BookshelfManageActivity> {
+                putExtra("groupId", groupId)
+            }
+            R.id.menu_download -> startActivity<CacheActivity> {
+                putExtra("groupId", groupId)
+            }
             R.id.menu_update_toc -> activityViewModel.upToc(books, onlyUpdateRead)
             R.id.menu_bookshelf_layout -> configBookshelf()
-            R.id.menu_group_manage -> showDialogFragment<GroupManageDialog>()
             R.id.menu_book_tag_manage -> startActivity<BookshelfTagManageActivity> {
                 putExtra("groupId", groupId)
             }
             R.id.menu_add_local -> startActivity<ImportBookActivity>()
-            R.id.menu_add_url -> showAddBookByUrlAlert()
-            R.id.menu_bookshelf_manage -> startActivity<BookshelfManageActivity> {
-                putExtra("groupId", groupId)
-            }
-
-            R.id.menu_download -> startActivity<CacheActivity> {
-                putExtra("groupId", groupId)
-            }
-
             R.id.menu_export_bookshelf -> lifecycleScope.launch {
                 val bookUrls = books.map { it.bookUrl }
                 val fullBooks = withContext(IO) {
@@ -163,7 +160,6 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
             }
 
             R.id.menu_import_bookshelf -> importBookshelfAlert(groupId)
-            R.id.menu_log -> showDialogFragment<AppLogDialog>()
         }
     }
 
@@ -250,10 +246,11 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
     }
 
     fun configBookshelf() {
-        val groupStyleCount = resources.getStringArray(R.array.group_style).size
-        if (AppConfig.bookGroupStyle !in 0 until groupStyleCount) {
-            AppConfig.bookGroupStyle = 0
-        }
+        // 书架单骨架：存量分组样式偏好归一，不再切 legado 文件夹式页面。
+        AppConfig.bookGroupStyle =
+            io.legado.app.ui.main.ReaderHomeRules.normalizeBookshelfGroupStyle(
+                AppConfig.bookGroupStyle
+            )
         var bookshelfLayout = AppConfig.bookshelfLayout
         var bookshelfSort = AppConfig.bookshelfSort
         var showBookname = AppConfig.showBookname
@@ -324,20 +321,14 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
         values: BookshelfConfigValues
     ) {
         dismissBookshelfTransientUi()
-        var notifyMain = false
         var refreshBookshelf = false
         var structureChanged = false
-        val groupStyle = values.groupStyle.coerceIn(0, 1)
         val layout = values.layout.coerceIn(0, 6)
         val sort = values.sort.coerceIn(0, 5)
         val showBookname = values.showBookname.coerceIn(0, 2)
         val listItemStyle = values.listItemStyle.coerceIn(0, 2)
         val listIntroLines = values.listIntroLines.coerceIn(0, 3)
         val margin = values.margin.coerceIn(0, 60)
-        if (AppConfig.bookGroupStyle != groupStyle) {
-            AppConfig.bookGroupStyle = groupStyle
-            notifyMain = true
-        }
         if (previousShowBookname != showBookname) {
             AppConfig.showBookname = showBookname
             structureChanged = true
@@ -386,16 +377,12 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
             }
             structureChanged = true
         }
-        if (notifyMain) {
-            postEvent(EventBus.NOTIFY_MAIN, false)
-        } else if (structureChanged) {
+        if (structureChanged) {
             view?.post {
                 postEvent(EventBus.BOOKSHELF_STRUCTURE_CHANGED, "")
             }
         } else if (refreshBookshelf) {
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
-        } else if (notifyMain) {
-            postEvent(EventBus.NOTIFY_MAIN, false)
         }
     }
 

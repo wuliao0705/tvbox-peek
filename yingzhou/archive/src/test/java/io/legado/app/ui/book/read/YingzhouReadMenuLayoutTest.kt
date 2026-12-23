@@ -40,6 +40,36 @@ class YingzhouReadMenuLayoutTest {
     }
 
     @Test
+    fun `progress label shows real position without repeating chapter name`() {
+        assertEquals("1/101 · 0%", YingzhouReadMenuLayout.progressLabel(0, 100))
+        assertEquals("51/101 · 50%", YingzhouReadMenuLayout.progressLabel(50, 100))
+        assertEquals("101/101 · 100%", YingzhouReadMenuLayout.progressLabel(999, 100))
+        assertEquals("1/1", YingzhouReadMenuLayout.progressLabel(0, 0))
+        assertNull(YingzhouReadMenuLayout.progressLabel(0, -1))
+    }
+
+    @Test
+    fun `default bottom buttons stay slimmed three plus three`() {
+        val layout = ReadMenuButtonConfig.defaultLayout()
+        assertEquals(
+            listOf(
+                ReadMenuButtonConfig.Builtin.CATALOG,
+                ReadMenuButtonConfig.Builtin.SEARCH,
+                ReadMenuButtonConfig.Builtin.READ_ALOUD
+            ),
+            layout.firstRow.map { it.id }
+        )
+        assertEquals(
+            listOf(
+                ReadMenuButtonConfig.Builtin.READ_STYLE,
+                ReadMenuButtonConfig.Builtin.NIGHT_THEME,
+                ReadMenuButtonConfig.Builtin.SETTING
+            ),
+            layout.secondRow.map { it.id }
+        )
+    }
+
+    @Test
     fun `progress percent clamps and is null when unknown`() {
         assertEquals(50, YingzhouReadMenuLayout.progressPercent(5, 10))
         assertEquals(100, YingzhouReadMenuLayout.progressPercent(99, 10))

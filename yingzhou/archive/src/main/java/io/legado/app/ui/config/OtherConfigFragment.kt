@@ -85,7 +85,7 @@ class OtherConfigFragment : ComposeSettingFragment() {
                     )
                 ),
                 SettingSectionSpec(
-                    title = getString(R.string.main_activity),
+                    title = "打开映舟时",
                     items = listOf(
                         switch(
                             key = PreferKey.autoRefresh,
@@ -115,12 +115,53 @@ class OtherConfigFragment : ComposeSettingFragment() {
                         )
                     )
                 ),
+                // 路C瘦身：按映舟心智分组，不再一坨「其他设置」
                 SettingSectionSpec(
-                    title = getString(R.string.other_setting),
-                    items = otherSettingItems()
+                    title = "看书时",
+                    items = pickItems(
+                        PreferKey.preDownloadNum,
+                        PreferKey.replaceEnableDefault,
+                        PreferKey.contentSelectMenuConfig,
+                        PreferKey.epubReadEngine,
+                        PreferKey.textReadEngine,
+                        PreferKey.highBrush,
+                        PreferKey.showAddToShelfAlert,
+                        PreferKey.autoClearExpired
+                    )
+                ),
+                SettingSectionSpec(
+                    title = "听书时",
+                    items = pickItems(
+                        PreferKey.readAloudByMediaButton,
+                        PreferKey.ignoreAudioFocus
+                    )
+                ),
+                SettingSectionSpec(
+                    title = "网络与文件",
+                    items = pickItems(
+                        "networkDns",
+                        PreferKey.userAgent,
+                        PreferKey.defaultBookTreeUri
+                    )
+                ),
+                SettingSectionSpec(
+                    title = "维护",
+                    items = pickItems(
+                        KEY_AUTO_UPDATE_VARIANT,
+                        PreferKey.cleanCache,
+                        PreferKey.clearWebViewData,
+                        PreferKey.shrinkDatabase,
+                        KEY_LOCAL_PASSWORD,
+                        PreferKey.recordLog
+                    )
                 )
             )
         )
+    }
+
+    private fun pickItems(vararg keys: String): List<SettingItemSpec> {
+        val byKey = otherSettingItems().associateBy { it.key }
+        return keys.mapNotNull { byKey[it] }
     }
 
     override fun onSettingPreferenceChanged(key: String) {
@@ -174,13 +215,6 @@ class OtherConfigFragment : ComposeSettingFragment() {
                         .show(parentFragmentManager, "contentSelectMenuConfig")
                 }
             ),
-            intChoice(
-                key = PreferKey.fastScrollerTouchTargetDp,
-                title = getString(R.string.fast_scroller_touch_target),
-                entriesRes = R.array.fast_scroller_touch_target_entries,
-                valuesRes = R.array.fast_scroller_touch_target_values,
-                defaultValue = AppConfig.DEFAULT_FAST_SCROLLER_TOUCH_TARGET_DP
-            ),
             choice(
                 key = PreferKey.epubReadEngine,
                 title = getString(R.string.epub_read_engine),
@@ -219,12 +253,6 @@ class OtherConfigFragment : ComposeSettingFragment() {
                     }
                 }
             ),
-            switch(
-                key = PreferKey.webServiceWakeLock,
-                title = getString(R.string.web_service_wake_lock),
-                summary = getString(R.string.web_service_wake_lock_summary),
-                defaultValue = false
-            ),
             SettingActionSpec(
                 key = PreferKey.defaultBookTreeUri,
                 title = getString(R.string.book_tree_uri_t),
@@ -236,62 +264,11 @@ class OtherConfigFragment : ComposeSettingFragment() {
                     }
                 }
             ),
-            numberAction(
-                key = PreferKey.sourceEditMaxLine,
-                title = getString(R.string.source_edit_text_max_line),
-                summary = getString(
-                    R.string.source_edit_max_line_summary,
-                    AppConfig.sourceEditMaxLine.toString()
-                ),
-                min = 10,
-                max = Int.MAX_VALUE,
-                value = AppConfig.sourceEditMaxLine,
-                onSelected = { AppConfig.sourceEditMaxLine = it }
-            ),
-            SettingActionSpec(
-                key = PreferKey.checkSource,
-                title = getString(R.string.check_source_config),
-                summary = CheckSource.summary,
-                onClick = { showDialogFragment<CheckSourceConfig>() }
-            ),
-            SettingActionSpec(
-                key = PreferKey.uploadRule,
-                title = getString(R.string.direct_link_upload_rule),
-                summary = getString(R.string.direct_link_upload_rule_summary),
-                onClick = { showDialogFragment<ComposeDirectLinkUploadDialog>() }
-            ),
-            switch(
-                key = PreferKey.antiAlias,
-                title = getString(R.string.anti_alias),
-                summary = getString(R.string.pref_anti_alias_summary),
-                defaultValue = false
-            ),
             switch(
                 key = PreferKey.highBrush,
                 title = getString(R.string.high_brush_title),
                 summary = getString(R.string.high_brush_summary),
                 defaultValue = true
-            ),
-            numberAction(
-                key = PreferKey.bitmapCacheSize,
-                title = getString(R.string.bitmap_cache_size),
-                summary = getString(R.string.bitmap_cache_size_summary, AppConfig.bitmapCacheSize.toString()),
-                min = 1,
-                max = 1024,
-                value = AppConfig.bitmapCacheSize,
-                onSelected = {
-                    AppConfig.bitmapCacheSize = it
-                    ImageProvider.bitmapLruCache.resize(ImageProvider.cacheSize)
-                }
-            ),
-            numberAction(
-                key = PreferKey.imageRetainNum,
-                title = getString(R.string.image_retain_number),
-                summary = getString(R.string.image_retain_number_summary, AppConfig.imageRetainNum.toString()),
-                min = 0,
-                max = 999,
-                value = AppConfig.imageRetainNum,
-                onSelected = { AppConfig.imageRetainNum = it }
             ),
             numberAction(
                 key = PreferKey.preDownloadNum,
@@ -306,12 +283,6 @@ class OtherConfigFragment : ComposeSettingFragment() {
                 key = PreferKey.replaceEnableDefault,
                 title = getString(R.string.replace_enable_default_t),
                 summary = getString(R.string.replace_enable_default_s),
-                defaultValue = true
-            ),
-            switch(
-                key = KEY_MEDIA_BUTTON_ON_EXIT,
-                title = getString(R.string.media_button_on_exit_title),
-                summary = getString(R.string.media_button_on_exit_summary),
                 defaultValue = true
             ),
             switch(
@@ -344,32 +315,6 @@ class OtherConfigFragment : ComposeSettingFragment() {
                 summary = getString(R.string.auto_update_summary),
                 defaultValue = true
             ),
-            switch(
-                key = PreferKey.showMangaUi,
-                title = getString(R.string.show_manga_ui),
-                defaultValue = true
-            ),
-            SettingActionSpec(
-                key = PreferKey.videoSetting,
-                title = getString(R.string.video_setting),
-                summary = getString(R.string.video_setting_summary),
-                onClick = { showDialogFragment(SettingsDialog(requireActivity())) }
-            ),
-            switch(
-                key = PreferKey.autoRefreshMediaToc,
-                title = getString(R.string.auto_refresh_media_toc),
-                summary = getString(R.string.auto_refresh_media_toc_summary),
-                defaultValue = true
-            ),
-            numberAction(
-                key = PreferKey.webPort,
-                title = getString(R.string.web_port_title),
-                summary = getString(R.string.web_port_summary, AppConfig.webPort.toString()),
-                min = 1024,
-                max = 60000,
-                value = AppConfig.webPort,
-                onSelected = { AppConfig.webPort = it }
-            ),
             SettingActionSpec(
                 key = PreferKey.cleanCache,
                 title = getString(R.string.clear_cache),
@@ -388,33 +333,12 @@ class OtherConfigFragment : ComposeSettingFragment() {
                 summary = getString(R.string.shrink_database_summary),
                 onClick = ::shrinkDatabase
             ),
-            numberAction(
-                key = PreferKey.threadCount,
-                title = getString(R.string.threads_num_title),
-                summary = getString(R.string.threads_num, AppConfig.threadCount.toString()),
-                min = 1,
-                max = 999,
-                value = AppConfig.threadCount,
-                onSelected = { AppConfig.threadCount = it }
-            ),
-            switch(
-                key = PreferKey.processText,
-                title = getString(R.string.add_to_text_context_menu_t),
-                summary = getString(R.string.add_to_text_context_menu_s),
-                defaultValue = true
-            ),
             switch(
                 key = PreferKey.recordLog,
                 title = getString(R.string.record_log),
                 summary = getString(R.string.record_debug_log),
                 defaultValue = false
             ),
-            switch(
-                key = PreferKey.recordHeapDump,
-                title = getString(R.string.record_heap_dump_t),
-                summary = getString(R.string.record_heap_dump_s),
-                defaultValue = false
-            )
         )
     }
 

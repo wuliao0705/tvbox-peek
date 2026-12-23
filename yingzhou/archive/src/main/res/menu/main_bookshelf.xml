@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 书架菜单：只留核心功能。日志/搜索不在此重复（页头有搜索，日志在正文等处）。
+     网址加书/远程书籍/分组管理/书架管理/离线缓存为大改造审计恢复的核心入口。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -16,15 +18,40 @@
         android:title="@string/book_local"
         app:showAsAction="never" />
 
+    <item
+        android:id="@+id/menu_add_url"
+        android:icon="@drawable/ic_web_outline"
+        android:title="@string/add_book_url"
+        app:showAsAction="never" />
 
+    <item
+        android:id="@+id/menu_remote"
+        android:icon="@drawable/ic_web_service_noti"
+        android:title="@string/remote_book"
+        app:showAsAction="never" />
 
-
-
+    <item
+        android:id="@+id/menu_group_manage"
+        android:icon="@drawable/ic_folder_outline"
+        android:title="@string/group_manage"
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_book_tag_manage"
         android:icon="@drawable/ic_groups"
         android:title="@string/bookshelf_tag_manage"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_bookshelf_manage"
+        android:icon="@drawable/ic_edit"
+        android:title="@string/bookshelf_management"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_download"
+        android:icon="@drawable/ic_download"
+        android:title="@string/offline_cache"
         app:showAsAction="never" />
 
     <item
@@ -45,5 +72,4 @@
         android:title="@string/import_bookshelf"
         app:showAsAction="never" />
 
-    <!-- 映舟删冗余：日志入口从书架菜单移除（正文/搜索/详情等处仍可看日志） -->
 </menu>

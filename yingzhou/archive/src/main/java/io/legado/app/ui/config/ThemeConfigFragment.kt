@@ -39,6 +39,7 @@ class ThemeConfigFragment : ComposeSettingFragment(), MenuProvider {
             titleRes = titleRes,
             sections = listOf(
                 SettingSectionSpec(
+                    title = "整体样子",
                     items = listOf(
                         SettingChoiceSpec(
                             key = PreferKey.launcherIcon,
@@ -73,6 +74,11 @@ class ThemeConfigFragment : ComposeSettingFragment(), MenuProvider {
                             summary = getString(R.string.theme_list_summary),
                             onClick = { startActivity<ThemeManageActivity>() }
                         ),
+                    )
+                ),
+                SettingSectionSpec(
+                    title = "页面长相",
+                    items = listOf(
                         SettingActionSpec(
                             key = KEY_NAVIGATION_BAR_MANAGE,
                             title = getString(R.string.navigation_bar_manage),
@@ -100,27 +106,6 @@ class ThemeConfigFragment : ComposeSettingFragment(), MenuProvider {
                             title = getString(R.string.book_info_manage),
                             summary = getString(R.string.book_info_manage_summary),
                             onClick = { startActivity<BookInfoManageActivity>() }
-                        ),
-                        SettingActionSpec(
-                            key = KEY_BUBBLE_MANAGE,
-                            title = getString(R.string.bubble_manage),
-                            summary = getString(R.string.bubble_manage_summary),
-                            onClick = { startActivity<BubbleManageActivity>() }
-                        ),
-                        SettingActionSpec(
-                            key = KEY_EPUB_LOADING_TEMPLATES,
-                            title = getString(R.string.epub_loading_templates),
-                            summary = getString(R.string.epub_loading_selected,
-                                EpubLoadingTemplateStore.selected(requireContext()).name),
-                            searchKeys = listOf("EPUB", "正文加载", "加载模板", "加载画面"),
-                            onClick = { startActivity<EpubLoadingTemplateManageActivity>() }
-                        ),
-                        SettingActionSpec(
-                            key = KEY_SHARE_NOTE_TEMPLATE_MANAGE,
-                            title = "摘录分享模板",
-                            summary = "管理正文长按分享图片使用的 HTML 模板",
-                            searchKeys = listOf("分享模板", "摘录模板", "笔记模板", "正文分享"),
-                            onClick = { startActivity<ShareNoteTemplateManageActivity>() }
                         ),
                         SettingActionSpec(
                             key = ConfigTag.COVER_CONFIG,

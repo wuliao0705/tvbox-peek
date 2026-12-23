@@ -57,13 +57,23 @@
                         android:layout_height="match_parent"
                         android:visibility="gone" />
 
+                    <!-- 发现空/出错：船头卡 + 点卡去书源管理 -->
                     <TextView
                         android:id="@+id/tv_discover_empty"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
+                        android:layout_marginStart="20dp"
+                        android:layout_marginEnd="20dp"
+                        android:background="@drawable/bg_reader_empty_card"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:gravity="center"
-                        android:padding="24dp"
+                        android:lineSpacingMultiplier="1.25"
+                        android:paddingStart="24dp"
+                        android:paddingTop="28dp"
+                        android:paddingEnd="24dp"
+                        android:paddingBottom="28dp"
                         android:text="@string/explore_empty"
                         android:textColor="@color/secondaryText"
                         android:textSize="14sp"

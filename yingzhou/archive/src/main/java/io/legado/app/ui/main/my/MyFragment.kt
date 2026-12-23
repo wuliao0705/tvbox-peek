@@ -353,81 +353,41 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
     }
 
     private fun buildSections(): List<MySettingsSectionModel> {
-        return listOf(
+        // 路C瘦身：一页心智分组，目录见 MySettingsCatalog；已删入口的 handler 保留在 handleRowClick
+        return MySettingsCatalog.sections.map { (title, keys) ->
             MySettingsSectionModel(
-                title = getString(R.string.config_category_content),
-                rows = listOf(
-                    actionRow("bookSourceManage", R.string.book_source_manage, R.string.book_source_manage_desc),
-                    actionRow("rssSourceManage", R.string.rss_source_manage, R.string.rss_source_manage_summary),
-                    actionRow("txtTocRuleManage", R.string.txt_toc_rule, R.string.config_txt_toc_rule),
-                    actionRow("replaceManage", R.string.replace_purify, R.string.replace_purify_desc),
-                    actionRow("dictRuleManage", R.string.dict_rule, R.string.config_dict_rule)
-                )
-            ),
-            MySettingsSectionModel(
-                title = getString(R.string.config_category_appearance),
-                rows = listOf(
-                    MySettingsRowModel(
-                        key = PreferKey.themeMode,
-                        title = getString(R.string.theme_mode),
-                        summary = getString(R.string.theme_mode_desc),
-                        kind = MySettingsRowKind.ThemeMode
-                    ),
-                    MySettingsRowModel(
-                        key = "appearanceKit",
-                        title = getString(R.string.appearance_kit_manage),
-                        summary = getString(R.string.appearance_kit_summary)
-                    ),
-                    actionRow("theme_setting", R.string.theme_setting, R.string.theme_setting_s),
-                    actionRow("ai_setting", R.string.ai_setting, R.string.ai_setting_summary)
-                )
-            ),
-            MySettingsSectionModel(
-                title = getString(R.string.config_category_sync),
-                rows = listOf(
-                    actionRow("web_dav_setting", R.string.backup_restore, R.string.web_dav_set_import_old),
-                    actionRow("cacheManage", R.string.cache_manage_title, R.string.cache_manage_summary),
-                    actionRow(
-                        "publicWebRelay",
-                        R.string.public_web_relay,
-                        R.string.public_web_relay_summary
-                    ),
-                    MySettingsRowModel(
-                        key = PreferKey.webService,
-                        title = getString(R.string.web_service),
-                        summary = getString(R.string.web_service_desc),
-                        kind = MySettingsRowKind.WebService
-                    )
-                )
-            ),
-            MySettingsSectionModel(
-                title = getString(R.string.auto_task_group),
-                rows = listOf(
-                    MySettingsRowModel(
-                        key = PreferKey.autoTaskService,
-                        title = getString(R.string.auto_task_service),
-                        summary = getString(R.string.auto_task_service_desc),
-                        kind = MySettingsRowKind.AutoTaskService
-                    ),
-                    actionRow(
-                        key = "autoTaskManage",
-                        titleRes = R.string.auto_task_manage,
-                        summaryRes = R.string.auto_task_manage_desc
-                    )
-                )
-            ),
-            MySettingsSectionModel(
-                title = getString(R.string.config_category_tools),
-                rows = listOf(
-                    actionRow("setting", R.string.other_setting, R.string.other_setting_s),
-                    actionRow("bookmark", R.string.bookmark, R.string.all_bookmark),
-                    actionRow("readRecord", R.string.read_record, R.string.read_record_summary),
-                    actionRow("fileManage", R.string.file_manage, R.string.file_manage_summary),
-                    actionRow("about", R.string.about, null),
-                    actionRow("exit", R.string.exit, null)
-                )
+                title = title,
+                rows = keys.mapNotNull(::rowModelForKey)
             )
-        )
+        }
+    }
+
+    private fun rowModelForKey(key: String): MySettingsRowModel? {
+        return when (key) {
+            "bookSourceManage" -> actionRow(key, R.string.book_source_manage, R.string.book_source_manage_desc)
+            "replaceManage" -> actionRow(key, R.string.replace_purify, R.string.replace_purify_desc)
+            "bookmark" -> actionRow(key, R.string.bookmark, R.string.all_bookmark)
+            "readRecord" -> actionRow(key, R.string.read_record, R.string.read_record_summary)
+            PreferKey.themeMode -> MySettingsRowModel(
+                key = key,
+                title = getString(R.string.theme_mode),
+                summary = getString(R.string.theme_mode_desc),
+                kind = MySettingsRowKind.ThemeMode
+            )
+            "appearanceKit" -> MySettingsRowModel(
+                key = key,
+                title = getString(R.string.appearance_kit_manage),
+                summary = getString(R.string.appearance_kit_summary)
+            )
+            "theme_setting" -> actionRow(key, R.string.theme_setting, R.string.theme_setting_s)
+            "web_dav_setting" -> actionRow(key, R.string.backup_restore, R.string.web_dav_set_import_old)
+            "cacheManage" -> actionRow(key, R.string.cache_manage_title, R.string.cache_manage_summary)
+            "fileManage" -> actionRow(key, R.string.file_manage, R.string.file_manage_summary)
+            "setting" -> actionRow(key, R.string.other_setting, R.string.other_setting_s)
+            "ai_setting" -> actionRow(key, R.string.ai_setting, R.string.ai_setting_summary)
+            "about" -> actionRow(key, R.string.about, null)
+            else -> null
+        }
     }
 
     private fun actionRow(
@@ -461,7 +421,6 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
         return listOf(
             Triple("theme_setting", R.xml.pref_config_theme, ConfigTag.THEME_CONFIG),
             Triple("theme_setting", R.xml.pref_config_cover, ConfigTag.COVER_CONFIG),
-            Triple("theme_setting", R.xml.pref_config_welcome, ConfigTag.WELCOME_CONFIG),
             Triple("web_dav_setting", R.xml.pref_config_backup, ConfigTag.BACKUP_CONFIG),
             Triple("ai_setting", R.xml.pref_config_ai, ConfigTag.AI_CONFIG),
             Triple("setting", R.xml.pref_config_other, ConfigTag.OTHER_CONFIG),
@@ -473,15 +432,7 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
             )
         ).flatMap { (ownerKey, xmlRes, ownerConfigTag) ->
             buildPreferenceXmlSearchItems(ownerKey, xmlRes, ownerConfigTag)
-        } + listOf(
-            MySettingsSubSearchItem(
-                ownerKey = "theme_setting",
-                title = getString(R.string.welcome_style),
-                summary = getString(R.string.welcome_style_summary),
-                key = PreferKey.welcomeShowTime,
-                ownerConfigTag = ConfigTag.WELCOME_CONFIG
-            )
-        )
+        }
     }
 
     private fun buildPreferenceXmlSearchItems(

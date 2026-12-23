@@ -86,6 +86,7 @@ fun ExploreModernListScreen(
             scrollToTopSignal = scrollToTopSignal,
             isLoading = isLoading,
             hasMore = hasMore,
+            isInBookshelf = isInBookshelf,
             onBookClick = onBookClick,
             onLoadMore = onLoadMore,
             onCanScrollBackwardChanged = onCanScrollBackwardChanged,
@@ -160,6 +161,11 @@ fun ExploreModernListScreen(
                         }
                     )
                 }
+            }
+            if (io.legado.app.ui.main.ReaderHomeRules.discoverSectionHeaderVisible(
+                    discoverPartition.total
+                )
+            ) {
                 item(key = "yz_discover_header", contentType = "yz_discover_header") {
                     YingzhouDiscoverSectionHeader(total = discoverPartition.total)
                 }
@@ -225,6 +231,7 @@ private fun ExploreModernGridScreen(
     scrollToTopSignal: Int,
     isLoading: Boolean,
     hasMore: Boolean,
+    isInBookshelf: (SearchBook) -> Boolean,
     onBookClick: (SearchBook) -> Unit,
     onLoadMore: () -> Unit,
     onCanScrollBackwardChanged: (Boolean) -> Unit,
@@ -293,7 +300,7 @@ private fun ExploreModernGridScreen(
                 ) {
                     YingzhouDiscoverHeroCard(
                         book = hero,
-                        inBookshelf = false,
+                        inBookshelf = isInBookshelf(hero),
                         renderConfig = renderConfig,
                         fragment = fragment,
                         lifecycle = lifecycle,
@@ -303,6 +310,11 @@ private fun ExploreModernGridScreen(
                         }
                     )
                 }
+            }
+            if (io.legado.app.ui.main.ReaderHomeRules.discoverSectionHeaderVisible(
+                    discoverPartition.total
+                )
+            ) {
                 item(
                     key = "yz_discover_header",
                     contentType = "yz_discover_header",

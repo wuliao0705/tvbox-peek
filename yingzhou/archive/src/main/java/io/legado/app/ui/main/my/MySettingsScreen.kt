@@ -471,3 +471,26 @@ private fun AppSettingPalette.toMiuixPalette(): LegadoMiuixPalette {
         onAccent = onAccent
     )
 }
+
+/**
+ * 路C阅读设置瘦身：映舟一页心智目录（唯一事实源，MyFragment 按此渲染，单测防回潮）。
+ * 只删 UI 入口，内部代码（handler/服务/旧配置读取）全部保留，旧配置不崩、可恢复。
+ */
+internal object MySettingsCatalog {
+
+    /** 分组标题 to 行 key，顺序即页面顺序。 */
+    val sections: List<Pair<String, List<String>>> = listOf(
+        "我的书" to listOf("bookSourceManage", "replaceManage", "bookmark", "readRecord"),
+        "样子" to listOf("themeMode", "appearanceKit", "theme_setting"),
+        "数据" to listOf("web_dav_setting", "cacheManage", "fileManage"),
+        "更多" to listOf("setting", "ai_setting", "about")
+    )
+
+    val rowKeys: List<String> = sections.flatMap { it.second }
+
+    /** 已删入口（Archive 低频/极客项），不得再出现在目录里。 */
+    val removedKeys: Set<String> = setOf(
+        "rssSourceManage", "txtTocRuleManage", "dictRuleManage",
+        "publicWebRelay", "webService", "autoTaskService", "autoTaskManage", "exit"
+    )
+}

@@ -245,7 +245,9 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
         setSupportToolbar(binding.titleBar.toolbar)
-        discoveryPageMode = AppConfig.discoveryPageMode
+        // 发现单骨架：legado 经典源树列表（legacy）归一现代发现，suite 货架保留。
+        discoveryPageMode = io.legado.app.ui.main.ReaderHomeRules
+            .normalizeDiscoveryMode(AppConfig.discoveryPageMode)
         usingModernDiscovery = discoveryPageMode == AppConfig.DISCOVERY_PAGE_MODE_MODERN
         usingSuiteDiscovery = discoveryPageMode == AppConfig.DISCOVERY_PAGE_MODE_SUITE
         discoveryModeLoaded = false
@@ -274,6 +276,10 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
                     upExploreData(searchView?.query?.toString())
                 }
             }
+        }
+        // 发现空/出错卡点击去书源管理（ReaderHomeRules.emptyAction）
+        binding.tvDiscoverEmpty.setOnClickListener {
+            startActivity<io.legado.app.ui.book.source.manage.BookSourceActivity>()
         }
         binding.topBar.setMode(io.legado.app.ui.widget.MainTopBarView.Mode.DISCOVERY)
         binding.topBar.setSearchEntryVisible(true)
@@ -358,7 +364,8 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
     }
 
     private fun applyDiscoveryMode(loadData: Boolean = true) {
-        val mode = AppConfig.discoveryPageMode
+        val mode = io.legado.app.ui.main.ReaderHomeRules
+            .normalizeDiscoveryMode(AppConfig.discoveryPageMode)
         val modern = mode == AppConfig.DISCOVERY_PAGE_MODE_MODERN
         val suite = mode == AppConfig.DISCOVERY_PAGE_MODE_SUITE
         discoveryPageMode = mode
@@ -410,13 +417,18 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
 
     private fun scheduleDiscoveryWarmup() {
         discoverWarmupJob?.cancel()
-        if (AppConfig.discoveryPageMode != AppConfig.DISCOVERY_PAGE_MODE_MODERN) return
+        if (io.legado.app.ui.main.ReaderHomeRules.normalizeDiscoveryMode(
+                AppConfig.discoveryPageMode
+            ) != AppConfig.DISCOVERY_PAGE_MODE_MODERN
+        ) return
         discoverWarmupJob = viewLifecycleOwner.lifecycleScope.launch {
             delay(1800)
             if (
                 !isAdded ||
                 discoveryModeLoaded ||
-                AppConfig.discoveryPageMode != AppConfig.DISCOVERY_PAGE_MODE_MODERN
+                io.legado.app.ui.main.ReaderHomeRules.normalizeDiscoveryMode(
+                    AppConfig.discoveryPageMode
+                ) != AppConfig.DISCOVERY_PAGE_MODE_MODERN
             ) return@launch
             applyDiscoveryMode(loadData = true)
             discoveryModeLoaded = true
@@ -2039,9 +2051,13 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
     }
 
     private fun updateDiscoverLoginButtonState() {
+        // 源不支持登录就不摆灰按钮占位（与筛选钮同口径）
         val canLogin = selectedDiscoverSourcePart?.hasLoginUrl == true
+        binding.topBar.loginButton.isVisible =
+            io.legado.app.ui.main.ReaderHomeRules.loginButtonVisible(canLogin)
         binding.topBar.loginButton.isEnabled = canLogin
-        binding.topBar.loginButton.alpha = if (canLogin) 1f else 0.45f
+        binding.topBar.loginButton.alpha = 1f
+        binding.topBar.post(::updateDiscoverSourceNameWidth)
     }
 
     private fun updateDiscoverSearchButtonState() {

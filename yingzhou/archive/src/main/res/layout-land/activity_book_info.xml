@@ -298,55 +298,6 @@
 
                         </LinearLayout>
 
-                        <View
-                            android:id="@+id/divider_toc"
-                            android:layout_width="match_parent"
-                            android:layout_height="1px"
-                            android:layout_marginTop="11dp"
-                            android:layout_marginBottom="11dp"
-                            android:background="@color/bg_divider_line"
-                            android:visibility="gone" />
-
-                        <LinearLayout
-                            android:id="@+id/ll_toc"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="17dp"
-                                android:layout_height="17dp"
-                                android:contentDescription="@string/read_dur_progress"
-                                android:src="@drawable/ic_folder_open"
-                                app:tint="@color/tv_text_summary" />
-
-                            <TextView
-                                android:id="@+id/tv_toc"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="10dp"
-                                android:layout_weight="1"
-                                android:ellipsize="end"
-                                android:includeFontPadding="false"
-                                android:maxLines="1"
-                                android:textColor="@color/tv_text_summary"
-                                android:textSize="13.5sp"
-                                tools:text="@string/toc_s" />
-
-                            <io.legado.app.ui.widget.text.AccentBgTextView
-                                android:id="@+id/tv_toc_view"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="10dp"
-                                android:paddingStart="10dp"
-                                android:paddingTop="4dp"
-                                android:paddingEnd="10dp"
-                                android:paddingBottom="4dp"
-                                android:text="@string/view_toc"
-                                android:textSize="12sp"
-                                app:radius="5dp" />
-                        </LinearLayout>
 
                     </LinearLayout>
                 </LinearLayout>
@@ -410,17 +361,6 @@
                         android:textColor="@color/tv_text_summary"
                         android:textSize="14sp" />
 
-                    <TextView
-                        android:id="@+id/tv_tab_info"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:includeFontPadding="false"
-                        android:text="@string/book_info_tab_info"
-                        android:textColor="@color/tv_text_summary"
-                        android:textSize="14sp"
-                        android:visibility="gone" />
 
                 </LinearLayout>
 
@@ -607,7 +547,7 @@
                         android:layout_width="0dp"
                         android:layout_height="48dp"
                         android:layout_marginStart="6dp"
-                        android:layout_weight="1"
+                        android:layout_weight="1.6"
                         android:gravity="center"
                         android:includeFontPadding="false"
                         android:text="@string/reading"
