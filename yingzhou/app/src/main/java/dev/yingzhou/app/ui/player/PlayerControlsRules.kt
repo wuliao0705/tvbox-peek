@@ -1,0 +1,136 @@
+package dev.yingzhou.app.ui.player
+
+// 作者：无聊
+/**
+ * 优化41 播放页视频区控件重做纯规则，可单测。
+ *
+ * 结构口径（对照主流播放器的长处，不照抄任何一家版式）：
+ * - 控件边缘锚定、无面板无描边药丸：顶栏一行、中央三键、底部
+ *   「进度行 + 行动行」两行，靠上下渐变压暗带与文字阴影保证
+ *   亮画面上可读，画面中央不糊、不被玻璃舱占满。
+ * - 层级只靠尺寸与一处强调色：播放键唯一实心大圆，上下集实心
+ *   大图标加半透明暗盘，进度已播段与「开着的状态」用主题强调色，
+ *   其余一律白字无底——开/关一眼可辨，不再只靠透明度差。
+ * - 时间合并在进度条左侧（已播 / 总长），进度条吃满剩余宽度，
+ *   拖动行程更长、落点更准；总长未知（直播/未就绪）只显已播，
+ *   不编造总时长。
+ */
+object PlayerControlsRules {
+
+    enum class Mode { COMPACT, PORTRAIT, FULLSCREEN }
+
+    /** 各档尺寸（dp/sp 整数，UI 层转 .dp/.sp）。 */
+    data class Metrics(
+        val horizontalPadding: Int,
+        val topBarHeight: Int,
+        val titleSp: Int,
+        val playDisc: Int,
+        val playIcon: Int,
+        val skipTarget: Int,
+        val skipIcon: Int,
+        val centerGap: Int,
+        val progressRowHeight: Int,
+        val actionRowHeight: Int,
+        val bottomPadding: Int,
+        val scrimTop: Int,
+        val scrimBottom: Int,
+        val actionIcon: Int,
+        val actionLabelSp: Int,
+    ) {
+        /** 顶栏+进度+行动的固定占用高（中央键浮在剩余空间正中）。 */
+        val chromeHeight: Int get() = topBarHeight + progressRowHeight + actionRowHeight
+    }
+
+    /**
+     * 档位判定：全屏恒 FULLSCREEN；竖屏可用高 <300dp（16:9 小窗
+     * 约 210dp、折叠/分屏更矮）走 COMPACT 收紧中央键与行高，
+     * 其余 PORTRAIT。availableHeightDp 为扣安全区后的可用高。
+     */
+    fun mode(fullscreen: Boolean, availableHeightDp: Float): Mode = when {
+        fullscreen -> Mode.FULLSCREEN
+        availableHeightDp < 300f -> Mode.COMPACT
+        else -> Mode.PORTRAIT
+    }
+
+    fun metrics(mode: Mode): Metrics = when (mode) {
+        // 竖屏小窗：中央键收一号、行高收紧，但行动行触控高不低于 48。
+        Mode.COMPACT -> Metrics(
+            horizontalPadding = 12, topBarHeight = 48, titleSp = 14,
+            playDisc = 56, playIcon = 28, skipTarget = 52, skipIcon = 30,
+            centerGap = 24, progressRowHeight = 36, actionRowHeight = 48,
+            bottomPadding = 2, scrimTop = 76, scrimBottom = 104,
+            actionIcon = 20, actionLabelSp = 13,
+        )
+        Mode.PORTRAIT -> Metrics(
+            horizontalPadding = 12, topBarHeight = 52, titleSp = 15,
+            playDisc = 64, playIcon = 32, skipTarget = 56, skipIcon = 32,
+            centerGap = 28, progressRowHeight = 40, actionRowHeight = 48,
+            bottomPadding = 4, scrimTop = 88, scrimBottom = 116,
+            actionIcon = 20, actionLabelSp = 13,
+        )
+        // 横屏全屏：左右留拇指边距，中央键与间距放大防误触。
+        Mode.FULLSCREEN -> Metrics(
+            horizontalPadding = 24, topBarHeight = 56, titleSp = 17,
+            playDisc = 72, playIcon = 36, skipTarget = 60, skipIcon = 34,
+            centerGap = 40, progressRowHeight = 44, actionRowHeight = 52,
+            bottomPadding = 8, scrimTop = 96, scrimBottom = 132,
+            actionIcon = 21, actionLabelSp = 14,
+        )
+    }
+
+    /** 进度比例：总长未知/位置越界时钳制，不出现负宽或溢出。 */
+    fun progressFraction(positionMs: Long, durationMs: Long): Float =
+        if (durationMs > 0) {
+            (positionMs.toDouble() / durationMs).toFloat().coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+    /** 拖动比例 → 目标位置 ms，比例钳制在 [0,1]。 */
+    fun seekPosition(fraction: Float, durationMs: Long): Long =
+        (fraction.coerceIn(0f, 1f).toDouble() * durationMs.coerceAtLeast(0)).toLong()
+
+    /**
+     * 进度行左侧时间文案：总长已知显「已播 / 总长」，未知只显已播
+     * （不拿 00:00 冒充总长）。format 由 UI 注入既有 clock 口径。
+     */
+    fun timePairLabel(positionMs: Long, durationMs: Long, format: (Long) -> String): String =
+        if (durationMs > 0) "${format(positionMs)} / ${format(durationMs)}"
+        else format(positionMs)
+
+    /** 拖动预览相对位移：0 不显；<60 秒显秒，≥60 秒显 m:ss。 */
+    fun seekDeltaLabel(deltaMs: Long): String {
+        val seconds = deltaMs / 1000
+        if (seconds == 0L) return ""
+        val sign = if (seconds > 0) "+" else "-"
+        val abs = kotlin.math.abs(seconds)
+        return if (abs < 60) "$sign${abs}秒"
+        else "$sign${abs / 60}:${(abs % 60).toString().padStart(2, '0')}"
+    }
+
+    /** 顶栏副行（集名 · 分辨率）：空项剔除，全空返回空串由 UI 隐藏整行。 */
+    fun metaLine(episodeName: String?, resolution: String): String =
+        listOfNotNull(episodeName?.trim()?.takeIf { it.isNotBlank() },
+            resolution.trim().takeIf { it.isNotBlank() }).joinToString("  ·  ")
+
+    /** 顶栏右侧时钟/电量小字：同上，空项剔除。 */
+    fun clockBatteryLine(clock: String, battery: String): String =
+        listOf(clock.trim(), battery.trim()).filter { it.isNotBlank() }
+            .joinToString("  ·  ")
+
+    /** 倍速非 1x 才算「开着的状态」，键面走强调色。 */
+    fun speedActive(speed: Float): Boolean =
+        speed.isFinite() && kotlin.math.abs(speed - 1f) > 0.01f
+
+    /**
+     * 主题强调色在压暗带上的提亮比例：日间主题 primary 偏深，
+     * 直接压在视频上会糊；按相对亮度分档混白，夜间亮色不混。
+     * luminance 取 Color.luminance()（0..1）。
+     */
+    fun accentLightenFraction(luminance: Float): Float = when {
+        luminance < 0.12f -> 0.55f
+        luminance < 0.25f -> 0.40f
+        luminance < 0.40f -> 0.20f
+        else -> 0f
+    }
+}

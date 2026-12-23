@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
-import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,11 +53,15 @@ import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.ui.selection.episodeDisplayLabel
 
-/** 「映舟·夜航」选集私有船头形：集格/线路/分段同母题。 */
-private val episodeBowCell = RoundedCornerShape(
-    topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
-private val episodeBowChip = RoundedCornerShape(
-    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
+/**
+ * 选集形状语言（优化41）：集格/集行统一 12dp 圆角，线路/分段
+ * 这类切换控件用全圆 pill。旧船头形不对称圆角在每个元素上重复
+ * 出现只剩噪音，且选中态三处三种画法（线路浅底+圆点、分段实心、
+ * 集格实心）层级混乱；新版选中语言分级：线路与当前集实心
+ * primary（主），分段 primaryContainer（次）。
+ */
+private val episodeCellShape = RoundedCornerShape(12.dp)
+private val episodePillShape = RoundedCornerShape(50)
 
 /**
  * 选集新布局（用户反馈旧版「大按钮网格没变样」后重做）：
@@ -179,15 +182,10 @@ fun PlayerEpisodePanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("01", fontFamily = FontFamily.Monospace, fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold, color = colors.primary)
-                    Text(
-                        "选集", fontSize = 19.sp, lineHeight = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                Text(
+                    "选集", fontSize = 19.sp, lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
                 Text(
                     "共 ${episodes.size} 集" +
                         episodes.getOrNull(selectedEpisode)
@@ -249,20 +247,25 @@ fun PlayerEpisodePanel(
             }
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f), state = listState,
-                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
             ) {
                 itemsIndexed(
                     segmentEpisodes,
                     key = { offset, _ -> range.first + offset },
                 ) { offset, episode ->
                     val index = range.first + offset
-                    EpisodeRow(
-                        index = index, name = episode.name,
-                        selected = safeGroup == selectedGroup && index == selectedEpisode,
-                        enabled = episode.url.isNotBlank(),
-                        onClick = { onSelect(safeGroup, index) },
-                    )
+                    Column {
+                        EpisodeRow(
+                            index = index, name = episode.name,
+                            selected = safeGroup == selectedGroup && index == selectedEpisode,
+                            enabled = episode.url.isNotBlank(),
+                            onClick = { onSelect(safeGroup, index) },
+                        )
+                        if (offset < segmentEpisodes.lastIndex)
+                            androidx.compose.material3.HorizontalDivider(
+                                Modifier.padding(start = 46.dp),
+                                color = colors.outlineVariant.copy(alpha = .45f))
+                    }
                 }
             }
         } else {
@@ -288,11 +291,11 @@ fun PlayerEpisodePanel(
                 LazyColumn(
                     Modifier.fillMaxSize(), state = gridState,
                     contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val chunked = segmentEpisodes.chunked(columns)
                     items(chunked.size, key = { it }) { rowIndex ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             chunked[rowIndex].forEachIndexed { col, episode ->
                                 val index = range.first + rowIndex * columns + col
                                 EpisodeCell(
@@ -314,7 +317,7 @@ fun PlayerEpisodePanel(
     }
 }
 
-/** 分段横滑条：集数不超过一段时不显示。 */
+/** 分段横滑条：集数不超过一段时不显示。次级选中态（容器色），不与线路抢层级。 */
 @Composable
 internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Unit) {
     val segments = EpisodeLayoutRules.segmentCount(total)
@@ -323,7 +326,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
     LaunchedEffect(segment) { state.scrollToItem(segment.coerceIn(0, segments - 1)) }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(segments, key = { it }) { index ->
@@ -332,31 +335,31 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
             Surface(
                 onClick = { onSegment(index) },
                 interactionSource = interaction,
-                shape = episodeBowChip,
+                shape = episodePillShape,
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f)
                 },
                 contentColor = if (selected) {
-                    MaterialTheme.colorScheme.onPrimary
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 40.dp).yzPressScale(interaction, .94f).semantics {
+                modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).yzPressScale(interaction, .94f).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
                 },
             ) {
                 Box(
-                    Modifier.padding(horizontal = 14.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         EpisodeLayoutRules.segmentLabel(total, index),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
             }
@@ -364,7 +367,10 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
     }
 }
 
-/** 线路横滑 chips（带集数），替代旧的长 chip 轨/下拉。 */
+/**
+ * 线路横滑 pill（带集数）：主级选中态实心 primary，与当前集同语言；
+ * 详情页共用同一行，两处线路长相一致。集数是真实数据才显示。
+ */
 @Composable
 internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -> Unit) {
     if (groups.isEmpty()) return
@@ -374,8 +380,8 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
     }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(groups, key = { index, _ -> index }) { index, group ->
             val isSelected = index == selected
@@ -383,22 +389,18 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
             Surface(
                 onClick = { onSelect(index) },
                 interactionSource = interaction,
-                shape = episodeBowChip,
+                shape = episodePillShape,
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = .16f)
+                    MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .38f)
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f)
                 },
                 contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onSurface
+                    MaterialTheme.colorScheme.onPrimary
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    MaterialTheme.colorScheme.onSurface
                 },
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = .65f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .38f)),
-                modifier = Modifier.minimumInteractiveComponentSize().height(44.dp).yzPressScale(interaction, .96f)
+                modifier = Modifier.minimumInteractiveComponentSize().height(40.dp).yzPressScale(interaction, .96f)
                     .semantics { this.selected = isSelected },
             ) {
                 Row(
@@ -406,22 +408,22 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    if (isSelected) Box(
-                        Modifier.size(6.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(MaterialTheme.colorScheme.primary))
                     Text(
                         group.name.ifBlank { "线路${index + 1}" },
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 160.dp),
                     )
-                    Text(
+                    if (group.episodes.isNotEmpty()) Text(
                         "${group.episodes.size}集",
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = .78f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .85f)
+                        },
                         maxLines = 1, softWrap = false,
                     )
                 }
@@ -430,7 +432,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
     }
 }
 
-/** 紧凑小格：数字集专用，高 40dp，不再是大按钮。 */
+/** 集格：数字集专用，高 48dp；当前集实心 + 底部小点，不靠描边。 */
 @Composable
 internal fun EpisodeCell(
     name: String, index: Int, selected: Boolean, onClick: () -> Unit,
@@ -445,16 +447,14 @@ internal fun EpisodeCell(
     Surface(
         onClick = { tapHaptic(); onClick() }, enabled = enabled,
         interactionSource = interaction,
-        shape = episodeBowCell,
-        border = if (selected) androidx.compose.foundation.BorderStroke(
-            1.dp, colors.onPrimary.copy(alpha = .45f)) else null,
-        color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
+        shape = episodeCellShape,
+        color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .5f),
         contentColor = when {
             selected -> colors.onPrimary
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.minimumInteractiveComponentSize().height(44.dp).yzPressScale(interaction, .92f).semantics {
+        modifier = modifier.minimumInteractiveComponentSize().height(48.dp).yzPressScale(interaction, .92f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()
@@ -470,11 +470,20 @@ internal fun EpisodeCell(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
+            if (selected) Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
+                    .size(width = 14.dp, height = 3.dp)
+                    .clip(episodePillShape)
+                    .background(colors.onPrimary.copy(alpha = .85f)))
         }
     }
 }
 
-/** 紧凑行：长标题集用，序号徽标 + 标题 + 播放中标记，高 48dp。 */
+/**
+ * 集行：长标题集用。扁平列表（透明底 + 分隔线由调用方加），
+ * 当前集浅色底 + 左侧主色竖条 + 「播放中」实心小 pill，
+ * 不再每行一张带序号徽标盒的卡片。
+ */
 @Composable
 internal fun EpisodeRow(
     index: Int, name: String, selected: Boolean, onClick: () -> Unit,
@@ -487,18 +496,14 @@ internal fun EpisodeRow(
     Surface(
         onClick = { tapHaptic(); onClick() }, enabled = enabled,
         interactionSource = interaction,
-        shape = episodeBowCell,
-        color = if (selected) {
-            colors.primaryContainer
-        } else {
-            colors.surfaceVariant.copy(alpha = .35f)
-        },
+        shape = episodeCellShape,
+        color = if (selected) colors.primary.copy(alpha = .12f)
+            else androidx.compose.ui.graphics.Color.Transparent,
         contentColor = when {
-            selected -> colors.onPrimaryContainer
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp)
             .yzPressScale(interaction, .985f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
@@ -507,29 +512,23 @@ internal fun EpisodeRow(
         },
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = episodeBowCell,
-                color = if (selected) {
-                    colors.primary
-                } else {
-                    colors.surfaceVariant.copy(alpha = .7f)
-                },
-                contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-                modifier = Modifier.size(width = 36.dp, height = 28.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        String.format(java.util.Locale.ROOT, "%02d", index + 1),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier.size(width = 3.dp, height = 24.dp)
+                    .clip(episodePillShape)
+                    .background(if (selected) colors.primary
+                        else androidx.compose.ui.graphics.Color.Transparent))
+            Spacer(Modifier.width(11.dp))
+            Text(
+                String.format(java.util.Locale.ROOT, "%02d", index + 1),
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) colors.primary else colors.onSurfaceVariant,
+                modifier = Modifier.width(34.dp),
+            )
             Text(
                 name.ifBlank { "第 ${index + 1} 集" },
                 Modifier.weight(1f),
@@ -539,59 +538,25 @@ internal fun EpisodeRow(
             )
             if (selected && selectedTag != null) {
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    selectedTag,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.primary,
-                )
+                Surface(shape = episodePillShape, color = colors.primary,
+                    contentColor = colors.onPrimary) {
+                    Text(
+                        selectedTag,
+                        Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false,
+                    )
+                }
             } else if (!enabled) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     disabledTag,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.outline,
+                    maxLines = 1, softWrap = false,
                 )
             }
-        }
-    }
-}
-
-/** 概览页横滑紧凑 chip：单集也只是小 chip（高 36dp，宽随文案）。 */
-@Composable
-internal fun EpisodeChip(
-    name: String, index: Int, selected: Boolean, onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val tapHaptic = rememberYzTapHaptic()
-    Surface(
-        onClick = { tapHaptic(); onClick() }, enabled = enabled,
-        interactionSource = interaction,
-        shape = episodeBowChip,
-        color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .45f),
-        contentColor = when {
-            selected -> colors.onPrimary
-            !enabled -> colors.outline
-            else -> colors.onSurface
-        },
-        modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 44.dp).widthIn(min = 48.dp, max = 168.dp)
-            .yzPressScale(interaction, .94f).semantics {
-            this.selected = selected
-            contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
-                if (selected) "，正在播放" else if (!enabled) "，不可播" else ""
-        },
-    ) {
-        Box(
-            Modifier.padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                EpisodeLayoutRules.cellLabel(name, index),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

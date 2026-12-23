@@ -1,7 +1,10 @@
 package io.legado.app.ui.book.source.manage
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -87,7 +91,8 @@ internal fun BookSourceScreen(
     fun itemRow(source: BookSourcePart, dragHandle: (@Composable () -> Unit)? = null) {
         val message = debugMessages[source.bookSourceUrl].orEmpty()
         BookSourceItemRow(
-            title = source.getDisPlayNameGroup(),
+            title = source.bookSourceName,
+            metaLine = bookSourceMetaLine(source),
             enabled = source.enabled,
             hasExploreUrl = source.hasExploreUrl,
             enabledExplore = source.enabledExplore,
@@ -164,22 +169,34 @@ private fun BookSourceHostHeader(
     hostText: String,
     palette: AppManagementPalette
 ) {
-    Text(
-        text = hostText,
-        color = palette.settings.accent,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp)
-    )
+            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = hostText,
+            color = palette.settings.accent,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 10.dp)
+                .height(1.dp)
+                .background(palette.settings.border)
+        )
+    }
 }
 
 @Composable
 private fun BookSourceItemRow(
     title: String,
+    metaLine: String,
     enabled: Boolean,
     hasExploreUrl: Boolean,
     enabledExplore: Boolean,
@@ -197,7 +214,9 @@ private fun BookSourceItemRow(
     AppManagementListRow(
         title = title,
         palette = palette,
-        subtitle = debugMessage,
+        // 停用源整卡降透明度，一眼区分；开关与菜单仍可操作
+        modifier = Modifier.alpha(if (enabled) 1f else 0.55f),
+        subtitle = debugMessage.ifBlank { metaLine },
         selected = isSelected,
         selectionVisible = isSelectMode,
         animatedSelection = true,
@@ -221,12 +240,12 @@ private fun BookSourceItemRow(
             null
         },
         leadingContent = dragHandle,
-        trailingBeforeSwitch = {
-            Box(
-                modifier = Modifier.width(30.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (debugInProgress) {
+        trailingBeforeSwitch = if (debugInProgress) {
+            {
+                Box(
+                    modifier = Modifier.width(30.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     CircularProgressIndicator(
                         color = palette.settings.accent,
                         strokeWidth = 2.dp,
@@ -234,8 +253,41 @@ private fun BookSourceItemRow(
                     )
                 }
             }
+        } else {
+            null
         }
     )
 }
 
 private val FINAL_DEBUG_MESSAGE_REGEX = Regex("成功|失败")
+
+/**
+ * 列表卡信息行（43）：分组 · 域名 · 已测响应 · 发现/需登录标签。
+ * respondTime 出厂默认 180000 视为未测不显示；无信息时返回空串，副题不占位。
+ */
+internal fun bookSourceMetaLine(source: BookSourcePart): String {
+    val parts = mutableListOf<String>()
+    source.bookSourceGroup?.trim()?.takeIf { it.isNotEmpty() }?.let { parts += it }
+    bookSourceHost(source.bookSourceUrl)?.let { parts += it }
+    if (source.respondTime in 1 until 180000) {
+        parts += if (source.respondTime < 1000) {
+            "${source.respondTime}ms"
+        } else {
+            String.format(java.util.Locale.US, "%.1fs", source.respondTime / 1000.0)
+        }
+    }
+    if (source.hasExploreUrl && source.enabledExplore) parts += "发现"
+    if (source.hasLoginUrl) parts += "需登录"
+    return parts.joinToString(" · ")
+}
+
+internal fun bookSourceHost(url: String): String? {
+    val host = url.trim()
+        .substringAfter("://", "")
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringAfter('@')
+        .substringBefore(':')
+        .trim()
+    return host.takeIf { it.isNotEmpty() && it.contains('.') }
+}

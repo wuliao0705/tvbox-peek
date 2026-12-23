@@ -258,31 +258,6 @@ class BookSourceActivity : VMBaseActivity<ActivityBookSourceBinding, BookSourceV
                     title = getString(R.string.book_source_manage),
                     selectedCount = selectedUrls.value.size,
                     totalCount = sourcesState.size,
-                    searchQuery = searchQueryState.value,
-                    searchHint = getString(R.string.search_book_source),
-                    onSearchChange = ::updateSearchQuery,
-                    topActions = listOf(
-                        AppManagementAction(
-                            text = getString(R.string.sort),
-                            iconRes = R.drawable.ic_sort,
-                            onClick = ::showSortMenu
-                        ),
-                        AppManagementAction(
-                            text = getString(R.string.menu_action_group),
-                            iconRes = R.drawable.ic_groups,
-                            onClick = ::showFilterMenu
-                        ),
-                        AppManagementAction(
-                            text = getString(R.string.add_book_source),
-                            iconRes = R.drawable.ic_add,
-                            onClick = { startActivity<BookSourceEditActivity>() }
-                        ),
-                        AppManagementAction(
-                            text = getString(R.string.more_menu),
-                            iconRes = R.drawable.ic_more_vert,
-                            menuActions = ::pageMenuActions
-                        )
-                    ),
                     bottomActions = listOf(
                         AppManagementAction(
                             text = getString(R.string.enable_selection),

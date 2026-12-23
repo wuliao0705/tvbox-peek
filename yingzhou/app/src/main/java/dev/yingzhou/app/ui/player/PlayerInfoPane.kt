@@ -10,17 +10,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
 
 /**
- * 播放下半区（重设计）：与详情同一骨架的单流滚动，不再有
- * 选集/推荐/搜索三页签。顺序：行动条（正在播放+收藏/搜索）→
- * 标题元信息 → 本集卡 → 线路 → 选集集卡 → 详情区块 → 推荐货架。
- * 搜索是图标入口打开的覆盖层；弹幕开关只在视频顶栏一处，
- * 本区不再重复放弹幕键与 ⓘ 详情键（详情区块就在滚动流里）。
+ * 播放下半区（优化41 重做）：单流滚动，不再有选集/推荐/搜索
+ * 三页签，也不再有独立行动条——正在播放、收藏、找片源全部并入
+ * PlayerOverview 头部一处说清（旧版行动条与横幅/本集卡三处
+ * 重复集名）。顺序：头部（标题/评分/简介/行动钮）→ 选集
+ * （线路行并入）→ 演职/详情 → 推荐货架。搜索与全部选集是
+ * 覆盖层；弹幕开关只在视频顶栏一处，本区不重复放。
  */
 @Composable
 fun PlayerInfoPane(
@@ -87,44 +87,19 @@ fun PlayerInfoPane(
                     }
                 }
             }
-            else -> Column(Modifier.fillMaxSize()) {
-                // 行动条：正在播放集名 + 收藏/找片源。标题本体在下方
-                // 骨架头图里，这里不重复大标题。
-                Row(Modifier.fillMaxWidth()
-                    .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    val episodeName = item.groups.getOrNull(selectedGroup)
-                        ?.episodes?.getOrNull(selectedEpisode)?.name.orEmpty()
-                    Text(
-                        if (episodeName.isNotBlank()) "正在播放 · $episodeName" else "正在播放",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = onToggleFavorite) {
-                        Icon(if (isFavorite) dev.yingzhou.app.ui.appGlyph("favorite-filled")
-                            else dev.yingzhou.app.ui.appGlyph("favorite"),
-                            contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                            tint = if (isFavorite) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { pane = "search" }) {
-                        Icon(dev.yingzhou.app.ui.appGlyph("search"), "找片源",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
-                    onAllEpisodes = { pane = "episodes" },
-                    onSearchTitle = searchTitle,
-                    onPerson = openPerson,
-                    recommendations = recommendations,
-                    recommendationOpening = recommendationOpening,
-                    onRetryRecommendations = onRetryRecommendations,
-                    onLoadMoreRecommendations = onLoadMoreRecommendations,
-                    onOpenRecommendation = onOpenRecommendation,
-                    modifier = Modifier.weight(1f))
-            }
+            else -> PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
+                onAllEpisodes = { pane = "episodes" },
+                onSearchTitle = searchTitle,
+                onPerson = openPerson,
+                recommendations = recommendations,
+                recommendationOpening = recommendationOpening,
+                onRetryRecommendations = onRetryRecommendations,
+                onLoadMoreRecommendations = onLoadMoreRecommendations,
+                onOpenRecommendation = onOpenRecommendation,
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
+                onSearchClick = { pane = "search" },
+                modifier = Modifier.fillMaxSize())
         }
     }
 }

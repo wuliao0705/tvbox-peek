@@ -679,21 +679,30 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onSpeed = { showSpeed = true }, currentSpeed = speed)
         }
         if (!pipFullscreen && !inline) {
+            // 下半区提示条（优化41）：内嵌圆角条与下方内容同边距，
+            // 不再全宽色带横切页面；提示与详情层级分开。
+            val noticeShape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+            val noticeModifier = Modifier.fillMaxWidth()
+                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
+                .padding(top = 8.dp)
             torrentStatus?.let { status ->
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .7f)) {
-                    Text(status, Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
+                Surface(noticeModifier, shape = noticeShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .7f)) {
+                    Text(status, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.labelMedium)
                 }
             }
-            if (session.nextError != null) Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), verticalAlignment = Alignment.CenterVertically) {
+            if (session.nextError != null) Surface(noticeModifier, shape = noticeShape,
+                color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("下一集：${session.nextError}", Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
                     TextButton(onClick = { playback.retryNext() }) { Text("重试下一集") }
                 }
             }
             // 播放失败诊断已在视频遮罩（重试/一键换线）；这里只留画中画/设置类提示。
-            if (problem != null && overlayProblem == null) Surface(color = MaterialTheme.colorScheme.errorContainer) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page), verticalAlignment = Alignment.CenterVertically) {
+            if (problem != null && overlayProblem == null) Surface(noticeModifier, shape = noticeShape,
+                color = MaterialTheme.colorScheme.errorContainer) {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(problem, Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.labelMedium)
                     // 画中画/设置类提示与取址无关：给「关闭」而不是误导的「重试本集」，
                     // 底部条不许无出口地常驻挡信息区。
