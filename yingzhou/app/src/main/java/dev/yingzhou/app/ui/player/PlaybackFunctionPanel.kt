@@ -78,6 +78,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     pluginTitle: String = "", pluginEpisode: String = "") {
     val colors = MaterialTheme.colorScheme
     val ratio = options.resizeMode.coerceIn(0, 2)
+    var tab by remember { mutableIntStateOf(0) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
@@ -125,8 +126,41 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                         .padding(bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
 
-                        // —— 常用卡：倍速/比例/弹幕/定时唯一入口 ——
-                        Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
+                        // 优化47 回到五页签/四宫格：四宫格显真实值一键达，页签分工。
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StateTile(appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed), speed != 1f) { onSpeed() }
+                            StateTile(appGlyph("crop"), "画面比例", FunctionPanelRules.ratioLabel(ratio), ratio != 0) {
+                                onOptions(options.copy(resizeMode = (ratio + 1) % 3)) }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StateTile(appGlyph(if (options.showDanmaku) "danmaku" else "danmaku-off"), "弹幕",
+                                if (options.showDanmaku) "已开启" else "已关闭", options.showDanmaku) {
+                                if (onToggleDanmaku != null) onToggleDanmaku()
+                                else onOptions(options.copy(showDanmaku = !options.showDanmaku)) }
+                            StateTile(appGlyph("timer"), "定时关闭",
+                                FunctionPanelRules.timerValueLabel(timerLabel),
+                                FunctionPanelRules.timerState(timerLabel) != FunctionPanelRules.TimerState.OFF,
+                                chevron = true, onClick = onTimer)
+                        }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(colors.surfaceContainerHigh.copy(alpha = .6f)).padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("播放", "画面", "声音字幕", "屏显", "弹幕").forEachIndexed { i, label ->
+                                Box(Modifier.weight(1f)
+                                    .clip(if (tab == i) YzShape.prowControl else RoundedCornerShape(10.dp))
+                                    .background(if (tab == i) colors.primary else colors.surface.copy(alpha = 0f))
+                                    .yzPressable(onClick = { tab = i }, pressedScale = .95f)
+                                    .semantics { selected = tab == i }
+                                    .heightIn(min = 46.dp),
+                                    contentAlignment = Alignment.Center) {
+                                    Text(label, style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (tab == i) colors.onPrimary else colors.onSurfaceVariant,
+                                        maxLines = 1)
+                                }
+                            }
+                        }
+                        if (tab == 0 || tab == 1) Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
                             .background(colors.surfaceContainerLow)
                             .border(1.dp, colors.outlineVariant.copy(alpha = .4f), YzShape.prowCard)
                             .padding(14.dp),
@@ -196,8 +230,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             }
                         }
 
-                        // —— 快捷行 ——
-                        Row(Modifier.fillMaxWidth(),
+                        if (tab == 0) Row(Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Shortcut(appGlyph("refresh"), "重载视频", onReload)
                             Shortcut(appGlyph("info"), "播放信息", onInformation)
@@ -205,7 +238,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 Shortcut(appGlyph("corner"), "画中画", onPictureInPicture)
                         }
 
-                        FunctionGroup("播放") {
+                        if (tab == 0) FunctionGroup("播放") {
                             FunctionAction(appGlyph("touch"), "长按加速",
                                 PlaybackSpeedRules.label(holdSpeed), onHoldSpeed)
                             Hairline(inset = true)
@@ -223,7 +256,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 { onAdvanced(advanced.copy(autoSwitchSource = it)) },
                                 icon = appGlyph("globe"))
                         }
-                        FunctionGroup("画面") {
+                        if (tab == 1) FunctionGroup("画面") {
                             FunctionToggle("左右翻转", advanced.mirrorX,
                                 { onAdvanced(advanced.copy(mirrorX = it)) },
                                 icon = appGlyph("mirror"))
@@ -237,7 +270,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             Hairline(inset = true)
                             FunctionAction(appGlyph("kernel"), "解码与缓冲", "") { onDecoder() }
                         }
-                        FunctionGroup("声音字幕") {
+                        if (tab == 2) FunctionGroup("声音字幕") {
                             FunctionToggle("听视频", advanced.audioMode,
                                 { onAdvanced(advanced.copy(audioMode = it)) },
                                 icon = appGlyph("headphones"))
@@ -258,7 +291,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 dev.yingzhou.app.player.advanced.SubtitleSizeTiers
                                     .label(advanced.subtitleSizeSp), onSubtitleStyle)
                         }
-                        FunctionGroup("屏显", caption = "点亮即显示") {
+                        if (tab == 3) FunctionGroup("屏显", caption = "点亮即显示") {
                             val overlays = listOf(
                                 Triple("影片标题", options.showTitle,
                                     { v: Boolean -> onOptions(options.copy(showTitle = v)) }),
@@ -291,7 +324,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 }
                             }
                         }
-                        FunctionGroup("弹幕") {
+                        if (tab == 4) FunctionGroup("弹幕") {
                             // 弹幕链接输入保留在弹幕组首行。
                             Box(Modifier.padding(vertical = 10.dp)) {
                                 DanmakuSourcePanel(

@@ -1932,19 +1932,19 @@ private fun DetailSourceSheet(
     groups: List<PlayGroup>, selected: Int,
     onSelect: (Int) -> Unit, onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = dev.yingzhou.app.ui.YzShape.prowSheet,
-    ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()
-            .padding(bottom = 20.dp)) {
+    // 优化47 重影修复：走共享 YzBottomSheet（不透明 surface+紧凑把手），
+    // 裸 ModalBottomSheet 默认面在自定义主题下透底，滑动时下层文字叠影；
+    // 固定高度避免 LazyColumn 测量期高度跳变行错位。
+    dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.78f)
+            .navigationBarsPadding().padding(bottom = 20.dp)) {
             Text("播放源 · SOURCES", style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(
                     horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp))
-            LazyColumn(Modifier.fillMaxWidth()) {
-                items(groups.size, key = { it }) { index ->
+            LazyColumn(Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(bottom = 8.dp)) {
+                items(groups.size, key = { i -> i.toString() + "|" + groups[i].name }) { index ->
                     val group = groups[index]
                     val active = index == selected
                     Row(
@@ -1960,9 +1960,7 @@ private fun DetailSourceSheet(
                                 else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .36f),
                                 detailSlimBow)
                             .semantics { this.selected = active }
-                            .yzPressable(onClick = { onSelect(index) },
-                                onClickLabel = "切换到${group.name}",
-                                pressedScale = .985f, haptic = true)
+                            .clickable(onClickLabel = "切换到${group.name}") { onSelect(index) }
                             .padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
