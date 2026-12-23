@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +24,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.LocalThemeDark
 import dev.yingzhou.app.ui.SvgIcon
@@ -162,7 +165,8 @@ internal fun SettingsRowText(title: String, subtitle: String, modifier: Modifier
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface)
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -179,8 +183,15 @@ internal fun SettingsSwitchRow(
     val source = remember { MutableInteractionSource() }
     val c = MaterialTheme.colorScheme
     val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
+    // 路F 动效统一：开启态底色与单选行同 180ms 过渡，不再瞬变。
+    val rowBg by animateColorAsState(
+        if (checked) c.primary.copy(alpha = .06f)
+        else androidx.compose.ui.graphics.Color.Transparent,
+        tween(SettingsVisualRules.SELECTION_ANIM_MS), label = "switchRowBg")
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+        .yzPressScale(source, .985f)
         .clip(YzShape.prowControl)
+        .background(rowBg)
         // 开启态只染描边不平涂（优化21 选中口径），状态靠开关本体+描边。
         .then(if (checked) Modifier.border(1.dp,
             yzSelectedEdgeBrush(c.primary), YzShape.prowControl) else Modifier)
@@ -202,11 +213,18 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
     val source = remember { MutableInteractionSource() }
     val c = MaterialTheme.colorScheme
     val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
+    // 路F：选中底色与预设/内核卡同 180ms 过渡（此前瞬变，两处手感不一致）。
+    val rowBg by animateColorAsState(
+        if (selected) c.primary.copy(alpha = .10f)
+        else androidx.compose.ui.graphics.Color.Transparent,
+        tween(SettingsVisualRules.SELECTION_ANIM_MS), label = "choiceRowBg")
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+        .yzPressScale(source, .985f)
         .clip(YzShape.prowControl)
         // 优化51：选中加浅主色底+2dp 描边+尾部「使用中」实心徽标，
         // 此前只染描边，用户判切换不清晰（解码/缓冲/响度/历史共用此行）。
-        .then(if (selected) Modifier.background(c.primary.copy(alpha = .10f))
+        .background(rowBg)
+        .then(if (selected) Modifier
             .border(2.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowControl)
             else Modifier)
         .selectable(selected = selected, interactionSource = source,
@@ -256,5 +274,25 @@ internal fun SettingsRowIcon(icon: String?, active: Boolean = false) {
         contentAlignment = Alignment.Center) {
         if (icon != null) SvgIcon(icon, null, Modifier.size(21.dp),
             tint = if (active) c.primary else c.onSurface)
+    }
+}
+
+/**
+ * 路F 统一结果消息行：插件中心/快捷导入共用（此前各写一行 primary 小字，
+ * 与正文同级看不出是结果）。主色容器浅底 + 关闭键，层级高于说明文字。
+ */
+@Composable
+internal fun SettingsMessageRow(message: String, onDismiss: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(YzShape.prowControl)
+        .background(c.primaryContainer.copy(alpha = .45f))
+        .border(1.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowControl)
+        .padding(start = YzSpace.page - 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(message, Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium, color = c.onPrimaryContainer)
+        TextButton(onClick = onDismiss) { Text("关闭") }
     }
 }

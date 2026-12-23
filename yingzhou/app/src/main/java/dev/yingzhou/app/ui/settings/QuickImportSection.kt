@@ -3,7 +3,9 @@ package dev.yingzhou.app.ui.settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -109,9 +111,7 @@ internal fun QuickImportSection(
     SettingsSection("快捷导入",
         description = "粘贴或读剪贴板，自动识别分享口令/接口/直播/书源/音源/弹幕/磁力/网盘/备份") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (message.isNotBlank()) Text(message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary)
+            if (message.isNotBlank()) SettingsMessageRow(message) { message = "" }
             OutlinedTextField(text, { text = it }, label = { Text("粘贴链接或整段文本") },
                 minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,10 +143,15 @@ internal fun QuickImportSection(
                     },
                     onDismiss = { pendingBackup = null })
             }
-            hits.forEach { hit ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(hit.kind.label, style = MaterialTheme.typography.bodyLarge)
+            hits.forEachIndexed { index, hit ->
+                if (index > 0) SettingsDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(hit.kind.label, style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium, maxLines = 1)
                         Text(SettingsInnerPageRules.maskedPreview(hit.payload),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)

@@ -62,9 +62,9 @@ internal fun ThemePreviewDialog(
                             if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                             else Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (applied) "已应用" else "应用主题", fontSize = 14.sp)
+                            Text(if (applied) "已应用" else "应用主题", style = MaterialTheme.typography.labelLarge)
                         }
-                    } else TextButton(onClick = onDismiss) { Text("继续调整", fontSize = 14.sp) }
+                    } else TextButton(onClick = onDismiss) { Text("继续调整", style = MaterialTheme.typography.labelLarge) }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +80,7 @@ internal fun ThemePreviewDialog(
                         TextButton(enabled = !busy, onClick = onEdit) {
                             Icon(dev.yingzhou.app.ui.appGlyph("palette"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("以此为底制作", fontSize = 14.sp)
+                            Text("以此为底制作", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     if (canApply) {
@@ -88,7 +88,7 @@ internal fun ThemePreviewDialog(
                         TextButton(enabled = !busy || busyEscape, onClick = { source = !source }) {
                             Icon(if (source) dev.yingzhou.app.ui.appGlyph("eye") else dev.yingzhou.app.ui.appGlyph("code"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (source) "返回预览" else "查看源码", fontSize = 14.sp)
+                            Text(if (source) "返回预览" else "查看源码", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -117,7 +117,7 @@ private fun ThemeSource(original: String) {
                 Spacer(Modifier.width(14.dp))
                 SelectionContainer(Modifier.weight(1f)) {
                     Text(line, color = if (line.contains(": ")) colors.onBackground else colors.primary,
-                        fontSize = 13.sp, fontFamily = FontFamily.Monospace, lineHeight = 21.sp)
+                        style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace, lineHeight = 21.sp)
                 }
             }
         }

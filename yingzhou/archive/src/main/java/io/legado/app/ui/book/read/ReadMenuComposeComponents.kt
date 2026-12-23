@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.read
 
+import io.legado.app.ui.main.YingzhouReaderType
 import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.compose.foundation.background
@@ -196,7 +197,7 @@ fun ReadMenuTitleBar(
                 Text(
                     text = state.bookName ?: "",
                     color = style.primaryText,
-                    fontSize = 17.sp,
+                    fontSize = YingzhouReaderType.MENU_TITLE_SP.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -206,7 +207,7 @@ fun ReadMenuTitleBar(
                     Text(
                         text = chapter,
                         color = style.secondaryText,
-                        fontSize = 11.sp,
+                        fontSize = YingzhouReaderType.META_SP.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -421,7 +422,7 @@ fun ReadMenuActionBar(
                 Box(
                     modifier = Modifier
                         .widthIn(max = sourceMaxWidth)
-                        .height(34.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(style.actionRadius))
                         .background(style.fieldSurface)
                         .border(1.dp, style.stroke, RoundedCornerShape(style.actionRadius))
@@ -462,7 +463,7 @@ fun ReadMenuActionBar(
                     Text(
                         text = state.sourceName ?: bookSourceTitle,
                         color = style.secondaryText,
-                        fontSize = 12.sp,
+                        fontSize = YingzhouReaderType.SUBTITLE_SP.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -782,7 +783,7 @@ private fun ReadMenuButton(
         Text(
             text = title,
             color = labelColor,
-            fontSize = 11.sp,
+            fontSize = YingzhouReaderType.META_SP.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

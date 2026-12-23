@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.themes.LibraryTheme
 import dev.yingzhou.app.themes.ThemeDraft
 import dev.yingzhou.app.themes.ThemeLibrary
@@ -139,7 +138,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             modifier = Modifier.heightIn(min = 48.dp)) {
             Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
             Spacer(Modifier.width(4.dp))
-            Text("导入", fontSize = 14.sp)
+            Text("导入", style = MaterialTheme.typography.labelLarge)
         }
         Box {
             IconButton(onClick = { menu = true }, enabled = ready) {
@@ -208,13 +207,13 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                             enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
                             Icon(dev.yingzhou.app.ui.appGlyph("palette"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("制作新主题", fontSize = 14.sp)
+                            Text("制作新主题", style = MaterialTheme.typography.labelLarge)
                         }
                         OutlinedButton(onClick = { action(null) {
                             val imported = library.importText(clipboard.getText()?.text.orEmpty())
                             query = ""; filter = 2; showPreview(imported, false); grid.scrollToItem(0)
                         } }, enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("粘贴 JSON 导入", fontSize = 14.sp)
+                            Text("粘贴 JSON 导入", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     StudioSearch(query, onQuery = { query = it },

@@ -88,7 +88,7 @@ internal fun ThemeMakerDialog(
                         if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         else Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("保存并套用", fontSize = 14.sp)
+                        Text("保存并套用", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 // 预览区：真实首页 + 真实底栏，深浅跟随正在编辑的那一套。
@@ -111,7 +111,7 @@ internal fun ThemeMakerDialog(
                             listOf(false to "浅色", true to "深色").forEach { (dark, label) ->
                                 TextButton(onClick = { editingDark = dark },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                                    Text(label, fontSize = 13.sp,
+                                    Text(label, style = MaterialTheme.typography.labelLarge,
                                         color = if (editingDark == dark) colors.primary else colors.onSurfaceVariant,
                                         fontWeight = if (editingDark == dark) FontWeight.SemiBold else FontWeight.Normal)
                                 }
@@ -160,10 +160,10 @@ internal fun ThemeMakerDialog(
                             StudioNote("改主色/背景/正文时关联角色会自动跟随；HEX 可直接输入如 #C2437B。")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { draft = draft.deriveOtherMode(editingDark) }) {
-                                    Text(if (editingDark) "由深色生成浅色套" else "由浅色生成深色套", fontSize = 13.sp)
+                                    Text(if (editingDark) "由深色生成浅色套" else "由浅色生成深色套", style = MaterialTheme.typography.labelLarge)
                                 }
                                 if (warnings.isNotEmpty()) OutlinedButton(onClick = { draft = draft.fixContrast() }) {
-                                    Text("一键修正对比度", fontSize = 13.sp)
+                                    Text("一键修正对比度", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                             warnings.forEach { warning ->

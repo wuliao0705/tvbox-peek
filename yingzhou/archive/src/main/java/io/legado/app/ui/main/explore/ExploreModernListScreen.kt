@@ -1,5 +1,6 @@
 package io.legado.app.ui.main.explore
 
+import io.legado.app.ui.main.YingzhouReaderType
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -409,13 +410,25 @@ private fun ExploreGridBookItem(
         Text(
             text = book.name,
             color = palette.primaryText,
-            fontSize = 13.sp,
+            fontSize = YingzhouReaderType.GRID_TITLE_SP.sp,
+            lineHeight = YingzhouReaderType.GRID_TITLE_LINE_SP.sp,
             fontWeight = FontWeight.Medium,
             fontFamily = palette.titleFontFamily,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp)
         )
+        // 微信读书网格层级：封面下书名 + 作者一行，作者缺失不占位。
+        book.author.takeIf { it.isNotBlank() }?.let { author ->
+            Text(
+                text = author,
+                color = palette.secondaryText,
+                fontSize = YingzhouReaderType.META_SP.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
     }
 }
 
@@ -499,14 +512,15 @@ private fun YingzhouDiscoverHeroCard(
             Text(
                 text = "今日货架",
                 color = palette.accent,
-                fontSize = 11.sp,
+                fontSize = YingzhouReaderType.CAPTION_SP.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
             Text(
                 text = book.name,
                 color = palette.primaryText,
-                fontSize = 18.sp,
+                fontSize = YingzhouReaderType.HERO_TITLE_SP.sp,
+                lineHeight = YingzhouReaderType.HERO_TITLE_LINE_SP.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = palette.titleFontFamily,
                 maxLines = 2,
@@ -520,16 +534,17 @@ private fun YingzhouDiscoverHeroCard(
                     if (inBookshelf) "已在书架" else null
                 ).joinToString(" · "),
                 color = palette.secondaryText,
-                fontSize = 12.sp,
+                fontSize = YingzhouReaderType.META_SP.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 3.dp)
             )
             book.intro?.takeIf { it.isNotBlank() }?.let { intro ->
                 Text(
-                    text = intro.trim(),
+                    text = YingzhouReaderType.cleanIntro(intro),
                     color = palette.secondaryText,
-                    fontSize = 12.sp,
+                    fontSize = YingzhouReaderType.INTRO_SP.sp,
+                    lineHeight = YingzhouReaderType.INTRO_LINE_SP.sp,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 6.dp)
@@ -546,7 +561,7 @@ private fun YingzhouDiscoverSectionHeader(total: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 6.dp),
+            .padding(top = 18.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -560,7 +575,8 @@ private fun YingzhouDiscoverSectionHeader(total: Int) {
         Text(
             text = "为你发现",
             color = palette.primaryText,
-            fontSize = 15.sp,
+            fontSize = YingzhouReaderType.SECTION_SP.sp,
+            lineHeight = YingzhouReaderType.SECTION_LINE_SP.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = palette.titleFontFamily,
             maxLines = 1
@@ -569,7 +585,7 @@ private fun YingzhouDiscoverSectionHeader(total: Int) {
         Text(
             text = "$total 本",
             color = palette.secondaryText,
-            fontSize = 11.sp,
+            fontSize = YingzhouReaderType.META_SP.sp,
             maxLines = 1
         )
     }

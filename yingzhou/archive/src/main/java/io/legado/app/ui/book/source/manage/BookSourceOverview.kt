@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.source.manage
 
+import io.legado.app.ui.main.YingzhouReaderType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -162,14 +163,14 @@ fun BookSourceOverview(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_arrow_back),
-                    contentDescription = null,
+                    contentDescription = "返回",
                     tint = style.primaryText,
                     modifier = Modifier.size(22.dp)
                 )
@@ -178,7 +179,7 @@ fun BookSourceOverview(
                 Text(
                     text = "书源管理",
                     color = style.primaryText,
-                    fontSize = 20.sp,
+                    fontSize = YingzhouReaderType.PAGE_TITLE_SP.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
@@ -189,7 +190,7 @@ fun BookSourceOverview(
                         else -> "共 $total 个书源 · 全部启用"
                     },
                     color = style.secondaryText,
-                    fontSize = 12.sp,
+                    fontSize = YingzhouReaderType.SUBTITLE_SP.sp,
                     maxLines = 1
                 )
             }
@@ -211,7 +212,7 @@ fun BookSourceOverview(
                             Text(
                                 text = if (total == 0) "0" else enabled.toString(),
                                 color = style.primaryText,
-                                fontSize = 34.sp,
+                                fontSize = YingzhouReaderType.STAT_SP.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -640,7 +641,7 @@ private fun SectionLabel(text: String, style: AppDialogStyle) {
     Text(
         text = text,
         color = style.secondaryText,
-        fontSize = 12.sp,
+        fontSize = YingzhouReaderType.SUBTITLE_SP.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         modifier = Modifier.padding(start = 2.dp)

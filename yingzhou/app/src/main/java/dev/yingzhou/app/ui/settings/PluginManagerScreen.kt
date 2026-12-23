@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.BuildConfig
 import dev.yingzhou.app.plugin.InstalledPlugin
@@ -175,12 +179,8 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
         LazyColumn(Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (message.isNotBlank()) item(key = "center-message") {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(message, Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary)
-                    TextButton(onClick = { message = "" }) { Text("关闭") }
-                }
+                // 路F：结果消息与快捷导入同一行式，不再一行 primary 小字混在正文里。
+                SettingsMessageRow(message) { message = "" }
             }
             if (centerTab == PluginCenterTab.INSTALLED) {
             item {
@@ -613,6 +613,7 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PluginRow(
     plugin: InstalledPlugin, store: PluginStore,
@@ -628,7 +629,25 @@ private fun PluginRow(
     SettingsSection("") {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${m.name} ${m.version}", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${m.name} ${m.version}", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                // 路F：启停状态徽标与标题同行，扫读先知（此前只靠下方芯片选中色）。
+                Box(Modifier.clip(dev.yingzhou.app.ui.YzShape.prowBadge)
+                    .background(if (plugin.enabled)
+                        MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
+                    .padding(horizontal = 9.dp, vertical = 3.dp)) {
+                    Text(SettingsVisualRules.pluginStateLabel(plugin.enabled),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (plugin.enabled) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
             Text("${typeLabel(m.type?.name)} · 作者 ${m.author}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -639,9 +658,13 @@ private fun PluginRow(
                 if (m.homeGroup.isNotBlank()) " · 首页分组 ${m.homeGroup}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (m.description.isNotBlank()) Text(m.description,
+            // 路F：插件简介上限两行省略，长说明在安装确认里看全，不撑高列表。
+            val pluginDesc = SettingsVisualRules.pluginRowDescription(m.description)
+            if (pluginDesc.isNotBlank()) Text(pluginDesc,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = SettingsVisualRules.PLUGIN_DESCRIPTION_LINES,
+                overflow = TextOverflow.Ellipsis)
             // 路5 信任档展示：验签结果与自动更新待遇明示，不冒充官方。
             val trust = remember(m.id, plugin.scriptSha256) {
                 PluginSignature.verify(m, plugin.scriptSha256)
@@ -663,8 +686,9 @@ private fun PluginRow(
                     YzPluginManifestRules.slotLabel(it.slot) + "「" + it.title + "」" } else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                dev.yingzhou.app.ui.YzChip(if (plugin.enabled) "已启用" else "已禁用", selected = plugin.enabled, onClick = { store.setEnabled(m.id, !plugin.enabled); onChanged(); onSyncInterfaces() })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                dev.yingzhou.app.ui.YzChip(SettingsVisualRules.pluginStateLabel(plugin.enabled), selected = plugin.enabled, onClick = { store.setEnabled(m.id, !plugin.enabled); onChanged(); onSyncInterfaces() })
                 dev.yingzhou.app.ui.YzChip(
                     if (checking) "检查中…" else "检查更新", selected = false,
                     enabled = !checking, onClick = {

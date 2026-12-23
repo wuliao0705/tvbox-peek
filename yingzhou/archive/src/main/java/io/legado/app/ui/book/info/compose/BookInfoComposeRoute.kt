@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.info.compose
 
+import io.legado.app.ui.main.YingzhouReaderType
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -1524,7 +1525,8 @@ private fun BookInfoPosterHero(
             Text(
                 text = state.name.ifBlank { stringResource(R.string.book_name) },
                 color = Color.White,
-                fontSize = 28.sp,
+                fontSize = YingzhouReaderType.DETAIL_TITLE_SP.sp,
+                lineHeight = YingzhouReaderType.DETAIL_TITLE_LINE_SP.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -1536,7 +1538,7 @@ private fun BookInfoPosterHero(
             Text(
                 text = state.author.ifBlank { stringResource(R.string.author) },
                 color = Color.White.copy(alpha = 0.82f),
-                fontSize = 14.sp,
+                fontSize = YingzhouReaderType.BOOK_TITLE_SP.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.combinedClickable(
@@ -1548,7 +1550,7 @@ private fun BookInfoPosterHero(
                 Text(
                     text = state.latestChapterTitle,
                     color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.5.sp,
+                    fontSize = YingzhouReaderType.META_SP.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1557,7 +1559,7 @@ private fun BookInfoPosterHero(
                 Text(
                     text = state.readTimeText,
                     color = Color.White.copy(alpha = 0.68f),
-                    fontSize = 12.5.sp,
+                    fontSize = YingzhouReaderType.META_SP.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1571,7 +1573,7 @@ private fun BookInfoPosterHero(
                         text = "已读 ${state.currentChapterIndex + 1}/${state.chapterCount} 章 · " +
                             "${YingzhouBookInfoLayout.progressPercent(state.currentChapterIndex, state.chapterCount)}%",
                         color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 12.sp,
+                        fontSize = YingzhouReaderType.META_SP.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1855,7 +1857,7 @@ private fun BookInfoActionButton(
         Text(
             text = text,
             color = textColor,
-            fontSize = 15.sp,
+            fontSize = YingzhouReaderType.BOOK_TITLE_SP.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

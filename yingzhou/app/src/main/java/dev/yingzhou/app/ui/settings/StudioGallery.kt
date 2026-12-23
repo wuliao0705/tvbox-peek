@@ -3,6 +3,7 @@ package dev.yingzhou.app.ui.settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,10 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.themes.LibraryTheme
 import dev.yingzhou.app.ui.home.HomeThemeOptions
 import dev.yingzhou.app.ui.yingzhouThemeColorScheme
+import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 
 @Composable
@@ -43,10 +44,18 @@ internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(current?.manifest?.name ?: "默认主题", style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                StudioNote(if (current == null) "首页使用默认配色与纯色背景" else "配色与底栏全局跟随，所有页面纯色背景")
+                // 路F：当前主题露真实简介两行（与卡片同口径），默认主题才报通用说明。
+                if (current == null) StudioNote("首页使用默认配色与纯色背景")
+                else Text(SettingsVisualRules.themeCardDescription(
+                        current.manifest.description, current.manifest.author),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    minLines = SettingsVisualRules.THEME_DESCRIPTION_LINES,
+                    maxLines = SettingsVisualRules.THEME_DESCRIPTION_LINES,
+                    overflow = TextOverflow.Ellipsis)
             }
             if (current != null) TextButton(onClick = onStop, enabled = enabled) {
-                Text("停用主题", fontSize = 14.sp)
+                Text("停用主题", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -96,6 +105,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
     var expanded by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val theme = entry.manifest
+    val pressSource = remember { MutableInteractionSource() }
     val hero = HomeThemeOptions.heroes.firstOrNull { it.value == theme.home.heroStyle }?.label.orEmpty()
     val view = when (theme.home.cardStyle) {
         "list" -> "信息列表"
@@ -108,7 +118,9 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
     Surface(shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = colors.surfaceContainerLow.copy(alpha = .92f),
         border = if (active) BorderStroke(2.dp, colors.primary) else null) {
         Column(Modifier.fillMaxWidth().semantics { selected = active }
-            .clickable(enabled, onClickLabel = "预览主题", role = Role.Button, onClick = preview)) {
+            .yzPressScale(pressSource, .985f)
+            .clickable(pressSource, indication = ripple(), enabled = enabled,
+                onClickLabel = "预览主题", role = Role.Button, onClick = preview)) {
             Box(Modifier.fillMaxWidth().aspectRatio(1.42f)) {
                 CoverArt(entry)
                 Surface(modifier = Modifier.align(Alignment.TopStart).padding(9.dp),
@@ -117,7 +129,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                     Row(Modifier.padding(horizontal = 7.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (active) Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(14.dp))
-                        Text(if (active) "✓ 使用中" else if (builtin) "内置" else "我的",
+                        Text(SettingsVisualRules.selectedBadgeLabel(active, "使用中", if (builtin) "内置" else "我的"),
                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -147,12 +159,20 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(theme.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                        color = colors.onSurface, fontWeight = FontWeight.Medium,
+                        color = if (active) colors.primary else colors.onSurface,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                 }
                 Text("$hero · $view", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // 路F 主题简介两行：manifest.description 此前卡上根本不露，
+                // 9 套内置简介白写；固定两行占位，网格卡等高、扫读可比。
+                Text(SettingsVisualRules.themeCardDescription(theme.description, theme.author),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    minLines = SettingsVisualRules.THEME_DESCRIPTION_LINES,
+                    maxLines = SettingsVisualRules.THEME_DESCRIPTION_LINES,
+                    overflow = TextOverflow.Ellipsis)
             }
         }
     }

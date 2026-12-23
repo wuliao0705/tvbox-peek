@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.toc
 
+import io.legado.app.ui.main.YingzhouReaderType
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -468,7 +469,8 @@ private fun TocEmptyState(text: String) {
             Text(
                 text = text,
                 color = palette.settings.secondaryText,
-                fontSize = 14.sp,
+                fontSize = YingzhouReaderType.BOOK_TITLE_SP.sp,
+                lineHeight = YingzhouReaderType.BOOK_TITLE_LINE_SP.sp,
                 fontWeight = FontWeight.Medium,
                 fontFamily = palette.settings.bodyFontFamily,
                 modifier = Modifier.fillMaxWidth()
@@ -548,7 +550,7 @@ private fun TocTopBar(
                 Text(
                     text = meta,
                     color = palette.settings.secondaryText,
-                    fontSize = 12.sp,
+                    fontSize = YingzhouReaderType.META_SP.sp,
                     fontFamily = palette.settings.bodyFontFamily,
                     maxLines = 1,
                     modifier = Modifier.padding(start = 10.dp)
@@ -662,7 +664,7 @@ private fun TocTabButton(
         Text(
             text = text,
             color = if (selected) palette.settings.accent else palette.settings.primaryText,
-            fontSize = 14.sp,
+            fontSize = YingzhouReaderType.BOOK_TITLE_SP.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             fontFamily = palette.settings.bodyFontFamily,
             maxLines = 1,
@@ -873,7 +875,8 @@ private fun TocChapterRow(
             Text(
                 text = title,
                 color = if (isCurrent) palette.settings.accent else palette.settings.primaryText,
-                fontSize = 14.sp,
+                fontSize = YingzhouReaderType.BOOK_TITLE_SP.sp,
+                lineHeight = YingzhouReaderType.BOOK_TITLE_LINE_SP.sp,
                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                 fontFamily = palette.settings.bodyFontFamily,
                 maxLines = 1,

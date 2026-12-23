@@ -26,10 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
+import io.legado.app.ui.main.YingzhouReaderType
 import io.legado.app.ui.widget.image.CoverImageView
 
 /**
- * 映舟阅读书架骨架（2026-12-23 大升级，Archive 表层路线）：
+ * 映舟阅读书架骨架（微信读书式层级：继续阅读大卡 + 分节头 + 封面墙）：
  * 首屏 = 继续阅读大卡置顶 + 「全部书籍」分节头 + 原封面墙/列表。
  * 大卡取真实最近阅读（durChapterTime 最大且 >0），并从下方列表去重，
  * 不再是 legado「一打开就是等权列表」的骨架。纯逻辑可单测。
@@ -112,7 +113,7 @@ fun YingzhouContinueReadingCard(
                 onClick = { onClick(item) },
                 onLongClick = { onLongClick(item) }
             )
-            .padding(14.dp),
+            .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BookshelfComposeCover(
@@ -131,14 +132,15 @@ fun YingzhouContinueReadingCard(
             Text(
                 text = "继续阅读",
                 color = palette.accent,
-                fontSize = 11.sp,
+                fontSize = YingzhouReaderType.CAPTION_SP.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
             Text(
                 text = display.name,
                 color = palette.primaryText,
-                fontSize = 18.sp,
+                fontSize = YingzhouReaderType.HERO_TITLE_SP.sp,
+                lineHeight = YingzhouReaderType.HERO_TITLE_LINE_SP.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = palette.titleFontFamily,
                 maxLines = 1,
@@ -152,7 +154,7 @@ fun YingzhouContinueReadingCard(
                     chapter
                 ).joinToString(" · ").ifBlank { "点开接着读" },
                 color = palette.secondaryText,
-                fontSize = 12.sp,
+                fontSize = YingzhouReaderType.META_SP.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 3.dp)
@@ -190,7 +192,7 @@ fun YingzhouContinueReadingCard(
                     Text(
                         text = "接着读",
                         color = Color.White,
-                        fontSize = 13.sp,
+                        fontSize = YingzhouReaderType.SUBTITLE_SP.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
@@ -207,7 +209,7 @@ fun YingzhouContinueReadingCard(
                     Text(
                         text = meta,
                         color = palette.secondaryText,
-                        fontSize = 11.sp,
+                        fontSize = YingzhouReaderType.META_SP.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -227,7 +229,7 @@ fun YingzhouShelfSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 6.dp),
+            .padding(top = 18.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -240,7 +242,8 @@ fun YingzhouShelfSectionHeader(
         Text(
             text = "全部书籍",
             color = palette.primaryText,
-            fontSize = 15.sp,
+            fontSize = YingzhouReaderType.SECTION_SP.sp,
+            lineHeight = YingzhouReaderType.SECTION_LINE_SP.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = palette.titleFontFamily,
             maxLines = 1
@@ -252,7 +255,7 @@ fun YingzhouShelfSectionHeader(
                 if (folderCount > 0) append(" · $folderCount 个分组")
             },
             color = palette.secondaryText,
-            fontSize = 11.sp,
+            fontSize = YingzhouReaderType.META_SP.sp,
             maxLines = 1
         )
     }

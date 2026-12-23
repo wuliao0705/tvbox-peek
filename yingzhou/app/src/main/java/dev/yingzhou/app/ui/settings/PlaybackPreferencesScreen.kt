@@ -350,14 +350,14 @@ private fun SelectedBadge(selected: Boolean, selectedText: String, unselectedTex
     val c = MaterialTheme.colorScheme
     val bg by animateColorAsState(
         if (selected) c.primary else c.surfaceContainerHigh.copy(alpha = .45f),
-        tween(180), label = "selectedBadge")
+        tween(SettingsVisualRules.SELECTION_ANIM_MS), label = "selectedBadge")
     Row(Modifier.clip(YzShape.prowBadge).background(bg)
         .border(1.dp, if (selected) c.primary else c.outlineVariant.copy(alpha = .55f),
             YzShape.prowBadge)
         .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(if (selected) "✓ $selectedText" else unselectedText,
+        Text(SettingsVisualRules.selectedBadgeLabel(selected, selectedText, unselectedText),
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
             color = if (selected) c.onPrimary else c.onSurfaceVariant)
     }
@@ -371,7 +371,7 @@ private fun PresetCard(preset: ScenePreset, selected: Boolean, onClick: () -> Un
     val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
     val cardBg by animateColorAsState(
         if (selected) c.primary.copy(alpha = .18f)
-        else c.surfaceContainerHigh.copy(alpha = .35f), tween(180), label = "presetBg")
+        else c.surfaceContainerHigh.copy(alpha = .35f), tween(SettingsVisualRules.SELECTION_ANIM_MS), label = "presetBg")
     Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
         .background(cardBg)
         .border(if (selected) 2.dp else 1.dp,
@@ -421,7 +421,7 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
     val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
     val cardBg by animateColorAsState(
         if (selected) c.primary.copy(alpha = .18f)
-        else c.surfaceContainerHigh.copy(alpha = .35f), tween(180), label = "kernelBg")
+        else c.surfaceContainerHigh.copy(alpha = .35f), tween(SettingsVisualRules.SELECTION_ANIM_MS), label = "kernelBg")
     Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
         .alpha(if (cap.usable) 1f else .55f)
         .background(cardBg)
@@ -489,15 +489,21 @@ private fun AutoRuleRow(title: String, subtitle: String) {
 @Composable
 private fun SpeedPod(label: String, selected: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
+    // 路F：倍速舱与预设/内核卡同 180ms 选中过渡+触感（此前瞬变无触感）。
+    val podBg by animateColorAsState(
+        if (selected) c.primary.copy(alpha = .14f)
+        else c.surfaceContainerHigh.copy(alpha = .45f),
+        tween(SettingsVisualRules.SELECTION_ANIM_MS), label = "speedPodBg")
     Row(Modifier.clip(YzShape.prowBadge)
-        .background(if (selected) c.primary.copy(alpha = .14f)
-            else c.surfaceContainerHigh.copy(alpha = .45f))
+        .background(podBg)
         .border(if (selected) 1.5.dp else 1.dp,
             if (selected) yzSelectedEdgeBrush(c.primary)
             else Brush.linearGradient(listOf(
                 c.outlineVariant.copy(alpha = .55f), c.outlineVariant.copy(alpha = .30f))),
             YzShape.prowBadge)
-        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .selectable(selected = selected, role = Role.RadioButton,
+            onClick = { tapHaptic(); onClick() })
         .semantics { contentDescription = "默认倍速 $label" }
         .heightIn(min = 44.dp)
         .padding(horizontal = 16.dp, vertical = 10.dp),

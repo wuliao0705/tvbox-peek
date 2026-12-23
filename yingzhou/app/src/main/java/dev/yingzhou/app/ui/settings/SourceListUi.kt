@@ -55,8 +55,8 @@ internal fun RowScope.SourceSummary(
     }
     Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            color = colors.onSurface, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium
-                else androidx.compose.ui.text.font.FontWeight.Normal)
+            color = colors.onSurface, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                else androidx.compose.ui.text.font.FontWeight.Medium)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (!detail.isNullOrBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
