@@ -19,6 +19,7 @@ object SourceSearchCatalog {
         AdapterKind.CMS_JSON -> "CMS"
         AdapterKind.T4 -> "T4"
         AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT -> "LIVE"
+        AdapterKind.JAVASCRIPT -> "JS"
         else -> "UNSUPPORTED"
     }
     suspend fun capture(current: RecommendationSnapshot): List<SearchSource> {
@@ -41,7 +42,7 @@ object SourceSearchCatalog {
         val existing = sources.firstOrNull { it.id == current.sourceId }
         val currentSource = SearchSource(current, current.site?.name ?: existing?.name ?: "当前播放源",
             current.site?.groupId ?: "local", existing?.groupName ?: "当前播放接口",
-            current.kind in setOf("CMS", "T4", "PYTHON", "JAR", "LIVE") && enabled(current.site, "searchable"),
+            current.kind in setOf("CMS", "T4", "PYTHON", "JAR", "LIVE", "JS") && enabled(current.site, "searchable"),
             enabled(current.site, "quickSearch"))
         // Current snapshot wins over an edited catalog site with the same ID.
         return (listOf(currentSource) + sources).distinctBy { it.id }

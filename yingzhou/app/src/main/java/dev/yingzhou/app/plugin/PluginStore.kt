@@ -19,6 +19,8 @@ data class InstalledPlugin(
 
 class PluginStore(context: Context) {
     private val app = context.applicationContext
+    /** 宿主服务构造用（AndroidPluginHostServices），不暴露存储内部。 */
+    val appContext: Context get() = app
     private val root = File(app.filesDir, "plugins").apply { mkdirs() }
     private val prefs = app.getSharedPreferences("yingzhou_plugins", Context.MODE_PRIVATE)
 
@@ -104,6 +106,44 @@ class PluginStore(context: Context) {
         save(list().filterNot { it.manifest.id == id })
         File(root, ".backup-$id").deleteRecursively()
         prefs.edit().remove("kv:$id").remove("backup:$id").apply()
+        // 卸载清掉该插件属主的共享键，订阅方不再读到孤儿数据。
+        sharedAll().filterValues { it.ownerId == id }.keys
+            .forEach { removeShared(it) }
+    }
+
+    // ---- 插件间共享数据（sharedKeys 白名单+属主写，见 PluginExtension）----
+    fun sharedEntry(key: String): PluginSharedEntry? = sharedAll()[key]
+
+    fun sharedAll(): Map<String, PluginSharedEntry> {
+        val obj = runCatching {
+            JSONObject(prefs.getStringSafe(KEY_SHARED, "{}") ?: "{}")
+        }.getOrNull() ?: JSONObject()
+        return obj.keys().asSequence().mapNotNull { key ->
+            val entry = obj.optJSONObject(key) ?: return@mapNotNull null
+            key to PluginSharedEntry(entry.optString("owner"),
+                entry.optString("value"), entry.optLong("updatedAt"))
+        }.toMap()
+    }
+
+    fun saveShared(key: String, entry: PluginSharedEntry) {
+        val all = sharedAll().toMutableMap()
+        all[key] = entry
+        writeShared(all)
+    }
+
+    fun removeShared(key: String) {
+        val all = sharedAll().toMutableMap()
+        if (all.remove(key) != null) writeShared(all)
+    }
+
+    private fun writeShared(all: Map<String, PluginSharedEntry>) {
+        val obj = JSONObject()
+        all.entries.take(256).forEach { (key, entry) ->
+            obj.put(key.take(64), JSONObject().put("owner", entry.ownerId)
+                .put("value", entry.value.take(PluginExtensionRules.MAX_SHARED_VALUE))
+                .put("updatedAt", entry.updatedAt))
+        }
+        prefs.edit().putString(KEY_SHARED, obj.toString()).apply()
     }
 
     fun scriptText(id: String): String {
@@ -150,7 +190,13 @@ class PluginStore(context: Context) {
                 .put("sha256", item.scriptSha256))
         }
         prefs.edit().putString(KEY_INDEX, arr.toString()).apply()
+        // 扩展点即时增删：安装/启停/卸载/回退都经 save，bump 后各
+        // 宿主位（货架/详情/播放/搜索/底栏/设置）立刻重算渲染。
+        PluginRegistry.bump()
     }
 
-    private companion object { const val KEY_INDEX = "index" }
+    private companion object {
+        const val KEY_INDEX = "index"
+        const val KEY_SHARED = "shared:index"
+    }
 }

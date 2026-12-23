@@ -21,6 +21,7 @@ fun SearchResultsScreen(
     onOpenSourceResult: ((SourceSearchResult) -> Unit)? = null,
 ) {
     val state by vm.state.collectAsState()
+    val rewriteNotice by vm.rewriteNotice.collectAsState()
     // back 同时承担「改关键词」：表单状态留在 VM 里，回去即回填。
     val back = { vm.leaveResults(); onBack() }
     BackHandler(onBack = back)
@@ -29,12 +30,18 @@ fun SearchResultsScreen(
     Scaffold(containerColor = Color.Transparent, topBar = {
         MediaTopBar("", back)
     }) { padding ->
-        SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourcesMore,
-            vm::cancelSearch, onOpen = { result ->
-                if (onOpenSourceResult != null) onOpenSourceResult(result) else onOpenDetail(result.vod)
-            }, onRetry = vm::retrySearch, modifier = Modifier.fillMaxSize().padding(padding),
-            wallpaperThrough = true,
-            onResubmit = { word -> vm.submitSearch(word) })
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            SearchResultsBody(state, vm.engine::searchMore, vm.engine::searchSourcesMore,
+                vm::cancelSearch, onOpen = { result ->
+                    if (onOpenSourceResult != null) onOpenSourceResult(result) else onOpenDetail(result.vod)
+                }, onRetry = vm::retrySearch, modifier = Modifier.weight(1f),
+                wallpaperThrough = true,
+                rewriteNotice = rewriteNotice,
+                onResubmit = { word -> vm.submitSearch(word) })
+            // 扩展点：插件搜索源（search_source）按关键词真调用分组
+            // 渲染；无启用插件声明时零渲染，启停即时增删。
+            dev.yingzhou.app.ui.plugin.PluginSearchSources(state.keyword)
+        }
     }
 }
 

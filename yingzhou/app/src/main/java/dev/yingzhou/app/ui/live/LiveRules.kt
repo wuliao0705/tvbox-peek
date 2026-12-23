@@ -19,6 +19,41 @@ enum class LiveSearchScope(val label: String) {
     CURRENT("当前源"), ALL_SOURCES("全部源"), PROGRAMME("搜节目"),
 }
 
+/**
+ * 直播区块自有导航模型（优化35，纯逻辑可单测）：直播与阅读/听歌一样是
+ * 独立区块，点击入口进入新界面，不与主界面混排、不叠主底栏。区块自有
+ * 页头（返回键）与底栏四页（频道=区块首页/收藏/最近/源管理）+ 返回
+ * 主页，底栏渲染复用主界面 GlassBottomBar 同一 dock（live 模式），
+ * 只借样式不借主界面页签；与 34 功能区块插件模式同形（区块可独立
+ * 挂载/退出）。顺序即底栏 ordinal。
+ */
+enum class LiveZoneTab(val label: String, val icon: String) {
+    ALL("频道", "live"),
+    FAVORITES("收藏", "heart"),
+    RECENT("最近", "history"),
+    SOURCES("源管理", "source"),
+}
+
+/** 区块内返回的去向（搜索 -> 区块首页 -> 分组 -> 退出区块回主界面）。 */
+enum class LiveBackAction { CLEAR_QUERY, GO_CHANNELS, CLEAR_GROUP, EXIT_ZONE }
+
+object LiveNavRules {
+    /**
+     * 返回分层（系统返回键与页头返回键共用同一判定，一次只退一层）：
+     * 搜索中先清搜索词；收藏/最近/源管理先回频道页（区块首页）；
+     * 频道页停在某分组先回推荐；都清完才退出区块回主界面。
+     * 分组只在频道页有意义，故排在回频道页之后（收藏页按返回先回
+     * 频道页，分组态保留，再按才清分组，不一次退到底）。
+     */
+    fun backAction(hasQuery: Boolean, tab: LiveZoneTab,
+        hasGroup: Boolean): LiveBackAction = when {
+        hasQuery -> LiveBackAction.CLEAR_QUERY
+        tab != LiveZoneTab.ALL -> LiveBackAction.GO_CHANNELS
+        hasGroup -> LiveBackAction.CLEAR_GROUP
+        else -> LiveBackAction.EXIT_ZONE
+    }
+}
+
 /** 一行频道展示项：同名合并后 lines>1，点开可选线路。 */
 data class LiveChannelRow(
     val vod: Vod,

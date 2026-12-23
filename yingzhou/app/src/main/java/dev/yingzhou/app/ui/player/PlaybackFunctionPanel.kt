@@ -58,7 +58,9 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     onTimerEndOfEpisode: () -> Unit = {},
     // 弹幕宫格走播放页 toggleDanmaku 真路径（可见提示+无弹幕时
     // 当场重载），不只翻 options 开关；未传时回退翻开关。
-    onToggleDanmaku: (() -> Unit)? = null) {
+    onToggleDanmaku: (() -> Unit)? = null,
+    // 扩展点上下文：当前播放标题/集名，带给 player_action 插件。
+    pluginTitle: String = "", pluginEpisode: String = "") {
     val colors = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(8.dp)) {
@@ -196,6 +198,13 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 FunctionAction(dev.yingzhou.app.ui.appGlyph("refresh"), "重新加载弹幕", onClick = onReloadDanmaku)
                                 DanmakuSettings(options, onOptions)
                             }
+                            // 路5 插件播放功能区宿主位：无启用插件声明
+                            // player_action 时不渲染，功能区零变化。
+                            dev.yingzhou.app.ui.plugin.PluginPlayerActions(
+                                org.json.JSONObject()
+                                    .put("title", pluginTitle)
+                                    .put("episode", pluginEpisode)
+                                    .toString())
                         }
                     }
                 }

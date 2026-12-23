@@ -14,7 +14,7 @@ enum class AdapterKind(val supportNote: String) {
     CATVOD("安卓 JAR 源（csp_），可直接使用"),
     CAT_NODE("猫源（CatVod Node.js）：内嵌 Node 运行时，首次使用下载运行时后展开站点"),
     T4("T4 接口，可直接使用"),
-    JAVASCRIPT("drpy/JS 源暂不支持：本机没有 JS 源运行器，请换用同一接口的安卓（JAR/Python/CMS）版本"),
+    JAVASCRIPT("drpy/JS 源：经典 drpy 规则可直接使用（async/drpyS 形态会明示不支持）"),
     LIVE_M3U("直播 M3U，可直接使用"),
     LIVE_TXT("直播 TXT，可直接使用"),
     UNKNOWN("未能识别的站点类型，暂不支持，请确认接口为 TVBox/CMS/直播格式"),
@@ -41,7 +41,7 @@ data class SubscriptionSite(
             SubscriptionParser.resolve(resourceBaseUrl, value) else value
     }
     val extend: String get() = when (val value = ext) { null -> ""; is String -> value; else -> value.toString() }
-    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN)
+    val runtimeSupported: Boolean get() = kind != AdapterKind.UNKNOWN
     /** 配置/网盘 Guard 类站：没配网盘登录基本用不了，默认选站与排序靠后并标注。 */
     val needsPanConfig: Boolean get() = kind == AdapterKind.CATVOD &&
         Regex("Guard|Config|MyDrive|PanConfig|Market|Local$", RegexOption.IGNORE_CASE).containsMatchIn(api.removePrefix("csp_"))
@@ -77,8 +77,6 @@ data class SubscriptionSite(
     val unsupportedReason: String get() = when {
         runtimeSupported -> ""
         SubscriptionParser.isCatSourceUrl(api) -> SubscriptionParser.CAT_SOURCE_MESSAGE
-        kind == AdapterKind.JAVASCRIPT && api.contains("drpy", true) ->
-            "drpy JS 源暂不支持：本机没有 JS 源运行器，请换用同一接口的安卓（JAR/Python/CMS）版本"
         else -> kind.supportNote
     }
 }

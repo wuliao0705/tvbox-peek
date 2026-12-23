@@ -79,6 +79,34 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
     val playingItem = serviceState.item?.takeIf {
         it.vodId == vodId && (sourceId.isBlank() || it.sourceId == sourceId)
     }
+    // 吸收 F2 直播健康分回写：直播出画记成功、报错记失败（每页会话
+    // 每条线路每种结果只记一次，暂停/恢复不重复计数）。直播页选线时
+    // 据此避开已知坏线；不做自动切台（候选线路未随播放项下发）。
+    val liveHealthRecorded = remember { mutableSetOf<String>() }
+    LaunchedEffect(playingItem?.identity, serviceState.playing, serviceState.error) {
+        val item = playingItem ?: return@LaunchedEffect
+        if (!dev.yingzhou.app.player.LiveDolbyRules.isLiveSourceKind(item.sourceKind))
+            return@LaunchedEffect
+        val store = dev.yingzhou.app.data.LiveHealthStore(context)
+        when {
+            serviceState.error != null -> {
+                val key = "fail|" + item.sourceId + "|" + item.vodId
+                if (liveHealthRecorded.add(key))
+                    store.recordFailure(item.sourceId, item.vodId)
+            }
+            serviceState.playing -> {
+                // playing 是 playWhenReady，accept 即 true 不等于出画：
+                // 等 4 秒且进度真推进、无错误，才记成功；中途报错
+                // effect 键变化自动取消，不会先记成功再记失败。
+                kotlinx.coroutines.delay(4_000L)
+                val now = PlaybackService.state.value
+                val key = "ok|" + item.sourceId + "|" + item.vodId
+                if (now.item?.identity == item.identity && now.error == null &&
+                    now.positionMs > 1_500L && liveHealthRecorded.add(key))
+                    store.recordSuccess(item.sourceId, item.vodId)
+            }
+        }
+    }
     // 22轮1/3：回传带真实状态——取址失败（vm Failure/accept 异常）标
     // FAILED 不再冒充播放中；服务 item 已 accept 且 playWhenReady=false
     // 标 PAUSED；目标集还没被服务 accept 只标 LOADING。阅读类无服务

@@ -43,6 +43,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit = {}, onOpenPush: () -> Unit = {},
     onOpenHistory: () -> Unit = {}, onOpenFavorites: () -> Unit = {},
     onOpenCustom: () -> Unit = {}, reloadKey: Int = 0, vm: HomeViewModel = viewModel(),
+    onOpenPlugin: (dev.yingzhou.app.plugin.PluginSlotEntry) -> Unit = {},
+    onOpenPluginCenter: () -> Unit = {},
     previewLayout: HomeLayoutSpec? = null, previewFocus: String? = null) {
     val preview = previewLayout != null
     val home by vm.home.collectAsStateWithLifecycle()
@@ -138,6 +140,9 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val heroShown = blockShown("hero") && layout.heroStyle != "none" && (banners.isNotEmpty() || preview)
     val categoriesShown = blockShown("categories")
     val cabinShown = blockShown("toolbar")
+    // 路5 插件首页卡宿主位：无启用插件声明 home_card 时为空，首页零变化。
+    val pluginHomeEntries =
+        dev.yingzhou.app.ui.plugin.rememberPluginSlotEntries("home_card")
     val filtersShown = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty() && filtersVisible
     val hasFilters = mode == HomeViewModel.Mode.CATEGORY && filters.isNotEmpty()
     // 继续观看：真实历史（当前源/真播过/未看完），只在精选模式出现；
@@ -230,6 +235,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                                 onPush = onOpenPush, onHistory = onOpenHistory,
                                 onFavorites = onOpenFavorites,
                                 onRefresh = { if (!preview) vm.refreshCurrent() },
+                                onPluginCenter = onOpenPluginCenter,
                                 enabled = !preview,
                             )
                         }
@@ -253,6 +259,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         onPush = onOpenPush, onHistory = onOpenHistory,
                         onFavorites = onOpenFavorites,
                         onRefresh = { if (!preview) vm.refreshCurrent() },
+                                onPluginCenter = onOpenPluginCenter,
                         enabled = !preview,
                     )
                 }
@@ -303,6 +310,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     onPush = onOpenPush, onHistory = onOpenHistory,
                     onFavorites = onOpenFavorites,
                     onRefresh = { if (!preview) vm.refreshCurrent() },
+                    onPluginCenter = onOpenPluginCenter,
                     enabled = !preview,
                 )
             }
@@ -330,6 +338,16 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     },
                     onOpenAll = { if (!preview) onOpenHistory() },
                 )
+            }
+        if (!preview && mode == HomeViewModel.Mode.HOME && pluginHomeEntries.isNotEmpty())
+            item(key = "plugin-home-cards", span = { GridItemSpan(maxLineSpan) }) {
+                dev.yingzhou.app.ui.plugin.PluginHomeCards(pluginHomeEntries, onOpenPlugin)
+            }
+        // 扩展点：插件首页货架（home_shelf），无启用插件声明时零渲染；
+        // 玩功能插件挂货架长出来，启停即时增删（注册表版本流）。
+        if (!preview && mode == HomeViewModel.Mode.HOME)
+            item(key = "plugin-home-shelves", span = { GridItemSpan(maxLineSpan) }) {
+                dev.yingzhou.app.ui.plugin.PluginHomeShelves()
             }
         // 板块横滑（仅首页模式）：rails 已在上方 remember 计算；
         // 卡形按序号轮换，货架头编号在继续观看之后顺延。
@@ -397,7 +415,13 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 ) EmptyBlock("先添加一个接口", "映舟不内置片源：添加网络接口，或导入手机里的 py/js 文件后，首页就会有片目。",
                     modifier = Modifier.heightIn(min = 240.dp),
                     actionLabel = "添加接口", onAction = onOpenSettings)
-                else ErrorBlock(state.message, state.detail, { if (!preview) vm.refreshCurrent() }, Modifier.heightIn(min = 240.dp))
+                else UiErrorBlock(
+                        dev.yingzhou.app.diagnostics.UiErrors.fromMessage(
+                            state.message, state.detail, scope = "home",
+                            fallbackTitle = "片目没加载出来"),
+                        onPrimary = { if (!preview) vm.refreshCurrent() },
+                        secondaryLabel = "检查接口", onSecondary = onOpenSettings,
+                        modifier = Modifier.heightIn(min = 240.dp))
             }
             is LoadState.Success<*> -> {
                 if (content.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {

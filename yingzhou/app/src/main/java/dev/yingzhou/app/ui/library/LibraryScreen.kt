@@ -4,6 +4,8 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,7 +36,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import dev.yingzhou.app.data.ContinueWatchingRules
 import dev.yingzhou.app.data.LibraryStore
-import dev.yingzhou.app.ui.ErrorBlock
+import dev.yingzhou.app.ui.UiErrorBlock
 import dev.yingzhou.app.ui.LoadingBlock
 import dev.yingzhou.app.ui.LocalBottomBarClearance
 import dev.yingzhou.app.ui.YzIconButton
@@ -111,7 +113,7 @@ private fun LibMoreButton(description: String, overlay: Boolean, onClick: () -> 
  * R7：旧 LIBRARY（片库合并页）与 MINE（我的）从未被任何路由构造，
  * 已删枚举值与对应分支/MineBody，避免不可达页签冒充功能；零引用已核实。
  */
-enum class LibraryTab { HISTORY, FAVORITES }
+enum class LibraryTab { HISTORY, FAVORITES, FOLLOW }
 
 @Composable
 fun LibraryScreen(
@@ -119,6 +121,8 @@ fun LibraryScreen(
     onOpenDetail: (sourceId: String, vodId: String) -> Unit,
     onResumePlay: (sourceId: String, vodId: String) -> Unit,
     onOpenSearch: () -> Unit = {},
+    onSearchTitle: (String) -> Unit = {},
+    onSwitchTab: (LibraryTab) -> Unit = {},
     vm: LibraryViewModel = viewModel(),
 ) {
     val history by vm.history.collectAsState()
@@ -149,16 +153,21 @@ fun LibraryScreen(
     val count = when (tab) {
         LibraryTab.HISTORY -> history.size
         LibraryTab.FAVORITES -> favorites.size
+        LibraryTab.FOLLOW -> 0
     }
     val title = when (tab) {
         LibraryTab.HISTORY -> "观看历史"
         LibraryTab.FAVORITES -> "收藏"
+        LibraryTab.FOLLOW -> "追剧更新"
     }
     val tabError = when (tab) {
         LibraryTab.HISTORY -> loadState.historyError
         LibraryTab.FAVORITES -> loadState.favoritesError
+        LibraryTab.FOLLOW -> null
     }
-    val bodyState = libraryBodyState(loadState.loading, tabError, count)
+    // 追剧中心自带加载/空态，不走片库三态（count 恒 0 会误报空）。
+    val bodyState = if (tab == LibraryTab.FOLLOW) LibraryBodyState.LIST
+        else libraryBodyState(loadState.loading, tabError, count)
     Scaffold(containerColor = Color.Transparent, topBar = {
         // 统一紧凑页头（优化15/16）：返回左置玻璃座，清空/搜索贴右缘。
         ZoneSubHeader(
@@ -169,6 +178,7 @@ fun LibraryScreen(
                 bodyState == LibraryBodyState.LOADING -> "正在读取本机记录…"
                 bodyState == LibraryBodyState.ERROR -> "读取失败 · 可在下方重试"
                 tab == LibraryTab.HISTORY -> "看过的影片会留在这里"
+                tab == LibraryTab.FOLLOW -> "有新集的剧会置顶在这里"
                 else -> "喜欢的作品会留在这里"
             },
             eyebrow = "片库",
@@ -186,8 +196,24 @@ fun LibraryScreen(
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            // 片库三页签：历史/收藏/追剧更新中心（自主想法28）同处切换。
+            Row(Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(LibraryTab.HISTORY to "观看历史",
+                    LibraryTab.FAVORITES to "收藏",
+                    LibraryTab.FOLLOW to "追剧更新").forEach { (value, label) ->
+                    FilterChip(selected = tab == value,
+                        onClick = {
+                            if (tab != value) onSwitchTab(value)
+                        },
+                        label = { Text(label) },
+                        modifier = Modifier.heightIn(min = 40.dp))
+                }
+            }
             // 每行项数只在有列表时出现：空/载/错态摆布局开关是冗余入口（优化19）。
-            if (bodyState == LibraryBodyState.LIST && count > 0) Row(Modifier.fillMaxWidth()
+            if (bodyState == LibraryBodyState.LIST && count > 0 && tab != LibraryTab.FOLLOW) Row(Modifier.fillMaxWidth()
                 .padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 2.dp)
                 .clip(LibBowSmall)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
@@ -220,10 +246,12 @@ fun LibraryScreen(
                 LibraryBodyState.LOADING -> LoadingBlock(
                     if (tab == LibraryTab.HISTORY) "正在读取观看历史…" else "正在读取收藏…",
                     Modifier.weight(1f))
-                LibraryBodyState.ERROR -> ErrorBlock(
-                    tabError ?: "读取失败",
-                    detail = "记录还在本机，只是这次没读出来；重试仍失败可重启应用再看。",
-                    onRetry = { vm.refresh() },
+                LibraryBodyState.ERROR -> UiErrorBlock(
+                    dev.yingzhou.app.diagnostics.UiErrors.fromMessage(
+                        tabError.orEmpty(),
+                        detail = "记录还在本机，只是这次没读出来；重试仍失败可重启应用再看。",
+                        scope = "library", fallbackTitle = "记录没读出来"),
+                    onPrimary = { vm.refresh() },
                     modifier = Modifier.weight(1f))
                 LibraryBodyState.LIST -> when (tab) {
                     LibraryTab.HISTORY -> HistoryList(
@@ -240,6 +268,14 @@ fun LibraryScreen(
                         onRemove = vm::removeFavorite,
                         layout = favoritesLayout,
                         onOpenSearch = onOpenSearch,
+                    )
+                    LibraryTab.FOLLOW -> FollowCenterBody(
+                        history = history,
+                        favorites = favorites,
+                        onSearchTitle = { title ->
+                            if (title.isNotBlank()) onSearchTitle(title)
+                            else onOpenSearch()
+                        },
                     )
                 }
             }
@@ -266,7 +302,14 @@ private fun HistoryList(
     val heroIndex = LibraryShelfRules.continueHeroIndex(
         history.map { it.positionMs }, history.map { it.durationMs })
     val hero = history.getOrNull(heroIndex)
-    val rest = history.filterIndexed { index, _ -> index != heroIndex }
+    val restRaw = history.filterIndexed { index, _ -> index != heroIndex }
+    // 跨源合并呈现（自主想法05）：同剧多源合成一卡，数据不删；
+    // primary 为最近真播放条目，卡上标注来源数。
+    val merged = dev.yingzhou.app.data.CrossSourceHistory.groupAll(restRaw)
+    val rest = merged.map { it.primary }
+    val sourceCounts = merged.associate {
+        (it.primary.sourceId to it.primary.vodId) to it.sourceCount
+    }
     if (layout.columns == 1) {
         val now = System.currentTimeMillis()
         val grouped = rest.groupBy { historyDateGroup(it.updatedAt, now) }
@@ -295,7 +338,8 @@ private fun HistoryList(
                 val base = runningIndex
                 itemsIndexed(entries, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, e ->
                     Box(Modifier.animateItem()) {
-                        HistoryRow(e, base + index, onOpenDetail, onResumePlay, onRemove)
+                        HistoryRow(e, base + index, onOpenDetail, onResumePlay, onRemove,
+                            sourceCount = sourceCounts[e.sourceId to e.vodId] ?: 1)
                     }
                 }
                 runningIndex += entries.size
@@ -311,7 +355,8 @@ private fun HistoryList(
                 ContinueHeroCard(hero, onOpenDetail, onResumePlay)
             }
             itemsIndexed(rest, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, e ->
-                Box(Modifier.animateItem()) { HistoryGridItem(e, index, layout.columns, onOpenDetail, onResumePlay, onRemove) }
+                Box(Modifier.animateItem()) { HistoryGridItem(e, index, layout.columns, onOpenDetail, onResumePlay, onRemove,
+                    sourceCount = sourceCounts[e.sourceId to e.vodId] ?: 1) }
             }
         }
     }
@@ -323,6 +368,7 @@ private fun HistoryRow(
     onOpenDetail: (String, String) -> Unit,
     onResumePlay: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
+    sourceCount: Int = 1,
 ) {
     val fraction = ContinueWatchingRules.fraction(e.positionMs, e.durationMs)
     Row(Modifier.fillMaxWidth().libBowCard(mirror = index % 2 == 1)
@@ -336,7 +382,8 @@ private fun HistoryRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             MediaTitle(e.vodName)
-            MediaCaption(listOf(e.episodeName.ifBlank { e.vodRemarks }, e.typeName)
+            MediaCaption(listOf(e.episodeName.ifBlank { e.vodRemarks }, e.typeName,
+                if (sourceCount > 1) "$sourceCount 个源看过" else "")
                 .filter { it.isNotBlank() }.distinct().joinToString(" · "))
             if (e.positionMs > 0) {
                 Spacer(Modifier.height(8.dp))
@@ -366,6 +413,7 @@ private fun HistoryGridItem(
     onOpenDetail: (String, String) -> Unit,
     onResumePlay: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
+    sourceCount: Int = 1,
 ) {
     val fraction = ContinueWatchingRules.fraction(e.positionMs, e.durationMs)
     // 奇数列下沉 16dp 错落，网格不再横平竖直。
@@ -385,7 +433,10 @@ private fun HistoryGridItem(
         Text(e.vodName, Modifier.fillMaxWidth().padding(top = 6.dp),
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(e.episodeName.ifBlank { e.vodRemarks }, Modifier.fillMaxWidth().heightIn(min = 32.dp),
+        Text(listOf(e.episodeName.ifBlank { e.vodRemarks },
+            if (sourceCount > 1) "$sourceCount 个源看过" else "")
+            .filter { it.isNotBlank() }.joinToString(" · "),
+            Modifier.fillMaxWidth().heightIn(min = 32.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (e.positionMs > 0 && e.durationMs > 0) {

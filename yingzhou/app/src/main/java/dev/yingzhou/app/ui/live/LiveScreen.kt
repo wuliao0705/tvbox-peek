@@ -65,7 +65,7 @@ import dev.yingzhou.app.subscription.AdapterKind
 import dev.yingzhou.app.subscription.LiveSourceRepository
 import dev.yingzhou.app.subscription.SubscriptionSite
 import dev.yingzhou.app.ui.EmptyBlock
-import dev.yingzhou.app.ui.ErrorBlock
+import dev.yingzhou.app.ui.UiErrorBlock
 import dev.yingzhou.app.ui.LoadingBlock
 import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.medialist.MediaAction
@@ -176,8 +176,6 @@ private fun LiveCardAction(
     }
 }
 
-private enum class LiveTab(val label: String) { ALL("频道"), FAVORITES("收藏"), RECENT("最近"), SOURCES("源管理") }
-
 /** 「全部」伪分组标识（区别于 null=推荐前 60 与真实分组名）。 */
 private const val GROUP_ALL = "__yingzhou_all__"
 
@@ -197,16 +195,23 @@ private data class OwnedVod(val owner: SubscriptionSite?, val vod: Vod)
 private data class OwnedRow(val owner: SubscriptionSite?, val row: LiveChannelRow)
 
 /**
- * 直播专区大升级：独立布局（源切换+分组计数+网格/列表双布局）、
- * 源管理（检查全部源/设为默认/结果持久化）、EPG（正在播进度/节目单弹窗
- * 直达播放/按节目名搜）、频道收藏与最近（清空/单删）、三档搜索
- * （当前源/全部源/搜节目）、同名线路合并与选线路、排序与只看有节目单、
- * 滚动自动加载更多、刷新真失效缓存。播放走快照交接，不切换首页当前源。
+ * 直播独立区块（优化35）：与阅读/听歌一样点击入口进入新界面，
+ * 不与主界面混排、不叠主底栏；区块自有页头（返回键）与底栏
+ * （频道/收藏/最近/源管理+返回主页，LiveBottomBar 复用主界面
+ * GlassBottomBar 同一 dock）。返回分层见 LiveNavRules：搜索/子页签/
+ * 分组逐层退回频道页（区块首页），再退才经 onExit 回主界面；
+ * 播放/接口管理从区块内压栈，返回仍落回区块。区块内功能全保留：
+ * 正在播横幅/收藏货架/双列横卡/节目单抽屉/健康分选线与标签、
+ * 源切换+分组计数+网格/列表双布局、源管理（检查全部源/设为默认/
+ * 结果持久化）、EPG（正在播进度/节目单弹窗直达播放/按节目名搜）、
+ * 频道收藏与最近（清空/单删）、三档搜索（当前源/全部源/搜节目）、
+ * 同名线路合并与选线路、排序与只看有节目单、滚动自动加载更多、
+ * 刷新真失效缓存。播放走快照交接，不切换首页当前源。
  * 入口显隐见设置「专区显示」；偏好见 LivePrefs，纯逻辑见 LiveRules。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
+fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
     onPlay: (SubscriptionSite, Vod) -> Unit) {
     val subscriptions = AppGraph.content.subscriptions
     val state by subscriptions.state.collectAsState()
@@ -225,7 +230,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
     val current = sources.firstOrNull { it.third.id == sourceId }
         ?: sources.firstOrNull { it.third.id == prefs.defaultSourceId }
         ?: sources.firstOrNull()
-    var tab by remember { mutableStateOf(LiveTab.ALL) }
+    var tab by remember { mutableStateOf(LiveZoneTab.ALL) }
     var group by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var groups by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -257,7 +262,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         mutableStateOf<List<Pair<String, dev.yingzhou.app.subscription.EpgProgramme>>?>(null)
     }
     var searching by remember { mutableStateOf(false) }
-    var confirmClear by remember { mutableStateOf<LiveTab?>(null) }
+    var confirmClear by remember { mutableStateOf<LiveZoneTab?>(null) }
     // 偏好（布局/排序/合并/只看节目单/搜索范围）即改即存。
     var layout by remember { mutableStateOf(prefs.layout) }
     var sort by remember { mutableStateOf(prefs.sort) }
@@ -377,7 +382,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
     // 三档搜索：当前源全表 / 全部源并行 / 节目单按节目名。防抖 250ms。
     LaunchedEffect(query, current?.third?.id, tab, searchScope, epg, searchRetry) {
         val site = current?.third
-        if (tab != LiveTab.ALL || query.isBlank() || site == null) {
+        if (tab != LiveZoneTab.ALL || query.isBlank() || site == null) {
             searchOwned = null; programmeHits = null; searching = false
             searchFailed = false
             return@LaunchedEffect
@@ -420,20 +425,20 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         library.history().filter { it.sourceId in ids }
     }
     fun siteOf(id: String) = sources.firstOrNull { it.third.id == id }?.third
-    val searchingNow = tab == LiveTab.ALL && query.isNotBlank() &&
+    val searchingNow = tab == LiveZoneTab.ALL && query.isNotBlank() &&
         searchScope != LiveSearchScope.PROGRAMME
     val owned: List<OwnedVod> = when (tab) {
-        LiveTab.ALL -> if (searchingNow) searchOwned.orEmpty()
+        LiveZoneTab.ALL -> if (searchingNow) searchOwned.orEmpty()
             else channels.map { OwnedVod(current?.third, it) }
-        LiveTab.FAVORITES -> favorites.map {
+        LiveZoneTab.FAVORITES -> favorites.map {
             OwnedVod(siteOf(it.sourceId),
                 Vod(it.vodId, it.vodName, it.vodPic, typeName = it.typeName))
         }.filter { query.isBlank() || it.vod.vodName.contains(query, true) }
-        LiveTab.RECENT -> recent.map {
+        LiveZoneTab.RECENT -> recent.map {
             OwnedVod(siteOf(it.sourceId),
                 Vod(it.vodId, it.vodName, it.vodPic, typeName = it.typeName))
         }.filter { query.isBlank() || it.vod.vodName.contains(query, true) }
-        LiveTab.SOURCES -> emptyList()
+        LiveZoneTab.SOURCES -> emptyList()
     }
     // 同名合并只在同一源内做（跨源同名是不同源的频道，不合并）。
     // 性能：合并段与时刻无关单独 remember；30 秒 ticker 只在
@@ -446,13 +451,13 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         }
     }
     val rowsNeedNow = LiveRules.rowsNeedNow(
-        sort, onlyProgramme, epg != null, tab == LiveTab.ALL)
+        sort, onlyProgramme, epg != null, tab == LiveZoneTab.ALL)
     val rows: List<OwnedRow> = remember(
         mergedRows, sort, onlyProgramme, epg, favTick, tab,
         if (rowsNeedNow) nowMillis else 0L) {
         val merged = mergedRows
         // 22轮9：「只看有节目单」只筛频道页，收藏/最近不被它藏掉。
-        val filtered = if (tab == LiveTab.ALL && onlyProgramme && epg != null) merged.filter {
+        val filtered = if (tab == LiveZoneTab.ALL && onlyProgramme && epg != null) merged.filter {
             epg!!.nowNext(it.row.vod.tvgId, it.row.vod.vodName, nowMillis).first != null
         } else merged
         // 在 OwnedRow 层排序（跨源同名同址频道不因 Vod 相等而丢行），
@@ -495,8 +500,18 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                     LiveRules.normalizeName(ownedRow.row.vod.vodName) ==
                         LiveRules.normalizeName(vod.vodName))
         }?.row ?: return vod
-        return LiveRules.preferredLine(
+        val preferred = LiveRules.preferredLine(
             row, prefs.lastLineVodId(site.id, row.vod.vodName), vod.vodId)
+        // 吸收 F2 健康分选线：上次线路已被实测判坏（≥2 次样本且
+        // 健康分<35）且有明显更好的候选时换线；否则尊重用户上次选择。
+        val health = dev.yingzhou.app.data.LiveHealthStore(liveContext)
+        val pickedId = dev.yingzhou.app.data.LiveHealthStore.pickLine(
+            candidateIds = row.alternatives.map { it.vodId },
+            scores = row.alternatives.map { health.score(site.id, it.vodId) },
+            knownBad = row.alternatives.map { health.isKnownBad(site.id, it.vodId) },
+            preferredId = preferred.vodId,
+        )
+        return row.alternatives.firstOrNull { it.vodId == pickedId } ?: preferred
     }
 
     /** 夜航回望切回/继续：所属源已被删则不播（入口处已隐藏，这里兜底）。 */
@@ -535,7 +550,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         else null to null
     val shelfRows: List<OwnedRow> = remember(
         favorites, sources, tab, query, group) {
-        if (tab != LiveTab.ALL || query.isNotBlank() || group != null)
+        if (tab != LiveZoneTab.ALL || query.isNotBlank() || group != null)
             emptyList()
         else LiveRules.shelf(favorites.map {
             OwnedRow(siteOf(it.sourceId),
@@ -550,20 +565,25 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         else -> "该源未声明节目单"
     }
 
-    // 返回分层（与设置搜索同口径）：搜索中先清 query，分组中先回推荐，
-    // 状态清完再按才由上层回首页，不一次退到底。
-    BackHandler(enabled = query.isNotBlank() || group != null ||
-        tab != LiveTab.ALL) {
-        when {
-            query.isNotBlank() -> query = ""
-            // 22轮37：收藏/最近/源管理页签先回频道页，再按才回首页。
-            tab != LiveTab.ALL -> tab = LiveTab.ALL
-            group != null -> {
+    // 返回分层（优化35，与阅读/听歌同口径）：系统返回键与页头返回键
+    // 共用 LiveNavRules 一次退一层——搜索先清词、收藏/最近/源管理先
+    // 回频道页（区块首页）、分组先回推荐，状态清完再退才退出区块回
+    // 主界面，不一次退到底。系统键只在区块内有层可退时拦截，区块
+    // 首页时交上层导航退出（节目单抽屉/弹窗的返回仍归它们自己）；
+    // 页头返回键走同一 handleBack，含退出层。
+    fun handleBack() {
+        when (LiveNavRules.backAction(query.isNotBlank(), tab, group != null)) {
+            LiveBackAction.CLEAR_QUERY -> query = ""
+            LiveBackAction.GO_CHANNELS -> tab = LiveZoneTab.ALL
+            LiveBackAction.CLEAR_GROUP -> {
                 group = null
                 current?.third?.let { load(it, null, 1, false) }
             }
+            LiveBackAction.EXIT_ZONE -> onExit()
         }
     }
+    BackHandler(enabled = query.isNotBlank() || group != null ||
+        tab != LiveZoneTab.ALL) { handleBack() }
     // 头部随滑收起：上滑先把主视觉+源/页签/搜索/分组整段收掉，
     // 频道列表拿到全屏；列表滑回顶部再下拉才展开，不抢正常回滚。
     var headerFraction by rememberSaveable { mutableFloatStateOf(1f) }
@@ -610,9 +630,15 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         }
     }
     Scaffold(containerColor = Color.Transparent, topBar = {
-        MediaTopBar("直播专区", onBack,
-            count = if (tab == LiveTab.SOURCES) sources.size else rows.size) {
-            // 接口管理在「源管理」页签里，顶栏不重复放；添加/布局/刷新。
+        // 区块自有页头：返回键恒左上（分层退回，见 handleBack），
+        // 标题带当前页签（频道页即区块首页只显「直播专区」），计数为
+        // 当前页签真数（源管理=源数，其余=当前列表数，含收藏/最近）。
+        MediaTopBar(
+            if (tab == LiveZoneTab.ALL) "直播专区" else "直播 · ${tab.label}",
+            onBack = { handleBack() },
+            count = if (tab == LiveZoneTab.SOURCES) sources.size else rows.size) {
+            // 接口管理在「源管理」页签里，顶栏不重复放；添加/布局/刷新，
+            // 搜索恒最右（16 规则；源管理页无频道搜索，不占位）。
             MediaAction(appGlyph("add"), "添加直播源") { adding = true }
             MediaAction(
                 appGlyph(if (layout == LiveLayout.GRID) "list" else "grid"),
@@ -623,11 +649,24 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             }
             MediaAction(appGlyph("refresh"), "刷新直播源（重新拉取）",
                 enabled = current != null && !loading) { refresh() }
+            if (tab != LiveZoneTab.SOURCES) {
+                MediaAction(appGlyph("search"),
+                    if (showSearch || query.isNotBlank()) "收起搜索" else "搜索频道",
+                    tint = if (showSearch || query.isNotBlank())
+                        MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant) {
+                    if (query.isBlank()) showSearch = !showSearch
+                    else showSearch = true
+                }
+            }
         }
+    }, bottomBar = {
+        // 区块自有底栏常驻（空源态也在，退出路恒在）；Scaffold padding
+        // 已为底栏让位，内容不再叠主底栏 clearance。
+        LiveBottomBar(tab = tab, onSelect = { tab = it }, onExit = onExit)
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)
-            .nestedScroll(headerScroll)
-            .padding(bottom = dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
+            .nestedScroll(headerScroll)) {
             if (dev.yingzhou.app.ui.rememberIsOffline()) {
                 dev.yingzhou.app.ui.YzOfflineBanner(
                     Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp))
@@ -651,7 +690,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                 fraction = { headerFraction },
                 onFullHeight = { headerFullPx = it },
             ) {
-            if (tab == LiveTab.ALL && query.isBlank()) {
+            if (tab == LiveZoneTab.ALL && query.isBlank()) {
                 LiveNowBanner(
                     mode = bannerMode,
                     channel = bannerVod,
@@ -710,45 +749,20 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                         (if (label == site.name) site.name else "$label · ${site.name}") +
                             if (isDefault) " · 默认" else "",
                         selected = selected,
-                        onClick = { sourceId = site.id; tab = LiveTab.ALL })
+                        onClick = { sourceId = site.id; tab = LiveZoneTab.ALL })
                 }
             }
             }
-            // 吸顶筛选区：页签+搜索键+分组轨不随头部收起，
-            // 滑到频道墙深处也能换分组/搜频道（旧版整段收掉够不着）。
-            // 视图页签：文字下划线式，与下方分组筛选 chip 区分层级；
-            // 搜索键恒在行尾最右（16 规则），点开才展开搜索框。
-            Row(Modifier.fillMaxWidth()
-                .padding(end = dev.yingzhou.app.ui.YzSpace.page - 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                dev.yingzhou.app.ui.YzTextTabs(
-                    LiveTab.entries.map { item -> when (item) {
-                        LiveTab.ALL -> item.label
-                        LiveTab.FAVORITES -> "${item.label} ${favorites.size}"
-                        LiveTab.RECENT -> "${item.label} ${recent.size}"
-                        LiveTab.SOURCES -> item.label
-                    } },
-                    selected = tab.ordinal,
-                    onSelect = { tab = LiveTab.entries[it] },
-                    modifier = Modifier.weight(1f),
-                    horizontalPadding = dev.yingzhou.app.ui.YzSpace.page,
-                )
-                if (tab != LiveTab.SOURCES) {
-                    dev.yingzhou.app.ui.YzIconButton("search",
-                        if (showSearch || query.isNotBlank()) "收起搜索" else "搜索频道",
-                        onClick = {
-                            if (query.isBlank()) showSearch = !showSearch
-                            else showSearch = true
-                        },
-                        selected = showSearch || query.isNotBlank())
-                }
-            }
-            AnimatedVisibility(tab != LiveTab.SOURCES &&
+            // 吸顶筛选区：分组轨/搜索框不随头部收起，滑到频道墙深处
+            // 也能换分组（旧版整段收掉够不着）。视图页签已下沉区块
+            // 自有底栏（优化35），搜索键上移页头最右，此处不再重复
+            // 页签行；收藏/最近计数由页头计数承担（当前页签真数）。
+            AnimatedVisibility(tab != LiveZoneTab.SOURCES &&
                     (showSearch || query.isNotBlank()),
                 enter = expandVertically(tween(200)) + fadeIn(tween(200)),
                 exit = shrinkVertically(tween(160)) + fadeOut(tween(160))) {
                 MediaQuery(query, { query = it },
-                    if (tab == LiveTab.ALL && searchScope == LiveSearchScope.PROGRAMME)
+                    if (tab == LiveZoneTab.ALL && searchScope == LiveSearchScope.PROGRAMME)
                         "搜索节目名（如：新闻联播）" else "搜索频道",
                     Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp))
             }
@@ -767,7 +781,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             }
             // 搜索范围三档只在真搜索时出现（空搜时无意义，默认省一行）：
             // 当前源全表 / 全部源并行 / 节目单节目名。
-            if (tab == LiveTab.ALL && query.isNotBlank()) {
+            if (tab == LiveZoneTab.ALL && query.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -791,7 +805,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                     }
                 }
             }
-            if (tab == LiveTab.ALL && query.isBlank()) {
+            if (tab == LiveZoneTab.ALL && query.isBlank()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -814,7 +828,7 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                 }
             }
             // 展开的排序/合并/只看节目单工具条（频道页签；偏好持久化）。
-            if (tab == LiveTab.ALL && showSort) {
+            if (tab == LiveZoneTab.ALL && showSort) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -841,14 +855,14 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                 }
             }
             // 收藏/最近的清空入口（只清直播源的记录，不动影视收藏历史）。
-            if ((tab == LiveTab.FAVORITES && favorites.isNotEmpty()) ||
-                (tab == LiveTab.RECENT && recent.isNotEmpty())) {
+            if ((tab == LiveZoneTab.FAVORITES && favorites.isNotEmpty()) ||
+                (tab == LiveZoneTab.RECENT && recent.isNotEmpty())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
                     horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { confirmClear = tab }, modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error)) {
-                        Text(if (tab == LiveTab.FAVORITES) "清空直播收藏" else "清空直播历史")
+                        Text(if (tab == LiveZoneTab.FAVORITES) "清空直播收藏" else "清空直播历史")
                     }
                 }
             }
@@ -862,12 +876,12 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
             // 错误横幅（列表上方）：有频道时加载/追加失败、节目单分支、
             // 筛选后空页还有下一页时都显示（旧版只在 rows 为空走 ErrorBlock，
             // 其余情况错误被吞）；空列表整页错误仍走下方 ErrorBlock 不重复。
-            val programmeBranch = tab == LiveTab.ALL && query.isNotBlank() &&
+            val programmeBranch = tab == LiveZoneTab.ALL && query.isNotBlank() &&
                 searchScope == LiveSearchScope.PROGRAMME
-            val filteredContinue = rows.isEmpty() && tab == LiveTab.ALL &&
+            val filteredContinue = rows.isEmpty() && tab == LiveZoneTab.ALL &&
                 query.isBlank() && group != null && page < pageCount && !loading
             if (liveErrorBannerVisible(error, rows.isEmpty(), programmeBranch,
-                    filteredContinue, tab == LiveTab.SOURCES)) {
+                    filteredContinue, tab == LiveZoneTab.SOURCES)) {
                 val canRetryNext = errorAppend && group != null && page < pageCount
                 Row(Modifier.fillMaxWidth()
                     .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp)
@@ -899,12 +913,12 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                 }
             }
             when {
-                tab == LiveTab.SOURCES -> LiveSourceManager(
+                tab == LiveZoneTab.SOURCES -> LiveSourceManager(
                     sources, current?.third?.id, repo, prefs,
-                    onSwitch = { sourceId = it; tab = LiveTab.ALL },
+                    onSwitch = { sourceId = it; tab = LiveZoneTab.ALL },
                     onManageInterfaces = onManageInterfaces,
                     onEpgChanged = { current?.third?.let { loadEpg(it) } })
-                tab == LiveTab.ALL && query.isNotBlank() &&
+                tab == LiveZoneTab.ALL && query.isNotBlank() &&
                     searchScope == LiveSearchScope.PROGRAMME ->
                     ProgrammeHits(programmeHits.orEmpty(), epg != null, nowMillis,
                         onPlayChannel = { displayName ->
@@ -939,14 +953,14 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                         },
                         onClearQuery = { query = "" })
                 searching && rows.isEmpty() &&
-                    !(tab == LiveTab.ALL && query.isNotBlank() &&
+                    !(tab == LiveZoneTab.ALL && query.isNotBlank() &&
                         searchScope == LiveSearchScope.PROGRAMME) ->
                     LoadingBlock(if (searchScope == LiveSearchScope.ALL_SOURCES)
                         "正在全部直播源里搜索…" else "正在搜索频道…")
                 loading && channels.isEmpty() && !searchingNow ->
                     LoadingBlock("正在加载频道…")
                 // 筛选后本页为空但还有下一页：给继续加载入口，不误报「暂无频道」堵死分页。
-                rows.isEmpty() && tab == LiveTab.ALL && query.isBlank() &&
+                rows.isEmpty() && tab == LiveZoneTab.ALL && query.isBlank() &&
                     group != null && page < pageCount && !loading ->
                     EmptyBlock("已加载的频道里暂无匹配",
                         "当前筛选下这一页没有频道，后续页面可能还有。",
@@ -954,9 +968,10 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                         onAction = {
                             current?.third?.let { load(it, group, page + 1, true) }
                         })
-                error.isNotBlank() && rows.isEmpty() -> ErrorBlock(error, onRetry = {
-                    error = ""; refresh()
-                })
+                error.isNotBlank() && rows.isEmpty() -> UiErrorBlock(
+                    dev.yingzhou.app.diagnostics.UiErrors.fromMessage(
+                        error, scope = "live", fallbackTitle = "频道没加载出来"),
+                    onPrimary = { error = ""; refresh() })
                 rows.isEmpty() -> EmptyBlock(
                     when {
                         searchFailed && query.isNotBlank() -> "搜索失败"
@@ -968,8 +983,8 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                             "频道搜索没跑通（源站或网络问题），不是没这个频道，可重试。"
                         query.isNotBlank() && searchScope == LiveSearchScope.CURRENT ->
                             "当前源没搜到，可切到「全部源」再搜。"
-                        tab == LiveTab.FAVORITES -> "点频道卡片上的星标收藏常用频道。"
-                        tab == LiveTab.RECENT -> "播放过的频道会出现在这里。"
+                        tab == LiveZoneTab.FAVORITES -> "点频道卡片上的星标收藏常用频道。"
+                        tab == LiveZoneTab.RECENT -> "播放过的频道会出现在这里。"
                         onlyProgramme && epg != null ->
                             "当前列表没有正在播节目的频道，关掉「只看有节目单」看看。"
                         else -> "换个分组或切换直播源试试。"
@@ -977,15 +992,15 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                     actionLabel = when {
                         searchFailed && query.isNotBlank() -> "重试搜索"
                         query.isNotBlank() -> "清除搜索"
-                        tab == LiveTab.FAVORITES || tab == LiveTab.RECENT -> "去全部频道"
+                        tab == LiveZoneTab.FAVORITES || tab == LiveZoneTab.RECENT -> "去全部频道"
                         onlyProgramme && epg != null -> "显示全部频道"
                         else -> "刷新直播源"
                     },
                     onAction = when {
                         searchFailed && query.isNotBlank() -> ({ searchRetry++ })
                         query.isNotBlank() -> ({ query = "" })
-                        tab == LiveTab.FAVORITES || tab == LiveTab.RECENT ->
-                            ({ tab = LiveTab.ALL })
+                        tab == LiveZoneTab.FAVORITES || tab == LiveZoneTab.RECENT ->
+                            ({ tab = LiveZoneTab.ALL })
                         onlyProgramme && epg != null -> ({ onlyProgramme = false })
                         else -> ({ refresh() })
                     })
@@ -1012,11 +1027,11 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                     },
                     onProgramme = { owner, vod -> programmeOf = OwnedVod(owner, vod) },
                     onLines = { ownedRow -> linesOf = ownedRow },
-                    onRemove = if (tab == LiveTab.RECENT) ({ owner, vod ->
+                    onRemove = if (tab == LiveZoneTab.RECENT) ({ owner, vod ->
                         owner?.let { library.removeHistory(it.id, vod.vodId); favTick++ }
                     }) else null,
                     lastChannel = lastChannel,
-                    canLoadMore = tab == LiveTab.ALL && query.isBlank() &&
+                    canLoadMore = tab == LiveZoneTab.ALL && query.isBlank() &&
                         group != null && page < pageCount,
                     loadingMore = loading,
                     pageLabel = "$page/$pageCount",
@@ -1031,11 +1046,11 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
         onDone = { adding = false; current?.third?.let { loadEpg(it) } })
     confirmClear?.let { clearTab ->
         AlertDialog(onDismissRequest = { confirmClear = null },
-            title = { Text(if (clearTab == LiveTab.FAVORITES) "清空直播收藏" else "清空直播历史") },
-            text = { Text("只清除直播源的${if (clearTab == LiveTab.FAVORITES) "收藏" else "播放历史"}，影视收藏与历史不受影响。") },
+            title = { Text(if (clearTab == LiveZoneTab.FAVORITES) "清空直播收藏" else "清空直播历史") },
+            text = { Text("只清除直播源的${if (clearTab == LiveZoneTab.FAVORITES) "收藏" else "播放历史"}，影视收藏与历史不受影响。") },
             confirmButton = {
                 TextButton(onClick = {
-                    if (clearTab == LiveTab.FAVORITES) favorites.forEach {
+                    if (clearTab == LiveZoneTab.FAVORITES) favorites.forEach {
                         library.removeFavorite(it.sourceId, it.vodId)
                     } else recent.forEach { library.removeHistory(it.sourceId, it.vodId) }
                     favTick++; confirmClear = null
@@ -1085,6 +1100,17 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false))
                                     if (remembered) LiveTag("上次线路", accent = true)
+                                    // 健康分只在有实测样本时显（F2 回写数据）。
+                                    ownedRow.owner?.let { owner ->
+                                        val health = dev.yingzhou.app.data
+                                            .LiveHealthStore(liveContext)
+                                        val sample = health.sample(owner.id, vod.vodId)
+                                        if (sample != null && sample.attempts > 0 &&
+                                            System.currentTimeMillis() - sample.updatedMs <=
+                                                dev.yingzhou.app.data.LiveHealthStore.WINDOW_MS)
+                                            LiveTag("健康 ${sample.score(
+                                                System.currentTimeMillis())}")
+                                    }
                                     LiveRules.qualityLabel(
                                         vod.vodName, vod.vodRemarks)
                                         ?.let { LiveTag(it) }
@@ -1115,6 +1141,31 @@ fun LiveScreen(onBack: (() -> Unit)? = null, onManageInterfaces: () -> Unit,
                     recordLine = false)
             })
     }
+}
+
+/**
+ * 区块自有底栏（优化35）：直接复用主页面 GlassBottomBar（居中悬浮
+ * 玻璃 dock，跟随主题导航样式、同一高度与悬浮间距，与音乐专区
+ * MusicBottomBar 同一实现口径）。四页签（频道/收藏/最近/源管理，
+ * 标签图标取 LiveZoneTab）+ 末位「返回主页」（分隔线隔开的退出
+ * 动作，与阅读/听歌/导入源同口径，不是页签不参与选中）；进入区块
+ * 后主底栏不再叠加，点任一页签直接切页、点返回主页退出区块。
+ */
+@Composable
+private fun LiveBottomBar(
+    tab: LiveZoneTab, onSelect: (LiveZoneTab) -> Unit,
+    onExit: () -> Unit,
+) {
+    dev.yingzhou.app.ui.GlassBottomBar(
+        selectedIndex = tab.ordinal,
+        onSelect = { index ->
+            if (index == LiveZoneTab.entries.size) onExit()
+            else onSelect(LiveZoneTab.entries[index])
+        },
+        modifier = Modifier.navigationBarsPadding(),
+        style = dev.yingzhou.app.ui.LocalThemeNavigation.current,
+        live = true,
+    )
 }
 
 /**

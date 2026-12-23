@@ -1,5 +1,6 @@
 package dev.yingzhou.app.ui.player
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 
 import android.app.Activity
 import android.content.Context
@@ -537,7 +538,7 @@ private fun DockPill(
             .border(1.dp, Color.White.copy(alpha = if (emphasized) .4f else .18f),
                 playerBowChip)
             .semantics { contentDescription = description }
-            .androidx.compose.foundation.clickable(
+            .clickable(
                 interactionSource = interaction, indication = null,
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = description) { onClick() }

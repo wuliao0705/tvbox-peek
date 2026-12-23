@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,10 +41,11 @@ import dev.yingzhou.app.reader.ReadingSourceClassifier
 private enum class RootTab(val key: String) {
     HOME("home"), DRAMA("drama"), LIVE("live"), READING("reading"),
     MUSIC("music"), SETTINGS("settings");
-    // 直播是专门区块且根页保留底栏；短剧/阅读/音乐有自己的底栏/迷你条，
-    // 进入后不叠根底栏（音乐口径不变）。
-    val hasRootBar get() = this == HOME || this == LIVE ||
-        this == SETTINGS
+    // 优化35：直播与阅读/听歌/短剧一样是独立区块——主底栏只作入口，
+    // 点击进入区块自有页头/底栏界面，进入后不叠根底栏、不与主界面
+    // 混排；退出（底栏返回主页/页头返回/系统返回退到区块首页后再退）
+    // 回 HOME。根底栏只剩首页/设置两个主界面页。
+    val hasRootBar get() = this == HOME || this == SETTINGS
 }
 private sealed interface UiRoute {
     /** 影片详情（豆瓣式介绍+选集）：点影片先进这里，点选集才进 Player。 */
@@ -63,6 +65,8 @@ private sealed interface UiRoute {
     data object CloudPan : UiRoute
     data object Telegram : UiRoute
     data object Plugins : UiRoute
+    /** 路5 插件页：底栏/首页卡/设置项入口落点，页面描述宿主渲染。 */
+    data class PluginPage(val pluginId: String, val slot: String, val title: String) : UiRoute
     data class Library(val tab: LibraryTab) : UiRoute
 }
 
@@ -71,9 +75,27 @@ private sealed interface UiRoute {
 fun RefinedNavHost() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(RootTab.HOME) }
-    var route by remember { mutableStateOf<UiRoute?>(null) }
-    var stack by remember { mutableStateOf(emptyList<UiRoute>()) }
+    // 进程被杀导航恢复：快照走 rememberSaveable(Bundle)，系统回收后
+    // 回到原页签+原路由栈，不再落首页丢上下文（NavStateStore 编解码）。
+    var navSaved by rememberSaveable { mutableStateOf("") }
+    val restored = remember { NavStateStore.decode(navSaved) }
+    var tab by remember {
+        mutableStateOf(RootTab.entries.firstOrNull { it.key == restored?.tabKey }
+            ?.takeIf { it != RootTab.READING } ?: RootTab.HOME)
+    }
+    var route by remember {
+        mutableStateOf(restored?.routeTokens?.lastOrNull()?.let(::routeFromToken))
+    }
+    var stack by remember {
+        mutableStateOf(restored?.routeTokens?.dropLast(1)
+            ?.mapNotNull(::routeFromToken).orEmpty()
+            .filterIndexed { i, r -> i == 0 || r != restored?.routeTokens
+                ?.dropLast(1)?.mapNotNull(::routeFromToken)?.getOrNull(i - 1) })
+    }
+    LaunchedEffect(tab, route, stack) {
+        navSaved = NavStateStore.encode(NavSnapshot(
+            tab.key, (stack + listOfNotNull(route)).map(::routeToToken)))
+    }
     // 页面转场方向（YzPageTransition）：push/pop/切页签在动作发生时定方向，
     // 新页挂载时按此入场；冷启动首屏未交互不播，启动感知优先。
     var navMotion by remember { mutableStateOf(YzNavMotion.FADE_THROUGH) }
@@ -107,6 +129,11 @@ fun RefinedNavHost() {
     val hiddenNav by remember(appearanceStore) {
         appearanceStore.state.map { it.hiddenNav }.distinctUntilChanged()
     }.collectAsState(initial = appearanceStore.state.value.hiddenNav)
+    // 优化37 同一注册表同一底栏渲染：内置区块（停用集=hiddenNav）与
+    // 外来插件区块同表，根底栏 key 与插件附加项都从注册表出，
+    // 停用任一区块入口即消失、数据保留、再启用装回。
+    val zoneModules = dev.yingzhou.app.ui.plugin.rememberZoneModules(hiddenNav)
+    val pluginBarModules = dev.yingzhou.app.plugin.ZoneModules.pluginBarModules(zoneModules)
     // 正在看的根页被隐藏时回到首页，避免无入口的孤岛页面。
     // route 一并作 key：在子页里隐藏当前根页后返回，pop 回根页也要触发，
     // 否则停在已隐藏页签上、底栏选中位与实际页面不一致。
@@ -253,6 +280,10 @@ fun RefinedNavHost() {
                 push(UiRoute.Library(LibraryTab.HISTORY))
             dev.yingzhou.app.convenience.AppEntry.Request.Favorites ->
                 push(UiRoute.Library(LibraryTab.FAVORITES))
+            dev.yingzhou.app.convenience.AppEntry.Request.Follow ->
+                push(UiRoute.Library(LibraryTab.FOLLOW))
+            is dev.yingzhou.app.convenience.AppEntry.Request.Detail ->
+                openRecorded(request.sourceId, request.vodId, request.resume)
         }
     }
     BackHandler(enabled = route != null || tab != RootTab.HOME || showPush || showSites) {
@@ -297,15 +328,25 @@ fun RefinedNavHost() {
                             onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
                             onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
                             onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
-                            onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm)
+                            onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm,
+                            onOpenPlugin = { entry ->
+                                push(UiRoute.PluginPage(entry.pluginId, entry.slot, entry.title)) },
+                            // 优化38 插件中心特色区块：船舱菜单首位直达。
+                            onOpenPluginCenter = { push(UiRoute.Plugins) })
                     }
                 }
                 if (route == null && tab == RootTab.DRAMA) holder.SaveableStateProvider("drama") {
                     dev.yingzhou.app.ui.drama.DramaWorkspace(onExit = {
                         navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME })
                 }
+                // 直播独立区块（优化35）：入口（主底栏/桌面快捷/openZone）
+                // 点击进区块，区块内播放/接口管理压栈返回仍落回区块，
+                // onExit 才回主界面；与音乐专区 onExit 同口径。
                 if (route == null && tab == RootTab.LIVE) holder.SaveableStateProvider("live") {
-                    LiveScreen(onBack = null,
+                    LiveScreen(onExit = {
+                            navMotion = YzNavMotion.FADE_THROUGH
+                            navInteracted = true; tab = RootTab.HOME
+                        },
                         onManageInterfaces = { push(UiRoute.Interfaces()) },
                         onPlay = { site, vod ->
                             SearchPlaybackTarget.offer(SourceSearchResult(vod,
@@ -332,11 +373,16 @@ fun RefinedNavHost() {
                         onLogs = { push(UiRoute.Logs) },
                         onHomeTheme = { push(UiRoute.HomeTheme) },
                         onPlugins = { push(UiRoute.Plugins) },
+                        onOpenPlugin = { entry ->
+                            push(UiRoute.PluginPage(entry.pluginId, entry.slot, entry.title)) },
                         onQuickImportInterfaces = { url -> push(UiRoute.Interfaces(url)) })
                     }
                 }
                 route?.let { current -> key(current) {
-                    DestinationScope {
+                    // 路由栈保活：栈内页状态（滚动/筛选）按 routeKey 保活，
+                    // pop 回去不丢位置；VM store 保留最近 4 个非播放目的地。
+                    holder.SaveableStateProvider(routeToToken(current)) {
+                    DestinationScope(current) {
                         // 播放页不套转场（视频面黑闪/起播优先），其余子页
                         // 按 push/pop 方向 shared-axis 入场。
                         YzPageEnter(navMotion,
@@ -409,14 +455,37 @@ fun RefinedNavHost() {
                                 UiRoute.PlaybackSettings -> PlaybackPreferencesScreen(pop)
                                 UiRoute.CloudPan -> dev.yingzhou.app.ui.settings.CloudPanScreen(pop)
                                 UiRoute.Telegram -> TelegramScreen(pop)
-                                UiRoute.Plugins -> PluginManagerScreen(pop)
+                                // 优化38 插件中心独立区块：底栏返回主页清栈回 HOME，
+                                // 页头返回仍 pop 回来源（船舱/设置）。
+                                UiRoute.Plugins -> PluginManagerScreen(pop, onExitHome = {
+                                    navMotion = YzNavMotion.FADE_THROUGH
+                                    navInteracted = true
+                                    route = null; stack = emptyList()
+                                    tab = RootTab.HOME
+                                })
+                                is UiRoute.PluginPage ->
+                                    dev.yingzhou.app.ui.plugin.PluginPageScreen(
+                                        current.pluginId, current.slot, current.title, pop,
+                                        onExitHome = {
+                                            navMotion = YzNavMotion.FADE_THROUGH
+                                            navInteracted = true
+                                            route = null; stack = emptyList()
+                                            tab = RootTab.HOME
+                                        })
                                 is UiRoute.Library -> LibraryScreen(current.tab,
                                     { source, id -> openRecorded(source, id, false) },
                                     { source, id -> openRecorded(source, id, true) },
-                                    onOpenSearch = { push(UiRoute.Search) })
+                                    onOpenSearch = { push(UiRoute.Search) },
+                                    onSearchTitle = { title ->
+                                        searchVm.updateForm(
+                                            searchVm.form.value.copy(keyword = title))
+                                        push(UiRoute.Search)
+                                    },
+                                    onSwitchTab = { push(UiRoute.Library(it)) })
                             }
                         }
                         }
+                    }
                     }
                 } }
             }
@@ -439,7 +508,15 @@ fun RefinedNavHost() {
                     tab = next
                 }
             }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),
-                navigationStyle, rootFive = true, hiddenRoot = hiddenNav)
+                navigationStyle, rootFive = true, hiddenRoot = hiddenNav,
+                rootKeys = dev.yingzhou.app.plugin.ZoneModules.rootBarKeys(zoneModules)
+                    .ifEmpty { NavTabs.visible(hiddenNav) },
+                extraItems = pluginBarModules.map { it.decl.title to it.decl.icon },
+                onExtraSelect = { i ->
+                    pluginBarModules.getOrNull(i)?.let { module ->
+                        push(UiRoute.PluginPage(module.decl.ownerId, "bottom_bar", module.decl.title))
+                    }
+                })
         }
         // 优化17：悬浮圆框隔离为子组合（见 FloatingOrbs）。音乐进度每
         // 250ms 发射全量状态，此前在导航根 collect，当前页（首页网格/
@@ -556,11 +633,99 @@ private fun FloatingOrbs(
     }
 }
 
+// 目的地 VM store 保留表（进程内）：pop 后短时保留，push 回同页 VM 不重建
+// （列表数据/滚动锚点在 VM 的不重拉）；上限与淘汰见 NavKeepAlivePolicy。
+// 播放页不保留：pop 即释放，防播放器后台续跑（文件头口径不变）。
+private val retainedStores = mutableMapOf<String, ViewModelStore>()
+
 @Composable
-private fun DestinationScope(content: @Composable () -> Unit) {
-    val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
-    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+private fun DestinationScope(route: UiRoute, content: @Composable () -> Unit) {
+    val key = routeToToken(route)
+    val retain = route !is UiRoute.Player
+    val owner = remember(key) {
+        val store = if (retain) retainedStores.getOrPut(key) { ViewModelStore() }
+            else ViewModelStore()
+        object : ViewModelStoreOwner { override val viewModelStore = store }
+    }
+    DisposableEffect(owner) {
+        onDispose {
+            if (!retain) {
+                owner.viewModelStore.clear()
+            } else {
+                // 超出保留上限淘汰最旧（插入序），被淘汰者真正释放 VM。
+                val evict = NavKeepAlivePolicy.evictKeys(
+                    retainedStores.keys.toList(), retainedStores.keys)
+                evict.forEach { retainedStores.remove(it)?.clear() }
+            }
+        }
+    }
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = content)
+}
+
+/** UiRoute → 持久 token。跨源快照 target 不入 Bundle（体积/失效风险），
+ *  进程恢复后详情按 id 从当前源重拉；文件夹存最小展示字段。 */
+private fun routeToToken(route: UiRoute): String {
+    fun e(v: String) = NavStateStore.escapeField(v)
+    return when (route) {
+        is UiRoute.Detail -> "detail:" + e(route.id)
+        is UiRoute.Folder -> "folder:" + listOf(route.vod.vodId, route.vod.vodName,
+            route.vod.vodPic, route.vod.vodRemarks, route.vod.typeName, route.vod.vodTag)
+            .joinToString("|") { e(it) }
+        is UiRoute.Player -> "player:${e(route.id)}:${route.group}:${route.episode}"
+        is UiRoute.Interfaces -> "interfaces:" + e(route.urlDraft.orEmpty())
+        UiRoute.Custom -> "custom"
+        UiRoute.Search -> "search"
+        UiRoute.SearchResults -> "searchresults"
+        UiRoute.Discover -> "discover"
+        UiRoute.Logs -> "logs"
+        UiRoute.HomeTheme -> "hometheme"
+        UiRoute.PlaybackSettings -> "playback"
+        UiRoute.CloudPan -> "cloudpan"
+        UiRoute.Telegram -> "telegram"
+        UiRoute.Plugins -> "plugins"
+        is UiRoute.PluginPage -> "pluginpage:" + listOf(route.pluginId, route.slot, route.title)
+            .joinToString("|") { e(it) }
+        is UiRoute.Library -> "library:" + route.tab.name
+    }
+}
+
+private fun routeFromToken(token: String): UiRoute? {
+    fun u(v: String) = NavStateStore.unescapeField(v)
+    val type = token.substringBefore(':')
+    val rest = token.substringAfter(':', "")
+    return when (type) {
+        "detail" -> u(rest).takeIf { it.isNotBlank() }?.let { UiRoute.Detail(it) }
+        "folder" -> {
+            val parts = rest.split("|").map(::u)
+            if (parts.size < 6 || parts[0].isBlank()) null else UiRoute.Folder(
+                Vod(vodId = parts[0], vodName = parts[1], vodPic = parts[2],
+                    vodRemarks = parts[3], typeName = parts[4], vodTag = parts[5]))
+        }
+        "player" -> {
+            val parts = rest.split(":")
+            if (parts.isEmpty() || u(parts[0]).isBlank()) null else UiRoute.Player(
+                u(parts[0]), parts.getOrNull(1)?.toIntOrNull() ?: -1,
+                parts.getOrNull(2)?.toIntOrNull() ?: -1)
+        }
+        "interfaces" -> UiRoute.Interfaces(u(rest).ifBlank { null })
+        "custom" -> UiRoute.Custom
+        "search" -> UiRoute.Search
+        // 搜索结果页依赖内存中的搜索会话，进程恢复落回搜索页重搜，
+        // 不恢复成空结果页冒充无结果（统一错误模型五态口径）。
+        "searchresults" -> UiRoute.Search
+        "discover" -> UiRoute.Discover
+        "logs" -> UiRoute.Logs
+        "hometheme" -> UiRoute.HomeTheme
+        "playback" -> UiRoute.PlaybackSettings
+        "cloudpan" -> UiRoute.CloudPan
+        "telegram" -> UiRoute.Telegram
+        "plugins" -> UiRoute.Plugins
+        "pluginpage" -> rest.split("|").map(::u).takeIf { it.size >= 3 && it[0].isNotBlank() }
+            ?.let { UiRoute.PluginPage(it[0], it[1], it[2]) }
+        "library" -> runCatching { LibraryTab.valueOf(rest) }.getOrNull()
+            ?.let { UiRoute.Library(it) }
+        else -> null
+    }
 }
 
 private suspend fun restoreBrowsingSource(source: String) {

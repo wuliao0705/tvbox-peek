@@ -47,6 +47,13 @@ open class GlobalSearchViewModel : ViewModel() {
     private var catalogJob: Job? = null
     private var catalogReady = false
     private var submitted: PlayerSearchFormState? = null
+    // 搜索无结果智能改写（自主想法04）：原词零结果才按候选逐条重试，
+    // 明示文案走 rewriteNotice；有结果/取消/全失败不改写。
+    private val _rewriteNotice = MutableStateFlow<String?>(null)
+    val rewriteNotice = _rewriteNotice.asStateFlow()
+    private var rewriteOriginal: String? = null
+    private var rewriteQueue: List<dev.yingzhou.app.ui.search.SearchQueryRewrite.Candidate> =
+        emptyList()
     private var anchor: RecommendationSnapshot? = null
 
     // 使用单调时间，避免系统时间调整影响短时间重复点击判断。
@@ -61,6 +68,7 @@ open class GlobalSearchViewModel : ViewModel() {
         // 15 打点：提交→首个有结果的源返回。
         viewModelScope.launch {
             engine.search.collect { state ->
+                maybeRewrite(state)
                 if (state.groups.any { it.items.isNotEmpty() }) {
                     dev.yingzhou.app.diagnostics.PerfTrace.end(
                         "search-first-result", perfSearchToken, "搜索首结果", state.keyword)
@@ -69,9 +77,38 @@ open class GlobalSearchViewModel : ViewModel() {
         }
     }
 
+    /**
+     * 无结果改写重试：搜完（非加载/非取消/无更多批次）且总结果为 0、
+     * 至少一个源正常返回（全失败是源的问题，改词没用）时，取下一候选
+     * 以相同范围重搜。原词与候选都记在 rewriteOriginal/Queue，防循环。
+     */
+    private fun maybeRewrite(state: PlayerSearchState) {
+        val original = rewriteOriginal ?: return
+        if (state.loading || state.cancelled || state.hasMoreSources) return
+        if (state.keyword.isBlank()) return
+        if (state.groups.any { it.items.isNotEmpty() }) {
+            rewriteQueue = emptyList(); return
+        }
+        if (state.total <= 0 || state.searched < state.total) return
+        if (state.groups.isNotEmpty() &&
+            state.groups.all { it.error != null }) return
+        val next = rewriteQueue.firstOrNull() ?: return
+        // 只在当前词是原词或上一候选时推进，避免用户手动换词后被劫持。
+        if (state.keyword != original &&
+            dev.yingzhou.app.ui.search.SearchQueryRewrite.candidates(original)
+                .none { it.keyword == state.keyword }) return
+        rewriteQueue = rewriteQueue.drop(1)
+        val request = submitted ?: return
+        _rewriteNotice.value = dev.yingzhou.app.ui.search.SearchQueryRewrite
+            .notice(original, next)
+        engine.searchSources(next.keyword, request.scope, request.selected,
+            request.quick, force = true)
+    }
+
     /** A new entry from Home follows its current source; back from results keeps the captured session. */
     fun beginSession() {
         engine.cancelSearch()
+        rewriteOriginal = null; rewriteQueue = emptyList(); _rewriteNotice.value = null
 
         // 新会话必须重新捕获当前浏览身份，不能复用上次尚未结束的目录任务。
         catalogJob?.cancel()
@@ -177,6 +214,9 @@ open class GlobalSearchViewModel : ViewModel() {
         }
 
         updateForm(request)
+        rewriteOriginal = text
+        rewriteQueue = dev.yingzhou.app.ui.search.SearchQueryRewrite.candidates(text)
+        _rewriteNotice.value = null
         perfSearchToken = dev.yingzhou.app.diagnostics.PerfTrace.begin("search-first-result")
         engine.searchSources(text, request.scope, request.selected, request.quick)
         submitted = request
@@ -211,6 +251,7 @@ open class GlobalSearchViewModel : ViewModel() {
 
     fun cancelSearch() = engine.cancelSearch().also {
         lastSubmissionNanos = null
+        rewriteQueue = emptyList()
     }
 
     fun leaveResults() { cancelSearch(); _showResults.value = false }

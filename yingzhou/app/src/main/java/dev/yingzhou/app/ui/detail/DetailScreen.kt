@@ -364,8 +364,10 @@ fun DetailScreen(
                 val share: () -> Unit = {
                     // 分享带映舟口令（优化27-C）：对方复制整段到快捷导入
                     // 粘贴即可按片名找片；口令不含本机源路径等敏感信息。
-                    val text = dev.yingzhou.app.convenience.YzShareCode
-                        .titleShareText(searchName, vod.vodRemarks, vod.typeName)
+                    // 分享脱敏+深链（自主想法22+26）：口令外加 yingzhou://
+                    // 深链，整段过脱敏（备注混入带 token 链接会被剥离）。
+                    val text = dev.yingzhou.app.convenience.ShareSanitizer
+                        .titleShareText(searchName, vod.vodRemarks, vod.typeName).text
 
                     val send = android.content.Intent(
                         android.content.Intent.ACTION_SEND,
@@ -647,6 +649,18 @@ fun DetailScreen(
                                         onClick = { showDetailInfo = true },
                                     )
                                 }
+                                // 扩展点：插件详情动作（detail_action），
+                                // 带当前条目上下文；无插件声明时零渲染。
+                                dev.yingzhou.app.ui.plugin.PluginDetailActions(
+                                    org.json.JSONObject()
+                                        .put("vodId", vod.vodId)
+                                        .put("title", searchName)
+                                        .put("typeName", vod.typeName)
+                                        .put("remarks", vod.vodRemarks)
+                                        .put("year", vod.vodYear)
+                                        .put("area", vod.vodArea)
+                                        .put("sourceId", sourceId)
+                                        .toString())
                             }
                         }
 

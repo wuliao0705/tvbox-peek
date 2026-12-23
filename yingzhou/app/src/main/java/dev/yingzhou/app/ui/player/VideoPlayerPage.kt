@@ -387,6 +387,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onTimerMinutes = { playback.setSleepTimer(it) },
         onTimerEndOfEpisode = { playback.setSleepTimerEndOfEpisode() },
         onToggleDanmaku = toggleDanmaku,
+        pluginTitle = item.title, pluginEpisode = item.episodeName,
         onPictureInPicture = {
             showFunctions = false
             val size = player.videoSize

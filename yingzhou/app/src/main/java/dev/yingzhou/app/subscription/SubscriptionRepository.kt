@@ -158,6 +158,10 @@ class SubscriptionRepository(private val context: Context, private val settings:
     }
     suspend fun update(id: String): SubscriptionConfig {
         awaitLoaded()
+        // 接口插件同步进来的配置不在接口管理直接更新：去插件中心更新/回退
+        // 插件本身，同步桥会把新内容落进来（历史快照仍在此仓）。
+        if (id.startsWith("yzplugin-")) throw SubscriptionFailure("插件", "PLUGIN_MANAGED",
+            "此接口由插件提供，请到插件中心更新或回退该插件")
         val c = all().firstOrNull { it.id == id } ?: throw YingzhouException("接口已不存在")
         if (c.importedFromFile) throw SubscriptionFailure("文件", "FILE_RESELECT", "此配置来自文件，请重新选择文件更新")
         return edit(id, c.label, c.url)
@@ -189,6 +193,20 @@ class SubscriptionRepository(private val context: Context, private val settings:
         return editDocument(id, label, origin, SubscriptionDownload(bytes, base))
     }
     suspend fun edit(id: String, label: String, url: String): SubscriptionConfig = editDocument(id, label, url, null)
+
+    /**
+     * 接口/站点插件同步入口：稳定 configId 覆盖同一份配置，内容走与文件
+     * 导入相同的解析/预检/快照链路（覆盖前存历史、空配置拒绝旧配置保留），
+     * 不与手动接口管理冲突。url 为 plugin:// 身份，baseUrl 为真实资源基址。
+     */
+    suspend fun importPluginConfig(configId: String, label: String, url: String,
+        baseUrl: String, bytes: ByteArray): SubscriptionConfig {
+        awaitLoaded()
+        require(configId.startsWith("yzplugin-")) { "插件配置 id 无效" }
+        if (bytes.size > SubscriptionDocument.MAX_BYTES)
+            throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过8 MiB大小限制")
+        return editDocument(configId, label, url, SubscriptionDownload(bytes, baseUrl))
+    }
     private suspend fun editDocument(id: String, label: String, url: String, document: SubscriptionDownload?): SubscriptionConfig {
         awaitLoaded()
         return withContext(Dispatchers.IO) { mutex.withLock {
@@ -557,6 +575,17 @@ class SubscriptionRepository(private val context: Context, private val settings:
         val spec = ResourceSpec.parse(parent.baseUrl, site.api)
         val file = resources.resource(spec, SubscriptionParser.scopedHeaders(parent.url, spec.url, site.headers), "py", 4 * 1024 * 1024)
         python.validateSource(file.absolutePath)
+        file.absolutePath
+    }
+    /** drpy/JS 远程脚本：与 pythonPath 同口径下载缓存（4MiB、scoped headers）。 */
+    suspend fun jsPath(site: SubscriptionSite): String = withContext(Dispatchers.IO) {
+        awaitLoaded()
+        if (!site.api.startsWith("http://") && !site.api.startsWith("https://"))
+            throw dev.yingzhou.app.data.YingzhouException(
+                "${site.name}：JS 脚本地址缺失（api 不是脚本链接），请更新接口或换同接口其他站")
+        val parent = config(site)
+        val spec = ResourceSpec.parse(parent.baseUrl, site.api)
+        val file = resources.resource(spec, SubscriptionParser.scopedHeaders(parent.url, spec.url, site.headers), "js", 4 * 1024 * 1024)
         file.absolutePath
     }
     companion object {

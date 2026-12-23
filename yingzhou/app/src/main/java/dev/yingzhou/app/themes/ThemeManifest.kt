@@ -106,8 +106,13 @@ data class ThemeManifest(
             require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version)) { "主题版本需为 x.y.z" }
             val minimum = value(j, "minAppVersion", "0.6.1", 24)
             require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(minimum)) { "最低 App 版本格式无效" }
-            // 支持上限跟随当前版本：写死旧版本会把要求新版的合法主题误拒。
-            val min = minimum.split('.').map { it.toBigInteger() }; val supported = listOf(0, 16, 22).map { it.toBigInteger() }
+            // 支持上限跟随当前版本（BuildConfig）：写死旧版本会把要求
+            // 新版的合法主题误拒（此前写死 0.16.22 已过期，路5 修正）。
+            val min = minimum.split('.').map { it.toBigInteger() }
+            val supported = dev.yingzhou.app.BuildConfig.VERSION_NAME
+                .split('.').map { it.takeWhile { c -> c.isDigit() }.toBigIntegerOrNull()
+                    ?: java.math.BigInteger.ZERO }
+                .let { it + List((3 - it.size).coerceAtLeast(0)) { java.math.BigInteger.ZERO } }
             require((0..2).firstOrNull { min[it] != supported[it] }?.let { min[it] < supported[it] } ?: true) { "主题需要更高版本的映舟" }
             val a = obj(j, "appearance")
             fields(a, setOf("mode", "palette", "fontScale", "navigation"), "外观")

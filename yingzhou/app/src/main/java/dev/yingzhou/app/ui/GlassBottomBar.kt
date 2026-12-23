@@ -50,12 +50,13 @@ private val NAV_FREQUENCY_WEIGHT = mapOf(
     "书架" to 1.18f, "发现" to 1.10f, "书源" to .98f,
     "剧场" to 1.20f, "追剧" to 1.06f, "推荐" to 1.06f,
     "榜单" to 1.02f, "歌单" to 1.08f, "我的" to 1.00f,
-    "返回主页" to 1.10f, "返回" to .96f,
+    "频道" to 1.18f, "收藏" to 1.04f, "最近" to 1.00f, "源管理" to .98f,
+    "返回主页" to 1.10f,
 )
 
 /**
  * Shared navigation for all workspaces. System inset is supplied once by the owning screen.
- * 居中紧凑 dock（用户定：底部导航栏居中，主页/阅读/导入源/音乐共用同一组件）：
+ * 居中紧凑 dock（用户定：底部导航栏居中，主页/阅读/导入源/音乐/直播共用同一组件）：
  * 船头形 dock + 频率加权格宽 + 选中航迹线，高频键更宽更好落、低频键收窄靠边，
  * 两侧留白透出内容；项数越少 dock 越窄、仍居中。与页头编号同源
  * （首页 01…设置 07，见 SectionChrome），底栏位置与页头编号一眼对位。
@@ -63,18 +64,43 @@ private val NAV_FREQUENCY_WEIGHT = mapOf(
 @Composable
 fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
     style: String = "liquid", reading: Boolean = false, drama: Boolean = false,
-    music: Boolean = false, rootFive: Boolean = false,
-    hiddenRoot: Set<String> = emptySet()) {
+    music: Boolean = false, live: Boolean = false, rootFive: Boolean = false,
+    hiddenRoot: Set<String> = emptySet(),
+    // 路5 插件底栏宿主位：根底栏末尾附加动作项（标题 to 图标，上限由
+    // PluginSlots 限额 2），点按走 onExtraSelect，不参与页签选中。
+    extraItems: List<Pair<String, String>> = emptyList(),
+    onExtraSelect: (Int) -> Unit = {},
+    // 优化37 统一注册表：根底栏内置/核心 key 由 ZoneModules 注册表给出
+    // （null=旧口径 NavTabs.visible）；zoneTabs 为插件区块通用底栏页签
+    // （标题 to 图标，不含末位「返回主页」，宿主统一补，与内置同 dock）。
+    rootKeys: List<String>? = null,
+    zoneTabs: List<Pair<String, String>>? = null) {
     val rootItems = listOf(
         "home" to ("首页" to "home"), "drama" to ("导入源" to "film"), "live" to ("直播" to "live"),
         "reading" to ("阅读" to "book"),
         "music" to ("音乐" to "headphones"),
         "settings" to ("设置" to "settings"))
+    // 优化36：根底栏插件附加项套总键封顶（ZoneDockRules.ROOT_MAX_KEYS），
+    // 格宽不被附加项压到与区块底栏明显不一致；标签截 4 字同区块口径。
+    val cappedExtras = if (rootFive) extraItems.take(
+        ZoneDockRules.rootExtraCap(
+            (rootKeys ?: NavTabs.visible(hiddenRoot)).size, extraItems.size))
+        .map { (title, icon) -> title.trim().take(ZoneDockRules.MAX_LABEL_CHARS)
+            .ifBlank { "插件" } to icon.ifBlank { "plug" } }
+    else emptyList()
     // 三元组：频率权重 key / 标签 / 图标。专区项以标签为 key 查权重。
     val items: List<Triple<String, String, String>> = when {
+        // 插件区块页签宿主清洗（封顶 4 页签/丢冒名返回主页/截 4 字），
+        // 末位返回主页恒由宿主补；清洗后为空时留「区块」一键不摆假页签。
+        zoneTabs != null -> ZoneDockRules.sanitizeZoneTabs(zoneTabs)
+            .ifEmpty { listOf("区块" to "plug") }
+            .map { (title, icon) -> Triple(title, title, icon) } +
+            Triple(ZoneDockRules.RETURN_HOME_LABEL,
+                ZoneDockRules.RETURN_HOME_LABEL, ZoneDockRules.RETURN_HOME_ICON)
         drama -> listOf(
             Triple("推荐", "精选", "compass"), Triple("剧场", "浏览", "film"),
-            Triple("追剧", "收藏", "bookmark"), Triple("返回", "返回主页", "arrow"))
+            Triple("追剧", "收藏", "bookmark"),
+            Triple("返回主页", "返回主页", "arrow"))
         // 阅读搜索不在底栏：点搜索进独立搜索界面（无底栏），底栏只留书架/发现/书源/返回主页。
         reading -> listOf(
             Triple("书架", "书架", "bookmark"), Triple("发现", "发现", "compass"),
@@ -84,14 +110,22 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         music -> dev.yingzhou.app.music.MusicZoneTab.entries.map {
             Triple(it.label, it.label, it.icon)
         } + Triple("返回主页", "返回主页", "arrow")
-        rootFive -> NavTabs.visible(hiddenRoot).map { key ->
+        // 直播独立区块（优化35）与音乐同 dock：四页签取 LiveZoneTab
+        // 的标签/图标（顺序即 ordinal），末位「返回主页」退出区块。
+        live -> dev.yingzhou.app.ui.live.LiveZoneTab.entries.map {
+            Triple(it.label, it.label, it.icon)
+        } + Triple("返回主页", "返回主页", "arrow")
+        rootFive -> (rootKeys ?: NavTabs.visible(hiddenRoot)).map { key ->
             val (label, icon) = rootItems.first { it.first == key }.second
             Triple(key, label, icon)
         }
         else -> listOf(
             Triple("home", "首页", "home"), Triple("drama", "导入源", "film"),
             Triple("reading", "阅读", "book"), Triple("settings", "设置", "settings"))
+    } + cappedExtras.mapIndexed { i, (title, icon) ->
+        Triple("plugin:$i", title, icon)
     }
+    val extraCount = cappedExtras.size
     val c = MaterialTheme.colorScheme
     // 系统关动画时底栏不滑行/回弹：指示器与图标直接落位（HIG 减少动效
     // 口径，位移去掉、选中信号靠面色/描边保留），颜色淡入保留。
@@ -135,7 +169,8 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         val height = navigationHeight(scale).coerceAtLeast(spec.heightDp).dp
         // R9：「返回主页」是退出动作不是页签，不参与选中——专区模式末位
         // 永不作选中位，调用方误传末位索引时指示器钳到最后一个真页签。
-        val selectableLast = if (drama || reading || music) items.lastIndex - 1 else items.lastIndex
+        val selectableLast = items.lastIndex -
+            (if (drama || reading || music || live || zoneTabs != null) 1 else 0) - extraCount
         val index = selectedIndex.coerceIn(0, selectableLast)
         val targetX = cellWidths.take(index).fold(0.dp) { acc, w -> acc + w }
         // 优化17：选中指示器动画值只在布局阶段读（offset/layout lambda）。
@@ -211,11 +246,14 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
             }
             Row(Modifier.fillMaxSize().selectableGroup()) {
                 items.forEachIndexed { itemIndex, (_, title, name) ->
-                    val returnHome = itemIndex == items.lastIndex && (drama || reading || music)
-                    val selected = !returnHome && itemIndex == index
+                    val returnHome = itemIndex == items.lastIndex &&
+                        (drama || reading || music || live || zoneTabs != null)
+                    val pluginAction = extraCount > 0 && itemIndex > selectableLast
+                    val selected = !returnHome && !pluginAction && itemIndex == index
                     // 「返回主页」是退出动作不是页签：斜切水痕分隔与前键分开，
                     // 贴右缘拇指落点，避免误触当页签又方便逃生。
-                    if (returnHome) Box(Modifier.width(2.dp).fillMaxHeight(.52f)
+                    if (returnHome || (pluginAction && itemIndex == selectableLast + 1))
+                        Box(Modifier.width(2.dp).fillMaxHeight(.52f)
                         .align(Alignment.CenterVertically).rotate(12f)
                         .clip(YzShape.prowBadge)
                         .background(Brush.verticalGradient(listOf(
@@ -226,16 +264,23 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                     // 不再拖整个底栏逐帧重组。
                     GlassNavItem(
                         title = title,
-                        displayTitle = if (returnHome && drama) "返回" else title,
+                        // 优化36：全区块返回键统一显示「返回主页」，
+                        // 导入源不再缩写「返回」。
+                        displayTitle = title,
                         glyphName = if (returnHome) "arrow"
                             else if (selected && "$name-filled" in YingzhouGlyphs.names) "$name-filled" else name,
                         selected = selected,
                         returnHome = returnHome,
-                        width = if (returnHome) cellWidths[itemIndex] - 2.dp else cellWidths[itemIndex],
+                        isAction = returnHome || pluginAction,
+                        width = if (returnHome || (pluginAction && itemIndex == selectableLast + 1))
+                            cellWidths[itemIndex] - 2.dp else cellWidths[itemIndex],
                         style = style,
                         reducedMotion = reducedMotion,
                         unselectedAlpha = treat.unselectedAlpha,
-                        onClick = { onSelect(itemIndex) },
+                        onClick = {
+                            if (pluginAction) onExtraSelect(itemIndex - selectableLast - 1)
+                            else onSelect(itemIndex)
+                        },
                     )
                 }
             }
@@ -262,6 +307,8 @@ private fun GlassNavItem(
     glyphName: String,
     selected: Boolean,
     returnHome: Boolean,
+    // 动作键（返回主页/插件入口）：Role.Button 且无 selected 语义。
+    isAction: Boolean = returnHome,
     width: Dp,
     style: String,
     reducedMotion: Boolean,
@@ -292,7 +339,7 @@ private fun GlassNavItem(
         .semantics { contentDescription = if (returnHome) "返回主页" else title }
         // R9：返回主页用 Role.Button 且无 selected 语义，
         // 读屏不会报「已选中页签」；真页签仍 Role.Tab+selected。
-        .then(if (returnHome) Modifier.clickable(
+        .then(if (isAction) Modifier.clickable(
             interactionSource = itemSource, indication = null,
             role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected = selected,

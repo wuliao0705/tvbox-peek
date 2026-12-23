@@ -153,6 +153,10 @@ fun ErrorBlock(
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     fill: Boolean = true,
+    // 统一错误模型差距2：次行动位（检查地址/换源/去配置），旧调用方不传不变。
+    secondaryLabel: String = "",
+    onSecondary: (() -> Unit)? = null,
+    retryLabel: String = "重试",
 ) {
     val c = MaterialTheme.colorScheme
     YzStateShell(fill, modifier) {
@@ -179,7 +183,11 @@ fun ErrorBlock(
         if (onRetry != null) {
             Spacer(Modifier.height(YzSpace.heroGap))
             // 行动整宽落位：状态卡内最高频按键给最大触摸面，拇指不用瞄准。
-            YzPrimaryButton("重试", onRetry, Modifier.fillMaxWidth())
+            YzPrimaryButton(retryLabel, onRetry, Modifier.fillMaxWidth())
+        }
+        if (secondaryLabel.isNotBlank() && onSecondary != null) {
+            Spacer(Modifier.height(YzSpace.itemGap))
+            YzTonalButton(secondaryLabel, onSecondary, Modifier.fillMaxWidth())
         }
     }
 }

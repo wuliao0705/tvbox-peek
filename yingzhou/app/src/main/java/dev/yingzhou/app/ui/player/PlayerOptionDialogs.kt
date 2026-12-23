@@ -51,11 +51,11 @@ fun PlaybackKernelDialog(current: String, capabilities: List<KernelCapability>, 
                 Surface(shape = MaterialTheme.shapes.medium,
                     color = if (capability.id == current || (capability.id == "exo" && current == "exo-media3"))
                         MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
-                    TextButton(onClick = { onSelect(capability.id) }, enabled = capability.available,
+                    TextButton(onClick = { onSelect(capability.id) }, enabled = capability.usable,
                         modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
                             Text(capability.title)
-                            Text(if (capability.available) capability.detail else "运行依赖暂未就绪",
+                            Text(when { !capability.enabled -> "内核插件已停用，在插件中心启用后可选"; capability.available -> capability.detail; else -> "运行依赖暂未就绪" },
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }

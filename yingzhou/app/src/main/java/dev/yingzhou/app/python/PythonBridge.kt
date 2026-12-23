@@ -46,7 +46,14 @@ class PythonBridge(private val context: Context) {
 
     fun prewarmGateway() {
         if (gateway != null) return
-        Thread({ configureGateway(context) }, "yingzhou-gateway-prewarm").apply {
+        Thread({
+            // 2026-12-23 路4 启动瘦身：网关只服务 py/jar 源播放代理，
+            // 首帧用不到；延后到首帧之后再绑 socket/起线程，不与冷
+            // 启动首屏数据与海报抢 CPU/IO。延后期内真用到网关时
+            // ensureGateway 在调用方 IO 线程同步兜底建，语义不变。
+            runCatching { Thread.sleep(GATEWAY_PREWARM_DELAY_MS) }
+            configureGateway(context)
+        }, "yingzhou-gateway-prewarm").apply {
             isDaemon = true
             start()
         }
@@ -71,6 +78,9 @@ class PythonBridge(private val context: Context) {
     val gatewayPort: Int get() = ensureGateway()?.port ?: 0
 
     companion object {
+        /** 网关预热延后时长（首帧之后）；单测锁定防回退到冷启动即建。 */
+        const val GATEWAY_PREWARM_DELAY_MS = 2_500L
+
         fun sourceKey(path: String): String = java.security.MessageDigest.getInstance("SHA-256")
             .digest(java.io.File(path).canonicalPath.toByteArray())
             .take(16).joinToString("") { "%02x".format(it.toInt() and 255) }

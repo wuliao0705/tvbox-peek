@@ -96,6 +96,8 @@ fun HomeCabinButton(
     onHistory: () -> Unit,
     onFavorites: () -> Unit,
     onRefresh: () -> Unit,
+    // 优化38 插件中心特色区块显眼入口：船舱菜单首位，不藏设置深处。
+    onPluginCenter: () -> Unit = {},
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
@@ -109,7 +111,7 @@ fun HomeCabinButton(
                 .background(c.surfaceContainerHigh.copy(alpha = .92f))
                 .border(1.dp, c.outlineVariant.copy(alpha = .45f), CircleShape)
                 .clickable(role = Role.Button, enabled = enabled) { expanded = true }
-                .semantics { contentDescription = "船舱菜单：站源、接口、推送、刷新、收藏、历史" },
+                .semantics { contentDescription = "船舱菜单：插件中心、站源、接口、推送、刷新、收藏、历史" },
             contentAlignment = Alignment.Center,
         ) {
             SvgIcon("more", null, tint = c.onSurface, size = 20.dp)
@@ -119,6 +121,13 @@ fun HomeCabinButton(
             onDismissRequest = { expanded = false },
             containerColor = c.surfaceContainerHigh,
         ) {
+            // 优化38 特色区块恒居菜单首位（筛选展开态也不后移）。
+            DropdownMenuItem(
+                text = { Text(dev.yingzhou.app.plugin.PluginCenterRules.ENTRY_LABEL) },
+                leadingIcon = { SvgIcon(
+                    dev.yingzhou.app.plugin.PluginCenterRules.ENTRY_ICON, null, size = 20.dp) },
+                onClick = { expanded = false; onPluginCenter() },
+            )
             if (hasFilters) {
                 DropdownMenuItem(
                     text = { Text(if (filterVisible) "收起筛选" else "展开筛选") },

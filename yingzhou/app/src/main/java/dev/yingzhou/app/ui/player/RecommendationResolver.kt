@@ -209,6 +209,7 @@ class RecommendationResolver(val snapshot: RecommendationSnapshot) {
             snapshot.kind == "JAR" -> { jarUsed = true; jar.search(keyword, page, quick) }
             snapshot.kind in setOf("CMS", "T4") -> TvBoxJson.page(http(mapOf("wd" to keyword, "pg" to page.toString())), page)
             snapshot.kind == "LIVE" -> live.search(site(), keyword, page)
+            snapshot.kind == "JS" -> drpy().search(drpyScriptPath(), snapshot.extend, keyword, page)
             else -> throw YingzhouException("此源暂不支持搜索")
         }
     }
@@ -222,11 +223,20 @@ class RecommendationResolver(val snapshot: RecommendationSnapshot) {
                 snapshot.kind == "JAR" -> { jarUsed = true; jar.detail(id) }
                 snapshot.kind in setOf("CMS", "T4") -> TvBoxJson.list(http(mapOf("ac" to "detail", "ids" to id))).firstOrNull()
                 snapshot.kind == "LIVE" -> live.detail(site(), id)
+                snapshot.kind == "JS" -> drpy().detail(drpyScriptPath(), snapshot.extend, id)
                 else -> null
             } ?: throw YingzhouException("该推荐条目暂无可播放详情")
             if (vod.vodId != id) throw YingzhouException("源返回的详情与所选条目不一致")
             vod
         }
+    }
+    private val drpyRepo = dev.yingzhou.app.subscription.drpy.DrpySourceRepository()
+    private fun drpy() = drpyRepo
+    /** JS 脚本路径：订阅站远程下载缓存；本地 JS 源 site.api 即文件路径。 */
+    private suspend fun drpyScriptPath(): String {
+        val site = site()
+        return if (site.api.startsWith("http://") || site.api.startsWith("https://"))
+            subscriptions.jsPath(site) else site.api
     }
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
         mutex.withLock {
