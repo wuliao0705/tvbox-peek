@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -180,22 +179,6 @@ fun yzRowTrailing(
  * 页面把 LazyColumn/Column 放进来即可，不再各写 widthIn(max=…)。
  * 本盒不加横向内边距（页边距由内容自己按 YzSpace.page 给，避免双重垫）。
  */
-@Composable
-fun YzInnerContentBox(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Box(
-            Modifier.widthIn(max = YzInnerSpec.contentMaxWidth).fillMaxWidth(),
-        ) { content() }
-    }
-}
-
-/** Modifier 版限宽：已在居中父容器内的内容直接挂，不必再套一层盒。 */
-fun Modifier.yzInnerMaxWidth(): Modifier =
-    this.widthIn(max = YzInnerSpec.contentMaxWidth).fillMaxWidth()
-
 /**
  * 选中徽标「✓ 使用中」：实心主色船头小舱 + onPrimary 字，全 App 唯一选中徽标。
  * 设置行/选项行/主题卡等选中处共用，不再各页手绘「使用中/当前/✓」小块；
@@ -611,70 +594,6 @@ object YzIcon {
  * 带标签快捷键（豆瓣/Archive 式宫格入口）：图标上、文字下，一眼知道去哪。
  * 取代无标签小图标横滑条——找不到入口、靠猜图标是土味与难用的主因。
  */
-@Composable
-fun YzQuickAction(
-    icon: String,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-    description: String = label,
-    compact: Boolean = false,
-) {
-    val c = MaterialTheme.colorScheme
-    val source = remember { MutableInteractionSource() }
-    Column(
-        modifier.yzPressScale(source, YzPressTier.action).clip(YzShape.prowCard)
-            .yzFocusRing(source, YzShape.prowCard)
-            .then(if (selected) Modifier.background(
-                c.primaryContainer.copy(alpha = .50f)) else Modifier)
-            .clickable(interactionSource = source, indication = null,
-                role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description; this.selected = selected }
-            .heightIn(min = if (compact) 56.dp else 68.dp)
-            .padding(vertical = if (compact) 6.dp else 8.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
-    ) {
-        // 图标座恒船头形（宫格入口是主界面高频键，座放大一档拇指好落）；
-        // 选中再上渐变面 + 标签下航迹线，未选中静默玻璃作对照。
-        val seat = YzShape.prowControl
-        Box(
-            Modifier.size(if (compact) 38.dp else 46.dp)
-                .then(if (selected) Modifier.shadow(YzElevation.selected, seat, clip = false,
-                    ambientColor = c.primary.copy(alpha = YzAlpha.glow),
-                    spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
-                .clip(seat)
-                .background(
-                    if (selected) yzSelectedBrush(c.primary)
-                    else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
-                .border(1.dp,
-                    if (selected) yzSelectedEdgeBrush(c.primary)
-                    else yzEdgeBrush(LocalThemeDark.current, c.primary, c.outlineVariant), seat),
-            contentAlignment = Alignment.Center,
-        ) {
-            SvgIcon(icon, null, Modifier.size(if (compact) 19.dp else YzIcon.standard),
-                tint = if (selected) c.onPrimary else c.onSurface)
-        }
-        Text(
-            label,
-            style = if (compact) MaterialTheme.typography.labelSmall
-                else MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) c.onSurface else c.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        // 航迹线预留高：选中/未选中同高，切换不跳动。
-        Box(
-            Modifier.width(20.dp).height(3.dp).clip(YzShape.prowBadge)
-                .then(if (selected) Modifier.background(
-                    Brush.horizontalGradient(listOf(c.primary, c.tertiary.copy(alpha = .25f))))
-                    else Modifier),
-        )
-    }
-}
-
 /**
  * 文字页签（下划线式）：一级视图切换用它，不用一排 FilterChip。
  * chip 只留给筛选条件；页签与筛选混排同形是层级混乱的来源。
@@ -831,91 +750,6 @@ private fun YzIconSeat(
  * 调用方只传真数据、不编造。actionLabel/onAction 给分组级动作
  * （如「添加」），触控 ≥48。旧签名 (text, modifier) 保持兼容。
  */
-@Composable
-fun YzGroupLabel(
-    text: String,
-    modifier: Modifier = Modifier,
-    subtitle: String = "",
-    count: Int? = null,
-    actionLabel: String = "",
-    onAction: (() -> Unit)? = null,
-) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth()
-            .padding(start = YzSpace.page, end = YzSpace.page, top = 10.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        YzWakeMark(height = 14.dp)
-        Column(Modifier.weight(1f, fill = false)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text.uppercase(),
-                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = c.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-                if (count != null) Box(
-                    Modifier.clip(YzShape.prowBadge)
-                        .background(c.surfaceContainerHigh.copy(alpha = .55f))
-                        .border(1.dp, c.outlineVariant.copy(alpha = .45f), YzShape.prowBadge)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        count.toString(),
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = .6.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = c.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-            if (subtitle.isNotBlank()) Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = c.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        // 尾随水痕引线：分组标题与内容卡左缘同锚、右向渐隐收尾。
-        Box(
-            Modifier.weight(1f).height(1.dp).background(
-                Brush.horizontalGradient(listOf(
-                    c.primary.copy(alpha = .30f),
-                    c.outlineVariant.copy(alpha = YzAlpha.hairline),
-                    Color.Transparent))),
-        )
-        if (actionLabel.isNotBlank() && onAction != null) {
-            val actionSource = remember { MutableInteractionSource() }
-            Box(
-                Modifier.heightIn(min = YzIcon.touch)
-                    .yzPressScale(actionSource, YzPressTier.action)
-                    .clip(YzShape.prowControl)
-                    .clickable(interactionSource = actionSource, indication = null,
-                        role = Role.Button, onClick = onAction)
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    actionLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.primary,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
 /**
  * 玻璃卡：全 App 内容卡的唯一面（分组/状态/列表卡共用）。
  * 船头形 + 斜向玻璃面 + 顶缘水痕光 + 主色微阴影，浮在氛围背景上；
@@ -1216,33 +1050,6 @@ fun YzGhostButton(
  * 无次行动时主行动整宽（最大触摸面）。调用方只给文案与回调，
  * 不再各页自排「取消/确定」左右顺序与宽度比。
  */
-@Composable
-fun YzThumbActionBar(
-    primaryLabel: String,
-    onPrimary: () -> Unit,
-    modifier: Modifier = Modifier,
-    secondaryLabel: String = "",
-    onSecondary: (() -> Unit)? = null,
-    primaryIcon: String? = null,
-    primaryEnabled: Boolean = true,
-) {
-    Row(
-        modifier.fillMaxWidth()
-            .padding(horizontal = YzSpace.page, vertical = YzSpace.rowGap),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YzSpace.actionGap),
-    ) {
-        if (secondaryLabel.isNotBlank() && onSecondary != null) {
-            YzTonalButton(secondaryLabel, onSecondary, Modifier.weight(1f))
-            YzPrimaryButton(primaryLabel, onPrimary, Modifier.weight(1.4f),
-                enabled = primaryEnabled, icon = primaryIcon)
-        } else {
-            YzPrimaryButton(primaryLabel, onPrimary, Modifier.weight(1f),
-                enabled = primaryEnabled, icon = primaryIcon)
-        }
-    }
-}
-
 /**
  * 水痕分隔线：左端主色起笔、向右渐隐拖尾，与页头收尾线同源。
  * 取代各页 HorizontalDivider 自配 alpha/粗细（0.5/1dp、.35/.4/.45 混用）。

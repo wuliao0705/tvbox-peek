@@ -60,10 +60,17 @@ fun YzImmersiveBackdrop(
     var sizePx by remember { mutableStateOf(IntSize.Zero) }
     val bitmap = remember(base, glow, secondaryGlow, dark, intensity, sizePx, density) {
         if (sizePx.width <= 0 || sizePx.height <= 0) null else {
-            val bmp = ImageBitmap(sizePx.width, sizePx.height)
+            // 优化56 路C：渐变氛围底降采样预渲染（长边封顶 1280，见
+            // BackdropScaleRules），贴图时放大铺满；dp 密度同乘缩放比，
+            // 水痕线宽/光带版式比例不变。像素量约降到全屏原图的 1/3.5。
+            val (rw, rh) = BackdropScaleRules.renderSize(sizePx.width, sizePx.height)
+            val scale = BackdropScaleRules.scaleOf(sizePx.width, sizePx.height)
+            val bmp = ImageBitmap(rw, rh)
             CanvasDrawScope().draw(
-                density, LayoutDirection.Ltr, Canvas(bmp),
-                Size(sizePx.width.toFloat(), sizePx.height.toFloat()),
+                androidx.compose.ui.unit.Density(
+                    density.density * scale, density.fontScale),
+                LayoutDirection.Ltr, Canvas(bmp),
+                Size(rw.toFloat(), rh.toFloat()),
             ) {
                 drawYzBackdrop(base, glow, secondaryGlow, dark, intensity)
             }
@@ -73,7 +80,13 @@ fun YzImmersiveBackdrop(
     Box(
         modifier
             .onSizeChanged { sizePx = it }
-            .drawBehind { bitmap?.let { drawImage(it) } },
+            .drawBehind {
+                bitmap?.let {
+                    drawImage(it, dstSize = IntSize(
+                        size.width.toInt().coerceAtLeast(1),
+                        size.height.toInt().coerceAtLeast(1)))
+                }
+            },
     )
 }
 

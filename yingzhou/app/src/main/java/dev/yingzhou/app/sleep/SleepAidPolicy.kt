@@ -4,8 +4,6 @@ package dev.yingzhou.app.sleep
 // 助眠音频策略：番茄助眠类插件的宿主侧能力——定时关闭、音量渐弱、循环、分类。
 // 插件只给音频列表（search/play 能力），定时与渐弱由宿主原生执行，不进播放热路径。
 
-enum class SleepCategory { WHITE_NOISE, RAIN, OCEAN, STORY, MUSIC, MEDITATION }
-
 data class SleepTimerPlan(
     val totalMinutes: Int,
     val fadeMinutes: Int,

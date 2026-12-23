@@ -1,6 +1,7 @@
 package dev.yingzhou.app.recommendation
 
 import java.net.URI
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
  * TMDB 设置的纯逻辑：代理预设、地址规范化、Token 形态识别、探活文案。
@@ -40,6 +41,21 @@ object TmdbEndpoints {
     const val OFFICIAL_IMAGE = "https://image.tmdb.org/t/p"
     const val APPLY_URL = "https://www.themoviedb.org/settings/api"
     const val SIGNUP_URL = "https://www.themoviedb.org/signup"
+
+    /**
+     * TMDB 图片地址（优化56-路B 合并：DiscoverRepository 与 TitleDetailRepository
+     * 此前各写一份 image()，逐字等价）。图片基址只接受 https、无账号信息、无查询串
+     * 的地址，路径不以 / 开头或基址非法时返回空串，不拼半截地址。
+     * 按用途分档：背景大图 w780，海报 w342、头像 w185、剧照 w300 已够 3x 屏。
+     */
+    fun imageUrl(imageBase: String, path: String, size: String = "w780"): String {
+        if (path.isBlank() || !path.startsWith('/')) return ""
+        return try {
+            val base = imageBase.toHttpUrl()
+            if (!base.isHttps || base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null) ""
+            else imageBase.trimEnd('/') + "/" + size + path
+        } catch (_: IllegalArgumentException) { "" }
+    }
 
     fun proxyOf(name: String?): TmdbProxy =
         TmdbProxy.entries.firstOrNull { it.name == name } ?: TmdbProxy.OFFICIAL

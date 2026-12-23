@@ -161,6 +161,15 @@ fun SearchScreen(
     val sidePadding = dev.yingzhou.app.ui.medialist.InnerPageRules.sidePaddingDp(
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
         dev.yingzhou.app.ui.YzSpace.page.value.toInt()).dp
+    // 优化56 路C：货架过滤/去重只在数据变时算（remember 须在
+    // LazyColumn 外）。此前 Lazy 作用域内每次重组全量重算、新列表
+    // 身份让 LazyRow 逐项比对，榜单墙滚动白付组合期计算。
+    val discoverShelves = remember(discoverState.shelves) {
+        discoverState.shelves
+            .filter { it.items.isNotEmpty() }
+            .distinctBy { it.key.ifBlank { it.title } }
+            .take(8)
+    }
     Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("", back) }) { padding ->
         LazyColumn(Modifier.fillMaxSize()
             .padding(padding)
@@ -344,17 +353,15 @@ fun SearchScreen(
             // 数据来自发现页同一数据层（豆瓣/TMDB 等真实榜单），失败货架隐藏不编数据；
             // 点海报进发现详情（可找源播放），点货架标题进榜单墙本体看全部。
             if (onOpenDiscover != null) {
-                val shelves = discoverState.shelves
-                    .filter { it.items.isNotEmpty() }
-                    .distinctBy { it.key.ifBlank { it.title } }
-                    .take(8)
+                val shelves = discoverShelves
                 if (discoverState.loading && shelves.isEmpty()) {
                     item(key = "search-shelves-skeleton", contentType = "search-shelf") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("榜单加载中…", style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(4) {
+                                items(4, key = { "shelf-skeleton:$it" },
+                                    contentType = { "shelf-skeleton" }) {
                                     Box(Modifier.width(104.dp).aspectRatio(2f / 3f)
                                         .clip(NightSailCardShape)
                                         .background(MaterialTheme.colorScheme.surfaceVariant
@@ -401,10 +408,15 @@ fun SearchScreen(
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary)
                             }
+                            // 优化56 路C：每架去重/截断 remember 化（同上，
+                            // 不随父层重组重算、新身份不触发 LazyRow 比对）。
+                            val shelfItems = remember(shelf) {
+                                shelf.items.distinctBy {
+                                    it.key.ifBlank { "${it.provider}|${it.providerId}|${it.title}|${it.year}" }
+                                }.take(20)
+                            }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(shelf.items.distinctBy {
-                                        it.key.ifBlank { "${it.provider}|${it.providerId}|${it.title}|${it.year}" }
-                                    }.take(20),
+                                items(shelfItems,
                                     key = { it.key.ifBlank {
                                         "${it.provider}|${it.providerId}|${it.title}|${it.year}" } },
                                     contentType = { "search-shelf-card" }) { title ->

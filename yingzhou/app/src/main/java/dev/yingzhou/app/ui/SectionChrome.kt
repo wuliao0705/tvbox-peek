@@ -274,29 +274,3 @@ fun YzSubPageHeader(
         }
     }
 }
-
-/**
- * 内页页头入口（优化53 路F）：各功能内页统一用这个名字接线，
- * 内部即 YzSubPageHeader 同一实现，不出现第二套页头。
- * onBack 必填（内页恒有返回），subtitle 传真实状态、无则留空。
- */
-@Composable
-fun YzInnerPageHeader(
-    title: String,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String = "",
-    count: Int? = null,
-    collapseFraction: Float = 0f,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    YzSubPageHeader(
-        title = title,
-        modifier = modifier,
-        subtitle = subtitle,
-        count = count,
-        onBack = onBack,
-        collapseFraction = collapseFraction,
-        actions = actions,
-    )
-}

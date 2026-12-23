@@ -341,14 +341,8 @@ class TitleDetailRepository internal constructor(
         return get(url.build().toString(), bearer = config.token.trim())
     }
 
-    private fun image(path: String, size: String = "w780"): String {
-        if (path.isBlank() || !path.startsWith('/')) return ""
-        return try {
-            val base = config.effectiveImageBase.toHttpUrl()
-            if (!base.isHttps || base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null) ""
-            else config.effectiveImageBase.trimEnd('/') + "/$size" + path
-        } catch (_: IllegalArgumentException) { "" }
-    }
+    private fun image(path: String, size: String = "w780"): String =
+        TmdbEndpoints.imageUrl(config.effectiveImageBase, path, size)
 
     internal fun parseTmdbExternal(data: JsonObject, media: String): ExternalDetail {
         val credits = data.objectOrNull(if (media == "tv") "aggregate_credits" else "credits") ?: JsonObject()

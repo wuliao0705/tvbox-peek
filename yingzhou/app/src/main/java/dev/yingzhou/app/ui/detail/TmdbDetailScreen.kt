@@ -49,14 +49,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import dev.yingzhou.app.recommendation.EnrichedTitleDetail
-import dev.yingzhou.app.recommendation.RatingInfo
 import dev.yingzhou.app.recommendation.TitleDetailRepository
 import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.recommendation.TmdbEpisodeInfo
@@ -68,51 +65,10 @@ import kotlinx.coroutines.isActive
 /** 「映舟·夜航」TMDB 页私有船头形（与详情页同母题、本文件自备）。 */
 private val tmdbBowPoster = RoundedCornerShape(
     topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
-private val tmdbBowCard = RoundedCornerShape(
-    topStart = 26.dp, topEnd = 8.dp, bottomEnd = 26.dp, bottomStart = 8.dp)
 private val tmdbBowChip = RoundedCornerShape(
     topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
 
 // 06：TMDB 重复详情页已删除，季集等资料组件并入 DetailScreen 单页。
-
-@Composable
-private fun TmdbRatingBadge(rating: RatingInfo) {
-    val source = rating.source.trim().ifBlank { "评分" }
-
-    val accent = ratingAccent(rating.source)
-    Row(
-        Modifier.clip(tmdbBowCard)
-            .background(accent.copy(alpha = .14f))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            detailRatingText(rating.score),
-            fontFamily = FontFamily.Monospace, fontSize = 30.sp,
-            lineHeight = 32.sp,
-            fontWeight = FontWeight.Bold,
-            color = accent,
-        )
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            StarRow(rating.score / 2.0)
-
-            val count = detailRatingCountLabel(rating.count)
-
-            Text(
-                if (count.isNotBlank()) "$source · $count" else "${source}评分",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 /**
  * 以折叠状态的实际排版结果决定是否展示展开入口。

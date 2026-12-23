@@ -15,7 +15,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
@@ -204,7 +203,10 @@ internal fun BoxScope.DramaOverlay(
                         modifier = Modifier.padding(bottom = 7.dp)) {
                         item { Text("路线", color = Pearl, style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(top = 9.dp)) }
-                        items(routes.size) { idx ->
+                        // 优化56 路C：路线 chip 补稳定 key/contentType，
+                        // 切线/进度刷新时不整排重组（审计 P2 残项）。
+                        items(routes.size, key = { "drama-route:$it" },
+                            contentType = { "drama-route" }) { idx ->
                             val galleryRoute = DramaGalleryRules.isGalleryGroup(routes[idx])
                             val selectedRoute = idx == session.line && !galleryRoute
                             Surface(onClick = {

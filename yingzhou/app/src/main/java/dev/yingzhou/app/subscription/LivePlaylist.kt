@@ -294,23 +294,9 @@ internal fun pipeHeaders(value: String): Map<String, String> {
         val raw = part.substringAfter('=', "").trim()
         if (key.isEmpty() || raw.isEmpty()) continue
         if (!key.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+"))) continue
-        out[canonicalHeader(key)] = percentDecode(raw)
+        out[canonicalHeader(key)] = UrlCodec.percentDecode(raw)
     }
     return out
-}
-
-private fun percentDecode(value: String): String {
-    if ('%' !in value) return value
-    val bytes = java.io.ByteArrayOutputStream(value.length)
-    var i = 0
-    while (i < value.length) {
-        if (value[i] == '%' && i + 2 < value.length) {
-            val hex = value.substring(i + 1, i + 3).toIntOrNull(16)
-            if (hex != null) { bytes.write(hex); i += 3; continue }
-        }
-        bytes.write(value[i].toString().toByteArray(Charsets.UTF_8)); i++
-    }
-    return String(bytes.toByteArray(), Charsets.UTF_8)
 }
 
 // Consume whole attribute values so commas in quoted names or logos are not title delimiters.

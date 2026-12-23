@@ -1,7 +1,6 @@
 package dev.yingzhou.app.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,10 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.yingzhou.app.diagnostics.EmptyKind
-import dev.yingzhou.app.diagnostics.RetryScope
 import dev.yingzhou.app.diagnostics.UiError
-import dev.yingzhou.app.diagnostics.UiErrors
 
 // 统一错误模型呈现（规范 §2/§5 差距 2/3）：ErrorBlock 扩次行动、
 // 部分成功共享横幅、真空四分型。视觉与 CommonUi 状态卡同源，不另造一面。
@@ -95,49 +91,3 @@ fun UiErrorBlock(
     }
 }
 
-/** 部分成功横幅：成功区照常呈现，横幅明示计数，主行动只重试失败部分。 */
-@Composable
-fun PartialSuccessBanner(
-    successCount: Int,
-    failureCount: Int,
-    onRetryFailed: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    if (failureCount <= 0) return
-    val c = MaterialTheme.colorScheme
-    YzGlassCard(modifier.fillMaxWidth().padding(horizontal = YzSpace.page)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                UiErrors.partialSummary(successCount, failureCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            if (onRetryFailed != null) {
-                YzTonalButton("重试失败部分", onRetryFailed)
-            }
-        }
-    }
-}
-
-/** 真空四分型状态卡：标题/说明/主行动随 EmptyKind，不再一句「暂无数据」。 */
-@Composable
-fun EmptyKindBlock(
-    kind: EmptyKind,
-    onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-    titleOverride: String = "",
-    hintOverride: String = "",
-) {
-    EmptyBlock(
-        text = titleOverride.ifBlank { kind.title },
-        hint = hintOverride.ifBlank { kind.hint },
-        modifier = modifier,
-        actionLabel = if (onAction != null) kind.actionLabel else "",
-        onAction = onAction,
-    )
-}
-
-/** retryScope 是否该渲染主行动（NONE 不给假键）。 */
-fun UiError.showsPrimaryAction(): Boolean = retryScope != RetryScope.NONE

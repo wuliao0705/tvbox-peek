@@ -22,7 +22,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.CookieJar
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -476,16 +475,8 @@ class DiscoverRepository internal constructor(
         return request.build()
     }
 
-    // 按用途分档：112dp 海报/60dp 头像旧版一律 w780，下载与解码量数倍；
-    // 背景大图保留 w780，海报 w342、头像 w185、剧照 w300 已够 3x 屏。
-    private fun image(path: String, size: String = "w780"): String {
-        if (path.isBlank() || !path.startsWith('/')) return ""
-        return try {
-            val base = config.effectiveImageBase.toHttpUrl()
-            if (!base.isHttps || base.username.isNotEmpty() || base.password.isNotEmpty() || base.query != null) ""
-            else config.effectiveImageBase.trimEnd('/') + "/" + size + path
-        } catch (_: IllegalArgumentException) { "" }
-    }
+    private fun image(path: String, size: String = "w780"): String =
+        TmdbEndpoints.imageUrl(config.effectiveImageBase, path, size)
 
     private fun parseTmdbTitle(o: JsonObject, fallbackMedia: String = ""): DiscoverTitle? {
         val media = o.text("media_type").ifBlank { fallbackMedia }

@@ -28,7 +28,6 @@ import dev.yingzhou.app.data.LocalSource
 import dev.yingzhou.app.data.LocalSourceKind
 import dev.yingzhou.app.data.LocalSourceStore
 import dev.yingzhou.app.reader.ReadingSourceClassifier
-import dev.yingzhou.app.ui.SvgIcon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -38,16 +38,6 @@ data class SocialSubscription(
     val key: String get() = "${platform.name}:$ownerId"
 }
 
-data class SocialVideo(
-    val platform: SocialPlatform,
-    val id: String,
-    val title: String = "",
-    val cover: String = "",
-    val durationSec: Int = 0,
-    val publishedAt: Long = 0L,
-    val ownerName: String = "",
-)
-
 object SocialLinkParser {
     private val BV_RE = Regex("""BV[0-9A-Za-z]{10}(?![0-9A-Za-z])""")
     private val BILI_SPACE_RE = Regex("""space\.bilibili\.com/(\d+)""")

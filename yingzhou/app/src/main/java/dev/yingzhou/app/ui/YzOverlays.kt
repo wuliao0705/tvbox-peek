@@ -2,9 +2,7 @@ package dev.yingzhou.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,10 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -125,48 +119,6 @@ fun YzSheetDragHandle(modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * 底部弹层标题行（优化53 路F）：水痕锚点 + 标题/真实状态副题 + 右侧动作，
- * 与内页页头/分组标题同语言。弹层内容第一行用它，不再各弹层手写
- * titleMedium 大字 + 自配内边距。横向内边距走页边距，与弹层内行左缘对齐；
- * subtitle 只传真实状态（如当前已选值），无真数据留空。
- */
-@Composable
-fun YzSheetHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String = "",
-    actions: @Composable () -> Unit = {},
-) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth()
-            .padding(start = YzSpace.page, end = YzSpace.rowGap,
-                top = YzSpace.chipGap, bottom = YzSpace.itemGap),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap),
-    ) {
-        YzWakeMark(height = 18.dp)
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (subtitle.isNotBlank()) Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = c.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        actions()
-    }
-}
 
 /** Snackbar 宿主：全 App 一张脸，页面只给 hostState。 */
 @Composable

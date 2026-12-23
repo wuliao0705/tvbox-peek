@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
@@ -388,50 +387,3 @@ fun YzSettingRow(
  * 已开启/已关闭播报），开关本体只读不抢点击；开启态只染选中描边不平涂，
  * 状态靠开关本体 + 描边双信号。行高口径同 YzSettingRow（≥56/64）。
  */
-@Composable
-fun YzSwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String = "",
-    enabled: Boolean = true,
-    icon: String? = null,
-) {
-    val c = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    val source = remember { MutableInteractionSource() }
-    val shape = YzShape.prowControl
-    Row(
-        modifier.fillMaxWidth()
-            .heightIn(min = YzInnerRules.rowMinHeightDp(subtitle.isNotBlank()).dp)
-            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.row) else Modifier)
-            .alpha(if (enabled) 1f else YzAlpha.disabledRow)
-            .clip(shape)
-            .then(
-                if (checked) Modifier.border(1.dp, yzSelectedEdgeBrush(c.primary), shape)
-                else Modifier,
-            )
-            .toggleable(
-                value = checked,
-                interactionSource = source,
-                indication = null,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = { value ->
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onCheckedChange(value)
-                },
-            )
-            .semantics(mergeDescendants = true) {
-                stateDescription = if (checked) "已开启" else "已关闭"
-            }
-            .padding(horizontal = YzInnerSpec.rowPaddingH, vertical = YzInnerSpec.rowPaddingV),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
-    ) {
-        if (icon != null) YzRowIconSeat(icon, active = checked)
-        YzRowTexts(title, subtitle, emphasized = checked, modifier = Modifier.weight(1f))
-        YzSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
-}

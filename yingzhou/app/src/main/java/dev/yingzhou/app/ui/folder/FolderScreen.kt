@@ -334,4 +334,9 @@ internal object FolderPageCache {
     @Synchronized fun put(key: String, value: Cached) {
         entries[key] = value
     }
+
+    /** 优化56-路D：内存紧张时清文件夹页缓存，返回时重拉第一页。 */
+    @Synchronized fun clear() {
+        entries.clear()
+    }
 }

@@ -19,7 +19,6 @@ import androidx.compose.ui.window.DialogProperties
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.LocalSourceStore
 import dev.yingzhou.app.subscription.configsByRecentUse
-import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup

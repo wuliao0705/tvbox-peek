@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * 全 App 状态面（加载/错误/空）：同一张船头玻璃状态卡、同一船头图标座、
@@ -342,19 +341,3 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
     }
 }
 
-@Composable
-fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
-    if (value.isBlank()) return
-    Row(modifier.fillMaxWidth().padding(vertical = YzSpace.tight),
-        verticalAlignment = Alignment.Top) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(64.dp).padding(top = 2.dp),
-        )
-        Text(value, style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f))
-    }
-}

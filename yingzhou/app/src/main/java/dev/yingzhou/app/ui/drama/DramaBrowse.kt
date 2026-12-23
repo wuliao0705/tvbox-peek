@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,8 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -31,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,19 +51,6 @@ internal fun Modifier.dramaGradientBorder(
 ): Modifier = border(1.dp, Brush.linearGradient(listOf(
     Color.White.copy(alpha = .30f), accent.copy(alpha = .34f),
     Color.White.copy(alpha = .08f), accent.copy(alpha = .16f))), shape)
-
-/** 水痕斜线（浏览页头/舞台底共用）：三道渐隐斜线沉在右下。 */
-@Composable
-internal fun DramaWaterLines(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        listOf(.08f to .92f, .30f to .72f, .52f to .52f).forEachIndexed { i, (a, b) ->
-            drawLine(color.copy(alpha = .42f - i * .12f),
-                Offset(w * a, h), Offset(w * b, 0f),
-                strokeWidth = 3f - i * .7f, cap = StrokeCap.Round)
-        }
-    }
-}
 
 /** 封面渐入：换图 300ms 淡入，只动 alpha。 */
 @Composable

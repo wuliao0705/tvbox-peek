@@ -1,7 +1,6 @@
 package dev.yingzhou.app.ui.drama
 
 import android.content.Context
-import dev.yingzhou.app.player.PlaybackDisplayOptions
 import dev.yingzhou.app.player.PlaybackDisplayPreferences
 
 internal const val DRAMA_DISPLAY_PREFS = "drama-display-v1"

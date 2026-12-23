@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -19,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -38,7 +36,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.YzPageHeader
 import dev.yingzhou.app.ui.YzAlpha
 import dev.yingzhou.app.ui.YzElevation
@@ -90,31 +87,6 @@ fun ZoneGlassCard(
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         content = content,
     )
-}
-
-/** 页头玻璃胶囊动作（返回/排序/导入等带字动作，与设置页头同形）。 */
-@Composable
-fun ZoneHeaderPill(label: String, icon: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(YzRadius.chip)
-    Surface(
-        onClick = onClick, shape = shape,
-        color = colors.surfaceContainerHigh.copy(alpha = .55f),
-        contentColor = colors.onSurface,
-        modifier = Modifier.heightIn(min = 44.dp)
-            .border(1.dp, colors.outlineVariant.copy(alpha = .55f), shape),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SvgIcon(icon, null, Modifier.size(18.dp), tint = colors.primary)
-            Text(label, style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-        }
-    }
 }
 
 /**

@@ -239,7 +239,6 @@ private fun DetailWaterlines(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-
 /**
  * 豆瓣样式详情信息区：大图头图 + 海报标题 + 评分 + 简介 + 演员/剧照/预告/短评。
  * 先用站点数据即时渲染，外部补齐（豆瓣/TMDB）到达后原地替换；失败静默保持站点数据。
@@ -1257,25 +1256,4 @@ internal fun DetailRelatedSection(
             }
         }
     }
-}
-
-/**
- * 简介之后的全部资料分区（演员/剧照/预告/短评/相关推荐），播放页与独立详情页共用。
- * includeComments=false 时评论只在播放页「评论」页签出现，简介页不重复铺。
- */
-@Composable
-internal fun TitleDetailSections(
-    detail: EnrichedTitleDetail, onSearchTitle: (String) -> Unit = {},
-    onPerson: ((CastMember) -> Unit)? = null, includeComments: Boolean = true,
-) {
-    DetailOverviewSection(detail.overview)
-    // 导演并入演职横滑，全员可点进人物页（介绍/相关作品或站源搜作品）。
-    DetailCastSection(
-        castWithDirectors(detail.cast, detail.directors),
-        title = "演职人员", onPerson = onPerson)
-    DetailStillsSection(detail.stills)
-    DetailTrailersSection(detail.trailers)
-    if (includeComments) DetailCommentsSection(detail)
-    DetailRelatedSection(detail, onSearchTitle)
-    Spacer(Modifier.height(24.dp))
 }
