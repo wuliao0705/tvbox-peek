@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -76,11 +75,15 @@ internal fun FollowCenterBody(
         FollowRules.byWeekday(sorted.filter { !it.hasNew })
     }
 
+    // 横屏单列内容收进最大宽居中，不整宽拉伸（内页统一规则）。
+    val sidePadding = dev.yingzhou.app.ui.medialist.InnerPageRules.sidePaddingDp(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
+        YzSpace.page.value.toInt()).dp
     LazyColumn(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(
-            start = YzSpace.page, end = YzSpace.page, top = 8.dp,
+            start = sidePadding, end = sidePadding, top = 8.dp,
             bottom = 24.dp + LocalBottomBarClearance.current,
         ),
     ) {
@@ -116,6 +119,8 @@ internal fun FollowCenterBody(
                     title = "还没有可追的剧",
                     hint = "先看一部剧或收藏一部，之后就能在这里加入追剧、有新集置顶提醒。",
                     icon = dev.yingzhou.app.ui.appGlyph("calendar"),
+                    actionLabel = "去搜索找剧",
+                    onAction = { onSearchTitle("") },
                 )
             }
         }
@@ -182,10 +187,10 @@ internal fun FollowCenterBody(
             items(candidates, key = { "candidate:" + it.key }) { candidate ->
                 Row(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(dev.yingzhou.app.ui.YzShape.prowCard)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
-                            RoundedCornerShape(16.dp))
+                            dev.yingzhou.app.ui.YzShape.prowCard)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -234,13 +239,13 @@ private fun FollowRow(
     var menu by remember(item.key) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(dev.yingzhou.app.ui.YzShape.prowCard)
             .background(
                 if (item.hasNew) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .45f)
                 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
             )
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f),
-                RoundedCornerShape(16.dp))
+                dev.yingzhou.app.ui.YzShape.prowCard)
             .clickable { onSearchTitle(item.title) }
             .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -256,7 +261,7 @@ private fun FollowRow(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    modifier = Modifier.clip(dev.yingzhou.app.ui.YzShape.prowBadge)
                         .background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     maxLines = 1,

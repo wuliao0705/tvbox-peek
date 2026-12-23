@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.LocalSource
@@ -188,19 +189,27 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
             var filter by remember { mutableStateOf(false) }
             Box(Modifier.weight(1f)) {
                 TextButton(onClick = { filter = true }, enabled = !sorting && types.size > 1,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 4.dp)) {
                     Text("${category.takeIf { !sorting && it in types } ?: "全部"}  ${shown.size}", maxLines = 1,
                          overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!sorting && types.size > 1) Icon(dev.yingzhou.app.ui.appGlyph("expand"), "按类型筛选", Modifier.size(18.dp))
                 }
                 DropdownMenu(filter, { filter = false }) {
-                    (listOf("") + types).forEach { label -> DropdownMenuItem(text = { Text(label.ifBlank { "全部类型" }) },
-                        onClick = { filter = false; category = label }) }
+                    (listOf("") + types).forEach { label ->
+                        val chosen = category == label
+                        DropdownMenuItem(
+                            text = { Text(dev.yingzhou.app.ui.medialist.InnerPageRules
+                                .selectedLabel(label.ifBlank { "全部类型" }, chosen)) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .semantics { selected = chosen },
+                            onClick = { filter = false; category = label })
+                    }
                 }
             }
             if (isLocal) FilledTonalButton(onClick = { sorting = !sorting; category = ""; drag.cancel(); error = "" },
                 enabled = enabled && drag.id == null && (sorting || (sites.isNotEmpty() && query.isEmpty())),
-                modifier = Modifier.heightIn(min = 40.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
                 shape = dev.yingzhou.app.ui.YzShape.prowControl,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
                 if (!sorting) { Icon(dev.yingzhou.app.ui.appGlyph("sort"), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
@@ -242,22 +251,31 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                                 latestSites.map { it.id }, listState.layoutInfo, y)
                         }, onEnd = { finishDrag() }, onMove = { move(site.id, it) }, onDelete = { requestDelete(site) })
                 }
-                if (displayed.isEmpty()) item { SitePickerEmpty(sites.isEmpty()) }
+                if (displayed.isEmpty()) item {
+                    SitePickerEmpty(sites.isEmpty(), onManage = onManage,
+                        onClear = { query = ""; category = "" })
+                }
             }
         } else if (grid) {
-            // One lazy item is a complete pair. Each pair takes the taller title's actual height.
+            // 横屏多列（内页统一规则）；一行是一个完整 chunk，行高取最高卡。
+            val gridColumns = dev.yingzhou.app.ui.medialist.InnerPageRules
+                .sheetColumns(LocalConfiguration.current.screenWidthDp)
             LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp), contentPadding = PaddingValues(bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(shown.chunked(2), key = { it.first().id }) { pair ->
+                items(shown.chunked(gridColumns), key = { it.first().id }) { pair ->
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         pair.forEach { site -> key(site.id) {
                             SitePickerCard(site, site.id == active, true, enabled, { selectSite(site) },
                                 Modifier.weight(1f).fillMaxHeight())
                         } }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        repeat(gridColumns - pair.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                if (shown.isEmpty()) item { SitePickerEmpty(sites.isEmpty()) }
+                if (shown.isEmpty()) item {
+                    SitePickerEmpty(sites.isEmpty(),
+                        onManage = onManage,
+                        onClear = { query = ""; category = "" })
+                }
             }
         } else {
             LazyColumn(Modifier.heightIn(max = listMaxHeightDp.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -266,7 +284,10 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                     SitePickerCard(site, site.id == active, grid = false, enabled = enabled,
                         onSelect = { selectSite(site) })
                 }
-                if (shown.isEmpty()) item { SitePickerEmpty(sites.isEmpty()) }
+                if (shown.isEmpty()) item {
+                    SitePickerEmpty(sites.isEmpty(), onManage = onManage,
+                        onClear = { query = ""; category = "" })
+                }
             }
         }
     }
@@ -281,7 +302,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             }, confirmButton = {
-                TextButton(enabled = !busy, onClick = {
+                TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = {
                     if (!busy) {
                         busy = true; error = ""
                         scope.launch {
@@ -301,11 +322,43 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                         }
                     }
                 }) { Text(if (busy) "删除中…" else "确认删除") }
-            }, dismissButton = { TextButton(enabled = !busy || busyEscape, onClick = { deleting = null; error = "" }) { Text("取消") } })
+            }, dismissButton = { TextButton(enabled = !busy || busyEscape,
+                modifier = Modifier.heightIn(min = 48.dp),
+                onClick = { deleting = null; error = "" }) { Text("取消") } })
     }
 }
 
 @Composable
-private fun SitePickerEmpty(noSites: Boolean) {
-    Text(if (noSites) "暂无首页站源；纯小说源已归入底栏「阅读」。" else "没有匹配的站源。", Modifier.padding(18.dp))
+private fun SitePickerEmpty(
+    noSites: Boolean,
+    onManage: (() -> Unit)? = null,
+    onClear: (() -> Unit)? = null,
+) {
+    // 空状态给下一步：无站源去管理接口、无匹配清搜索与类型筛选，不裸摆一句话。
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            if (noSites) "暂无首页站源" else "没有匹配的站源",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+        )
+        Text(
+            if (noSites) "纯小说源已归入底栏「阅读」；视频站源在接口管理里导入后会出现在这里。"
+            else "换个关键词，或清空搜索与类型筛选查看全部站源。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (noSites && onManage != null) {
+            TextButton(onClick = onManage, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("去管理接口")
+            }
+        } else if (!noSites && onClear != null) {
+            TextButton(onClick = onClear, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("清空搜索与筛选")
+            }
+        }
+    }
 }

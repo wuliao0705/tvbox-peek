@@ -219,10 +219,13 @@ internal fun SitePickerSortRow(site: SitePickerSite, chosen: Boolean, index: Int
                 DropdownMenu(more, { more=false }) {
                     listOf("移到最前" to -index, "向上移" to -1, "向下移" to 1, "移到最后" to (count-1-index)).forEach { (label, delta) ->
                         DropdownMenuItem(text={Text(label)}, enabled=canSort && delta != 0 && index+delta in 0 until count,
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick={more=false;onMove(delta)})
                     }
                     Spacer(Modifier.height(2.dp))
-                    DropdownMenuItem(text={Text("移除站源",color=MaterialTheme.colorScheme.error)},onClick={ more=false; onDelete() })
+                    DropdownMenuItem(text={Text("移除站源",color=MaterialTheme.colorScheme.error)},
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick={ more=false; onDelete() })
                 }
             }
         }

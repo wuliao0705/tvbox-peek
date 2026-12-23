@@ -145,7 +145,7 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                             }
                         }
                         items(groupSites, key = { it.key }) { candidate ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                        Row(Modifier.fillMaxWidth().heightIn(min = DRAMA_INNER_MIN_TOUCH_DP.dp).padding(vertical = 5.dp)
                             .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp))
                             .background(if (candidate == site) Spark.copy(alpha = .13f)
                                 else Color.White.copy(alpha = .05f))
@@ -172,10 +172,24 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 Text(ImportZoneRules.sourceSubtitle(candidate.record.name, candidate.adapter),
                                     style = MaterialTheme.typography.bodySmall, color = Pearl)
                             }
-                            if (candidate == site) Icon(dev.yingzhou.app.ui.appGlyph("check"), "使用中",
-                                Modifier.size(20.dp), tint = Spark)
+                            // 内页重设53：使用中 = 实心 Spark 座 + ✓。
+                            if (candidate == site) Box(
+                                Modifier.size(32.dp).clip(RoundedCornerShape(
+                                    topStart = 12.dp, topEnd = 4.dp,
+                                    bottomEnd = 12.dp, bottomStart = 4.dp))
+                                    .background(Spark),
+                                contentAlignment = Alignment.Center) {
+                                Icon(dev.yingzhou.app.ui.appGlyph("check"),
+                                    "使用中", Modifier.size(18.dp),
+                                    tint = Color(0xff33110c))
+                            }
                         }
                         }
+                    }
+                    if (catalog.sites.isEmpty()) item {
+                        Text("还没有导入源，导入 .py 后会出现在这里。",
+                            Modifier.padding(vertical = 10.dp), color = Pearl,
+                            style = MaterialTheme.typography.bodyMedium)
                     }
                     item {
                         if (catalog.note.isNotEmpty()) Text(catalog.note, Modifier.padding(vertical = 10.dp), color = Pearl)

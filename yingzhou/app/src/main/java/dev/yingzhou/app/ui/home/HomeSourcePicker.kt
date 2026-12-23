@@ -1,12 +1,18 @@
 package dev.yingzhou.app.ui.home
 
 // 作者：无聊
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,73 +67,141 @@ fun HomeSourcePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: ()
     }
     ModalBottomSheet(onDismissRequest = onDismiss, shape = dev.yingzhou.app.ui.YzShape.prowSheet,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("选择数据源", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = { grid = !grid }) { SvgIcon(if (grid) "list" else "grid", "切换列表布局") }
-                TextButton(onClick = onManage) { Text("导入 / 管理") }
+        // 与站源/接口选择同一弹层语言（优化53路B）：页头层级、卡面、
+        // 选中描边+实心对勾徽标、横屏多列+最大宽，不再自绘灰卡。
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = dev.yingzhou.app.ui.medialist.InnerPageRules.SHEET_MAX_WIDTH_DP.dp)
+                .fillMaxWidth().fillMaxHeight(.85f)
+                .navigationBarsPadding().imePadding()
+                .padding(horizontal = 16.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                dev.yingzhou.app.ui.YzWakeMark(height = 20.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("选择数据源", Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = { grid = !grid }, modifier = Modifier.size(48.dp)) {
+                    SvgIcon(if (grid) "list" else "grid",
+                        if (grid) "切换为列表" else "切换为网格")
+                }
+                TextButton(onClick = onManage,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("导入 / 管理") }
+                dev.yingzhou.app.ui.YzIconButton("close", "关闭", onDismiss)
             }
-            Text("接口站点与 Python 文件统一切换", style = MaterialTheme.typography.bodySmall,
+            Text("接口站点与 Python 文件统一切换 · 共 ${visible.size} 个源",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 singleLine = true, placeholder = { Text("搜索源名称或订阅") },
                 leadingIcon = { SvgIcon("search", null) },
-                trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) {
+                trailingIcon = if (query.isNotEmpty()) ({ IconButton(
+                    onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
                     SvgIcon("close", "清空搜索") } }) else null,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                shape = RoundedCornerShape(12.dp))
+                shape = dev.yingzhou.app.ui.YzShape.prowControl)
             val groupNames = remember(choices) { listOf("全部") + choices.map { it.group }.distinct() }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(groupNames, key = { it }) { name ->
-                    dev.yingzhou.app.ui.YzChip(name, selected = group == name, onClick = { group = name })
+                    dev.yingzhou.app.ui.YzChip(
+                        dev.yingzhou.app.ui.medialist.InnerPageRules
+                            .selectedLabel(name, group == name),
+                        selected = group == name, onClick = { group = name })
                 }
             }
-            Text("${visible.size} 个源", style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(vertical = 8.dp))
-            if (!loaded) CircularProgressIndicator()
-            if (loaded && visible.isEmpty()) {
-                Text(if (choices.isEmpty()) "添加接口链接或导入 .py 文件，即可在这里切换。" else "没有匹配的数据源。",
-                    modifier = Modifier.padding(vertical = 24.dp))
-                if (choices.isEmpty()) Button(onClick = onManage) { Text("添加数据源") }
+            Spacer(Modifier.height(10.dp))
+            if (!loaded) Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text("正在读取数据源…", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LazyVerticalGrid(columns = GridCells.Fixed(if (grid) 2 else 1),
+            if (loaded && visible.isEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(if (choices.isEmpty()) "还没有数据源" else "没有匹配的数据源",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (choices.isEmpty()) "添加接口链接或导入 .py 文件，即可在这里切换。"
+                        else "换个关键词，或清空搜索与分组查看全部数据源。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (choices.isEmpty()) Button(
+                        onClick = onManage,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("添加数据源") }
+                    else TextButton(
+                        onClick = { query = ""; group = "全部" },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("清空搜索与分组") }
+                }
+            }
+            val gridColumns = if (grid) dev.yingzhou.app.ui.medialist.InnerPageRules
+                .sheetColumns(LocalConfiguration.current.screenWidthDp) else 1
+            LazyVerticalGrid(columns = GridCells.Fixed(gridColumns),
                 modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(visible, key = { it.id }) { source ->
                     val selected = active == source.id
-                    Card(modifier = Modifier.fillMaxWidth().heightIn(min = 82.dp).clickable {
-                        when {
-                            source.id.startsWith("sub:") -> subscriptions.select(source.id)
-                            source.id.startsWith("py:") -> {
-                                settings.activeSubscriptionSiteId = ""
-                                settings.activeSourcePath = source.id.removePrefix("py:")
+                    Surface(
+                        Modifier.fillMaxWidth().heightIn(min = if (grid) 104.dp else 78.dp)
+                            .semantics { contentDescription = source.title }
+                            .selectable(selected = selected, role = Role.RadioButton) {
+                                when {
+                                    source.id.startsWith("sub:") -> subscriptions.select(source.id)
+                                    source.id.startsWith("py:") -> {
+                                        settings.activeSubscriptionSiteId = ""
+                                        settings.activeSourcePath = source.id.removePrefix("py:")
+                                    }
+                                    source.id.startsWith("cms:") -> {
+                                        settings.activeSubscriptionSiteId = ""
+                                        settings.activeSourcePath = ""
+                                        settings.cmsApiUrl = source.id.removePrefix("cms:")
+                                    }
+                                }
+                                onSelected()
+                            },
+                        shape = SiteCardShape,
+                        color = siteCardFill(selected),
+                        border = siteCardBorder(selected),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        ) {
+                            SiteAvatar(source.title, 44.dp)
+                            Column(Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(source.title, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold)
+                                SiteMetaChips(
+                                    listOf(
+                                        if (selected) "✓ 当前使用" else "",
+                                        source.group, source.kind, source.badge,
+                                    ).filter { it.isNotBlank() }.distinct(),
+                                    selected,
+                                )
                             }
-                            source.id.startsWith("cms:") -> {
-                                settings.activeSubscriptionSiteId = ""
-                                settings.activeSourcePath = ""
-                                settings.cmsApiUrl = source.id.removePrefix("cms:")
-                            }
-                        }
-                        onSelected()
-                    }, shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = if (selected)
-                            MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f))) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(source.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
-                                    else androidx.compose.ui.text.font.FontWeight.Medium)
-                            Spacer(Modifier.height(6.dp))
-                            Text(listOf(if (selected) "当前使用" else source.kind, source.badge)
-                                    .filter { it.isNotBlank() }.joinToString(" · "),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (selected) ChosenBadge()
                         }
                     }
                 }
             }
+        }
         }
     }
 }

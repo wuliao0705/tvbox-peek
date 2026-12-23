@@ -15,6 +15,9 @@ import dev.yingzhou.app.player.PlaybackDisplayOptions
 
 @Composable
 internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplayOptions) -> Unit, shortDrama: Boolean = false) {
+    // 优化53：弹幕组内再分 显示/样式/类型与过滤 三小节，
+    // 与功能面板分组头同层级语言，长列表可扫读定位。
+    DanmakuSubhead("显示")
     FunctionToggle("显示弹幕", o.showDanmaku, { change(o.copy(showDanmaku = it)) })
     if (!shortDrama) Text("弹幕是滚动评论，与视频字幕轨道分开控制。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -32,8 +35,10 @@ internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplay
     ValueSlider("透明度", "${(o.danmakuOpacity * 100).toInt()}%", o.danmakuOpacity, .1f..1f) { change(o.copy(danmakuOpacity = it)) }
     ValueSlider("移动速度", String.format(java.util.Locale.US, "%.1f×", o.danmakuSpeed), o.danmakuSpeed, .5f..2.5f) { change(o.copy(danmakuSpeed = it)) }
     ValueSlider("同时显示上限", "${o.danmakuDensity} 条", o.danmakuDensity.toFloat(), 4f..80f) { change(o.copy(danmakuDensity = it.toInt())) }
+    DanmakuSubhead("颜色")
     FunctionToggle("使用原弹幕颜色", o.useOriginalColors, { change(o.copy(useOriginalColors = it)) })
     if (!o.useOriginalColors) DanmakuColorPicker(o, change)
+    DanmakuSubhead("类型与过滤")
     FunctionToggle("滚动弹幕", o.showScrolling, { change(o.copy(showScrolling = it)) })
     FunctionToggle("顶部固定弹幕", o.showTop, { change(o.copy(showTop = it)) })
     FunctionToggle("底部固定弹幕", o.showBottom, { change(o.copy(showBottom = it)) })
@@ -55,4 +60,12 @@ private fun ValueSlider(title: String, label: String, value: Float, range: Close
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .semantics { contentDescription = "$title，当前 $label" })
     }
+}
+
+@Composable
+private fun DanmakuSubhead(title: String) {
+    Text(title, style = MaterialTheme.typography.titleSmall,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
 }

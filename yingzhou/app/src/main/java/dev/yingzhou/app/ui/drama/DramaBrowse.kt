@@ -221,10 +221,10 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                 if (browsing.filters) { position.index = 0; position.offset = 0 }
             }, modifier = Modifier.clip(dramaBrowseChip)
                 .background(if (browsing.filters || data.picks.isNotEmpty())
-                    Spark.copy(alpha = .18f) else Color.White.copy(alpha = .06f))
+                    Spark else Color.White.copy(alpha = .06f))
                 .dramaGradientBorder(dramaBrowseChip)
                 .semantics { selected = browsing.filters }) {
-                Icon(dev.yingzhou.app.ui.appGlyph("filter"), "展开或收起筛选", Modifier.size(22.dp), tint = if (browsing.filters || data.picks.isNotEmpty()) Spark else Pearl)
+                Icon(dev.yingzhou.app.ui.appGlyph("filter"), "展开或收起筛选", Modifier.size(22.dp), tint = if (browsing.filters || data.picks.isNotEmpty()) Color(0xff33110c) else Pearl)
             }
         }
         val loading = if (shelf) saved == null else data.busy
@@ -250,7 +250,12 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             catalog.classes.firstOrNull { it.typeId == data.category } else null
         val (posterRatio, cellDp) = DramaRules.posterLayout(
             styleClass?.styleType.orEmpty(), styleClass?.ratio ?: 0f)
-        LazyVerticalGrid(GridCells.Adaptive(cellDp.dp), state = grid, modifier = Modifier.fillMaxWidth().weight(1f),
+        // 内页重设53：列数按可用宽算（横屏必加列），与旧 Adaptive 同口径可单测。
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        LazyVerticalGrid(
+            GridCells.Fixed(dramaPosterColumns(
+                maxWidth.value.toInt(), cellDp)),
+            state = grid, modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
             // 底栏避让由 DramaWorkspace 的 contentInset(=bottomBarClearance) 给足，这里再留 28dp，末行标题不贴 dock 阴影。
             contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)) {
@@ -299,6 +304,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
                 }
             }
         }
+        }
     }
 }
 
@@ -333,9 +339,12 @@ private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
         .then(if (active) Modifier.border(1.dp,
             Color.White.copy(alpha = .30f), dramaBrowseChip)
             else Modifier.dramaGradientBorder(dramaBrowseChip))
-        .widthIn(min = 56.dp, max = 168.dp).heightIn(min = 42.dp)
+        .widthIn(min = 56.dp, max = 188.dp)
+        .heightIn(min = DRAMA_INNER_MIN_TOUCH_DP.dp)
         .padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-        Text(name, color = if (active) Color(0xff33110c) else Pearl,
+        // 内页重设53：选中实心（原有）+ ✓，触控高 ≥48dp。
+        Text(if (active) "✓ $name" else name,
+            color = if (active) Color(0xff33110c) else Pearl,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

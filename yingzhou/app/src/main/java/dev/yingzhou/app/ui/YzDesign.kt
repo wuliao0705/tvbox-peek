@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -44,7 +45,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +84,145 @@ object YzSpace {
     val actionGap = 12.dp
     /** 页头动作与标题的间距：动作贴右缘，标题让位不挤压。 */
     val headerActionGap = 12.dp
+}
+
+/**
+ * 内页统一规格（优化53 路F 地基）：所有功能内页（设置/外观/播放偏好/插件/
+ * 接口/日志等二级页）共用这一套尺寸与断点，页面只传真实数据与回调，
+ * 不再各页手写行高、芯片高、横屏最大宽。颜色一律取 MaterialTheme
+ * colorScheme（日夜/换主题/强调色自动跟随），本规格只定尺寸与规则，
+ * 不写死任何颜色。纯规则在 [YzInnerRules]，单测锁定，改规格先改规则。
+ */
+object YzInnerSpec {
+    /** 设置/选项行最小高：单行标题 56，带副题 64（见 YzInnerRules.rowMinHeightDp）。 */
+    val rowMinHeight = 56.dp
+    val rowMinHeightWithSubtitle = 64.dp
+    /** 行横向内边距：行放在分组玻璃卡内时与卡内边距同值，文字列与分组标题对齐。 */
+    val rowPaddingH = YzSpace.cardPadding
+    val rowPaddingV = 10.dp
+    /** 行首图标座边长（可选图标列，全行同列对齐）。 */
+    val rowIconSeat = 40.dp
+    /** 选择芯片触控目标下限（视觉高 chipVisualHeight，触控靠 minimumInteractive 补到 48）。 */
+    val chipTouch = 48.dp
+    val chipVisualHeight = 40.dp
+    /** 分段控件段最小高（触控即视觉高）。 */
+    val segmentedMinHeight = 48.dp
+    /** 内页内容最大宽：横屏/平板居中收束，不拉满整屏（与设置主页 840 同口径）。 */
+    val contentMaxWidth = 840.dp
+    /** 双列断点：可用宽 ≥720 才双列（每列扣除页边距/列距后仍 ≥320）。 */
+    val twoColumnBreakpoint = 720.dp
+    val columnGap = 14.dp
+    /** 底部弹层最大宽（横屏不拉满）；面色恒不透明 surface，见 YzBottomSheet。 */
+    val sheetMaxWidth = 640.dp
+    val sheetHandleHeight = 20.dp
+    val sheetHandleWidth = 40.dp
+    /** 弹窗/状态卡最大宽（横屏居中，竖屏留页边距）。 */
+    val dialogMaxWidth = 420.dp
+    /** 选中徽标文案（✓ 由 check 字形绘制，不靠字体 ✓ 字形漂移）。 */
+    const val selectedBadgeLabel = "使用中"
+}
+
+/** 内页纯规则（无 Compose 依赖的数值判定，单测直接锁定；组件只消费结果）。 */
+object YzInnerRules {
+    /** 可用宽 → 列数：≥720 双列，否则单列。负宽按 0 处理（未测量态不误判双列）。 */
+    fun columnsForWidth(widthDp: Float): Int =
+        if (widthDp >= YzInnerSpec.twoColumnBreakpoint.value) 2 else 1
+
+    fun isTwoColumn(widthDp: Float): Boolean = columnsForWidth(widthDp) == 2
+
+    /** 内页内容实际宽：不超过 840，窄屏用满可用宽。 */
+    fun contentMaxWidthDp(widthDp: Float): Float =
+        widthDp.coerceAtLeast(0f).coerceAtMost(YzInnerSpec.contentMaxWidth.value)
+
+    /** 底部弹层实际宽：不超过 640。 */
+    fun sheetMaxWidthDp(widthDp: Float): Float =
+        widthDp.coerceAtLeast(0f).coerceAtMost(YzInnerSpec.sheetMaxWidth.value)
+
+    /** 弹窗实际宽：不超过 420，且两侧至少留页边距（18×2）。 */
+    fun dialogMaxWidthDp(widthDp: Float): Float =
+        (widthDp - YzSpace.page.value * 2f).coerceAtLeast(0f)
+            .coerceAtMost(YzInnerSpec.dialogMaxWidth.value)
+
+    /** 行最小高：带副题 64、单行 56，永不低于 56 触控下限。 */
+    fun rowMinHeightDp(hasSubtitle: Boolean): Float =
+        if (hasSubtitle) YzInnerSpec.rowMinHeightWithSubtitle.value
+        else YzInnerSpec.rowMinHeight.value
+
+    /** 双列时单列可用宽（扣两侧页边距与列距后均分），供页面判断卡片是否够宽。 */
+    fun columnWidthDp(widthDp: Float): Float {
+        val content = contentMaxWidthDp(widthDp)
+        val cols = columnsForWidth(widthDp)
+        val gaps = YzSpace.page.value * 2f + YzInnerSpec.columnGap.value * (cols - 1)
+        return ((content - gaps) / cols).coerceAtLeast(0f)
+    }
+}
+
+/** 设置行右端主信号判定（纯规则）：自定义槽 > 选中徽标 > 右值+箭头 > 右值 > 箭头 > 无。 */
+enum class YzRowTrailing { Custom, Badge, ValueChevron, Value, Chevron, None }
+
+fun yzRowTrailing(
+    selected: Boolean,
+    hasValue: Boolean,
+    hasCustomTrailing: Boolean,
+    showChevron: Boolean,
+): YzRowTrailing = when {
+    hasCustomTrailing -> YzRowTrailing.Custom
+    selected -> YzRowTrailing.Badge
+    hasValue && showChevron -> YzRowTrailing.ValueChevron
+    hasValue -> YzRowTrailing.Value
+    showChevron -> YzRowTrailing.Chevron
+    else -> YzRowTrailing.None
+}
+
+/**
+ * 内页内容收束盒：横屏/平板把内容居中限宽 840，竖屏用满。
+ * 页头（SectionChrome）与本盒同宽，标题左缘与内容左缘恒对齐；
+ * 页面把 LazyColumn/Column 放进来即可，不再各写 widthIn(max=…)。
+ * 本盒不加横向内边距（页边距由内容自己按 YzSpace.page 给，避免双重垫）。
+ */
+@Composable
+fun YzInnerContentBox(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.widthIn(max = YzInnerSpec.contentMaxWidth).fillMaxWidth(),
+        ) { content() }
+    }
+}
+
+/** Modifier 版限宽：已在居中父容器内的内容直接挂，不必再套一层盒。 */
+fun Modifier.yzInnerMaxWidth(): Modifier =
+    this.widthIn(max = YzInnerSpec.contentMaxWidth).fillMaxWidth()
+
+/**
+ * 选中徽标「✓ 使用中」：实心主色船头小舱 + onPrimary 字，全 App 唯一选中徽标。
+ * 设置行/选项行/主题卡等选中处共用，不再各页手绘「使用中/当前/✓」小块；
+ * ✓ 用 check 字形绘制（字体 ✓ 字形随字体漂移、大小不一，见 YzRating 同口径）。
+ */
+@Composable
+fun YzSelectedBadge(
+    modifier: Modifier = Modifier,
+    label: String = YzInnerSpec.selectedBadgeLabel,
+) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier.clip(YzShape.prowBadge).background(c.primary)
+            .clearAndSetSemantics { contentDescription = "✓ $label" }
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        SvgIcon("check", null, Modifier.size(12.dp), tint = c.onPrimary)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = c.onPrimary,
+            maxLines = 1,
+        )
+    }
 }
 
 /**
@@ -381,7 +523,13 @@ fun YzSectionHeader(
     }
 }
 
-/** 克制标签：未选中静默胶囊、选中切船头形+强调渐变，形状即选中信号。 */
+/**
+ * 选择芯片（内页统一口径，优化53）：选中实心主色渐变 + ✓ 字形 + 船头形，
+ * 未选静默玻璃面 + 发丝描边 + 胶囊形；触控目标恒 ≥48
+ * （minimumInteractive 补足，视觉高 YzInnerSpec.chipVisualHeight）。
+ * onClick=null 的纯展示标签不带 ✓（不是选择态，不冒充已选）。
+ * 调用方传 icon 时以图标为准、不叠 ✓，避免双图标挤宽。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
@@ -419,14 +567,18 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
                 interactionSource = source, indication = null, enabled = enabled,
                 role = Role.Button, onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
-            .heightIn(min = 38.dp)
+            .heightIn(min = YzInnerSpec.chipVisualHeight)
             .padding(start = if (selected) 16.dp else 14.dp,
                 end = if (selected) 12.dp else 14.dp, top = 8.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (icon != null) SvgIcon(icon, null, Modifier.size(16.dp),
+            // 选中 ✓：与设置行「✓ 使用中」徽标同信号，扫读不用只靠颜色判选中。
+            if (selected && onClick != null && icon == null) {
+                SvgIcon("check", null, Modifier.size(14.dp),
+                    tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
+            } else if (icon != null) SvgIcon(icon, null, Modifier.size(16.dp),
                 tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
             Text(
                 label,
@@ -663,9 +815,21 @@ private fun YzIconSeat(
     }
 }
 
-/** 分组小标题：设置/列表页的层级锚点，弱化小字 + 留白，不加色块。 */
+/**
+ * 分组标题（内页统一口径，优化53）：水痕锚点 + 标题 + 可选真实计数徽标 +
+ * 尾随水痕引线；subtitle 是真实状态说明（如「共 3 个源 · 1 个启用」），
+ * 调用方只传真数据、不编造。actionLabel/onAction 给分组级动作
+ * （如「添加」），触控 ≥48。旧签名 (text, modifier) 保持兼容。
+ */
 @Composable
-fun YzGroupLabel(text: String, modifier: Modifier = Modifier) {
+fun YzGroupLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    count: Int? = null,
+    actionLabel: String = "",
+    onAction: (() -> Unit)? = null,
+) {
     val c = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth()
@@ -674,14 +838,43 @@ fun YzGroupLabel(text: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         YzWakeMark(height = 14.dp)
-        Text(
-            text.uppercase(),
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
-            fontWeight = FontWeight.Bold,
-            color = c.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f, fill = false)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text.uppercase(),
+                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = c.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (count != null) Box(
+                    Modifier.clip(YzShape.prowBadge)
+                        .background(c.surfaceContainerHigh.copy(alpha = .55f))
+                        .border(1.dp, c.outlineVariant.copy(alpha = .45f), YzShape.prowBadge)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        count.toString(),
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = .6.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = c.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (subtitle.isNotBlank()) Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         // 尾随水痕引线：分组标题与内容卡左缘同锚、右向渐隐收尾。
         Box(
             Modifier.weight(1f).height(1.dp).background(
@@ -690,6 +883,26 @@ fun YzGroupLabel(text: String, modifier: Modifier = Modifier) {
                     c.outlineVariant.copy(alpha = YzAlpha.hairline),
                     Color.Transparent))),
         )
+        if (actionLabel.isNotBlank() && onAction != null) {
+            val actionSource = remember { MutableInteractionSource() }
+            Box(
+                Modifier.heightIn(min = YzIcon.touch)
+                    .yzPressScale(actionSource, .95f)
+                    .clip(YzShape.prowControl)
+                    .clickable(interactionSource = actionSource, indication = null,
+                        role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    actionLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.primary,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -809,7 +1022,7 @@ fun YzSegmented(
             Box(
                 Modifier.then(if (fillWidth) Modifier.weight(1f) else Modifier)
                     .yzPressScale(segSource, .96f)
-                    .heightIn(min = YzIcon.touch)
+                    .heightIn(min = YzInnerSpec.segmentedMinHeight)
                     .shadow(glow, YzShape.prowControl, clip = false,
                         ambientColor = c.primary.copy(alpha = YzAlpha.glow),
                         spotColor = c.primary.copy(alpha = YzAlpha.glow))

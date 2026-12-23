@@ -42,7 +42,7 @@ import androidx.compose.ui.window.DialogProperties
  * 此前各页裸用 M3 AlertDialog：默认圆角/实色面/右下小字按钮，与玻璃卡、
  * 船头形、拇指行动条（主行动恒右且更宽）全不对齐，危险操作也只是红字
  * TextButton，层级与误触防护都弱。这里收敛为唯一弹窗语言：
- * - 壳：YzGlassCard elevated（玻璃发丝描边 + 水痕光），宽上限 420dp；
+ * - 壳：YzGlassCard elevated（玻璃发丝描边 + 水痕光），宽上限 YzInnerSpec.dialogMaxWidth（420dp，横屏居中不拉满）；
  * - 头：水痕标记 + 标题（与页头同锚点），副标题弱化一行；
  * - 行动：底部拇指行动条，取消左窄、确认右宽；危险确认走 error 描边
  *   静默面（只染描边与字，不平涂），与选中态克制口径一致；
@@ -80,7 +80,7 @@ fun YzDialog(
             contentAlignment = Alignment.Center,
         ) {
             YzGlassCard(
-                modifier.widthIn(max = 420.dp).fillMaxWidth()
+                modifier.widthIn(max = YzInnerSpec.dialogMaxWidth).fillMaxWidth()
                     .alpha(enter.value)
                     .scale(0.96f + 0.04f * enter.value),
                 contentPadding = YzSpace.statePadding,

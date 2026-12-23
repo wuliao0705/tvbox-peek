@@ -14,6 +14,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -379,34 +382,30 @@ fun MusicSongDetailScreen(
                             Modifier.minimumInteractiveComponentSize()
                                 .semantics { this.selected = selected }
                                 .clip(MusicBowControl)
+                                // 内页重设53：选中实心 + ✓，触控 ≥48dp。
                                 .background(if (selected)
                                     MaterialTheme.colorScheme.primary
-                                        .copy(alpha = .10f)
                                     else Color.Transparent)
-                                .then(if (selected) Modifier.border(
-                                    1.5.dp,
-                                    MaterialTheme.colorScheme.primary,
-                                    MusicBowControl) else Modifier)
                                 .clickable(role = Role.Button) {
                                     showQueue = false; showLyrics = lyrics
                                 }
-                                .heightIn(min = 40.dp)
+                                .heightIn(min = MUSIC_INNER_MIN_TOUCH_DP.dp)
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement =
                                 Arrangement.spacedBy(6.dp),
                         ) {
-                            if (selected) Box(Modifier.size(6.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme
-                                    .primary))
+                            if (selected) Text("✓",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary)
                             Text(
                                 label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold
                                     else FontWeight.Normal,
                                 color = if (selected)
-                                    MaterialTheme.colorScheme.primary
+                                    MaterialTheme.colorScheme.onPrimary
                                 else MaterialTheme.colorScheme
                                     .onSurfaceVariant,
                             )
@@ -461,12 +460,14 @@ fun MusicSongDetailScreen(
                     // 队列编号眉题（进度区状态行已有）与来源/音质/时长
                     // 标签行（顶栏来源、功能行音质、进度条时长各有一处）。
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val coverSize = minOf(maxWidth * 0.74f, maxHeight * 0.48f)
-                    Column(
-                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
+                    // 内页重设53：横屏双栏（封面左、歌名/歌词右），
+                    // 竖屏单栏居中；同一份内容组合，回调不丢。
+                    val twoPane = musicDetailTwoPane(
+                        maxWidth.value.toInt(), maxHeight.value.toInt())
+                    val coverSize = if (twoPane)
+                        minOf(maxHeight * 0.86f, maxWidth * 0.40f)
+                    else minOf(maxWidth * 0.74f, maxHeight * 0.48f)
+                    val coverContent: @Composable () -> Unit = {
                         Box(Modifier.size(coverSize)
                             .shadow(24.dp, MusicBow, clip = false,
                                 ambientColor = MaterialTheme.colorScheme
@@ -490,6 +491,11 @@ fun MusicSongDetailScreen(
                                 onCandidateFailed = player::onCoverFailed,
                             )
                         }
+                        Column(
+                            horizontalAlignment =
+                                Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                         Spacer(Modifier.height(20.dp))
                         Text(song.title,
                             style = MaterialTheme.typography.headlineMedium
@@ -520,7 +526,7 @@ fun MusicSongDetailScreen(
                         // 歌词居中大字预览，点进歌词页（顶栏分段同去向，
                         // 封面本身不再叠点击入口）。
                         Column(
-                            Modifier.fillMaxWidth()
+                            Modifier.widthIn(max = 520.dp).fillMaxWidth()
                                 .clip(MusicBowControl)
                                 .clickable(role = Role.Button,
                                     onClickLabel = "打开歌词页") {
@@ -558,7 +564,20 @@ fun MusicSongDetailScreen(
                                 textAlign = TextAlign.Center,
                             )
                         }
+                        }
                     }
+                    if (twoPane) Row(
+                        Modifier.fillMaxSize()
+                            .padding(horizontal = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(28.dp,
+                                Alignment.CenterHorizontally),
+                    ) { coverContent() } else Column(
+                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) { coverContent() }
                     }
                 }
             }
@@ -832,10 +851,16 @@ private fun QueuePage(
                 icon = dev.yingzhou.app.ui.appGlyph("list"),
                 modifier = Modifier.padding(vertical = 16.dp))
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(),
+        // 队列（53）：竖屏单列、横屏双列。
+        LazyVerticalGrid(
+            GridCells.Fixed(musicListColumns(
+                androidx.compose.ui.platform.LocalConfiguration
+                    .current.screenWidthDp)),
+            Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(bottom = 12.dp)) {
-            itemsIndexed(queue, key = { _, s -> s.key },
+            gridItemsIndexed(queue, key = { _, s -> s.key },
                 contentType = { _, _ -> "song" }) { index, item ->
                 SongRow(item, repository, player,
                     isCurrent = index == currentIndex,
@@ -850,7 +875,7 @@ private fun QueuePage(
     }
 }
 
-/** 功能行单项：玻璃描边座 + 图标 + 小字；选中只染描边+圆点+微 tint。 */
+/** 功能行单项：玻璃描边座 + 图标 + 小字；生效态 ✓+主色（状态指示非单选，不整面实心以免音质恒亮抢层级）。 */
 @Composable
 private fun PlayerFunction(
     icon: String,
@@ -880,8 +905,9 @@ private fun PlayerFunction(
         SvgIcon(icon, null, Modifier.size(22.dp), tint = tint)
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (active) Box(Modifier.size(5.dp).clip(CircleShape)
-                .background(c.primary))
+            if (active) Text("✓",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold, color = c.primary)
             Text(label, style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (active) FontWeight.Bold
                     else FontWeight.Medium,

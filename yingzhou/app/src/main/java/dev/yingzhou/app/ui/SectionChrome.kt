@@ -26,6 +26,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +56,29 @@ object YzHeaderSpec {
     val padTop = 8.dp
     val padBottom = 8.dp
     val padCollapsed = 4.dp
+}
+
+/**
+ * 页头纯规则（优化53）：一级页与内页共用同一套标题字号/副题显隐判定，
+ * 此前子页页头不随 collapse 收字号、内边距写死收缩档，与一级页两张脸。
+ * subtitle 只放真实状态（如「3 个源 · 已启用 1 个」），无真数据就留空，
+ * 不编造计数/状态文案。
+ */
+fun yzHeaderTitleSp(titleLength: Int, collapseFraction: Float): Float {
+    val collapse = collapseFraction.coerceIn(0f, 1f)
+    val base = if (titleLength <= 8) YzHeaderSpec.titleSp else YzHeaderSpec.titleLongSp
+    return base + (YzHeaderSpec.titleCollapsedSp - base) * collapse
+}
+
+/** 副题显隐：空副题不占位；收缩到 0.98 后彻底收起（此前 alpha 淡出占高）。 */
+fun yzHeaderSubtitleVisible(subtitle: String, collapseFraction: Float): Boolean =
+    subtitle.isNotBlank() && collapseFraction.coerceIn(0f, 1f) < 0.98f
+
+/** 页头纵向内边距随收缩插值（展开 8 → 收缩 4），一级/内页同公式。 */
+fun yzHeaderPadDp(collapseFraction: Float): Float {
+    val collapse = collapseFraction.coerceIn(0f, 1f)
+    return YzHeaderSpec.padTop.value +
+        (YzHeaderSpec.padCollapsed.value - YzHeaderSpec.padTop.value) * collapse
 }
 
 /** 页头收尾水痕线（紧凑版）：左端船头强调段 + 向右渐隐发丝线，不再带软影晕占高。 */
@@ -107,56 +133,62 @@ fun YzPageHeader(
     val colors = MaterialTheme.colorScheme
     val collapse = collapseFraction.coerceIn(0f, 1f)
     val sub = subtitle.ifBlank { eyebrow }
-    val baseTitle = if (title.length <= 8) YzHeaderSpec.titleSp else YzHeaderSpec.titleLongSp
-    val titleSp = baseTitle + (YzHeaderSpec.titleCollapsedSp - baseTitle) * collapse
+    val titleSp = yzHeaderTitleSp(title.length, collapse)
+    val pad = yzHeaderPadDp(collapse).dp
     Column(
         // 顶部安全区在页头内兜底：safeDrawing 含挖孔；调用方已加 statusBarsPadding 时
         // inset 消费机制只补差额，不会重复垫高。漏加的调用方也不会被状态栏遮挡。
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(
-                start = YzSpace.page, end = YzSpace.rowGap,
-                top = YzHeaderSpec.padTop - (YzHeaderSpec.padTop - YzHeaderSpec.padCollapsed) * collapse,
-                bottom = YzHeaderSpec.padBottom - (YzHeaderSpec.padBottom - YzHeaderSpec.padCollapsed) * collapse,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            leading()
-            YzWakeMark(height = 18.dp)
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    fontSize = titleSp.sp,
-                    lineHeight = (titleSp * 1.18f).sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.4).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (sub.isNotBlank() && collapse < 0.98f) {
+        // 横屏/平板与内页内容同限宽 840 居中，标题左缘与内容左缘恒对齐（优化53）。
+        Column(Modifier.widthIn(max = YzInnerSpec.contentMaxWidth).fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(
+                    start = YzSpace.page, end = YzSpace.rowGap,
+                    top = pad, bottom = pad,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                leading()
+                YzWakeMark(height = 18.dp)
+                Column(Modifier.weight(1f)) {
                     Text(
-                        sub,
-                        fontSize = YzHeaderSpec.subtitleSp.sp,
-                        lineHeight = (YzHeaderSpec.subtitleSp * 1.25f).sp,
-                        color = colors.onSurfaceVariant,
+                        title,
+                        fontSize = titleSp.sp,
+                        lineHeight = (titleSp * 1.18f).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.4).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.alpha(1f - collapse),
+                        modifier = Modifier.semantics { heading() },
                     )
+                    if (yzHeaderSubtitleVisible(sub, collapse)) {
+                        Text(
+                            sub,
+                            fontSize = YzHeaderSpec.subtitleSp.sp,
+                            lineHeight = (YzHeaderSpec.subtitleSp * 1.25f).sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.alpha(1f - collapse),
+                        )
+                    }
                 }
+                actions()
             }
-            actions()
+            YzWakeRule(Modifier.padding(start = YzSpace.page, end = YzSpace.page))
         }
-        YzWakeRule(Modifier.padding(start = YzSpace.page, end = YzSpace.page))
     }
 }
 
 /**
- * 子页页头（返回 + 标题 + 计数/动作）：与 YzPageHeader 同规格同高，
- * 返回键船头玻璃座锚左，计数改安静发丝小舱（去渐变色影），动作贴右缘。
+ * 子页/内页页头（返回 + 标题 + 真实状态副题 + 计数/动作）：与 YzPageHeader
+ * 同规格同高同收缩公式（优化53 统一，此前子页不收字号、内边距写死）。
+ * subtitle 只放真实状态（如条目数/启用数/当前值），无真数据留空不编造；
+ * count 是真实条目数徽标。返回键船头玻璃座锚左，动作贴右缘拇指热区。
  */
 @Composable
 fun YzSubPageHeader(
@@ -172,68 +204,99 @@ fun YzSubPageHeader(
     val colors = MaterialTheme.colorScheme
     val collapse = collapseFraction.coerceIn(0f, 1f)
     val sub = subtitle.ifBlank { eyebrow }
+    val titleSp = yzHeaderTitleSp(title.length, collapse)
+    val pad = yzHeaderPadDp(collapse).dp
     Column(
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(
-                start = YzSpace.chipGap, end = YzSpace.rowGap, // 右缘与 YzPageHeader 同 12dp，动作键右缘全页对齐（优化16）
-                top = YzHeaderSpec.padCollapsed, bottom = YzHeaderSpec.padCollapsed,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap),
-        ) {
-            if (onBack != null) {
-                YzIconButton("arrow", "返回", onBack)
-            } else {
-                Spacer(Modifier.width(YzSpace.itemGap))
-            }
-            Column(Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap),
-                ) {
-                    Text(
-                        title,
-                        fontSize = (if (title.length <= 8) YzHeaderSpec.titleSp
-                            else YzHeaderSpec.titleLongSp).sp,
-                        lineHeight = 25.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.4).sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (count != null) Box(
-                        Modifier.clip(YzShape.prowBadge)
-                            .background(colors.surfaceContainerHigh.copy(alpha = .55f))
-                            .border(1.dp, colors.outlineVariant.copy(alpha = .45f),
-                                YzShape.prowBadge)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+        Column(Modifier.widthIn(max = YzInnerSpec.contentMaxWidth).fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(
+                    start = YzSpace.chipGap, end = YzSpace.rowGap, // 右缘与 YzPageHeader 同 12dp，动作键右缘全页对齐（优化16）
+                    top = pad, bottom = pad,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap),
+            ) {
+                if (onBack != null) {
+                    YzIconButton("arrow", "返回", onBack)
+                } else {
+                    Spacer(Modifier.width(YzSpace.itemGap))
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap),
                     ) {
                         Text(
-                            count.toString(),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                letterSpacing = .6.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onSurfaceVariant,
+                            title,
+                            fontSize = titleSp.sp,
+                            lineHeight = (titleSp * 1.18f).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                                .semantics { heading() },
                         )
+                        if (count != null) Box(
+                            Modifier.clip(YzShape.prowBadge)
+                                .background(colors.surfaceContainerHigh.copy(alpha = .55f))
+                                .border(1.dp, colors.outlineVariant.copy(alpha = .45f),
+                                    YzShape.prowBadge)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                count.toString(),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    letterSpacing = .6.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
+                    if (yzHeaderSubtitleVisible(sub, collapse)) Text(
+                        sub,
+                        fontSize = YzHeaderSpec.subtitleSp.sp,
+                        lineHeight = (YzHeaderSpec.subtitleSp * 1.25f).sp,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.alpha(1f - collapse),
+                    )
                 }
-                if (sub.isNotBlank() && collapse < 0.98f) Text(
-                    sub,
-                    fontSize = YzHeaderSpec.subtitleSp.sp,
-                    lineHeight = 15.sp,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alpha(1f - collapse),
-                )
+                actions()
             }
-            actions()
+            YzWakeRule(Modifier.padding(start = YzSpace.page, end = YzSpace.page))
         }
-        YzWakeRule(Modifier.padding(start = YzSpace.page, end = YzSpace.page))
     }
+}
+
+/**
+ * 内页页头入口（优化53 路F）：各功能内页统一用这个名字接线，
+ * 内部即 YzSubPageHeader 同一实现，不出现第二套页头。
+ * onBack 必填（内页恒有返回），subtitle 传真实状态、无则留空。
+ */
+@Composable
+fun YzInnerPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    count: Int? = null,
+    collapseFraction: Float = 0f,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    YzSubPageHeader(
+        title = title,
+        modifier = modifier,
+        subtitle = subtitle,
+        count = count,
+        onBack = onBack,
+        collapseFraction = collapseFraction,
+        actions = actions,
+    )
 }

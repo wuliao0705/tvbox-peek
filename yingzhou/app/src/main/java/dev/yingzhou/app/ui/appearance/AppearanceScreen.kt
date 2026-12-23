@@ -118,7 +118,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                         dev.yingzhou.app.ui.YzShape.prowControl)
                     .toggleable(value = state.glassEnabled, role = Role.Switch,
                         onValueChange = { enabled -> save { it.copy(glassEnabled = enabled) } })
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = 70.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -186,7 +186,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                     .toggleable(value = state.blindRatingEnabled, role = Role.Switch,
                         onValueChange = { enabled ->
                             save { it.copy(blindRatingEnabled = enabled) } })
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = 70.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

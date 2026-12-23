@@ -60,7 +60,9 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
         color=fill,contentColor=ink,shadowElevation=d.n("tagShadowDp").dp,
         border=if(width>0.dp && style!="underline") androidx.compose.foundation.BorderStroke(width,edge) else null) {
         Box(Modifier.heightIn(min=maxOf(48f,d.n("tagHeightDp")).dp).padding(horizontal=d.n("tagPaddingDp").dp),contentAlignment=Alignment.Center) {
-            Text(displayLabel, Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").sp,lineHeight=(d.n("tagSp")*1.35f).sp,
+            // 选中实心/描边之外带 ✓（主题 underline 档也一眼可辨）。
+            Text(dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(displayLabel, selected),
+                Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").sp,lineHeight=(d.n("tagSp")*1.35f).sp,
                 fontWeight=if(selected) FontWeight.SemiBold else FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
             if (style=="underline" && selected) {
                 Spacer(
@@ -107,7 +109,7 @@ fun HomeCabinButton(
     val groupName = dev.yingzhou.app.data.FriendlySourceName.label(group, "当前接口")
     Box(modifier) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape)
+            Modifier.size(48.dp).clip(CircleShape)
                 .background(c.surfaceContainerHigh.copy(alpha = .92f))
                 .border(1.dp, c.outlineVariant.copy(alpha = .45f), CircleShape)
                 .clickable(role = Role.Button, enabled = enabled) { expanded = true }
@@ -126,13 +128,15 @@ fun HomeCabinButton(
                 text = { Text(dev.yingzhou.app.plugin.PluginCenterRules.ENTRY_LABEL) },
                 leadingIcon = { SvgIcon(
                     dev.yingzhou.app.plugin.PluginCenterRules.ENTRY_ICON, null, size = 20.dp) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = { expanded = false; onPluginCenter() },
             )
             if (hasFilters) {
                 DropdownMenuItem(
                     text = { Text(if (filterVisible) "收起筛选" else "展开筛选") },
                     leadingIcon = { SvgIcon("filter", null, size = 20.dp) },
-                    onClick = { expanded = false; onToggleFilter() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                onClick = { expanded = false; onToggleFilter() },
                 )
             }
             DropdownMenuItem(
@@ -140,6 +144,7 @@ fun HomeCabinButton(
                     Text("切换站源 · $sourceName", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 leadingIcon = { SvgIcon("source", null, size = 20.dp) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = { expanded = false; onSite() },
             )
             DropdownMenuItem(
@@ -147,26 +152,31 @@ fun HomeCabinButton(
                     Text("切换接口 · $groupName", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 leadingIcon = { SvgIcon("interfaces", null, size = 20.dp) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = { expanded = false; onInterface() },
             )
             DropdownMenuItem(
                 text = { Text("推送播放") },
                 leadingIcon = { SvgIcon("push", null, size = 20.dp) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = { expanded = false; onPush() },
             )
             DropdownMenuItem(
                 text = { Text("刷新当前站源") },
                 leadingIcon = { SvgIcon("refresh", null, size = 20.dp) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = { expanded = false; onRefresh() },
             )
             DropdownMenuItem(
                 text = { Text("收藏") },
                 leadingIcon = { SvgIcon("heart", null, size = 20.dp) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = { expanded = false; onFavorites() },
             )
             DropdownMenuItem(
                 text = { Text("历史") },
                 leadingIcon = { SvgIcon("history", null, size = 20.dp) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = { expanded = false; onHistory() },
             )
         }

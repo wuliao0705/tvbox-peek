@@ -57,7 +57,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
     // 夜航：站源胶囊船头形（左上大圆、左下收尖），与主视觉同形呼应。
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 8.dp)
     Row(
-        modifier.heightIn(min = 44.dp).clip(shape)
+        modifier.heightIn(min = 48.dp).clip(shape)
             .background(pageAppearanceColor(true, c.surface).copy(alpha = .74f))
             .border(1.dp, c.outlineVariant.copy(alpha = .55f), shape)
             .clickable(onClick = onClick)
@@ -97,7 +97,7 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
 fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.size(44.dp).clip(CircleShape)
+        modifier.size(48.dp).clip(CircleShape)
             .background(dev.yingzhou.app.ui.yzSelectedBrush(c.primary))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "搜索" },

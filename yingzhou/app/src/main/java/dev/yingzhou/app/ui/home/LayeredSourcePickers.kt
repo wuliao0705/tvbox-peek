@@ -24,6 +24,8 @@ import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
 
@@ -81,10 +83,18 @@ fun InterfacePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () 
                 }
             }
             if (pickerState == InterfacePickerState.EMPTY) item {
-                Text("还没有导入接口 · 点上方「接口管理」导入后会出现在这里",
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("还没有导入接口",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("点上方「接口管理」导入接口链接后，接口与站点会出现在这里；" +
+                        "本地脚本可先用上方「自定义站源」。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             items(configs, key = { it.id }) { config ->
                 InterfaceRow(config.label, "${config.sites.size} 个站点", repo.selectedConfigId() == config.id, enabled = !busy) {
@@ -141,9 +151,15 @@ internal fun PickerDialog(title: String, onDismiss: () -> Unit,
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // adaptiveHeight：高度随内容收缩（设上限），内容少时不留大片空白（优化清单 03）；
         // 默认保持原固定高度，其他选择器不受影响。
+        // 横屏/宽屏弹层放宽到内页最大宽（站源网格随之多列），
+        // 高度上限随屏高收紧，横屏矮屏不溢出。
+        val config = LocalConfiguration.current
+        val dialogMaxWidth = if (config.screenWidthDp >= 600)
+            dev.yingzhou.app.ui.medialist.InnerPageRules.SHEET_MAX_WIDTH_DP.dp else 640.dp
+        val dialogMaxHeight = minOf(720, (config.screenHeightDp * 0.92f).toInt().coerceAtLeast(240)).dp
         val sizeModifier = if (adaptiveHeight)
-            Modifier.widthIn(max = 640.dp).fillMaxWidth(.94f).heightIn(max = 720.dp)
-        else Modifier.widthIn(max = 640.dp).fillMaxWidth(if (compact) .94f else .92f)
+            Modifier.widthIn(max = dialogMaxWidth).fillMaxWidth(.94f).heightIn(max = dialogMaxHeight)
+        else Modifier.widthIn(max = dialogMaxWidth).fillMaxWidth(if (compact) .94f else .92f)
             .fillMaxHeight(if (compact) .84f else .78f)
         Surface(sizeModifier,
             color = pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
@@ -156,7 +172,9 @@ internal fun PickerDialog(title: String, onDismiss: () -> Unit,
                     dev.yingzhou.app.ui.YzWakeMark(height = 20.dp)
                     Text(title, style = if (compact) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
                         else MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                            .semantics { heading() },
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     dev.yingzhou.app.ui.YzIconButton("close", "关闭", onDismiss)
                 }

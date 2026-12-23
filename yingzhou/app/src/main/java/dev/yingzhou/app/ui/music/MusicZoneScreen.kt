@@ -12,6 +12,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -121,10 +125,10 @@ internal fun MusicWaterLines(modifier: Modifier = Modifier, color: Color) {
 }
 
 /**
- * 音乐区本地 chip（优化24 对齐 10/11 口径）：选中只染 1.5dp 主色描边
- * + 圆点 + 微 tint，不整面平涂主色；未选中静默玻璃发丝描边。
- * 共享 YzChip 选中仍是平涂面，音乐区先按新口径走，不动共享文件
- * （21 并行施工中）。
+ * 音乐区本地 chip（内页重设53统一口径）：可点 chip 触控高 ≥48dp，
+ * 选中态实心主色面 + ✓ + onPrimary 字（旧版 38dp+描边+圆点）；
+ * 纯标签（无 onClick，如平台/能力标）保持紧凑高、不冒充可点。
+ * 不动共享 YzChip，回调不变。
  */
 @Composable
 internal fun MusicChip(
@@ -140,10 +144,9 @@ internal fun MusicChip(
             .then(if (onClick != null)
                 Modifier.minimumInteractiveComponentSize() else Modifier)
             .clip(MusicBowControl)
-            .background(if (selected)
-                c.primary.copy(alpha = .10f)
+            .background(if (selected) c.primary
             else c.surfaceContainerHigh.copy(alpha = .55f))
-            .border(if (selected) 1.5.dp else 1.dp,
+            .border(1.dp,
                 if (selected) c.primary
                 else c.outlineVariant.copy(alpha = YzAlpha.hairline),
                 MusicBowControl)
@@ -151,18 +154,19 @@ internal fun MusicChip(
                 .semantics { this.selected = selected }
                 .clickable(role = Role.Button, enabled = enabled,
                     onClick = onClick) else Modifier)
-            .heightIn(min = 38.dp)
+            .heightIn(min = if (onClick != null)
+                MUSIC_INNER_MIN_TOUCH_DP.dp else 32.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (selected) Box(Modifier.size(6.dp).clip(CircleShape)
-            .background(c.primary))
+        if (selected) Text("✓", style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold, color = c.onPrimary)
         Text(label, style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = when {
                 !enabled -> c.onSurfaceVariant.copy(alpha = YzAlpha.disabled)
-                selected -> c.primary
+                selected -> c.onPrimary
                 else -> c.onSurfaceVariant
             },
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2066,22 +2070,30 @@ private fun SheetDetail(
                     horizontal = YzSpace.page, vertical = 8.dp))
         }
         if (!loading && error.isBlank() && songs.isEmpty()) {
-            InlineEmptyState("这个榜单暂时没有歌", "换个榜单看看，或稍后重试。",
+            InlineEmptyState(musicSheetEmptyTitle(sheet.isTopList),
+                musicSheetEmptyHint(sheet.isTopList),
                 icon = dev.yingzhou.app.ui.appGlyph("music-note"),
                 actionLabel = "重试", onAction = { reload++ },
                 modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp))
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
+        // 歌单/榜单详情（53）：竖屏单列、横屏双列歌曲。
+        LazyVerticalGrid(
+            GridCells.Fixed(musicListColumns(
+                androidx.compose.ui.platform.LocalConfiguration
+                    .current.screenWidthDp)),
+            Modifier.weight(1f).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
-            itemsIndexed(songs, key = { _, song -> song.key },
+            gridItemsIndexed(songs, key = { _, song -> song.key },
                 contentType = { _, _ -> "song" }) { index, song ->
                 SongRow(song, repository, player,
                     isCurrent = currentKey == song.key,
                     onPlay = { player.playQueue(songs, index) },
                     onMessage = onMessage, onOpenDetail = onOpenSong)
             }
-            if (songs.isNotEmpty()) item(key = "sheet-more") {
+            if (songs.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) },
+                key = "sheet-more") {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.Center) {
                     MusicChip(if (loading) "加载中…" else "加载更多",
@@ -2141,10 +2153,16 @@ private fun SongListPage(
                 actionLabel = "返回去找歌", onAction = onBack,
             )
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
+        // 收藏/历史/每日推荐/自建歌单（53）：竖屏单列、横屏双列。
+        LazyVerticalGrid(
+            GridCells.Fixed(musicListColumns(
+                androidx.compose.ui.platform.LocalConfiguration
+                    .current.screenWidthDp)),
+            Modifier.weight(1f).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
-            itemsIndexed(visibleSongs, key = { _, song -> song.key },
+            gridItemsIndexed(visibleSongs, key = { _, song -> song.key },
                 contentType = { _, _ -> "song" }) { index, song ->
                 SongRow(song, repository, player,
                     isCurrent = currentKey == song.key,
@@ -2274,7 +2292,7 @@ fun SongRow(
         }
         Box {
             IconButton(onClick = { showMenu = true },
-                modifier = Modifier.size(44.dp)) {
+                modifier = Modifier.size(MUSIC_INNER_MIN_TOUCH_DP.dp)) {
                 SvgIcon("more", "更多操作", Modifier.size(21.dp),
                     tint = c.onSurfaceVariant)
             }
@@ -2322,7 +2340,7 @@ fun SongRow(
             favorite = repository.library.toggleFavorite(song)
             onFavoriteChanged?.invoke(favorite)
             onMessage(if (favorite) "已收藏" else "已取消收藏")
-        }, modifier = Modifier.size(44.dp).clip(MusicBowControl)
+        }, modifier = Modifier.size(MUSIC_INNER_MIN_TOUCH_DP.dp).clip(MusicBowControl)
             .background(if (favorite) c.primary.copy(alpha = .10f)
                 else Color.Transparent)
             .then(if (favorite) Modifier.border(1.dp,

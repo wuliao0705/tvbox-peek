@@ -97,7 +97,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                 }
             }
             if (activeSelections.isNotEmpty()) Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("已选 ${activeSelections.size} 项 · " + activeSelections.joinToString(" · "),
                     Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
@@ -139,8 +139,11 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
         val currentIndex = remember(shown, current) {
             shown.indexOfFirst { it.value == current }.coerceAtLeast(0)
         }
+        // 横屏多列（内页统一规则），不再写死两列把选项拉宽。
+        val sheetColumns = dev.yingzhou.app.ui.medialist.InnerPageRules
+            .sheetColumns(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
         val initialIndex = if (term.isEmpty()) {
-            (currentIndex / 2 * 2 - 2).coerceAtLeast(0)
+            (currentIndex / sheetColumns * sheetColumns - sheetColumns).coerceAtLeast(0)
         } else {
             0
         }
@@ -150,8 +153,11 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(onDismissRequest = { opened = null }, shape = dev.yingzhou.app.ui.YzShape.prowSheet, sheetState = sheetState) {
             val focusManager = LocalFocusManager.current
+            // 横屏内容收进最大宽居中，不整宽拉伸。
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.fillMaxWidth()
+                Modifier.widthIn(max = dev.yingzhou.app.ui.medialist.InnerPageRules.SHEET_MAX_WIDTH_DP.dp)
+                    .fillMaxWidth()
                     .fillMaxHeight(.87f)
                     .navigationBarsPadding()
                     .imePadding()
@@ -161,11 +167,12 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                     Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // 弹层页头与站源/接口选择同一层级（titleLarge 20sp 加粗）。
                     Text(active.name.ifBlank { "选择条件" }, Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                        fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(8.dp))
                     Text("共 ${options.size} 项", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                     IconButton(
@@ -224,7 +231,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
-                LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f),
+                LazyVerticalGrid(GridCells.Fixed(sheetColumns), Modifier.weight(1f),
                     state = resultGrid,
                     contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -281,6 +288,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                     }
                 }
             }
+            }
         }
     }
 }
@@ -309,7 +317,8 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
         val maximumWidth = with(density) { 220.dp.roundToPx() }
         options.map { option ->
             val textWidth = measurer.measure(
-                AnnotatedString(option.homeDisplayName.take(80)),
+                // 预留「✓ 」宽度：选中带对勾、切换选中不跳宽。
+                AnnotatedString(("✓ " + option.homeDisplayName).take(82)),
                 selectedStyle,
                 softWrap = false,
                 maxLines = 1,
@@ -353,7 +362,7 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
     Row(Modifier.fillMaxWidth().height(touchHeight), verticalAlignment = Alignment.CenterVertically) {
         // 去重复按键：展开入口只留行尾 v 键，维度名只作标签（无障碍读当前选择）。
-        Text(dimensionName, Modifier.width(48.dp).heightIn(min = 48.dp)
+        Text(dimensionName, Modifier.width(56.dp).heightIn(min = 48.dp)
             .semantics {
                 contentDescription = "$dimensionName，当前选择$currentName"
             }
@@ -400,7 +409,9 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            Text(dev.yingzhou.app.ui.medialist.InnerPageRules
+                                    .selectedLabel(label, selected),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = style, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
                                     else androidx.compose.ui.text.font.FontWeight.Medium)
                         }
@@ -466,7 +477,7 @@ private fun FilterTile(
         .semantics {
             this.selected = selected
             contentDescription = "$dimensionName，$label"
-        }, shape = RoundedCornerShape(8.dp),
+        }, shape = dev.yingzhou.app.ui.YzShape.prowControl,
         color = if (selected) c.onSurface else c.surfaceVariant.copy(alpha = .45f),
         contentColor = if (selected) c.surface else c.onSurface) {
         Box(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {

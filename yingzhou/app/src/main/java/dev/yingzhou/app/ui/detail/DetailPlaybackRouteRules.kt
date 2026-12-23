@@ -22,10 +22,11 @@ internal object DetailPlaybackRouteRules {
         if (inlinePlayEnabled) Route.INLINE else Route.STANDALONE
 
     /**
-     * 进详情页是否自动内联起播：站源直达维持旧口径自动起播；
-     * 找源结果先进详情选线路/集，用户点播放才内联展开——
-     * 自动起播与否是入口节奏差异，播放后呈现必须一致。
+     * 优化54 导航顺序：点视频一律先进详情预览（介绍/选集），
+     * 用户点播放键或选集才起播；进页绝不自动内联起播。
+     * 旧口径站源直达进页自动起播、返回才见预览，顺序反了。
+     * 内联开关只决定点播后在详情顶部展开还是进独立播放页。
      */
     fun autoInlineOnEnter(inlinePlayEnabled: Boolean, crossSource: Boolean): Boolean =
-        inlinePlayEnabled && !crossSource
+        false
 }

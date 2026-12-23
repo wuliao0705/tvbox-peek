@@ -121,14 +121,19 @@ internal fun DanmakuColorPicker(o: PlaybackDisplayOptions, change: (PlaybackDisp
 private fun RowScope.ColorChoice(label: String, selected: Boolean, color: Int? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
+    // 优化53：选中实心主色+✓，与全内页单选语言一致（旧浅底描边）。
     Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(shape)
-        .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
-        .then(if (selected) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+        .background(if (selected) colors.primary else colors.surfaceVariant)
         .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(4.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        if (selected) Text("✓ ", style = MaterialTheme.typography.labelLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            color = colors.onPrimary)
         if (color != null) ColorDot(color)
         Text(label, style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                else androidx.compose.ui.text.font.FontWeight.Normal,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant)
     }
 }
 
@@ -147,7 +152,15 @@ private fun RowScope.Preset(label: String, brush: Brush, selected: Boolean, onCl
         val shape = if (brush is SolidColor) CircleShape else MaterialTheme.shapes.small
         val width = if (brush is SolidColor) Modifier.width(38.dp) else Modifier.fillMaxWidth().padding(horizontal = 3.dp)
         Box(width.height(38.dp).border(if (selected) 3.dp else 1.dp,
-            if (selected) colors.primary else colors.outline, shape).padding(4.dp).background(brush, shape))
+            if (selected) colors.primary else colors.outline, shape).padding(4.dp).background(brush, shape),
+            contentAlignment = Alignment.Center) {
+            if (selected) Box(Modifier.size(20.dp).clip(CircleShape)
+                .background(colors.primary), contentAlignment = Alignment.Center) {
+                Text("✓", color = colors.onPrimary,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            }
+        }
     }
 }
 

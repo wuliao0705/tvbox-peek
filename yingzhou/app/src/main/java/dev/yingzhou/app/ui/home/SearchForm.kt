@@ -71,15 +71,17 @@ internal fun PlayerSearchForm(
         picker = true
     }
 
-    val scopeTitles = remember {
-        PlayerSearchScope.entries.map {
+    // 范围页签选中带 ✓（内页统一选中态），不只靠下划线/字色。
+    val scopeTitles = PlayerSearchScope.entries.map {
+        dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(
             when (it) {
                 PlayerSearchScope.CURRENT -> "当前源"
                 PlayerSearchScope.SELECTED -> "指定来源"
                 PlayerSearchScope.INTERFACE -> "当前接口"
                 PlayerSearchScope.ALL -> "全部来源"
-            }
-        }
+            },
+            it == form.scope,
+        )
     }
 
     val keywordHint = when {
@@ -95,16 +97,21 @@ internal fun PlayerSearchForm(
         Column(modifier.fillMaxWidth().background(searchPageColor(wallpaperThrough = false))
             .navigationBarsPadding()
             .imePadding()) {
-            Text("指定搜索来源", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp)
-                .semantics { heading() },
-                style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-
-            Text(
-                "已选 $selectedCount 个",
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // 内嵌来源选择与弹层同一页头层级：标题+已选计数同一行，不上下重复。
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("指定搜索来源", Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(
+                    "已选 $selectedCount 个",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             SearchSourcePicker(sources, form.selected, form.quick,
                 onChange = { onChange(form.copy(selected = it)) }, onDone = { picker = false },

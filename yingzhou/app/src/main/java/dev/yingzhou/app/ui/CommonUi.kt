@@ -41,6 +41,9 @@ import androidx.compose.ui.unit.sp
  * 整宽主行动（拇指最大触摸面），
  * 页面只传文案与行动，不再自绘。fill=false 时只占内容高（嵌列表/分区内），
  * fill=true 时占满并居中。颜色全部取主题，日夜/换主题自动跟随。
+ * 内页空状态口径（优化53）：整页空用 EmptyBlock、分区/列表内空用
+ * InlineEmptyState，文案只写真实状态（如真实条目数为 0），行动按钮给
+ * 真实下一步入口；状态卡横屏限宽 YzInnerSpec.dialogMaxWidth 居中。
  */
 @Composable
 private fun YzStateShell(
@@ -64,7 +67,7 @@ private fun YzStateShell(
             contentAlignment = Alignment.Center,
         ) {
             YzGlassCard(
-                Modifier.widthIn(max = 420.dp),
+                Modifier.widthIn(max = YzInnerSpec.dialogMaxWidth),
                 contentPadding = if (compact) YzSpace.cardPadding else YzSpace.statePadding,
                 elevated = true,
             ) {
@@ -209,6 +212,7 @@ fun EmptyBlock(
         Text(
             text, style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
         )
         if (hint.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -270,7 +274,8 @@ fun InlineEmptyState(
                     tint = c.primary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(title, style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.semantics { heading() })
                 if (hint.isNotBlank()) Text(
                     hint,
                     style = MaterialTheme.typography.bodySmall,

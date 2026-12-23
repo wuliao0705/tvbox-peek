@@ -16,12 +16,16 @@ internal fun MediaLayoutPicker(
 ) {
     val options = MediaListLayout.entries
     YzSegmented(
+        // 选中段实心面 + ✓（内页统一选中态），不只靠颜色。
         labels = options.map { option ->
-            when (option) {
-                MediaListLayout.ONE -> "列表"
-                MediaListLayout.TWO -> "双列"
-                MediaListLayout.THREE -> "三列"
-            }
+            InnerPageRules.selectedLabel(
+                when (option) {
+                    MediaListLayout.ONE -> "列表"
+                    MediaListLayout.TWO -> "双列"
+                    MediaListLayout.THREE -> "三列"
+                },
+                option == layout,
+            )
         },
         selected = options.indexOf(layout).coerceAtLeast(0),
         onSelect = { index -> onLayoutChange(options[index]) },

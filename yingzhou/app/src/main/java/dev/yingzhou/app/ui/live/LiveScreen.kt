@@ -45,6 +45,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
@@ -93,9 +96,10 @@ private fun Modifier.liveGradientBorder(shape: androidx.compose.ui.graphics.Shap
 }
 
 /**
- * 直播筛选 chip（10-16 设计系统）：玻璃面+发丝描边，选中只染
- * 1.5dp 主色描边+圆点、不平涂；计数弱化为尾随小字，不与名称抢层级。
- * 分组/源/排序/搜索范围/线路/回望动作共用一支笔。
+ * 直播筛选 chip（内页重设53统一口径）：触控高 ≥48dp；选中态实心
+ * 主色面 + ✓ + onPrimary 字（旧版 40dp+描边+圆点，弱且不够触控），
+ * 未选中玻璃面+发丝描边；计数尾随小字随选中态反色。
+ * 分组/源/排序/搜索范围/线路/回望动作共用一支笔，回调不变。
  */
 @Composable
 private fun LiveFilterChip(
@@ -104,33 +108,36 @@ private fun LiveFilterChip(
     onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    Row(modifier.heightIn(min = 40.dp)
+    Row(modifier.heightIn(min = LIVE_INNER_MIN_TOUCH_DP.dp)
         .clip(liveBowChip)
-        .background(dev.yingzhou.app.ui.yzQuietBrush(
-            c.surfaceContainerHigh, c.surfaceContainer))
-        .border(if (selected) 1.5.dp else 1.dp,
+        .background(if (selected) androidx.compose.ui.graphics.SolidColor(c.primary)
+            else dev.yingzhou.app.ui.yzQuietBrush(
+                c.surfaceContainerHigh, c.surfaceContainer))
+        .border(1.dp,
             if (selected) c.primary
             else c.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.hairline),
             liveBowChip)
-        .clickable(enabled = enabled, onClick = onClick)
+        .semantics { this.selected = selected }
+        .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (selected) Box(Modifier.size(6.dp).clip(CircleShape)
-            .background(c.primary))
+        if (selected) Text("✓", fontSize = 14.sp, lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold, color = c.onPrimary)
         if (icon != null) Icon(appGlyph(icon), null, Modifier.size(16.dp),
-            tint = if (selected) c.primary else c.onSurfaceVariant)
+            tint = if (selected) c.onPrimary else c.onSurfaceVariant)
         Text(label, style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = when {
                 !enabled -> c.onSurfaceVariant.copy(alpha = .45f)
-                selected -> c.onSurface
+                selected -> c.onPrimary
                 else -> c.onSurfaceVariant
             },
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (count != null && count > 0) Text(count.toString(),
             fontFamily = FontFamily.Monospace, fontSize = 11.sp,
-            color = c.onSurfaceVariant.copy(alpha = .75f))
+            color = if (selected) c.onPrimary.copy(alpha = .85f)
+                else c.onSurfaceVariant.copy(alpha = .75f))
     }
 }
 
@@ -155,14 +162,15 @@ private fun LiveTag(text: String, accent: Boolean = false) {
     }
 }
 
-/** 卡内安静动作：图标+小字、40dp 触摸高，不再三枚 48 图标座抢卡面。 */
+/** 卡内安静动作（53）：图标+小字，触控 ≥48dp 高、图标座 ≥48dp 宽。 */
 @Composable
 private fun LiveCardAction(
     icon: String, label: String, description: String = label,
     accent: Boolean = false, onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.heightIn(min = 40.dp).clip(liveBowChip)
+    Row(Modifier.heightIn(min = LIVE_INNER_MIN_TOUCH_DP.dp)
+        .widthIn(min = LIVE_INNER_MIN_TOUCH_DP.dp).clip(liveBowChip)
         .clickable(onClick = onClick)
         .padding(horizontal = 5.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1074,9 +1082,12 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
                         val remembered = vod.vodId == rememberedLineId
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                             .clip(liveBowChip)
-                            .background(dev.yingzhou.app.ui.yzQuietBrush(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                MaterialTheme.colorScheme.surfaceContainer))
+                            .background(if (remembered)
+                                androidx.compose.ui.graphics.SolidColor(
+                                    MaterialTheme.colorScheme.primaryContainer)
+                                else dev.yingzhou.app.ui.yzQuietBrush(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    MaterialTheme.colorScheme.surfaceContainer))
                             .then(if (remembered) Modifier.border(1.5.dp,
                                 MaterialTheme.colorScheme.primary, liveBowChip)
                                 else Modifier.liveGradientBorder(liveBowChip))
@@ -1099,7 +1110,7 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false))
-                                    if (remembered) LiveTag("上次线路", accent = true)
+                                    if (remembered) LiveTag("✓ 上次线路", accent = true)
                                     // 健康分只在有实测样本时显（F2 回写数据）。
                                     ownedRow.owner?.let { owner ->
                                         val health = dev.yingzhou.app.data
@@ -1310,6 +1321,7 @@ private fun ProgrammeDialog(
                         val dim = state != LiveRules.ProgrammeState.LIVE &&
                             state != LiveRules.ProgrammeState.PAST_CATCHUP
                         Row(Modifier.fillMaxWidth()
+                            .heightIn(min = LIVE_INNER_MIN_TOUCH_DP.dp)
                             .clip(liveBowChip)
                             .then(if (state ==
                                     LiveRules.ProgrammeState.LIVE)
@@ -1533,11 +1545,7 @@ private fun ChannelList(
         // 旧 Adaptive(148) 在窄机退化单列大卡、宽机列数漂移。
         val screenWidthDp = androidx.compose.ui.platform
             .LocalConfiguration.current.screenWidthDp
-        val columns = when {
-            screenWidthDp >= 900 -> 4
-            screenWidthDp >= 600 -> 3
-            else -> 2
-        }
+        val columns = liveGridColumns(screenWidthDp)
         LaunchedEffect(gridState, rows.size, canLoadMore) {
             snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
                 .collect { last ->
@@ -1582,18 +1590,25 @@ private fun ChannelList(
             }
         }
     } else {
-        val listState = rememberLazyListState()
+        // 列表布局（53）：竖屏单列、横屏双列并排，不再一列拉满宽屏；
+        // 与网格布局共用 LazyVerticalGrid，收藏货架/加载更多整行 span。
+        val listState = rememberLazyGridState()
+        val listColumns = liveListColumns(
+            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
         LaunchedEffect(listState, rows.size, canLoadMore) {
             snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
                 .collect { last ->
                     if (canLoadMore && LiveRules.nearEnd(last, rows.size)) onLoadMore()
                 }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = listState,
+        LazyVerticalGrid(GridCells.Fixed(listColumns), Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shelf.isNotEmpty()) {
-                item(key = "fav-shelf", contentType = "fav-shelf") {
+                item(span = { GridItemSpan(maxLineSpan) },
+                    key = "fav-shelf", contentType = "fav-shelf") {
                     FavoriteShelf(shelf, epg, nowMillis,
                         onPlay = onPlay, onProgramme = onProgramme,
                         onToggleFavorite = onToggleFavorite)
@@ -1614,7 +1629,8 @@ private fun ChannelList(
                     })
             }
             if (canLoadMore) {
-                item(key = "load-more", contentType = "load-more") {
+                item(span = { GridItemSpan(maxLineSpan) },
+                    key = "load-more", contentType = "load-more") {
                     dev.yingzhou.app.ui.YzTonalButton(
                         if (loadingMore) "加载中…"
                         else "加载更多频道（$pageLabel，滚动也会自动加载）",
@@ -2513,7 +2529,7 @@ private fun LiveSourceManager(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (isCurrent) LiveTag("使用中", accent = true)
+                        if (isCurrent) LiveTag("✓ 使用中", accent = true)
                         if (site.id == defaultId) LiveTag("默认")
                     }
                     Text(
@@ -2548,7 +2564,7 @@ private fun LiveSourceManager(
                             })
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { deleting = entry },
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = LIVE_INNER_MIN_TOUCH_DP.dp),
                             colors = ButtonDefaults.textButtonColors(
                                 contentColor = c.error.copy(alpha = .85f))) {
                             Text("删除", fontSize = 12.5.sp)

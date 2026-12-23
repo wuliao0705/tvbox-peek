@@ -157,6 +157,10 @@ fun SearchScreen(
     }
 
     val searchOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
+    // 横屏内容收进最大宽居中（内页统一规则），表单/历史/榜单不整宽拉伸。
+    val sidePadding = dev.yingzhou.app.ui.medialist.InnerPageRules.sidePaddingDp(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
+        dev.yingzhou.app.ui.YzSpace.page.value.toInt()).dp
     Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("", back) }) { padding ->
         LazyColumn(Modifier.fillMaxSize()
             .padding(padding)
@@ -164,7 +168,7 @@ fun SearchScreen(
             .background(searchPageColor(wallpaperThrough = true))
             .navigationBarsPadding()
             .imePadding(),
-            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (searchOffline) {
                 item(key = "search-offline", contentType = "offline-banner") {
@@ -248,8 +252,8 @@ fun SearchScreen(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("搜索历史",
                                 Modifier.weight(1f).semantics { heading() },
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
 
                             Text(
                                 "${recent.size} 条",
@@ -283,6 +287,53 @@ fun SearchScreen(
                                         onRemove = { vm.history.remove(word) },
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (suggestions.isNotEmpty()) item(
+                key = "search-suggestions",
+                contentType = "search-suggestions-panel",
+            ) {
+                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 8.dp)) {
+                    Text("历史建议",
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    suggestions.forEachIndexed { suggestionIndex, word ->
+                        key(word) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(enabled = historyEnabled, role = Role.Button,
+                                    onClickLabel = "搜索历史建议",
+                                    onClick = { submit(word) })
+                                .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    nightIndexText(suggestionIndex),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = .5f),
+                                    maxLines = 1,
+                                )
+                                Text(word, Modifier.weight(1f), maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (historyEnabled) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                            .copy(alpha = dev.yingzhou.app.ui.YzAlpha.disabled)
+                                    })
+                                Icon(
+                                    dev.yingzhou.app.ui.appGlyph("search"),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(dev.yingzhou.app.ui.YzIcon.inline),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -329,7 +380,7 @@ fun SearchScreen(
                     item(key = "search-shelf:${shelf.key.ifBlank { shelf.title }}",
                         contentType = "search-shelf") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth()
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .clickable(role = Role.Button,
                                     onClickLabel = "查看全部${shelf.title}") {
                                     dismissInput(); onOpenDiscover()
@@ -394,53 +445,6 @@ fun SearchScreen(
                 }
             }
 
-            if (suggestions.isNotEmpty()) item(
-                key = "search-suggestions",
-                contentType = "search-suggestions-panel",
-            ) {
-                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 8.dp)) {
-                    Text("历史建议",
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
-                            .semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                    suggestions.forEachIndexed { suggestionIndex, word ->
-                        key(word) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .clickable(enabled = historyEnabled, role = Role.Button,
-                                    onClickLabel = "搜索历史建议",
-                                    onClick = { submit(word) })
-                                .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    nightIndexText(suggestionIndex),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = .5f),
-                                    maxLines = 1,
-                                )
-                                Text(word, Modifier.weight(1f), maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (historyEnabled) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                            .copy(alpha = dev.yingzhou.app.ui.YzAlpha.disabled)
-                                    })
-                                Icon(
-                                    dev.yingzhou.app.ui.appGlyph("search"),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(dev.yingzhou.app.ui.YzIcon.inline),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             if (recent.isEmpty()) item(
                 key = "search-tips",
                 contentType = "search-help-panel",
@@ -449,8 +453,8 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("怎么搜更准",
                         Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Text("输入片名、演员或导演名；先用「当前接口」，找不到再切「全部来源」。" +
                         "结果页可按来源筛选、点开先进详情选集。搜过之后，这里会按历史给出建议。",
                         style = MaterialTheme.typography.bodySmall,
@@ -534,7 +538,7 @@ private fun SearchHistoryChip(
 
     Row(
         modifier = Modifier.wrapContentWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(
                 if (isSelected) dev.yingzhou.app.ui.yzSelectedBrush(colors.primary)
@@ -563,11 +567,13 @@ private fun SearchHistoryChip(
                     nightIndexText(index),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-                    color = colors.primary.copy(alpha = .5f),
+                    // 选中实心面上序号改 onPrimary，不再主色半透压主色底看不清。
+                    color = if (isSelected) colors.onPrimary.copy(alpha = .75f)
+                        else colors.primary.copy(alpha = .5f),
                     maxLines = 1,
                 )
                 Text(
-                word,
+                dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(word, isSelected),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelLarge,

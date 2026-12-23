@@ -885,10 +885,14 @@ private fun TmdbEpisodeDialog(
         .orEmpty()
 
     Dialog(onDismissRequest = onDismiss) {
+        // 优化53：宽上限与竖屏内页同规格、限高滚动，表面不透明。
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .heightIn(max = 640.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Column(
                 Modifier.fillMaxWidth()
@@ -946,13 +950,7 @@ private fun TmdbEpisodeDialog(
                     ),
                 )
 
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("关闭")
-                }
+                // 优化53：删底部重复「关闭」钮，右上关闭键唯一入口。
             }
         }
     }

@@ -299,7 +299,7 @@ fun DetailScreen(
                     }
                 }
 
-                // 36：点视频即进播放界面——站源直达进页自动在顶部播放区起播；
+                // 优化54：点视频先进详情预览，点播放/选集才起播（不自动起播）；
                 // 优化09：找源结果先选线路/集，点播放同样内联展开，下方延续
                 // 本页同一套详情（夜航/沉浸），不再跳独立播放页换一套呈现。
                 LaunchedEffect(vodId, searchTarget?.key, playIndex, selected) {
@@ -900,7 +900,11 @@ private fun DetailInfoSheet(
     // 再点收回。下滑关闭/关闭键/改匹配入口不变。
     var sheetExpanded by rememberSaveable(vod.vodId) { mutableStateOf(false) }
     val sheetFraction by animateFloatAsState(
-        targetValue = if (sheetExpanded) .92f else .66f,
+        targetValue = if (sheetExpanded)
+            dev.yingzhou.app.ui.player.PlayerFunctionLayoutRules
+                .PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION
+        else dev.yingzhou.app.ui.player.PlayerFunctionLayoutRules
+                .PORTRAIT_DETAIL_SHEET_FRACTION,
         animationSpec = tween(280), label = "detailSheetHeight")
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -919,11 +923,12 @@ private fun DetailInfoSheet(
                         contentDescription =
                             if (sheetExpanded) "收起详情弹层" else "展开详情弹层"
                     }
+                    .heightIn(min = 48.dp)
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(width = 36.dp, height = 4.dp)
+                    Modifier.size(width = 40.dp, height = 4.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.onSurfaceVariant
                             .copy(alpha = .4f)))
@@ -1182,17 +1187,17 @@ private fun DetailSecondaryAction(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    // 优化10：次级键玻璃描边（收藏/找片源/分享），不再大面积平涂色块；
-    // 激活态只染描边与图标，主次靠材质分不靠色块面积。
+    // 优化53：激活态（已收藏等）实心主色+✓，与全内页选中语言一致；
+    // 未激活不透明容器底（旧半透明玻璃底在滚动时透出下层）。
     Row(
         modifier.heightIn(min = minHeight)
             .yzPressScale(interaction, .97f)
             .clip(detailSlimBow)
             .background(if (active)
-                MaterialTheme.colorScheme.primary.copy(alpha = .14f)
-                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .38f))
-            .border(1.dp, if (active) MaterialTheme.colorScheme.primary.copy(alpha = .65f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f), detailSlimBow)
+                MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, if (active) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant, detailSlimBow)
             .semantics { this.selected = active }
             .clickable(
                 interactionSource = interaction,
@@ -1212,10 +1217,16 @@ private fun DetailSecondaryAction(
             modifier = Modifier.size(18.dp),
             tint = when {
                 !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)
-                active -> MaterialTheme.colorScheme.primary
+                active -> MaterialTheme.colorScheme.onPrimary
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
         )
+        if (active) {
+            Spacer(Modifier.width(4.dp))
+            Icon(appGlyph("check"), contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onPrimary)
+        }
         Spacer(Modifier.width(6.dp))
         Text(
             label,
@@ -1223,7 +1234,7 @@ private fun DetailSecondaryAction(
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             color = when {
                 !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)
-                active -> MaterialTheme.colorScheme.onSurface
+                active -> MaterialTheme.colorScheme.onPrimary
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
             maxLines = 1,
@@ -1472,7 +1483,7 @@ private fun DetailEpisodeSection(
                                         expanded = true
                                     },
                                     modifier = Modifier.weight(1f)
-                                        .heightIn(min = 40.dp),
+                                        .heightIn(min = 48.dp),
                                     contentPadding = PaddingValues(
                                         horizontal = 4.dp,
                                         vertical = 4.dp,
@@ -1503,7 +1514,7 @@ private fun DetailEpisodeSection(
                                             firstSegment
                                         }
                                     },
-                                    modifier = Modifier.heightIn(min = 40.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     contentPadding = PaddingValues(
                                         horizontal = 10.dp,
                                         vertical = 4.dp,
@@ -1623,7 +1634,7 @@ private fun DetailEpisodeSection(
                             interactionSource = allInteraction,
                             modifier = Modifier.fillMaxWidth()
                                 .yzPressScale(allInteraction, .985f)
-                                .heightIn(min = 42.dp),
+                                .heightIn(min = 48.dp),
                             shape = detailSlimBow,
                         ) {
                             Text("全部选集 · 共 $total 集")
@@ -1638,7 +1649,7 @@ private fun DetailEpisodeSection(
                             interactionSource = expandInteraction,
                             modifier = Modifier.fillMaxWidth()
                                 .yzPressScale(expandInteraction, .985f)
-                                .heightIn(min = 42.dp),
+                                .heightIn(min = 48.dp),
                             shape = detailSlimBow,
                         ) {
                             Text(
@@ -1730,20 +1741,21 @@ private fun DetailSegmentSelector(
                     "${range.first + 1}–${range.last + 1}"
                 }
 
+                // 优化53：分段次选中实心主色（与播放页分段同语言），
+                // 未选不透明底，视觉高即触控高 48（旧 38）。
                 Box(
-                    Modifier.minimumInteractiveComponentSize().heightIn(min = 38.dp)
+                    Modifier.heightIn(min = 48.dp)
                         .clip(detailCellBow)
                         .background(
                             if (active) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = .18f)
+                                MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
-                                    .copy(alpha = .40f)
                             },
                         )
                         .border(1.dp, if (active)
-                            MaterialTheme.colorScheme.primary.copy(alpha = .80f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .34f),
+                            MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant,
                             detailCellBow)
                         .semantics { this.selected = active }
                         .yzPressable(
@@ -1764,7 +1776,7 @@ private fun DetailSegmentSelector(
                             FontWeight.Medium
                         },
                         color = if (active) {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -1787,12 +1799,13 @@ private fun DetailEpisodeChoice(
     onClick: () -> Unit,
 ) {
     val selected = active && enabled
-    // 优化10：选集格选中态玻璃+主色描边，不再整格平涂粉；
-    // 未选更透，层级靠描边/字重/圆点。
+    // 优化53：与播放页集格同一语言——选中实心主色+✓徽标，
+    // 未选不透明容器底（旧 18% 浅底+描边+圆点与播放页两套画法，
+    // 且半透明底在弹层滑动时透出下层重影）。
     val foreground = when {
-        selected -> MaterialTheme.colorScheme.onSurface
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        selected -> MaterialTheme.colorScheme.onPrimary
+        !enabled -> MaterialTheme.colorScheme.outline
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     val label = if (compact) {
@@ -1812,15 +1825,15 @@ private fun DetailEpisodeChoice(
     val spokenName = name.ifBlank { "第 ${originalIndex + 1} 集" }
 
     Box(
-        modifier.heightIn(min = if (compact) 44.dp else 48.dp)
+        modifier.heightIn(min = if (compact) 48.dp else 56.dp)
             .clip(detailCellBow)
             .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .18f)
-                else if (!enabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .22f)
-                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .40f))
-            .border(if (selected) 1.5.dp else 1.dp, if (selected)
-                MaterialTheme.colorScheme.primary.copy(alpha = .80f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .34f),
+                if (selected) MaterialTheme.colorScheme.primary
+                else if (!enabled) MaterialTheme.colorScheme.surfaceVariant
+                else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, if (selected)
+                MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
                 detailCellBow)
             .semantics(mergeDescendants = true) {
                 this.selected = selected
@@ -1847,7 +1860,7 @@ private fun DetailEpisodeChoice(
     ) {
         if (compact) {
             // 窄格集号永不省略：210 集+ 时「210 播放中」同行必截断，
-            // 状态标记改小圆点（无障碍文案仍带 stateLabel），
+            // 状态标记改右上 ✓ 徽标（无障碍文案仍带 stateLabel），
             // 集号按位数微缩字号且不走省略号。
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1871,13 +1884,14 @@ private fun DetailEpisodeChoice(
                     softWrap = false,
                     overflow = TextOverflow.Clip,
                 )
-                if (stateLabel.isNotBlank()) {
-                    Box(
-                        Modifier.size(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
+            }
+            if (selected) Box(
+                Modifier.align(Alignment.TopEnd).padding(3.dp)
+                    .size(16.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onPrimary),
+                contentAlignment = Alignment.Center) {
+                Icon(appGlyph("check"), null, Modifier.size(11.dp),
+                    tint = MaterialTheme.colorScheme.primary)
             }
         } else {
             Row(
@@ -1888,12 +1902,13 @@ private fun DetailEpisodeChoice(
                 Text(
                     String.format(java.util.Locale.ROOT, "%02d", originalIndex + 1),
                     fontFamily = FontFamily.Monospace, fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold, color = foreground,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                        else foreground,
                     modifier = Modifier.clip(detailCellBow)
                         .background(
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .22f)
-                            else MaterialTheme.colorScheme.surfaceContainerHigh
-                                .copy(alpha = .55f))
+                            if (selected) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                     maxLines = 1,
                 )
@@ -1913,9 +1928,9 @@ private fun DetailEpisodeChoice(
 
                 if (stateLabel.isNotBlank()) {
                     Text(
-                        stateLabel,
+                        if (selected) "✓ $stateLabel" else stateLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = foreground,
                         maxLines = 1,
                     )
@@ -1935,50 +1950,41 @@ private fun DetailSourceSheet(
     // 优化47 重影修复：走共享 YzBottomSheet（不透明 surface+紧凑把手），
     // 裸 ModalBottomSheet 默认面在自定义主题下透底，滑动时下层文字叠影；
     // 固定高度避免 LazyColumn 测量期高度跳变行错位。
+    // 优化53：行改统一单选行（当前源实心主色+✓徽标，旧 16% 浅底+
+    // 小勾），页头带真实源数，空列表明说不编造。
     dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.78f)
             .navigationBarsPadding().padding(bottom = 20.dp)) {
-            Text("播放源 · SOURCES", style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(
-                    horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp))
-            LazyColumn(Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(
+                    horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("播放源", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (groups.isNotEmpty()) Text("共 ${groups.size} 条线路",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (groups.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center) {
+                    Text("当前暂无可用播放源",
+                        Modifier.padding(20.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else LazyColumn(Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(
+                    horizontal = dev.yingzhou.app.ui.YzSpace.page, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(groups.size, key = { i -> i.toString() + "|" + groups[i].name }) { index ->
                     val group = groups[index]
-                    val active = index == selected
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page,
-                                vertical = 4.dp)
-                            .clip(detailSlimBow)
-                            .background(if (active)
-                                    MaterialTheme.colorScheme.primary.copy(alpha = .16f)
-                                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .38f))
-                            .border(1.dp, if (active)
-                                    MaterialTheme.colorScheme.primary.copy(alpha = .70f)
-                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .36f),
-                                detailSlimBow)
-                            .semantics { this.selected = active }
-                            .clickable(onClickLabel = "切换到${group.name}") { onSelect(index) }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(group.name.ifBlank { "线路${index + 1}" },
-                            Modifier.weight(1f), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
-                        Text("${group.episodes.size}集",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (active) {
-                            Spacer(Modifier.width(8.dp))
-                            Icon(appGlyph("check"), contentDescription = "当前播放源",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp))
-                        }
-                    }
+                    dev.yingzhou.app.ui.player.PlayerSelectionRow(
+                        title = group.name.ifBlank { "线路${index + 1}" },
+                        selected = index == selected,
+                        badgeLabel = if (index == selected) "当前" else null,
+                        trailingText = if (group.episodes.isNotEmpty())
+                            "${group.episodes.size}集" else "",
+                    ) { onSelect(index) }
                 }
             }
         }
@@ -1995,11 +2001,9 @@ private fun DetailAllEpisodesSheet(
     onReload: () -> Unit, canSearch: Boolean, onFindSource: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = dev.yingzhou.app.ui.YzShape.prowSheet,
-    ) {
+    // 优化53：走共享 YzBottomSheet 不透明面（旧裸 ModalBottomSheet
+    // 无 containerColor，自定义主题下透底与下层选集叠影）。
+    dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f)) {
             Row(Modifier.fillMaxWidth().padding(
                 start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),

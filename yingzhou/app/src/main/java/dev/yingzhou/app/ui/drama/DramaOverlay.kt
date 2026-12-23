@@ -191,7 +191,7 @@ internal fun BoxScope.DramaOverlay(
                                     // 22轮16：长季名限宽省略，不把 chip 撑出屏。
                                     Text(DramaRules.seasonLabel(season),
                                         Modifier.widthIn(max = 180.dp)
-                                            .heightIn(min = 40.dp).padding(horizontal = 13.dp, vertical = 10.dp),
+                                            .heightIn(min = DRAMA_INNER_MIN_TOUCH_DP.dp).padding(horizontal = 13.dp, vertical = 10.dp),
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis)
                                 }
@@ -211,22 +211,30 @@ internal fun BoxScope.DramaOverlay(
                                 if (galleryRoute) session.openGallery(idx)
                                 else if (!selectedRoute) session.choose(service, idx,
                                     session.episode.coerceIn(0, (routes[idx].episodes.size - 1).coerceAtLeast(0)))
-                            }, color = if (selectedRoute) Spark.copy(alpha = .30f) else Color.White.copy(.14f),
-                                contentColor = Color.White, shape = dramaBowChip,
+                            }, // 内页重设53：选中路线实心 Spark + ✓ + 深字。
+                                color = if (selectedRoute) Spark else Color.White.copy(.14f),
+                                contentColor = if (selectedRoute)
+                                    Color(0xff33110c) else Color.White,
+                                shape = dramaBowChip,
                                 border = androidx.compose.foundation.BorderStroke(1.dp,
-                                    if (selectedRoute) Spark.copy(alpha = .70f) else Color.White.copy(alpha = .18f)),
+                                    if (selectedRoute) Spark else Color.White.copy(alpha = .18f)),
                                 modifier = Modifier.minimumInteractiveComponentSize()
                                     .semantics { selected = selectedRoute }) {
-                                Row(Modifier.heightIn(min = 38.dp)
+                                Row(Modifier.heightIn(min = DRAMA_INNER_MIN_TOUCH_DP.dp)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
+                                    if (selectedRoute) Text("✓ ",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold)
                                     Text(routes[idx].name,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selectedRoute) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.widthIn(max = 180.dp))
                                     if (galleryRoute) Text("图集",
-                                        color = Spark, style = MaterialTheme.typography.labelSmall,
+                                        color = if (selectedRoute)
+                                            Color(0xff33110c) else Spark,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(start = 6.dp)
                                             .clip(dramaBowChip)

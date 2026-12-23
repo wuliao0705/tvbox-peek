@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.detail
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +60,9 @@ internal fun TmdbUnmatchedSheet(
     onManualSearch: () -> Unit,
     onNoPromptSource: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onSkip, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
+    // 优化53：走共享 YzBottomSheet（不透明 surface+紧凑把手），
+    // 裸 ModalBottomSheet 在自定义主题下透底叠字。
+    dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onSkip) {
         // 小高屏（横屏/分屏/大字体）限高+滚动，三个按钮都可达不被裁。
         val maxSheetHeight =
             (LocalConfiguration.current.screenHeightDp * 0.85f).dp
@@ -77,12 +81,18 @@ internal fun TmdbUnmatchedSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
-            TextButton(onClick = onManualSearch, modifier = Modifier.fillMaxWidth()
-                .heightIn(min = 52.dp)) { Text("手动搜索匹配") }
-            TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()
-                .heightIn(min = 52.dp)) { Text("跳过，使用原生详情") }
+            // 优化53：三行动分级——手动匹配主行动实心、跳过次级、
+            // 不再提示弱行动（旧版三颗同权重文字钮分不清主次）。
+            androidx.compose.material3.Button(onClick = onManualSearch,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = dev.yingzhou.app.ui.YzShape.prowButton) {
+                Text("手动搜索匹配") }
+            androidx.compose.material3.FilledTonalButton(onClick = onSkip,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = dev.yingzhou.app.ui.YzShape.prowButton) {
+                Text("跳过，使用原生详情") }
             TextButton(onClick = onNoPromptSource, modifier = Modifier.fillMaxWidth()
-                .heightIn(min = 52.dp)) { Text("此源不再提示") }
+                .heightIn(min = 48.dp)) { Text("此源不再提示") }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -123,6 +133,8 @@ internal fun TmdbManualMatchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        // 优化53：容器色显式不透明，与全内页弹层同一口径。
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("手动匹配 TMDB") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,9 +147,12 @@ internal fun TmdbManualMatchDialog(
                             Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空片名") } }) else null,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search() }),
+                        colors = dev.yingzhou.app.ui.yzOutlinedTextFieldColors(),
+                        shape = dev.yingzhou.app.ui.YzShape.prowControl,
                     )
                     Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = search, enabled = !loading) { Text("搜索") }
+                    TextButton(onClick = search, enabled = !loading,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("搜索") }
                 }
                 when {
                     loading -> Row(
@@ -151,12 +166,17 @@ internal fun TmdbManualMatchDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    else -> LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    else -> LazyColumn(Modifier.heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(candidates, key = { it.mediaType + ":" + it.tmdbId }) { c ->
                             Row(
                                 Modifier.fillMaxWidth()
+                                    .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                                    .background(MaterialTheme.colorScheme
+                                        .surfaceContainerLow)
                                     .clickable { onPick(c) }
-                                    .padding(vertical = 10.dp),
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {

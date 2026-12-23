@@ -816,7 +816,9 @@ private fun FilterBar(
                                 key = "legacy:all",
                                 contentType = "all-option",
                             ) {
-                                dev.yingzhou.app.ui.YzChip("全部",
+                                dev.yingzhou.app.ui.YzChip(
+                                    dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(
+                                        "全部", selectedFilters[f.key].isNullOrEmpty()),
                                     selected = selectedFilters[f.key].isNullOrEmpty(),
                                     onClick = {
                                         if (!selectedFilters[f.key].isNullOrEmpty()) {
@@ -830,7 +832,10 @@ private fun FilterBar(
                                 contentType = { _, _ -> "filter-option" },
                             ) { _, option ->
                                 val current = selectedFilters[f.key].orEmpty()
-                                dev.yingzhou.app.ui.YzChip(option.name.ifBlank { option.value.ifBlank { "全部" } },
+                                dev.yingzhou.app.ui.YzChip(
+                                    dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(
+                                        option.name.ifBlank { option.value.ifBlank { "全部" } },
+                                        (selectedFilters[f.key] ?: "") == option.value),
                                     selected = (selectedFilters[f.key] ?: "") == option.value,
                                     onClick = {
                                         if (current != option.value) onFilterPick(f.key, option.value)
@@ -868,12 +873,16 @@ private fun FilterDropdown(
             filter.values.firstOrNull { it.value == selectedValue }
                 ?.name?.takeIf { it.isNotBlank() } ?: selectedValue
         }
-        dev.yingzhou.app.ui.YzChip(label, selected = !selectedValue.isNullOrBlank(),
+        dev.yingzhou.app.ui.YzChip(
+            dev.yingzhou.app.ui.medialist.InnerPageRules
+                .selectedLabel(label, !selectedValue.isNullOrBlank()),
+            selected = !selectedValue.isNullOrBlank(),
             onClick = { expanded = true })
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (filter.values.none { it.value.isBlank() }) {
                 DropdownMenuItem(
-                    text = { Text("全部") },
+                    text = { Text(dev.yingzhou.app.ui.medialist.InnerPageRules
+                        .selectedLabel("全部", selectedValue.isNullOrEmpty())) },
                     modifier = Modifier.heightIn(min = 48.dp).semantics {
                         selected = selectedValue.isNullOrEmpty()
                     },
@@ -888,7 +897,8 @@ private fun FilterDropdown(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            opt.name.ifBlank { opt.value.ifBlank { "全部" } },
+                            dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(
+                                opt.name.ifBlank { opt.value.ifBlank { "全部" } }, current),
                             maxLines = 1,
                             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (current) MaterialTheme.colorScheme.primary

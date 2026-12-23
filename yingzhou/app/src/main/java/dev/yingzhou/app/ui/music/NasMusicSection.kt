@@ -427,7 +427,9 @@ fun NasBrowsePage(
                     modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp))
             }
             // 专辑双列封面网格（替旧单列行，与歌单页同骨架语言）。
-            LazyVerticalGrid(GridCells.Fixed(2),
+            LazyVerticalGrid(GridCells.Fixed(musicAlbumColumns(
+                androidx.compose.ui.platform.LocalConfiguration
+                    .current.screenWidthDp)),
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(
                     start = YzSpace.page, end = YzSpace.page,

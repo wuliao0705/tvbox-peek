@@ -168,6 +168,10 @@ fun LibraryScreen(
     // 追剧中心自带加载/空态，不走片库三态（count 恒 0 会误报空）。
     val bodyState = if (tab == LibraryTab.FOLLOW) LibraryBodyState.LIST
         else libraryBodyState(loadState.loading, tabError, count)
+    // 横屏页签/布局行与列表同收进最大宽（网格靠增列，见 InnerPageRules）。
+    val sidePadding = InnerPageRules.sidePaddingDp(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
+        YzSpace.page.value.toInt()).dp
     Scaffold(containerColor = Color.Transparent, topBar = {
         // 统一紧凑页头（优化15/16）：返回左置玻璃座，清空/搜索贴右缘。
         ZoneSubHeader(
@@ -199,22 +203,24 @@ fun LibraryScreen(
             // 片库三页签：历史/收藏/追剧更新中心（自主想法28）同处切换。
             Row(Modifier.fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp),
+                .padding(start = sidePadding, end = sidePadding, top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // 页签与全 App 筛选同一选中态：YzChip 实心面 + ✓，触控 ≥48dp
+                // （旧 M3 FilterChip 40dp、无对勾、与其它内页两套语言）。
                 listOf(LibraryTab.HISTORY to "观看历史",
                     LibraryTab.FAVORITES to "收藏",
                     LibraryTab.FOLLOW to "追剧更新").forEach { (value, label) ->
-                    FilterChip(selected = tab == value,
+                    dev.yingzhou.app.ui.YzChip(
+                        InnerPageRules.selectedLabel(label, tab == value),
+                        selected = tab == value,
                         onClick = {
                             if (tab != value) onSwitchTab(value)
-                        },
-                        label = { Text(label) },
-                        modifier = Modifier.heightIn(min = 40.dp))
+                        })
                 }
             }
             // 每行项数只在有列表时出现：空/载/错态摆布局开关是冗余入口（优化19）。
             if (bodyState == LibraryBodyState.LIST && count > 0 && tab != LibraryTab.FOLLOW) Row(Modifier.fillMaxWidth()
-                .padding(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 2.dp)
+                .padding(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 2.dp)
                 .clip(LibBowSmall)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f), LibBowSmall)
@@ -298,6 +304,9 @@ private fun HistoryList(
             "打开影片后，可以在这里继续观看。", actionLabel = "去搜索找片", onAction = onOpenSearch)
         return
     }
+    val sidePadding = InnerPageRules.sidePaddingDp(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
+        YzSpace.page.value.toInt()).dp
     // 继续观看大卡置顶（大升级骨架）：最近可续播一部升横卡，主角从下方列表剔除。
     val heroIndex = LibraryShelfRules.continueHeroIndex(
         history.map { it.positionMs }, history.map { it.durationMs })
@@ -315,7 +324,7 @@ private fun HistoryList(
         val grouped = rest.groupBy { historyDateGroup(it.updatedAt, now) }
         LazyColumn(Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current)) {
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current)) {
             if (hero != null) item(key = "continue-hero", contentType = "continue-hero") {
                 ContinueHeroCard(hero, onOpenDetail, onResumePlay)
             }
@@ -346,16 +355,17 @@ private fun HistoryList(
             }
         }
     } else {
-        LazyVerticalGrid(columns = GridCells.Fixed(layout.columns),
+        LazyVerticalGrid(columns = GridCells.Fixed(InnerPageRules.gridColumns(
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns)),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current),
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (hero != null) item(key = "continue-hero", span = { GridItemSpan(maxLineSpan) },
                 contentType = { "continue-hero" }) {
                 ContinueHeroCard(hero, onOpenDetail, onResumePlay)
             }
             itemsIndexed(rest, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, e ->
-                Box(Modifier.animateItem()) { HistoryGridItem(e, index, layout.columns, onOpenDetail, onResumePlay, onRemove,
+                Box(Modifier.animateItem()) { HistoryGridItem(e, index, InnerPageRules.gridColumns(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns), onOpenDetail, onResumePlay, onRemove,
                     sourceCount = sourceCounts[e.sourceId to e.vodId] ?: 1) }
             }
         }
@@ -501,31 +511,34 @@ private fun FavoritesList(
             onDismiss = { pendingRemove = null })
     }
     // 收藏分类轨（大升级骨架）：真实类型计数 chips 真筛选，海报墙/列表同口径。
+    val sidePadding = InnerPageRules.sidePaddingDp(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
+        YzSpace.page.value.toInt()).dp
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     val categories = remember(favorites) {
         LibraryShelfRules.favoriteCategories(favorites.map { it.typeName }) }
     val shown = LibraryShelfRules.filterFavorites(favorites, category) { it.typeName }
     Column(Modifier.fillMaxSize()) {
     if (categories.isNotEmpty()) LazyRow(
-        Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         item(key = "fav-cat-all") {
-            FilterChip(selected = category == null, onClick = { category = null },
-                label = { Text("全部 ${favorites.size}") },
-                modifier = Modifier.heightIn(min = 40.dp))
+            dev.yingzhou.app.ui.YzChip(
+                InnerPageRules.selectedLabel("全部 ${favorites.size}", category == null),
+                selected = category == null, onClick = { category = null })
         }
         items(categories, key = { "fav-cat:" + it.first }) { (name, count) ->
-            FilterChip(selected = category == name,
-                onClick = { category = if (category == name) null else name },
-                label = { Text("$name $count") },
-                modifier = Modifier.heightIn(min = 40.dp))
+            dev.yingzhou.app.ui.YzChip(
+                InnerPageRules.selectedLabel("$name $count", category == name),
+                selected = category == name,
+                onClick = { category = if (category == name) null else name })
         }
     }
     val listMode = layout.columns == 1
     if (listMode) {
         LazyColumn(Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp,
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp,
                 bottom = 24.dp + LocalBottomBarClearance.current)) {
             itemsIndexed(shown, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
                 Box(Modifier.animateItem()) { FavoriteRow(f, index, onOpenDetail) { _, _ -> pendingRemove = f } }
@@ -533,13 +546,14 @@ private fun FavoritesList(
         }
     } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(layout.columns), modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 8.dp,
+            columns = GridCells.Fixed(InnerPageRules.gridColumns(
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns)), modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp,
                 bottom = 24.dp + LocalBottomBarClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(shown, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
-                Box(Modifier.animateItem()) { FavoriteGridItem(f, index, layout.columns, onOpenDetail) { _, _ -> pendingRemove = f } }
+                Box(Modifier.animateItem()) { FavoriteGridItem(f, index, InnerPageRules.gridColumns(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns), onOpenDetail) { _, _ -> pendingRemove = f } }
             }
         }
     }

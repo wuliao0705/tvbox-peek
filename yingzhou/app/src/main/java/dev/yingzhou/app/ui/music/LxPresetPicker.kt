@@ -111,32 +111,42 @@ fun LxPresetPicker(
         val presets = LxSourcePresets.valid()
         val selected = presets.firstOrNull { it.slug == selectedSlug } ?: presets.firstOrNull()
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            presets.chunked(2).forEach { pair ->
+            presets.chunked(if (androidx.compose.ui.platform.LocalConfiguration
+                .current.screenWidthDp >= 720) 3 else 2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     pair.forEach { preset ->
                         val isSelected = preset.slug == selected?.slug
                         Surface(onClick = { selectedSlug = preset.slug },
                             shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control),
-                            // 选中只染描边不平涂（优化21）：面保持静默玻璃。
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            // 内页重设53：选中实心主色面 + ✓（见下方文案），
+                            // 未选中静默玻璃；触控高 ≥48dp。
+                            color = if (isSelected)
+                                MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
                                 .copy(alpha = .55f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            contentColor = if (isSelected)
+                                MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(
-                                if (isSelected) 1.5.dp else 1.dp,
+                                1.dp,
                                 if (isSelected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.outlineVariant
                                     .copy(alpha = .45f)),
                             modifier = Modifier.weight(1f).semantics { this.selected = isSelected }) {
-                            Text(preset.name, style = MaterialTheme.typography.bodyMedium,
+                            Text(if (isSelected) "✓ ${preset.name}" else preset.name,
+                                style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold
                                     else FontWeight.Normal,
                                 textAlign = TextAlign.Center, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = MUSIC_INNER_MIN_TOUCH_DP.dp)
                                     .padding(horizontal = 6.dp, vertical = 14.dp))
                         }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    repeat((if (androidx.compose.ui.platform.LocalConfiguration
+                        .current.screenWidthDp >= 720) 3 else 2) - pair.size) {
+                        Spacer(Modifier.weight(1f)) }
                 }
             }
         }

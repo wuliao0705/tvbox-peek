@@ -244,8 +244,11 @@ fun FolderScreen(
                 actionLabel = "重新加载",
                 onAction = { load(1, append = false) },
             )
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(104.dp),
+            // 内页重设53：列数按可用宽算（横屏加列），与旧 Adaptive(104) 同口径。
+            else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(
+                    folderColumns(maxWidth.value.toInt())),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page,
@@ -300,6 +303,7 @@ fun FolderScreen(
                         )
                     }
                 }
+            }
             }
         }
     }

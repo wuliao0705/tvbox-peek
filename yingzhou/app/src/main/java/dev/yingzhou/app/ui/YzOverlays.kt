@@ -2,7 +2,9 @@ package dev.yingzhou.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +34,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -73,7 +80,10 @@ fun YzBottomSheet(
     val c = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        // 横屏/平板限宽 640 居中不拉满（优化53）；竖屏可用宽不足 640 时用满。
+        // 面色恒不透明 surface（containerColor 覆写也须传不透明色，透底叠字
+        // 是自定义主题下弹层难读的根因），把手恒 YzSheetDragHandle 一套。
+        modifier = modifier.widthIn(max = YzInnerSpec.sheetMaxWidth),
         sheetState = sheetState
             ?: rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = YzShape.prowSheet,
@@ -96,11 +106,13 @@ fun YzBottomSheet(
 fun YzSheetDragHandle(modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.fillMaxWidth().height(20.dp).clearAndSetSemantics { },
+        modifier.fillMaxWidth().height(YzInnerSpec.sheetHandleHeight)
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.width(40.dp).height(4.dp).clip(YzShape.prowBadge)
+            Modifier.width(YzInnerSpec.sheetHandleWidth).height(4.dp)
+                .clip(YzShape.prowBadge)
                 .background(
                     Brush.horizontalGradient(
                         listOf(
@@ -110,6 +122,49 @@ fun YzSheetDragHandle(modifier: Modifier = Modifier) {
                     ),
                 ),
         )
+    }
+}
+
+/**
+ * 底部弹层标题行（优化53 路F）：水痕锚点 + 标题/真实状态副题 + 右侧动作，
+ * 与内页页头/分组标题同语言。弹层内容第一行用它，不再各弹层手写
+ * titleMedium 大字 + 自配内边距。横向内边距走页边距，与弹层内行左缘对齐；
+ * subtitle 只传真实状态（如当前已选值），无真数据留空。
+ */
+@Composable
+fun YzSheetHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    actions: @Composable () -> Unit = {},
+) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth()
+            .padding(start = YzSpace.page, end = YzSpace.rowGap,
+                top = YzSpace.chipGap, bottom = YzSpace.itemGap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap),
+    ) {
+        YzWakeMark(height = 18.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (subtitle.isNotBlank()) Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        actions()
     }
 }
 
