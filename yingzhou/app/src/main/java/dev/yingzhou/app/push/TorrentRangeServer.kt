@@ -6,7 +6,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
-import java.util.concurrent.Executors
 
 /** Loopback-only unguessable URL, bounded workers, single RFC7233 byte range. */
 internal class TorrentRangeServer(private val lease: TorrentLease, private val file: TorrentMedia, private val path: File) : AutoCloseable {

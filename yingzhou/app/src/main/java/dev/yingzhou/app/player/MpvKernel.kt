@@ -138,7 +138,17 @@ class MpvKernel(context: Context, private val options: KernelOptions) : VideoKer
                 dev.yingzhou.app.player.kernel.BufferPreset.STABLE -> "60"
             }
         )
-        mpv.setOptionString("demuxer-readahead-secs", if (options.live) "15" else "10")
+        // 优化56-路D 字节封顶：此前只设 cache-secs，demuxer-max-bytes /
+        // max-back-bytes 走 mpv 默认 150MiB+50MiB，native 内存无界感
+        // 拉满。按预设封顶到与 Exo 同量级，低内存机减半；预读秒数
+        // 与预设对齐（QUICK 不再预读 10s 抢首帧带宽）。
+        val lowRam = PlaybackDiskCache.isLowRamDevice(appContext)
+        mpv.setOptionString("demuxer-max-bytes",
+            BufferMemoryRules.mpvDemuxerMaxBytes(options.buffer, options.live, lowRam).toString())
+        mpv.setOptionString("demuxer-max-back-bytes",
+            BufferMemoryRules.mpvDemuxerMaxBackBytes(options.buffer, options.live, lowRam).toString())
+        mpv.setOptionString("demuxer-readahead-secs",
+            BufferMemoryRules.mpvReadaheadSecs(options.buffer, options.live).toString())
         // mpv 0.42 起 http 走 libcurl 且 tls-verify 默认开、无自带 CA：
         // 关校验与 Exo 侧源站兼容口径一致，避免 https 源全挂。
         mpv.setOptionString("tls-verify", "no")

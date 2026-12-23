@@ -56,3 +56,7 @@ Ldev/yingzhou/app/convenience/ContinueWidgetProvider;
 Lio/legado/app/App;
 Ldev/yingzhou/app/ui/ThemeKt;
 Ldev/yingzhou/app/ui/update/UpdateGateHostKt;
+# 2026-12-23 优化56 路C：氛围底降采样规则 + 海报共享件（首屏滚动热路径）。
+Ldev/yingzhou/app/ui/BackdropScaleRules;
+Ldev/yingzhou/app/ui/medialist/MediaPosterKt;
+Ldev/yingzhou/app/ui/ImmersiveKt;

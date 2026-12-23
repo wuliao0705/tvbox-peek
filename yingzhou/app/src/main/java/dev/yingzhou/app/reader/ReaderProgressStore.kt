@@ -72,8 +72,7 @@ class ReaderProgressStore internal constructor(private val prefs: android.conten
     }
     private fun bookKey(item: PlaybackItem): String {
         val raw = item.sourceId + "\u0000" + item.vodId
-        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        return "book_layout_" + digest.joinToString("") { "%02x".format(it.toInt() and 255) }.take(32)
+        return "book_layout_" + dev.yingzhou.app.data.HashHex.sha256Hex(raw).take(32)
     }
     /** Copy the whole page/index and pixel pair before the reader can save its initial position. */
     internal fun migrateChapter(plan: ReadingResumeRules.Migration) {

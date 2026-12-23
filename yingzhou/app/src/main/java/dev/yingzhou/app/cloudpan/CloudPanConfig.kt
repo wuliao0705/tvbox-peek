@@ -1,14 +1,10 @@
 package dev.yingzhou.app.cloudpan
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
@@ -117,17 +113,8 @@ class CloudPanStore(context: Context) {
         check(tmp.renameTo(file) || run { file.delete(); tmp.renameTo(file) }) { "网盘凭据保存失败" }
     }
 
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256).setRandomizedEncryptionRequired(true).build())
-        }.generateKey()
-    }
+    private fun key(): javax.crypto.SecretKey =
+        dev.yingzhou.app.data.KeystoreKeys.aesGcmKey(ALIAS)
 
     fun get(key: String): String = readAll()[key].orEmpty()
 

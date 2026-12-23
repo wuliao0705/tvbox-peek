@@ -39,6 +39,11 @@ internal object ReaderImageCache {
         }
     }
     fun invalidate(item: PlaybackItem, url: String) = cache.invalidate(key(item, url))
+
+    /** 优化56-路D：内存紧张回收内存层；未建过缓存不为回收而新建。 */
+    fun trimMemory() {
+        if (cacheDelegate.isInitialized()) cacheDelegate.value.trimMemory()
+    }
     private fun decode(bytes: ByteArray): Bitmap {
         if (!ReaderRepository.imageMagic(bytes)) throw ReaderException("返回内容不是可识别图片，请重试")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

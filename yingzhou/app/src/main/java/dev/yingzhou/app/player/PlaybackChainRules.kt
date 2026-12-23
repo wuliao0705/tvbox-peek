@@ -283,18 +283,8 @@ object PlaybackChainRules {
     }
 
     /** 只解 %XX，保留 +（pipe 头不是 form 编码）。非法 % 原样保留。 */
-    fun percentDecode(value: String): String {
-        if ('%' !in value) return value
-        val bytes = java.io.ByteArrayOutputStream()
-        var i = 0
-        while (i < value.length) {
-            val hex = if (value[i] == '%' && i + 2 < value.length)
-                value.substring(i + 1, i + 3).toIntOrNull(16) else null
-            if (hex != null) { bytes.write(hex); i += 3 }
-            else { bytes.write(value[i].toString().toByteArray(Charsets.UTF_8)); i++ }
-        }
-        return bytes.toString("UTF-8")
-    }
+    fun percentDecode(value: String): String =
+        dev.yingzhou.app.data.UrlCodec.percentDecode(value)
 
     /** 请求头归一：去空/Host/逐跳头、同名大小写去重（后到优先）、无 Referer 时补同源 Referer。
      * 源显式给空 Referer = 明确不要 Referer，不再兜底补（picovr 类带了反而 403）。 */

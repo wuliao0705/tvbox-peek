@@ -23,16 +23,6 @@ private val identityNoise = Regex("[\\s　·・:：\\-—_《》<>\"'“”‘�
 internal fun normIdentity(text: String): String =
     text.trim().lowercase().replace(identityNoise, "")
 
-fun shelfIdentityKeys(id: ShelfIdentity): Set<String> {
-    val keys = mutableSetOf<String>()
-    if (id.sourceId.isNotBlank() && id.vodId.isNotBlank()) keys += "id:${id.sourceId}|${id.vodId}"
-    val name = normIdentity(id.name)
-    val author = normIdentity(id.author)
-    if (name.isNotBlank() && author.isNotBlank()) keys += "na:$name|$author"
-    if (name.isNotBlank() && id.sourceId.isNotBlank()) keys += "ns:$name|${id.sourceId}"
-    return keys
-}
-
 /**
  * 在架索引：书架变化时建一次，发现/搜索每张卡 O(1) 查询。
  * 旧版每卡全表扫描且每本都重算规范化（还新建 Regex），书架几百本时

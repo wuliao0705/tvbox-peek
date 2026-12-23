@@ -1,15 +1,11 @@
 package dev.yingzhou.app.reader.legado.account
 
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
 import dev.yingzhou.app.YingzhouApp
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
-import java.security.KeyStore
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import dev.yingzhou.app.data.getStringSafe
 
@@ -23,13 +19,7 @@ object ReadingAccountStore {
         check(directory.isDirectory || directory.mkdirs() || directory.isDirectory) { "书源账号目录不可写" }
         RandomAccessFile(File(directory, "keystore.lock"), "rw").use { file ->
             file.channel.lock().use {
-                val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-                (store.getKey(ALIAS, null) as? SecretKey) ?: KeyGenerator.getInstance(
-                    KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-                    init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                        .setKeySize(256).setRandomizedEncryptionRequired(true).build())
-                }.generateKey()
+                dev.yingzhou.app.data.KeystoreKeys.aesGcmKey(ALIAS)
             }
         }
     }

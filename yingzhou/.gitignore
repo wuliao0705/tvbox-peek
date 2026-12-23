@@ -19,3 +19,6 @@ keystore.pass
 fixed-signing/
 !signing/yingzhou-fixed.keystore.b64
 !signing/keystore.pass.b64
+
+__pycache__/
+*.pyc

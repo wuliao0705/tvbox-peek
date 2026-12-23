@@ -2,10 +2,7 @@ package dev.yingzhou.app.reader.sync
 
 import android.content.Context
 import dev.yingzhou.app.reader.bookshelf.*
-import dev.yingzhou.app.reader.legado.LegadoStore
 import dev.yingzhou.app.reader.legado.account.ReadingAccountStore
-import dev.yingzhou.app.ui.player.RecommendationSnapshot
-import dev.yingzhou.app.ui.player.SourceSearchCatalog
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull

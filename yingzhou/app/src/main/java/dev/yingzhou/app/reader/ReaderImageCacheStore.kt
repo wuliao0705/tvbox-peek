@@ -129,6 +129,17 @@ internal class ReaderImageCacheStore<T : Any>(
         removeStored(key)
     }
 
+    /**
+     * 优化56-路D：系统内存紧张时只清内存层（位图 28MB + 原始字节
+     * 12MB 上限），磁盘层与负缓存保留——回阅读页从磁盘命中不重下，
+     * 坏图退避也不被打断。在途请求不动，完成时回填内存层。
+     * 已被 UI 持有的位图不回收（never recycle live Bitmaps 口径）。
+     */
+    fun trimMemory() = synchronized(lock) {
+        values.clear()
+        bytes.clear()
+    }
+
     data class ClearResult(val removedBytes: Long, val remainingBytes: Long, val failedCount: Int)
 
     /** Detach every generation before cancelling. Retained UI bitmaps are never recycled. */

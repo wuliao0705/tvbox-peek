@@ -3,7 +3,6 @@ package dev.yingzhou.app.reader
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * 目录（TOC）落盘缓存：按 sourceId+bookId 哈希存线路与章节串
@@ -19,8 +18,7 @@ class ReaderTocCache(context: Context) {
 
     private fun file(sourceId: String, bookId: String): File {
         val raw = sourceId + "\u0000" + bookId
-        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        return File(dir, digest.joinToString("") { "%02x".format(it.toInt() and 255) } + ".json")
+        return File(dir, dev.yingzhou.app.data.HashHex.sha256Hex(raw) + ".json")
     }
 
     fun read(sourceId: String, bookId: String): Entry? {

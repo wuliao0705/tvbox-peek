@@ -2,7 +2,6 @@ package dev.yingzhou.app.reader
 
 import android.content.Context
 import dev.yingzhou.app.player.PlaybackItem
-import java.security.MessageDigest
 import dev.yingzhou.app.data.getBooleanSafe
 import dev.yingzhou.app.data.getFloatSafe
 import dev.yingzhou.app.data.getIntSafe
@@ -18,8 +17,7 @@ class ReaderToolsStore(context: Context) {
 
     private fun bookKey(item: PlaybackItem): String {
         val raw = item.sourceId + "\u0000" + item.vodId
-        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        return "bookmarks_" + digest.joinToString("") { "%02x".format(it.toInt() and 255) }
+        return "bookmarks_" + dev.yingzhou.app.data.HashHex.sha256Hex(raw)
     }
 
     fun bookmarks(item: PlaybackItem): List<ReaderBookmark> =

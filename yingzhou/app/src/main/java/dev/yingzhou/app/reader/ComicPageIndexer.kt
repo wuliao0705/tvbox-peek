@@ -28,25 +28,6 @@ object ComicPageIndexer {
             .toList()
 
     /** 逐段比较：数字段按数值（先比去前导零长度再字典序，防溢出），其余忽略大小写。 */
-    fun compareNatural(a: String, b: String): Int {
-        var i = 0; var j = 0
-        while (i < a.length && j < b.length) {
-            val ca = a[i]; val cb = b[j]
-            if (ca.isDigit() && cb.isDigit()) {
-                var i2 = i; while (i2 < a.length && a[i2].isDigit()) i2++
-                var j2 = j; while (j2 < b.length && b[j2].isDigit()) j2++
-                val na = a.substring(i, i2).trimStart('0')
-                val nb = b.substring(j, j2).trimStart('0')
-                if (na.length != nb.length) return na.length - nb.length
-                val byDigits = na.compareTo(nb)
-                if (byDigits != 0) return byDigits
-                i = i2; j = j2
-            } else {
-                val byChar = ca.lowercaseChar().compareTo(cb.lowercaseChar())
-                if (byChar != 0) return byChar
-                i++; j++
-            }
-        }
-        return (a.length - i) - (b.length - j)
-    }
+    fun compareNatural(a: String, b: String): Int =
+        dev.yingzhou.app.data.NaturalOrder.compare(a, b)
 }

@@ -103,6 +103,21 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
         if (imageLoaderCreated) {
             runCatching { coil.Coil.imageLoader(this).memoryCache?.trimMemory(level) }
         }
+        // 优化56-路D：此前只回收 Coil，阅读图片内存层（28+12MB）、
+        // 列表/详情/取址/文件夹页短缓存全留着，系统喊紧张仍被杀。
+        // 按 MemoryTrimRules 分级真回收：切后台（UI_HIDDEN）不清
+        // （回前台还要用），前台紧张清短缓存，危急再清阅读图片
+        // 内存层（磁盘层保留）。每项独立 runCatching，一项失败不
+        // 挡其余回收；AppGraph 未初始化时 content 访问自动跳过。
+        val trimAction = dev.yingzhou.app.player.MemoryTrimRules.action(level)
+        if (trimAction != dev.yingzhou.app.player.MemoryTrimRules.Action.NONE) {
+            runCatching { AppGraph.content.clearTransientCaches() }
+            runCatching { dev.yingzhou.app.player.PlaybackSource.clearResolveCache() }
+            runCatching { dev.yingzhou.app.ui.folder.FolderPageCache.clear() }
+            if (trimAction == dev.yingzhou.app.player.MemoryTrimRules.Action.FULL) {
+                runCatching { dev.yingzhou.app.reader.ReaderImageCache.trimMemory() }
+            }
+        }
         // TRIM_MEMORY_UI_HIDDEN(20) 只是切后台，不是内存不足，不记 WARN 误导诊断。
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
             level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {

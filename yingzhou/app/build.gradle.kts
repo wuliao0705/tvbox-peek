@@ -347,12 +347,12 @@ dependencies {
     // 热路径规则，安装时 AOT 编译冷启动方法（release 包才生成 .prof）。
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-tooling-preview")
+    // 不引 ui-tooling(-preview)：app 全源码零 @Preview/tooling 引用，
+    // 且 assembleDebug 已硬闸禁发，预览/检查工具无处可用（优化56路A）。
 
     testImplementation("junit:junit:4.13.2")
     // Unit tests run against the mockable android.jar, whose org.json methods
     // return defaults (empty results); use the real implementation in tests.
     testImplementation("org.json:json:20240303")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    // 无 androidTest 源集，不声明 androidTestImplementation（优化56路A）。
 }

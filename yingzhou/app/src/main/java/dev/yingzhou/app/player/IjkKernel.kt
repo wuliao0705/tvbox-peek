@@ -114,9 +114,13 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 1024 * 1024)
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", 1_000_000)
         // 直播关 packet-buffering 等待：有数据就出画追边缘（对齐 Exo 直播档
-        // 约 500ms 起播）；点播保留 1 防起播即卡。max-buffer-size 15MB 已是上限档。
+        // 约 500ms 起播）；点播保留 1 防起播即卡。
+        // 优化56-路D：max-buffer-size 按预设分档（旧版固定 15MB，弱网档
+        // 攒不够、直播/低内存机又偏大），低内存机减半。
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", if (options.live) 0 else 1)
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 15 * 1024 * 1024)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size",
+            BufferMemoryRules.ijkMaxBufferBytes(options.buffer, options.live,
+                PlaybackDiskCache.isLowRamDevice(appContext)))
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", 2)
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1)
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 10_000_000)

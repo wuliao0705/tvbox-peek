@@ -1,5 +1,6 @@
 package dev.yingzhou.app.convenience
 
+import dev.yingzhou.app.data.UrlCodec
 import org.json.JSONObject
 import java.util.Base64
 import java.util.zip.CRC32
@@ -44,7 +45,7 @@ object YzShareCode {
 
     fun encodeInterface(url: String, label: String = ""): String? {
         val clean = url.trim()
-        if (!isHttpUrl(clean) || clean.length > 2048) return null
+        if (!UrlCodec.isHttpUrl(clean) || clean.length > 2048) return null
         val json = JSONObject().put("u", clean).put("l", label.trim().take(80))
         return encode("interface", json)
     }
@@ -93,7 +94,7 @@ object YzShareCode {
             }
             else -> {
                 val url = json.optString("u").trim()
-                if (!isHttpUrl(url) || url.length > 2048)
+                if (!UrlCodec.isHttpUrl(url) || url.length > 2048)
                     Decoded.Invalid("映舟口令里的接口链接不合法（须为完整 http/https 地址）")
                 else Decoded.Ok(Payload.Interface(url, json.optString("l").trim().take(80)))
             }
@@ -111,9 +112,4 @@ object YzShareCode {
         return "%06x".format(crc.value and 0xFFFFFF)
     }
 
-    private fun isHttpUrl(url: String): Boolean {
-        if (url.any { it.isWhitespace() }) return false
-        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-        return uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank()
-    }
 }

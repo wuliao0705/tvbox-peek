@@ -57,6 +57,11 @@ object PlaybackSource {
         site?.api.orEmpty(), site?.headers.orEmpty(),
     )
 
+    /** 优化56-路D：内存紧张时清取址短缓存（32 条直链+头），下次切集重解析。 */
+    fun clearResolveCache() {
+        synchronized(resolveCache) { resolveCache.clear() }
+    }
+
     private fun cachedResolve(
         sourceId: String, kind: String, flag: String, token: String,
         extend: String, site: dev.yingzhou.app.subscription.SubscriptionSite?,

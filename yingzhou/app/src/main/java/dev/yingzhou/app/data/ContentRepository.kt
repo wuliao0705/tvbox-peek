@@ -283,6 +283,17 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     }
     suspend fun pythonStatus(): String = python.ping()
 
+    /**
+     * 优化56-路D：系统内存紧张时清可重建短缓存（列表 32 条 + 详情
+     * 24 条，直播大列表单条可达数千频道）。只清已完成结果，在途
+     * 请求不动（清了等待方仍能拿到结果并回填）；下次访问重拉，
+     * 不影响正确性。由 YingzhouApp.onTrimMemory 按 MemoryTrimRules 调。
+     */
+    fun clearTransientCaches() {
+        synchronized(pageCache) { pageCache.clear() }
+        synchronized(detailCache) { detailCache.clear() }
+    }
+
     private companion object {
         const val DETAIL_CACHE_TTL_MS = 3 * 60 * 1000L
         const val PAGE_CACHE_TTL_MS = 60 * 1000L

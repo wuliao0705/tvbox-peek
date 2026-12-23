@@ -42,3 +42,23 @@ internal fun java.io.InputStream.readTextBounded(limitBytes: Int): String? {
     }
     return out.toByteArray().toString(Charsets.UTF_8)
 }
+
+/**
+ * 有上限地读字节流（优化56-路B 合并：书架落盘与 EPUB 条目此前各写一份）。
+ * 超限抛 IllegalArgumentException（[message] 为原调用方文案），不关闭流，
+ * 与上方 stringBounded/readTextBounded 的 IOException/null 口径不同，不要混用。
+ */
+internal fun java.io.InputStream.readBytesLimited(
+    limit: Int,
+    message: String = "Failed requirement.",
+): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        require(out.size().toLong() + count <= limit) { message }
+        out.write(buffer, 0, count)
+    }
+    return out.toByteArray()
+}

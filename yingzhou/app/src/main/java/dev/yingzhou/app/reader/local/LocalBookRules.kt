@@ -1,5 +1,6 @@
 package dev.yingzhou.app.reader.local
 
+import dev.yingzhou.app.data.readBytesLimited
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
@@ -96,7 +97,7 @@ object LocalBookRules {
                 if (out.size >= MAX_ZIP_ENTRIES) throw IllegalArgumentException("EPUB 条目过多")
                 val name = normalizePath(entry.name)
                 if (entry.isDirectory || name.isEmpty()) continue
-                val data = zip.readBytesLimited(MAX_ENTRY_BYTES)
+                val data = zip.readBytesLimited(MAX_ENTRY_BYTES, "EPUB 单个文件过大")
                 total += data.size
                 if (total > MAX_TOTAL_UNZIPPED) throw IllegalArgumentException("EPUB 解压后过大")
                 out[name] = data
@@ -223,15 +224,4 @@ object LocalBookRules {
         return stripTags(match.groupValues[1]).trim()
     }
 
-    private fun java.io.InputStream.readBytesLimited(limit: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = read(buffer)
-            if (count < 0) break
-            require(out.size().toLong() + count <= limit) { "EPUB 单个文件过大" }
-            out.write(buffer, 0, count)
-        }
-        return out.toByteArray()
-    }
 }

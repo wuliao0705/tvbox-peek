@@ -72,8 +72,16 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                         options.buffer.startMs, options.buffer.rebufferMs)
                 }
             }
-            // 按时长而非字节数判缓冲：高码率源旧口径要攒满大字节才开播。
-            .setPrioritizeTimeOverSizeThresholds(true)
+            // 优化56-路D 双上限：时长（预设 min/max）+ 字节谁先到谁停。
+            // 旧版 prioritizeTime=true 把字节阈值完全绕过，弱网档 min 20s
+            // 遇 25Mbps 源攒约 62MB 堆内分片，低堆机 GC 抖动/OOM。
+            // 起播仍按 startMs 时长门槛（shouldStartPlayback 是时长/字节
+            // 二选一），字节上限不拖慢首帧；低码率源字节上限对应时长
+            // 远超 maxMs，弱网攒时长不受影响。低内存机字节上限减半。
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setTargetBufferBytes(BufferMemoryRules.exoTargetBufferBytes(
+                options.buffer, options.live,
+                PlaybackDiskCache.isLowRamDevice(appContext)))
             // 回退缓冲 10 秒（与双击/媒体键快退增量同值）：Media3 默认 0，
             // 快退一步就要重新取片等缓冲；保留已播 10 秒并从关键帧起留，
             // 快退落点直接命中内存缓冲（39 深研·播放器批，官方 setBackBuffer）。

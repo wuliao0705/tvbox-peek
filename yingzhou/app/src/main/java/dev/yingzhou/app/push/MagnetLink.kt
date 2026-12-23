@@ -42,7 +42,7 @@ object MagnetLink {
             if (idx <= 0) continue
             val key = pair.substring(0, idx).lowercase()
             // 磁力参数是百分号编码不是表单编码：dn 里的 + 是字面加号，不能解成空格。
-            val value = percentDecode(pair.substring(idx + 1))
+            val value = dev.yingzhou.app.data.UrlCodec.percentDecode(pair.substring(idx + 1))
             when (key) {
                 "xt" -> {
                     val lower = value.lowercase()
@@ -167,21 +167,6 @@ object MagnetLink {
     }
 
     const val MAX_TORRENT_BYTES = 16 * 1024 * 1024
-
-    /** 百分号解码（UTF-8），+ 保持字面；坏编码原样保留不抛错。 */
-    private fun percentDecode(value: String): String {
-        if ('%' !in value) return value
-        val out = java.io.ByteArrayOutputStream(value.length)
-        var i = 0
-        while (i < value.length) {
-            val hex = if (value[i] == '%' && i + 2 < value.length)
-                value.substring(i + 1, i + 3).toIntOrNull(16) else null
-            if (hex != null) { out.write(hex); i += 3 } else {
-                out.write(value[i].toString().toByteArray(Charsets.UTF_8)); i++
-            }
-        }
-        return String(out.toByteArray(), Charsets.UTF_8)
-    }
 
     private fun base32ToHex(value: String): String? {
         val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"

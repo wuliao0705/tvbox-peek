@@ -5,7 +5,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.util.Locale
-import java.security.MessageDigest
 
 /** Declarative chapter identity only. PYTHON tokens remain opaque, including every '$'. */
 object ReadingChapterIdentity {
@@ -108,6 +107,6 @@ object ReadingChapterIdentity {
     internal fun storageHash(item: PlaybackItem): String = stableHash(item) ?: legacyHash(item)
 
     private fun hash(parts: List<String>): String = digest(parts.joinToString("") { "${it.length}:$it" })
-    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+    private fun digest(value: String): String =
+        dev.yingzhou.app.data.HashHex.sha256Hex(value)
 }

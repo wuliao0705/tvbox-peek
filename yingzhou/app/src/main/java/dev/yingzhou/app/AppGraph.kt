@@ -49,8 +49,16 @@ object AppGraph {
                 dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.sync(
                     dev.yingzhou.app.player.advanced.PlaybackAdvancedPreferences(app).read())
             }
-            sourcesDir = File(app.filesDir, "sources").apply { mkdirs() }
-            cacheDir = File(app.filesDir, "spider_cache").apply { mkdirs() }
+            sourcesDir = File(app.filesDir, "sources")
+            cacheDir = File(app.filesDir, "spider_cache")
+            // 优化56 路C：mkdirs 是主线程磁盘 IO，冷启动首帧用不到
+            // （源/缓存目录首用都在 IO 线程且使用方自带 mkdirs，
+            // 如 LocalSourceFiles）。目录对象先就位、建目录移后台，
+            // 语义不变、首帧少两次 stat/mkdir 往返。
+            kotlin.concurrent.thread(name = "yz-appgraph-dirs", isDaemon = true) {
+                runCatching { sourcesDir.mkdirs() }
+                runCatching { cacheDir.mkdirs() }
+            }
             pythonBridge = PythonBridge(app)
             // 主代理实现：本机动态端口媒体网关后台预热、首用时同步兜底，
             // 不占冷启动主线程。幂等、失败不阻断解释器启动。

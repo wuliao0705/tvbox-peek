@@ -115,7 +115,7 @@ object DataBackup {
         // 接口只导名称+http(s) 链接（去重封顶）；配置原文/ext 永不导出。
         val cleanInterfaces = interfaces
             .map { InterfaceRef(it.label.trim().take(80), it.url.trim()) }
-            .filter { isHttpUrl(it.url) && it.url.length <= 2048 }
+            .filter { UrlCodec.isHttpUrl(it.url) && it.url.length <= 2048 }
             .distinctBy { it.url }.take(MAX_INTERFACES)
         if (cleanInterfaces.isNotEmpty()) root.put("interfaces", JSONArray().apply {
             cleanInterfaces.forEach { e -> put(JSONObject().apply {
@@ -137,12 +137,6 @@ object DataBackup {
             })
         }
         return root.toString(2)
-    }
-
-    private fun isHttpUrl(url: String): Boolean {
-        if (url.any { it.isWhitespace() }) return false
-        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-        return uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank()
     }
 
     /**
@@ -241,7 +235,7 @@ object DataBackup {
             for (i in 0 until array.length()) {
                 val o = array.optJSONObject(i)
                 val url = o?.optString("url")?.trim().orEmpty()
-                if (o == null || !isHttpUrl(url) || url.length > 2048) { skipped++; continue }
+                if (o == null || !UrlCodec.isHttpUrl(url) || url.length > 2048) { skipped++; continue }
                 interfaces += InterfaceRef(guard.field(o.optString("label")), url)
             }
             if (skipped > 0) warnings += "接口有 $skipped 条链接不合法，已跳过"

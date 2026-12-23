@@ -44,14 +44,18 @@ object PlaybackDiskCache {
     private const val MAX_BYTES = 512L * 1024 * 1024
     private const val MAX_BYTES_LOW_RAM = 256L * 1024 * 1024
 
+    /**
+     * 低内存机判定（优化56-路D）：播放磁盘缓存与三内核缓冲字节
+     * 上限共用这一份读取，口径与图片缓存的 isLowRamDevice 降档一致。
+     */
+    internal fun isLowRamDevice(context: Context): Boolean = runCatching {
+        (context.applicationContext.getSystemService(android.app.ActivityManager::class.java))
+            ?.isLowRamDevice == true
+    }.getOrDefault(false)
+
     /** 与图片缓存同口径：低内存机播放磁盘缓存减半，LRU 淘汰只影响回源。 */
-    private fun maxBytes(context: Context): Long {
-        val lowRam = runCatching {
-            (context.applicationContext.getSystemService(android.app.ActivityManager::class.java))
-                ?.isLowRamDevice == true
-        }.getOrDefault(false)
-        return if (lowRam) MAX_BYTES_LOW_RAM else MAX_BYTES
-    }
+    private fun maxBytes(context: Context): Long =
+        if (isLowRamDevice(context)) MAX_BYTES_LOW_RAM else MAX_BYTES
 
     @Volatile private var cache: SimpleCache? = null
 

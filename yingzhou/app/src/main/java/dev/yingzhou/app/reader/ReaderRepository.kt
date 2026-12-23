@@ -3,7 +3,6 @@ package dev.yingzhou.app.reader
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.ContentKind
 import dev.yingzhou.app.player.PlaybackItem
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** Source instances and proxy algorithms stay owned by the production bridge. */

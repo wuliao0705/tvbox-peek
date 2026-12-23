@@ -3,6 +3,7 @@ package dev.yingzhou.app.reader.bookshelf
 import android.content.Context
 import android.util.AtomicFile
 import dev.yingzhou.app.data.ContentKind
+import dev.yingzhou.app.data.readBytesLimited
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.reader.ReaderProtocol
@@ -346,14 +347,3 @@ class ReadingShelfStore internal constructor(
     }
 }
 
-private fun java.io.InputStream.readBytesLimited(limit: Int): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    while (true) {
-        val count = read(buffer)
-        if (count < 0) break
-        require(out.size().toLong() + count <= limit)
-        out.write(buffer, 0, count)
-    }
-    return out.toByteArray()
-}

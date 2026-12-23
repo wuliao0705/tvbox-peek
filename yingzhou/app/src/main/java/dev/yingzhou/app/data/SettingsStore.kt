@@ -38,9 +38,9 @@ class SettingsStore(context: Context) {
     // 旧版/损坏/恢复数据可能让同一键类型变化，getString/getLong 直接抛
     // ClassCastException 且发生在首页必经路径上会每次启动必崩；读失败回默认值。
     private fun safeString(key: String, fallback: String = ""): String =
-        runCatching { prefs.getString(key, fallback) }.getOrNull() ?: fallback
+        runCatching { prefs.getStringSafe(key, fallback) }.getOrNull() ?: fallback
     private fun safeLong(key: String): Long =
-        runCatching { prefs.getLong(key, 0) }.getOrDefault(0)
+        runCatching { prefs.getLongSafe(key, 0) }.getOrDefault(0)
 
     var cmsApiUrl: String
         get() = safeString(KEY_CMS_URL)
@@ -103,7 +103,7 @@ class SettingsStore(context: Context) {
     // ---------- 内部 ----------
 
     private fun readExtendMap(): Map<String, String> {
-        val raw = runCatching { prefs.getString(KEY_EXTEND_MAP, null) }.getOrNull() ?: return emptyMap()
+        val raw = runCatching { prefs.getStringSafe(KEY_EXTEND_MAP, null) }.getOrNull() ?: return emptyMap()
         if (raw.startsWith("{")) {
             return try {
                 val obj = org.json.JSONObject(raw)
@@ -111,7 +111,7 @@ class SettingsStore(context: Context) {
             } catch (_: Exception) {
                 // 损坏隔离：extend 可能含源配置/凭据，下次写入前先保存原文防永久覆盖。
                 val corruptKey = "$KEY_EXTEND_MAP.corrupt"
-                if (runCatching { prefs.getString(corruptKey, null) }.getOrNull() != raw) {
+                if (runCatching { prefs.getStringSafe(corruptKey, null) }.getOrNull() != raw) {
                     prefs.edit().putString(corruptKey, raw).commit()
                 }
                 emptyMap()
@@ -126,7 +126,6 @@ class SettingsStore(context: Context) {
     companion object {
         private const val KEY_CMS_URL = "cms_api_url"
         private const val KEY_ACTIVE_SOURCE = "active_source_path"
-        private const val KEY_SOURCE_EXTEND = "source_extend"
         private const val KEY_EXTEND_MAP = "source_extend_map"
         private const val KEY_LAST_LINE = "last_play_line"
     }

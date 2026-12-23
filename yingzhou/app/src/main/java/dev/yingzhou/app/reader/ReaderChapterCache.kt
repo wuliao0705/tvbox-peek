@@ -3,7 +3,6 @@ package dev.yingzhou.app.reader
 import android.content.Context
 import dev.yingzhou.app.player.PlaybackItem
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * 章节离线缓存：只存已解析正文/图片列表，不存源 URL、token 与请求头。
@@ -16,8 +15,7 @@ class ReaderChapterCache(context: Context) {
 
     private fun file(sourceId: String, vodId: String, episodeToken: String): File {
         val raw = sourceId + "\u0000" + vodId + "\u0000" + episodeToken
-        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        return File(dir, digest.joinToString("") { "%02x".format(it.toInt() and 255) } + ".txt")
+        return File(dir, dev.yingzhou.app.data.HashHex.sha256Hex(raw) + ".txt")
     }
 
     /** 只清本书（按目录章节标识定位），不碰其他书的缓存；返回实际删除的文件数。 */
