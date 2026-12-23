@@ -86,6 +86,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
+            val pm = PlayerFunctionLayoutRules.panelMetrics(landscape)
             // 面板外点按关闭；面板自身吞掉点按不误关。
             Box(Modifier.fillMaxSize().clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -93,8 +94,12 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
             Surface(
                 Modifier
                     .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
-                    .then(if (landscape) Modifier.width(400.dp).fillMaxHeight()
-                          else Modifier.fillMaxWidth().widthIn(max = 560.dp).fillMaxHeight(.92f))
+                    .then(if (landscape) Modifier.width(PlayerFunctionLayoutRules
+                              .landscapePanelWidthDp(maxWidth.value).dp).fillMaxHeight()
+                          else Modifier.fillMaxWidth().widthIn(max =
+                              PlayerFunctionLayoutRules.PORTRAIT_PANEL_MAX_WIDTH_DP.dp)
+                              .fillMaxHeight(PlayerFunctionLayoutRules
+                                  .PORTRAIT_PANEL_HEIGHT_FRACTION))
                     .clickable(interactionSource = remember { MutableInteractionSource() },
                         indication = null, onClick = {}),
                 shape = if (landscape) RoundedCornerShape(topStart = 28.dp, bottomStart = 18.dp)
@@ -125,19 +130,19 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                     }
                     Column(Modifier.fillMaxWidth().weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 14.dp)
                         .padding(bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(pm.sectionGap.dp)) {
 
                         // 优化49 四宫格状态舱：值即状态，点按就地展开唯一编辑区。
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StateTile(appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed),
+                            StateTile(pm.tileMinHeight, appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed),
                                 speed != 1f, chevron = true,
                                 expanded = expanded == FunctionPanelRules.QuickPanel.SPEED) {
                                 expanded = FunctionPanelRules.toggleQuickPanel(
                                     expanded, FunctionPanelRules.QuickPanel.SPEED) }
-                            StateTile(appGlyph("crop"), "画面比例",
+                            StateTile(pm.tileMinHeight, appGlyph("crop"), "画面比例",
                                 FunctionPanelRules.ratioLabel(ratio), ratio != 0,
                                 chevron = true,
                                 expanded = expanded == FunctionPanelRules.QuickPanel.RATIO) {
@@ -145,11 +150,11 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     expanded, FunctionPanelRules.QuickPanel.RATIO) }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StateTile(appGlyph(if (options.showDanmaku) "danmaku" else "danmaku-off"), "弹幕",
+                            StateTile(pm.tileMinHeight, appGlyph(if (options.showDanmaku) "danmaku" else "danmaku-off"), "弹幕",
                                 if (options.showDanmaku) "已开启" else "已关闭", options.showDanmaku) {
                                 if (onToggleDanmaku != null) onToggleDanmaku()
                                 else onOptions(options.copy(showDanmaku = !options.showDanmaku)) }
-                            StateTile(appGlyph("timer"), "定时关闭",
+                            StateTile(pm.tileMinHeight, appGlyph("timer"), "定时关闭",
                                 FunctionPanelRules.timerValueLabel(timerLabel),
                                 FunctionPanelRules.timerState(timerLabel) != FunctionPanelRules.TimerState.OFF,
                                 chevron = true,
@@ -216,7 +221,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     // 自定义分钟/关闭定时走原对话框，功能不丢。
                                     TextButton(onClick = onTimer,
                                         modifier = Modifier.align(Alignment.End)
-                                            .heightIn(min = 44.dp)) {
+                                            .heightIn(min = 48.dp)) {
                                         Text(if (FunctionPanelRules.timerState(timerLabel) ==
                                                 FunctionPanelRules.TimerState.OFF)
                                             "自定义分钟" else "自定义 / 关闭定时")
@@ -229,65 +234,65 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
 
                         Row(Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Shortcut(appGlyph("refresh"), "重载视频", "重新取链", onReload)
-                            Shortcut(appGlyph("info"), "播放信息", "编码码率", onInformation)
+                            Shortcut(pm.shortcutMinHeight, appGlyph("refresh"), "重载视频", "重新取链", onReload)
+                            Shortcut(pm.shortcutMinHeight, appGlyph("info"), "播放信息", "编码码率", onInformation)
                             if (pipSupported)
-                                Shortcut(appGlyph("corner"), "画中画", "小窗续播",
+                                Shortcut(pm.shortcutMinHeight, appGlyph("corner"), "画中画", "小窗续播",
                                     onPictureInPicture)
                         }
 
                         FunctionGroup("播放") {
                             FunctionAction(appGlyph("touch"), "长按加速",
-                                PlaybackSpeedRules.label(holdSpeed), onHoldSpeed)
+                                PlaybackSpeedRules.label(holdSpeed), pm.rowMinHeight, onHoldSpeed)
                             Hairline(inset = true)
-                            FunctionAction(appGlyph("fast"), "跳过片头片尾", skipLabel, onSkip)
+                            FunctionAction(appGlyph("fast"), "跳过片头片尾", skipLabel, pm.rowMinHeight, onSkip)
                             Hairline(inset = true)
-                            FunctionAction(appGlyph("repeat"), "播放顺序", orderLabel, onOrder)
+                            FunctionAction(appGlyph("repeat"), "播放顺序", orderLabel, pm.rowMinHeight, onOrder)
                             Hairline(inset = true)
-                            FunctionAction(appGlyph("bookmark"), "视频书签", bookmarkLabel, onBookmarks)
+                            FunctionAction(appGlyph("bookmark"), "视频书签", bookmarkLabel, pm.rowMinHeight, onBookmarks)
                             Hairline(inset = true)
                             FunctionToggle("后台播放", advanced.backgroundPlay,
                                 { onAdvanced(advanced.copy(backgroundPlay = it)) },
-                                icon = appGlyph("headphones"))
+                                icon = appGlyph("headphones"), rowMinHeightDp = pm.rowMinHeight)
                             Hairline(inset = true)
                             FunctionToggle("失败自动换线", advanced.autoSwitchSource,
                                 { onAdvanced(advanced.copy(autoSwitchSource = it)) },
-                                icon = appGlyph("globe"))
+                                icon = appGlyph("globe"), rowMinHeightDp = pm.rowMinHeight)
                         }
                         FunctionGroup("画面") {
                             FunctionToggle("左右翻转", advanced.mirrorX,
                                 { onAdvanced(advanced.copy(mirrorX = it)) },
-                                icon = appGlyph("mirror"))
+                                icon = appGlyph("mirror"), rowMinHeightDp = pm.rowMinHeight)
                             Hairline(inset = true)
                             FunctionToggle("上下翻转", advanced.mirrorY,
                                 { onAdvanced(advanced.copy(mirrorY = it)) },
-                                icon = appGlyph("mirror"), angle = 90f)
+                                icon = appGlyph("mirror"), angle = 90f, rowMinHeightDp = pm.rowMinHeight)
                             Hairline(inset = true)
-                            FunctionAction(appGlyph("hd"), "视频轨选择", "") {
+                            FunctionAction(appGlyph("hd"), "视频轨选择", "", pm.rowMinHeight) {
                                 onTrack(C.TRACK_TYPE_VIDEO) }
                             Hairline(inset = true)
-                            FunctionAction(appGlyph("kernel"), "解码与缓冲", "") { onDecoder() }
+                            FunctionAction(appGlyph("kernel"), "解码与缓冲", "", pm.rowMinHeight) { onDecoder() }
                         }
                         FunctionGroup("声音字幕") {
                             FunctionToggle("听视频", advanced.audioMode,
                                 { onAdvanced(advanced.copy(audioMode = it)) },
-                                icon = appGlyph("headphones"))
+                                icon = appGlyph("headphones"), rowMinHeightDp = pm.rowMinHeight)
                             Hairline(inset = true)
-                            FunctionAction(appGlyph("equalizer"), "音轨选择", "") {
+                            FunctionAction(appGlyph("equalizer"), "音轨选择", "", pm.rowMinHeight) {
                                 onTrack(C.TRACK_TYPE_AUDIO) }
                             Hairline(inset = true)
                             FunctionToggle(
                                 if (subtitlesAvailable) "显示字幕" else "无可用字幕轨道",
                                 options.showSubtitles,
                                 { onOptions(options.copy(showSubtitles = it)) },
-                                subtitlesAvailable, appGlyph("subtitle"))
+                                subtitlesAvailable, appGlyph("subtitle"), rowMinHeightDp = pm.rowMinHeight)
                             Hairline(inset = true)
-                            FunctionAction(appGlyph("list"), "字幕选择", "") {
+                            FunctionAction(appGlyph("list"), "字幕选择", "", pm.rowMinHeight) {
                                 onTrack(C.TRACK_TYPE_TEXT) }
                             Hairline(inset = true)
                             FunctionAction(appGlyph("font"), "字幕样式",
                                 dev.yingzhou.app.player.advanced.SubtitleSizeTiers
-                                    .label(advanced.subtitleSizeSp), onSubtitleStyle)
+                                    .label(advanced.subtitleSizeSp), pm.rowMinHeight, onSubtitleStyle)
                         }
                         FunctionGroup("屏显", caption = "点亮即显示") {
                             val overlays = listOf(
@@ -336,7 +341,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 )
                             }
                             Hairline()
-                            FunctionAction(appGlyph("refresh"), "重新加载弹幕", "") {
+                            FunctionAction(appGlyph("refresh"), "重新加载弹幕", "", pm.rowMinHeight) {
                                 onReloadDanmaku() }
                             Hairline()
                             Box(Modifier.padding(vertical = 6.dp)) {
@@ -393,7 +398,8 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
                     contentDescription = "$semanticsPrefix $label" +
                         if (selected) "，当前" else ""
                 }
-                .heightIn(min = 46.dp).padding(horizontal = 2.dp),
+                .heightIn(min = PlayerFunctionLayoutRules.panelMetrics(false)
+                    .segmentedMinHeight.dp).padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
                 Text(label, style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
@@ -407,7 +413,7 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
 
 /** 状态舱：弹幕/定时半宽舱，激活态主色描边+浅底，值大字。 */
 @Composable
-private fun RowScope.StateTile(icon: ImageVector, label: String, value: String,
+private fun RowScope.StateTile(minHeightDp: Int, icon: ImageVector, label: String, value: String,
     active: Boolean, chevron: Boolean = false, expanded: Boolean = false,
     onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -420,7 +426,7 @@ private fun RowScope.StateTile(icon: ImageVector, label: String, value: String,
         .yzPressable(onClick = onClick, pressedScale = .96f)
         .semantics { contentDescription = "$label，$value" +
             if (expanded) "，已展开" else "" }
-        .heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        .heightIn(min = minHeightDp.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(icon, null, Modifier.size(24.dp),
@@ -440,7 +446,7 @@ private fun RowScope.StateTile(icon: ImageVector, label: String, value: String,
 }
 
 @Composable
-private fun RowScope.Shortcut(icon: ImageVector, label: String, caption: String,
+private fun RowScope.Shortcut(minHeightDp: Int, icon: ImageVector, label: String, caption: String,
     onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
@@ -448,7 +454,7 @@ private fun RowScope.Shortcut(icon: ImageVector, label: String, caption: String,
         .border(1.dp, c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
         .yzPressable(onClick = onClick, pressedScale = .96f)
         .semantics { contentDescription = "$label，$caption" }
-        .heightIn(min = 84.dp).padding(vertical = 12.dp, horizontal = 4.dp),
+        .heightIn(min = minHeightDp.dp).padding(vertical = 12.dp, horizontal = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(24.dp), tint = c.primary)
@@ -491,12 +497,13 @@ private fun FunctionGroup(title: String, caption: String = "",
 
 @Composable
 internal fun FunctionToggle(label: String, value: Boolean, onChange: (Boolean) -> Unit,
-    enabled: Boolean = true, icon: ImageVector? = null, angle: Float = 0f) {
+    enabled: Boolean = true, icon: ImageVector? = null, angle: Float = 0f,
+    rowMinHeightDp: Int = 56) {
     val c = MaterialTheme.colorScheme
     val tapHaptic = rememberYzTapHaptic()
     Row(Modifier.fillMaxWidth().toggleable(value, enabled, role = Role.Switch,
         onValueChange = { tapHaptic(); onChange(it) })
-        .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
+        .heightIn(min = rowMinHeightDp.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp).rotate(angle),
             tint = if (enabled) c.onSurfaceVariant else c.outline)
@@ -510,11 +517,11 @@ internal fun FunctionToggle(label: String, value: Boolean, onChange: (Boolean) -
 
 @Composable
 private fun FunctionAction(icon: ImageVector, label: String, value: String,
-    onClick: () -> Unit) {
+    rowMinHeightDp: Int = 56, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().yzPressable(onClick = onClick, pressedScale = .99f)
         .semantics { contentDescription = if (value.isEmpty()) label else "$label，$value" }
-        .heightIn(min = 56.dp),
+        .heightIn(min = rowMinHeightDp.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, Modifier.size(20.dp), tint = c.onSurfaceVariant)

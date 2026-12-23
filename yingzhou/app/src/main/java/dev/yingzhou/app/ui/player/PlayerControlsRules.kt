@@ -57,14 +57,14 @@ object PlayerControlsRules {
         Mode.COMPACT -> Metrics(
             horizontalPadding = 12, topBarHeight = 48, titleSp = 14,
             playDisc = 56, playIcon = 28, skipTarget = 52, skipIcon = 30,
-            centerGap = 24, progressRowHeight = 36, actionRowHeight = 48,
+            centerGap = 24, progressRowHeight = 44, actionRowHeight = 48,
             bottomPadding = 2, scrimTop = 76, scrimBottom = 104,
             actionIcon = 20, actionLabelSp = 13,
         )
         Mode.PORTRAIT -> Metrics(
             horizontalPadding = 12, topBarHeight = 52, titleSp = 15,
             playDisc = 64, playIcon = 32, skipTarget = 56, skipIcon = 32,
-            centerGap = 28, progressRowHeight = 40, actionRowHeight = 48,
+            centerGap = 28, progressRowHeight = 48, actionRowHeight = 48,
             bottomPadding = 4, scrimTop = 88, scrimBottom = 116,
             actionIcon = 20, actionLabelSp = 13,
         )
@@ -72,7 +72,7 @@ object PlayerControlsRules {
         Mode.FULLSCREEN -> Metrics(
             horizontalPadding = 24, topBarHeight = 56, titleSp = 17,
             playDisc = 72, playIcon = 36, skipTarget = 60, skipIcon = 34,
-            centerGap = 40, progressRowHeight = 44, actionRowHeight = 52,
+            centerGap = 40, progressRowHeight = 48, actionRowHeight = 52,
             bottomPadding = 8, scrimTop = 96, scrimBottom = 132,
             actionIcon = 21, actionLabelSp = 14,
         )
