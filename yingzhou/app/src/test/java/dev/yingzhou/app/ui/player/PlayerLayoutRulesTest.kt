@@ -32,9 +32,11 @@ class PlayerLayoutRulesTest {
         assertEquals(-1, PlayerLayoutRules.doubleTapZone(-1f))
     }
 
-    @Test fun `danmaku top label carries state`() {
-        assertEquals("弹幕开", PlayerLayoutRules.danmakuTopLabel(true))
-        assertEquals("弹幕关", PlayerLayoutRules.danmakuTopLabel(false))
+    @Test fun `kernel top label shows current kernel`() {
+        assertEquals("Exo", PlayerLayoutRules.kernelTopLabel("exo"))
+        assertEquals("IJK", PlayerLayoutRules.kernelTopLabel("ijk"))
+        assertEquals("MPV", PlayerLayoutRules.kernelTopLabel("mpv"))
+        assertEquals("Exo", PlayerLayoutRules.kernelTopLabel(""))
     }
 
     @Test fun `lower pane is single flow ending with recommendations`() {

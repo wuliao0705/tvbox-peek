@@ -10,7 +10,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.player.PlaybackItem
 
-/** Snapshot contains display metadata only: no addresses, headers, IDs, or source extend. */
+/** 优化50：含播放地址（用户主动点播放数据才看、可复制）；不含请求头/extend。 */
 data class PlaybackInformationSnapshot(
     val source: String,
     val line: String,
@@ -22,11 +22,12 @@ data class PlaybackInformationSnapshot(
     val position: String,
     val duration: String,
     val buffered: String,
+    val url: String = "",
 )
 
 @OptIn(UnstableApi::class)
 object PlaybackInformation {
-    fun read(item: PlaybackItem, player: Player): PlaybackInformationSnapshot {
+    fun read(item: PlaybackItem, player: Player, kernelId: String = "exo"): PlaybackInformationSnapshot {
         val tracks = runCatching {
             if (player.isCommandAvailable(Player.COMMAND_GET_TRACKS)) player.currentTracks else Tracks.EMPTY
         }.getOrDefault(Tracks.EMPTY)
@@ -52,12 +53,13 @@ object PlaybackInformation {
             else item.episodeName.ifBlank { "未知选集" }
         return PlaybackInformationSnapshot(
             source = PlaybackTrackSelection.safeText(source), line = PlaybackTrackSelection.safeText(line),
-            episode = PlaybackTrackSelection.safeText(episode), kernel = "Exo / Media3 1.8.1",
+            episode = PlaybackTrackSelection.safeText(episode), kernel = when (kernelId.lowercase()) {
+                "ijk" -> "IJKPlayer"; "mpv" -> "MPV"; else -> "Exo / Media3 1.8.1" },
             container = PlaybackTrackSelection.safeText(container),
             video = video?.let(PlaybackTrackSelection::formatLabel) ?: "尚未选择视频轨",
             audio = audio?.let(PlaybackTrackSelection::formatLabel) ?: "尚未选择音轨",
             position = time { player.currentPosition }, duration = time { player.duration },
-            buffered = time { player.totalBufferedDuration },
+            buffered = time { player.totalBufferedDuration }, url = item.data.url.trim(),
         )
     }
 

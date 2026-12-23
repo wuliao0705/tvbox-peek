@@ -76,6 +76,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     var showSkip by remember { mutableStateOf(false) }
     var showSubtitleStyle by remember { mutableStateOf(false) }
     var showInformation by remember { mutableStateOf(false) }
+    var showKernel by remember { mutableStateOf(false) }
     var trackType by remember { mutableStateOf<Int?>(null) }
     var danmakuReload by remember { mutableIntStateOf(0) }
     // 按剧倍速（MisaTV）：同剧恢复上次倍速，无记忆用全局默认。
@@ -421,7 +422,15 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         },
         onDismiss = { showBookmarks = false })
     if (showSubtitleStyle) SubtitleStyleDialog(advanced, updateAdvanced) { showSubtitleStyle = false }
-    if (showInformation) PlaybackInformationDialog(item, player) { showInformation = false }
+    if (showInformation) PlaybackInformationDialog(item, player,
+        { showInformation = false }, kernelId = session.kernelId)
+    if (showKernel) PlaybackKernelDialog(session.kernelId,
+        dev.yingzhou.app.player.kernel.KernelRegistry.capabilities(context),
+        onSelect = { id ->
+            showKernel = false
+            if (id != session.kernelId) playback.switchKernel(id)
+                .onFailure { failure = "内核切换失败：${it.message ?: it.javaClass.simpleName}" }
+        }, onDismiss = { showKernel = false })
     trackType?.let { type -> PlaybackTrackDialog(player, type,
         onDismiss = { trackType = null },
         onChoiceSaved = { saved ->
@@ -638,7 +647,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onPrevious = { previousIndex?.let { select(item.groupIndex, it) } },
                 onNext = { nextIndex?.let { select(item.groupIndex, it) } },
                 onFullscreen = { fullscreen = !fullscreen }, onOptions = { showFunctions = true },
-                onDanmaku = toggleDanmaku,
+                kernelId = session.kernelId, onKernel = { showKernel = true },
+                onInfo = { showInformation = true },
                 onEpisodes = { showEpisodes = true }, onVisibleChanged = { controlsVisible = it },
                 feedback = if (showOverlay) null else feedback, feedbackLoading = feedbackLoading,
                 loading = showOverlay,

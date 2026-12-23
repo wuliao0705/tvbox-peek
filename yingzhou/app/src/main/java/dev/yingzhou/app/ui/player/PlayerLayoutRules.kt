@@ -70,7 +70,10 @@ object PlayerLayoutRules {
         }
     }
 
-    /** 弹幕顶栏键文案：状态写在键上（开/关），不只靠图标变色。 */
-    fun danmakuTopLabel(showDanmaku: Boolean): String =
-        if (showDanmaku) "弹幕开" else "弹幕关"
+    /** 内核顶栏键文案（优化50）：键面写当前内核名，点开切换。 */
+    fun kernelTopLabel(kernelId: String): String = when (kernelId.lowercase()) {
+        "ijk" -> "IJK"
+        "mpv" -> "MPV"
+        else -> "Exo"
+    }
 }

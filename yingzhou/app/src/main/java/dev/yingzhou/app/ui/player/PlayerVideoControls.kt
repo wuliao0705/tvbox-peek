@@ -72,7 +72,7 @@ import kotlinx.coroutines.isActive
  * 挤短拖动行程；水痕装饰线压在 dock 上纯噪音。
  *
  * 新结构：上下渐变压暗带（只盖边缘、中央不糊）+ 顶栏一行
- * （返回/片名集名/时钟电量/弹幕状态/锁定/功能，同一种无底键）→
+ * （返回/片名集名/时钟电量/内核切换/播放数据/锁定/功能，同一种无底键；优化50 弹幕键撤下顶栏，开关在功能面板）→
  * 中央（上下集实心大图标+半透明暗盘，播放唯一实心白圆）→ 底部
  * 进度行（时间合并左侧、进度条吃满宽度、已播段主题强调色）+
  * 行动行（选集显当前集/倍速显当前值/字幕/全屏，无底文字键，
@@ -95,7 +95,8 @@ private val playerTextShadow = TextStyle(
 fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean,
     canPrevious: Boolean, canNext: Boolean, holdSpeed: Float, display: PlaybackDisplayOptions,
     onBack: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onFullscreen: () -> Unit,
-    onOptions: () -> Unit, onDanmaku: () -> Unit, onEpisodes: () -> Unit,
+    onOptions: () -> Unit, onEpisodes: () -> Unit,
+    kernelId: String = "exo", onKernel: () -> Unit = {}, onInfo: () -> Unit = {},
     onVisibleChanged: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
     feedback: String? = null, feedbackLoading: Boolean = false,
     progressAlwaysVisible: Boolean = false,
@@ -479,7 +480,8 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = m.horizontalPadding.dp)) {
                     // 顶栏一行同解剖：返回 / 片名+集名 / 时钟电量小字 /
-                    // 弹幕状态键（键面写明开/关、开走强调色）/ 锁定 / 功能。
+                    // 内核键（键面写当前内核）/ 播放数据 / 锁定 / 功能。
+                    // 优化50：弹幕键撤下顶栏（开关在功能面板四宫格）。
                     Row(Modifier.fillMaxWidth().height(m.topBarHeight.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         PlayerIconButton(dev.yingzhou.app.ui.appGlyph("left"), "返回",
@@ -515,14 +517,14 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             fontFamily = FontFamily.Monospace, style = playerTextShadow,
                             maxLines = 1, modifier = Modifier.padding(end = 2.dp))
                         PlayerTextAction(
-                            icon = if (display.showDanmaku)
-                                dev.yingzhou.app.ui.appGlyph("danmaku")
-                            else dev.yingzhou.app.ui.appGlyph("danmaku-off"),
-                            label = PlayerLayoutRules.danmakuTopLabel(display.showDanmaku),
-                            description = if (display.showDanmaku) "关闭弹幕" else "开启弹幕",
-                            active = display.showDanmaku, accent = accent,
+                            icon = dev.yingzhou.app.ui.appGlyph("kernel"),
+                            label = PlayerLayoutRules.kernelTopLabel(kernelId),
+                            description = "切换播放内核，当前 ${PlayerLayoutRules.kernelTopLabel(kernelId)}",
+                            active = false, accent = accent,
                             iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                        ) { action(onDanmaku) }
+                        ) { action(onKernel) }
+                        PlayerIconButton(dev.yingzhou.app.ui.appGlyph("info"), "播放数据",
+                            { action(onInfo) }, target = 48.dp, iconSize = 23.dp)
                         if (fullscreen) PlayerIconButton(
                             dev.yingzhou.app.ui.appGlyph("unlock"), "锁定控件",
                             { locked = true; interaction++ },
