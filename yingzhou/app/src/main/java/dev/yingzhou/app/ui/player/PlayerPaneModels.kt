@@ -4,23 +4,6 @@ import dev.yingzhou.app.data.*
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.subscription.SubscriptionSite
 
-/** Ranges and ordering refer to original indices; tokens never enter display transforms. */
-object EpisodeRanges {
-    const val SIZE = 50
-    fun count(total: Int): Int = if (total <= 0) 0 else (total - 1) / SIZE + 1
-    fun range(total: Int, page: Int): IntRange {
-        if (total <= 0) return IntRange.EMPTY
-        val start = page.coerceIn(0, count(total) - 1) * SIZE
-        return start..minOf(start + SIZE - 1, total - 1)
-    }
-    fun pageOf(index: Int, total: Int): Int = if (total <= 0) 0 else index.coerceIn(0, total - 1) / SIZE
-    fun indices(total: Int, page: Int, reversed: Boolean): List<Int> =
-        range(total, page).toList().let { if (reversed) it.asReversed() else it }
-    fun label(total: Int, page: Int): String = range(total, page).let {
-        if (it.isEmpty()) "0" else "${it.first + 1}–${it.last + 1}"
-    }
-}
-
 /** Immutable values captured from playback, independent of the current browse selection. */
 data class RecommendationSnapshot(
     val sourceId: String, val pythonPath: String, val extend: String,

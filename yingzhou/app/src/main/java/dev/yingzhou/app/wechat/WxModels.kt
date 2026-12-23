@@ -32,14 +32,6 @@ data class WxArticle(
     val addedAt: Long = 0L,
 )
 
-/** 公众号收藏（按 biz 去重）。 */
-data class WxAccount(
-    val biz: String,
-    val name: String = "",
-    val avatar: String = "",
-    val addedAt: Long = 0L,
-)
-
 object WxLinkParser {
     private val URL_RE = Regex("""https?://mp\.weixin\.qq\.com/[^\s"'<>，。；;）)]+""")
 

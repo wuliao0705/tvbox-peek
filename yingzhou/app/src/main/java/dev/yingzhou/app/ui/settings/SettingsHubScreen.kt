@@ -1,7 +1,6 @@
 package dev.yingzhou.app.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
@@ -15,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -35,7 +32,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.diagnostics.AppLog
 import kotlinx.coroutines.launch
@@ -45,24 +41,7 @@ import kotlinx.coroutines.launch
  * 不再自绘一套对角圆角（旧版右下大弧与全 App 船头方向相反，识别点被稀释）。
  * 名字保留兼容既有引用，形状单源。
  */
-internal val NightBow = dev.yingzhou.app.ui.YzShape.prowSheet
 internal val NightBowSmall = dev.yingzhou.app.ui.YzShape.prowControl
-internal val NightBowSmallMirror = dev.yingzhou.app.ui.YzShape.prowControl
-internal val NightBowMirror = dev.yingzhou.app.ui.YzShape.prowSheet
-
-/** 水痕斜线：三道渐隐斜线压在卡面右下，不抢文字。 */
-@Composable
-internal fun NightWaterLines(modifier: Modifier = Modifier, color: Color) {
-    Canvas(modifier) {
-        for (i in 0..2) {
-            val y = size.height * (0.35f + i * 0.28f)
-            drawLine(color.copy(alpha = 0.20f - i * 0.05f),
-                Offset(size.width * (0.18f + i * 0.16f), y),
-                Offset(size.width, y - size.height * 0.30f), strokeWidth = 2.5f)
-        }
-    }
-}
-
 /**
  * 设置首屏（2026-12-23 列表流定稿，预览一版）：标题+版本/当前接口副题、
  * 搜索框、单卡八行（接口管理/播放器/外观/弹幕/TMDB/插件中心/备份/关于），
@@ -530,7 +509,6 @@ private fun BackupSection() {
         }
     }
 }
-
 
 /**
  * 设置搜索框：与媒体查询框同配方（船头玻璃面 + 焦点描边升层级 + 图标座），

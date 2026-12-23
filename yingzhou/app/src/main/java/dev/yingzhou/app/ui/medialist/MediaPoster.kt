@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -93,10 +94,20 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
                 onSuccess = { loaded = true },
                 modifier = Modifier.fillMaxSize())
         }
-        // 顶缘光泽 + 底缘压暗：图上叠一层玻璃反光与 scrim，角标白字恒可读。
-        Box(Modifier.matchParentSize().background(sheenBrush))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.40f)
-            .background(scrimBrush))
+        // 顶缘光泽 + 底缘压暗：图上叠玻璃反光与 scrim，角标白字恒可读。
+        // 优化56 路C：两层叠 Box 合并为一个 drawBehind（海报墙每张
+        // 少一个布局/绘制节点，滚动组合与绘制同省）；绘制内容与旧版
+        // 逐项一致——全幅 sheen + 底部 40% scrim，顺序不变。
+        Box(Modifier.matchParentSize().androidx.compose.ui.draw.drawBehind {
+            drawRect(sheenBrush)
+            // translate 后再画 scrim：渐变原点与旧 40% 高 Box 对齐，
+            // 不平移会取到渐变尾段、底缘压暗过重。
+            val scrimH = size.height * .40f
+            withTransform({ translate(left = 0f, top = size.height - scrimH) }) {
+                drawRect(scrimBrush,
+                    size = androidx.compose.ui.geometry.Size(size.width, scrimH))
+            }
+        })
         // 渐变描边压在最上层：真图边缘也有玻璃框，与卡片同语言。
         Box(Modifier.matchParentSize()
             .border(1.dp, edgeBrush, shape))

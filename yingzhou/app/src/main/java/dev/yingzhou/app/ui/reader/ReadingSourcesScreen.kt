@@ -4,7 +4,6 @@ import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
 
 import dev.yingzhou.app.ui.YzShape
 
-import dev.yingzhou.app.ui.YzChip
 
 import dev.yingzhou.app.ui.YzSwitch
 
@@ -36,7 +35,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp

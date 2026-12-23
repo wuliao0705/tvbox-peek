@@ -135,27 +135,8 @@ object LiveRules {
         if (!enabled) rows else rows.filter { hasProgramme(it.vod) }
 
     /** 自然序比较：连续数字段按数值比，其余忽略大小写逐字比。 */
-    fun naturalCompare(a: String, b: String): Int {
-        var i = 0; var j = 0
-        while (i < a.length && j < b.length) {
-            val ca = a[i]; val cb = b[j]
-            if (ca.isDigit() && cb.isDigit()) {
-                var x = i; while (x < a.length && a[x].isDigit()) x++
-                var y = j; while (y < b.length && b[y].isDigit()) y++
-                val na = a.substring(i, x).trimStart('0')
-                val nb = b.substring(j, y).trimStart('0')
-                if (na.length != nb.length) return na.length - nb.length
-                val byDigits = na.compareTo(nb)
-                if (byDigits != 0) return byDigits
-                i = x; j = y
-            } else {
-                val diff = ca.lowercaseChar().compareTo(cb.lowercaseChar())
-                if (diff != 0) return diff
-                i++; j++
-            }
-        }
-        return (a.length - i) - (b.length - j)
-    }
+    fun naturalCompare(a: String, b: String): Int =
+        dev.yingzhou.app.data.NaturalOrder.compare(a, b)
 
     /** 分组条文案：有计数显示「央视 23」，无计数只显示名。 */
     fun groupLabel(name: String, count: Int?): String =

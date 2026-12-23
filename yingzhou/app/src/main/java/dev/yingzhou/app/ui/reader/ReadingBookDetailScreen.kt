@@ -17,8 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import dev.yingzhou.app.ui.settings.SettingsSection
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier

@@ -3,7 +3,6 @@ package dev.yingzhou.app.ui.reader
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import dev.yingzhou.app.ui.GlassBottomBar
-import dev.yingzhou.app.ui.appearance.AppearanceStore
 import dev.yingzhou.app.reader.legado.LegadoStore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,7 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.reader.ReadingSourcePreferences
 import dev.yingzhou.app.reader.bookshelf.ReadingShelfStore
 import dev.yingzhou.app.ui.player.SourceSearchResult

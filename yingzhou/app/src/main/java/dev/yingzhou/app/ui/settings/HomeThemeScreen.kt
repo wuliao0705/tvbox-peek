@@ -19,7 +19,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.themes.ThemeLibrary
 import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.home.*
@@ -281,7 +280,6 @@ private fun LayoutSwitch(options: List<HomeThemeOption>, selected: String, pick:
         StudioSwitch(row.map { it.label }, row.indexOfFirst { it.value == selected }) { pick(row[it].value) }
     }
 }
-
 
 
 /** 方案结构缩略图：轮播形态 + 片目列数一眼看清，不靠文字猜。 */

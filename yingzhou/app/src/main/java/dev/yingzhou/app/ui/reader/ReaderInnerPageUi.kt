@@ -187,13 +187,3 @@ internal fun ReaderChoiceRow(
     }
 }
 
-/** 横屏弹层内容居中限宽容器（竖屏等同全宽）。 */
-@Composable
-internal fun ReaderPanelBox(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), content = content)
-    }
-}

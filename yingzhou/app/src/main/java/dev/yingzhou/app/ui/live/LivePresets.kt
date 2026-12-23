@@ -57,4 +57,11 @@ object LivePresets {
     )
 
     val groups: List<String> = listOf("直连", "IPv6", "混合", "海外", "连播")
+
+    /**
+     * 按组预分桶（优化56 路C）：预置表是静态常量，直播页此前每次
+     * 重组对每组 `all.filter { it.group == group }` 全表扫描且新列表
+     * 身份触发 LazyGrid 逐项比对。分桶一次、列表身份稳定。
+     */
+    val byGroup: Map<String, List<LivePreset>> = all.groupBy { it.group }
 }

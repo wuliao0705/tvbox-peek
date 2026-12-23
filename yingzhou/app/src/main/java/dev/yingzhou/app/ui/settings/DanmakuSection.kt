@@ -2,7 +2,6 @@ package dev.yingzhou.app.ui.settings
 
 import dev.yingzhou.app.ui.YzSlider
 
-import dev.yingzhou.app.ui.YzSwitch
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState

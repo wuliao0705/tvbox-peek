@@ -1,13 +1,11 @@
 package dev.yingzhou.app.ui.reader
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -40,40 +38,6 @@ internal fun Modifier.inkPaper(enabled: Boolean): Modifier = if (!enabled) this 
     onDrawBehind {
         drawRect(light)
         drawPath(fibres, Color(0x0F88643A), style = hairline)
-    }
-}
-
-/** A bent bamboo twig passing in front of a pale rising sun. */
-@Composable
-internal fun InkBamboo(modifier: Modifier, accent: Color, ink: Color) {
-    Canvas(modifier) {
-        scale(size.width / 168f, size.height / 74f, pivot = Offset.Zero) {
-            drawCircle(accent.copy(alpha = .14f), 25f, Offset(81f, 38f))
-            drawCircle(accent.copy(alpha = .32f), 24.7f, Offset(81f, 38f), style = Stroke(.8f))
-            fun twig(x: Float, y: Float, cx: Float, cy: Float, ex: Float, ey: Float, width: Float) {
-                val p = Path().apply { moveTo(x, y); quadraticTo(cx, cy, ex, ey) }
-                drawPath(p, ink, style = Stroke(width, cap = StrokeCap.Round))
-            }
-            fun leaf(x: Float, y: Float, dx: Float, dy: Float, bend: Float) {
-                val p = Path().apply {
-                    moveTo(x, y)
-                    quadraticTo(x + dx * .46f + dy * bend, y + dy * .46f - dx * bend, x + dx, y + dy)
-                    quadraticTo(x + dx * .58f + dy * (bend - .32f), y + dy * .58f - dx * (bend - .32f), x, y)
-                    close()
-                }
-                drawPath(p, ink)
-            }
-            twig(161f, 4f, 124f, 19f, 56f, 25f, 1.8f)
-            twig(127f, 15f, 119f, 26f, 93f, 37f, 1f)
-            twig(107f, 18f, 82f, 11f, 64f, 12f, .9f)
-            leaf(133f, 14f, 25f, 18f, .32f); leaf(128f, 15f, 15f, 29f, .24f)
-            leaf(121f, 22f, 5f, 37f, .26f); leaf(115f, 25f, -10f, 24f, .24f)
-            leaf(108f, 30f, -25f, 21f, -.06f); leaf(103f, 33f, -32f, 3f, .21f)
-            leaf(92f, 20f, -33f, 9f, .25f); leaf(85f, 15f, -26f, -12f, -.13f)
-            leaf(72f, 12f, -34f, 10f, -.12f); leaf(64f, 24f, -29f, 16f, .1f)
-            twig(16f, 61f, 47f, 59f, 87f, 61f, 1f)
-            twig(44f, 65f, 89f, 64f, 119f, 65f, .55f)
-        }
     }
 }
 

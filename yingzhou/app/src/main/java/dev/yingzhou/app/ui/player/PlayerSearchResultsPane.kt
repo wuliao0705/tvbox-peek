@@ -17,13 +17,3 @@ fun PlayerSearchResultsPane(
     onEdit: (() -> Unit)? = null,
 ) = SearchResultsBody(state, onMore, onSourceMore, onCancel, onOpen, onRetry, modifier, onEdit)
 
-@Composable
-fun SearchResultsContent(
-    state: PlayerSearchState,
-    onMore: () -> Unit,
-    onSourceMore: (List<String>) -> Unit,
-    onCancel: () -> Unit,
-    onOpen: (SourceSearchResult) -> Unit,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) = PlayerSearchResultsPane(state, onMore, onSourceMore, onCancel, onOpen, onRetry, modifier)

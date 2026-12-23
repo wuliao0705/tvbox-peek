@@ -2,7 +2,6 @@ package dev.yingzhou.app.ui.reader
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +23,6 @@ import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.reader.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.abs
 
 @Composable
 internal fun ReaderImagePages(item: PlaybackItem, document: ResolvedDocument.Images,

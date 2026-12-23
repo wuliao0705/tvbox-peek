@@ -30,7 +30,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
-import dev.yingzhou.app.ui.PosterPlaceholder
 import dev.yingzhou.app.ui.YzMotion
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.delay

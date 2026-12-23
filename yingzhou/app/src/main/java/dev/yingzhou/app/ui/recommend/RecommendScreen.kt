@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import dev.yingzhou.app.recommendation.*
@@ -62,7 +61,6 @@ import dev.yingzhou.app.ui.yzSheenBrush
 import dev.yingzhou.app.ui.home.CardSynopsisRules
 import dev.yingzhou.app.ui.home.NightIndexBadge
 import dev.yingzhou.app.ui.home.NightSailCardShape
-import dev.yingzhou.app.ui.home.NightSailKeyShape
 import dev.yingzhou.app.ui.home.NightShelfHeader
 import dev.yingzhou.app.ui.home.nightIndexText
 import kotlinx.coroutines.flow.distinctUntilChanged

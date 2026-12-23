@@ -2629,7 +2629,7 @@ private fun LiveSourceManager(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 6.dp))
             }
-            items(LivePresets.all.filter { it.group == group },
+            items(LivePresets.byGroup[group].orEmpty(),
                 key = { it.url }, contentType = { "preset" }) { preset ->
                 val added = preset.url in addedUrls
                 Row(Modifier.fillMaxWidth().clip(liveBowCard)

@@ -1493,9 +1493,12 @@ private fun SheetsPage(
         val coverColumns = musicCoverGridColumns(
             androidx.compose.ui.platform.LocalConfiguration
                 .current.screenWidthDp)
+        // 优化56 路C：chunked 只在数据/列数变时算（remember 须在
+        // LazyColumn 外，LazyListScope 内不是组合作用域）。
+        val sheetRows = remember(sheets, coverColumns) { sheets.chunked(coverColumns) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(sheets.chunked(coverColumns),
+            items(sheetRows,
                 key = { row -> row.joinToString { it.id } },
                 contentType = { "playlist-row" }) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1872,6 +1875,8 @@ private fun LibraryTab(
     val coverColumns = musicCoverGridColumns(
         androidx.compose.ui.platform.LocalConfiguration
             .current.screenWidthDp)
+    // 优化56 路C：同上，chunked remember 化并 hoist 到 LazyColumn 外。
+    val playlistRows = remember(playlists, coverColumns) { playlists.chunked(coverColumns) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item(key = "library-head", contentType = "head") {
@@ -1896,7 +1901,7 @@ private fun LibraryTab(
         }
         // 自建歌单封面网格（不再单列长条；优化55 列数随宽：
         // 竖双列/横三列/宽四列）。
-        items(playlists.chunked(coverColumns),
+        items(playlistRows,
             key = { row -> row.joinToString { it.id } },
             contentType = { "user-playlist-row" }) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

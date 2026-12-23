@@ -1,6 +1,5 @@
 package dev.yingzhou.app.ui.reader
 
-import dev.yingzhou.app.ui.YzChip
 
 import dev.yingzhou.app.ui.YzSlider
 

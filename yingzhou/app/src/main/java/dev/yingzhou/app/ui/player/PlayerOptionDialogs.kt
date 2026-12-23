@@ -2,15 +2,10 @@ package dev.yingzhou.app.ui.player
 
 import dev.yingzhou.app.ui.YzChip
 import dev.yingzhou.app.ui.YzShape
-import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
-import dev.yingzhou.app.ui.yzPressable
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -18,13 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.player.PlaybackSpeedRules
 import dev.yingzhou.app.player.kernel.KernelCapability

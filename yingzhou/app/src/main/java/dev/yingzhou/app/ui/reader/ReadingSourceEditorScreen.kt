@@ -9,7 +9,6 @@ import dev.yingzhou.app.ui.YzSwitch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
