@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">映舟</string>
+    <string name="app_launcher_name">映舟</string>
     <string name="app_name_sigma">映舟 · 阅读</string>
     <string name="receiving_shared_label">映舟·搜索</string>
     <string name="shortcut_continue_short">继续播放</string>
@@ -11,4 +12,5 @@
     <string name="shortcut_reading_long">打开阅读专区</string>
     <string name="shortcut_live_short">直播</string>
     <string name="shortcut_live_long">打开直播区块</string>
+    <string name="widget_continue_desc">最近观看进度，点按继续播放</string>
 </resources>

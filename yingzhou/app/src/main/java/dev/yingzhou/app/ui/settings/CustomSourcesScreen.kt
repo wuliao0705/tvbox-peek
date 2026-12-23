@@ -224,7 +224,7 @@ fun CustomSourcesContent(vm: CustomSourcesViewModel, onBack: () -> Unit, onSelec
                             },
                             subtitle = if (showHandles) "${index + 1} / ${state.entries.size}" else
                                 if (isHttp) "HTTP 接口" else customKindLabel(record),
-                            detail = if (record.kind == LocalSourceKind.JS) "暂不支持运行此脚本" else null,
+                            detail = if (record.kind == LocalSourceKind.JS) "经典 drpy 规则可运行" else null,
                         )
                         if (showHandles) {
                             MediaAction(dev.yingzhou.app.ui.appGlyph("collapse"), "上移 ${record.name}",

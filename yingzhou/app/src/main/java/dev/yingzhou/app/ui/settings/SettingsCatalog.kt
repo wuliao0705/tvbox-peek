@@ -28,7 +28,7 @@ object SettingsCatalog {
         SettingsEntry("tmdb", "tools", "TMDB 详情", "资料开关、样式、Token 与代理", "info", "tmdb 详情 海报 评分 token 代理"),
         SettingsEntry("danmaku", "tools", "弹幕设置", "填写弹幕 API 地址、密度与速度", "layers", "弹幕 api 地址 密度 速度 本机"),
         SettingsEntry("appearance", "appearance", "外观个性化", "日夜、主题库、首页布局、字号与底栏区块", "palette", "外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 TG 网盘 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
-        SettingsEntry("plugins", "tools", "插件", "安装启用更新 · 沙箱运行", "plug", "插件 plugin 安装"),
+        SettingsEntry("plugins", "tools", "插件中心", "映舟特色区块 · 已装/导入/区块/更新", "plug", "插件中心 plugin 插件 安装 特色区块"),
         SettingsEntry("quickimport", "tools", "快捷导入", "粘贴自动识别分享口令/接口/直播/书源/音源/弹幕/备份", "touch", "快捷 导入 粘贴 剪贴板 识别 口令 分享 弹幕 音源 书源"),
         SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "download", "缓存 清理 存储 空间"),
         SettingsEntry("incognito", "data", "无痕模式", "开启后不记历史与进度 · 重启自动关闭", "eye-off", "无痕 隐私 incognito private 历史 进度 最近播放"),

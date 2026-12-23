@@ -73,6 +73,8 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
     val kernelCaps = remember(context) { KernelRegistry.capabilities(context) }
     val selectedCap = kernelCaps.firstOrNull { it.id == options.preferredKernel }
     val kernelTitle = when {
+        selectedCap != null && !selectedCap.enabled ->
+            "Exo / Media3（${selectedCap.title} 内核插件已停用，已回退）"
         selectedCap != null && !selectedCap.available ->
             "Exo / Media3（${selectedCap.title} 不可用，已回退）"
         options.preferredKernel == "ijk" -> "IJKPlayer"
@@ -149,7 +151,7 @@ fun PlaybackPreferencesScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     kernelCaps.forEach { cap ->
                         KernelCard(cap, selected = options.preferredKernel == cap.id) {
-                            if (cap.available) update(options.copy(preferredKernel = cap.id))
+                            if (cap.usable) update(options.copy(preferredKernel = cap.id))
                         }
                     }
                 }
@@ -359,7 +361,7 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
         else -> listOf("适用 日常点播", "系统硬/软解", "HLS/DASH/字幕", "起播最快")
     }
     Column(Modifier.fillMaxWidth().clip(YzShape.prowCard)
-        .alpha(if (cap.available) 1f else .55f)
+        .alpha(if (cap.usable) 1f else .55f)
         .background(if (selected) c.primary.copy(alpha = .12f)
             else c.surfaceContainerHigh.copy(alpha = .35f))
         .border(if (selected) 1.5.dp else 1.dp,
@@ -367,10 +369,11 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
             else Brush.linearGradient(listOf(
                 c.outlineVariant.copy(alpha = .50f), c.outlineVariant.copy(alpha = .25f))),
             YzShape.prowCard)
-        .selectable(selected = selected, enabled = cap.available,
+        .selectable(selected = selected, enabled = cap.usable,
             role = Role.RadioButton, onClick = onClick)
         .semantics(mergeDescendants = true) {
             stateDescription = when {
+                !cap.enabled -> "内核插件已停用，在插件中心启用后可选"
                 !cap.available && selected -> "已选中但当前设备不可用，将自动使用 Exo"
                 !cap.available -> "当前设备不可用"
                 selected -> "已选中"
@@ -387,6 +390,9 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
                 fontWeight = FontWeight.Black, color = c.onSurface)
             Spacer(Modifier.weight(1f))
             when {
+                !cap.enabled -> Text("已停用",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold, color = c.error)
                 !cap.available -> Text(
                     if (selected) "已选 · 不可用" else "不可用",
                     style = MaterialTheme.typography.labelMedium,
@@ -395,7 +401,9 @@ private fun KernelCard(cap: KernelCapability, selected: Boolean, onClick: () -> 
                     fontWeight = FontWeight.Bold, color = c.primary)
             }
         }
-        if (cap.available) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (!cap.enabled) Text("内核插件已停用：不被选择/自动回退选中，在插件中心「区块」页签启用。",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        else if (cap.available) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             pods.forEach { StatusPod(it) }
         } else Text("当前设备不可用（缺内核库或系统版本不足），将自动使用 Exo",

@@ -1,0 +1,121 @@
+package dev.yingzhou.app.plugin
+
+import dev.yingzhou.app.ui.NavTabs
+import org.junit.Assert.*
+import org.junit.Test
+
+// 优化37 全部区块插件模式单测（只写不运行，随打包跑全量）：
+// 内置区块注册为功能模块、与外来插件同一注册表、启停摘/装入口、
+// 底栏统一口径（键数大概一致+返回主页）、形态如实区分。
+class ZoneModulesTest {
+    private fun plugin(
+        id: String, enabled: Boolean = true,
+        zone: PluginZoneDecl? = null, slots: List<PluginSlotDecl> = emptyList(),
+    ) = InstalledPlugin(
+        YzPluginManifest(id = id, name = id, version = "1.2.3", author = "映舟",
+            type = YzPluginType.FEATURE, capabilities = setOf("open"),
+            permissions = setOf("storage"), slots = slots, zone = zone),
+        enabled, 0L, "")
+
+    @Test fun builtinZonesRegisteredAsModules() {
+        val modules = ZoneModules.builtinModules("0.16.38")
+        assertEquals(
+            listOf("home", "drama", "live", "reading", "music", "settings"),
+            modules.map { it.zoneId })
+        val zones = modules.filter { it.kind == ZoneModuleKind.BUILTIN }
+        assertEquals(listOf("drama", "live", "reading", "music"), zones.map { it.zoneId })
+        zones.forEach { decl ->
+            assertTrue(decl.canDisable)
+            assertEquals(ZoneModuleForm.NATIVE_BUNDLED, decl.form)
+            assertEquals("0.16.38", decl.version)
+            assertTrue(decl.permissions.isNotEmpty())
+            assertTrue(decl.dataRetainedOnDisable)
+            // 内置代码随包：停用不减包体积，如实标注不冒充真卸载。
+            assertFalse(decl.reducesPackageOnRemove)
+        }
+        // 宿主核心不可卸，防锁死。
+        modules.filter { it.kind == ZoneModuleKind.HOST_CORE }
+            .forEach { assertFalse(it.canDisable) }
+    }
+
+    @Test fun builtinBottomBarsFollowUnifiedSpec() {
+        // 优化36：键数大概一致（4-5 含返回主页）、末位统一「返回主页」。
+        ZoneModules.builtinModules("0.16.38")
+            .filter { it.kind == ZoneModuleKind.BUILTIN }
+            .forEach { decl ->
+                assertTrue(decl.zoneId, ZoneModules.bottomBarCompliant(decl))
+                assertEquals("返回主页",
+                    ZoneModules.bottomBarTabs(decl).last().title)
+            }
+        // 页签与各区块实际底栏一致（防声明与渲染漂移）。
+        val byId = ZoneModules.builtinModules("0.16.38").associateBy { it.zoneId }
+        assertEquals(listOf("精选", "浏览", "收藏"),
+            byId.getValue("drama").bottomTabs.map { it.title })
+        assertEquals(listOf("频道", "收藏", "最近", "源管理"),
+            byId.getValue("live").bottomTabs.map { it.title })
+        assertEquals(listOf("书架", "发现", "书源"),
+            byId.getValue("reading").bottomTabs.map { it.title })
+        assertEquals(listOf("发现", "榜单", "歌单", "我的"),
+            byId.getValue("music").bottomTabs.map { it.title })
+    }
+
+    @Test fun disableBuiltinRemovesEntryReenableRestores() {
+        val all = ZoneModules.registry("0.16.38", emptySet(), emptyList())
+        assertEquals(NavTabs.ALL, ZoneModules.rootBarKeys(all))
+        val off = ZoneModules.registry("0.16.38", setOf("reading", "live"), emptyList())
+        assertEquals(listOf("home", "drama", "music", "settings"),
+            ZoneModules.rootBarKeys(off))
+        // 与旧 hiddenNav 口径等价：注册表根 key == NavTabs.visible。
+        assertEquals(NavTabs.visible(setOf("reading", "live")),
+            ZoneModules.rootBarKeys(off))
+        // 核心混进停用集也不生效（防锁死）；再启用即装回。
+        val coreOff = ZoneModules.registry("0.16.38", setOf("home", "settings"), emptyList())
+        assertEquals(NavTabs.ALL, ZoneModules.rootBarKeys(coreOff))
+    }
+
+    @Test fun pluginZoneJoinsSameRegistry() {
+        val reader = plugin("com.demo.reader",
+            zone = PluginZoneDecl("yz-reading", "阅读+", "book", 10))
+        val tool = plugin("com.demo.tool",
+            slots = listOf(PluginSlotDecl("home_card", "工具卡", "plug", 10)))
+        val states = ZoneModules.registry("0.16.38", emptySet(), listOf(reader, tool))
+        // 无区块/底栏声明的插件不进区块注册表（仍走原插槽）。
+        assertEquals(1, states.count { it.decl.kind == ZoneModuleKind.PLUGIN })
+        val module = states.first { it.decl.kind == ZoneModuleKind.PLUGIN }
+        assertEquals("yz-reading", module.decl.zoneId)
+        assertEquals(ZoneModuleForm.DECLARATIVE_SCRIPT, module.decl.form)
+        assertEquals("1.2.3", module.decl.version)
+        assertTrue(module.decl.reducesPackageOnRemove)
+        assertEquals(listOf(module), ZoneModules.pluginBarModules(states))
+        // 停用插件区块入口消失；底栏末位仍统一返回主页。
+        val off = ZoneModules.registry("0.16.38", emptySet(),
+            listOf(reader.copy(enabled = false)))
+        assertTrue(ZoneModules.pluginBarModules(off).isEmpty())
+        assertEquals("返回主页",
+            ZoneModules.bottomBarTabs(module.decl).last().title)
+    }
+
+    @Test fun pluginBarLimitAndOrder() {
+        val many = (1..4).map {
+            plugin("com.demo.z$it",
+                zone = PluginZoneDecl("zone-$it", "区块$it", "plug", it))
+        }
+        val states = ZoneModules.registry("0.16.38", emptySet(), many)
+        // 与 PluginSlots bottom_bar 限额 2 同口径，超额只在管理页可见。
+        assertEquals(2, ZoneModules.pluginBarModules(states).size)
+        assertEquals(4, states.count { it.decl.kind == ZoneModuleKind.PLUGIN })
+        // 插件区块排在内置之后、设置之前。
+        val ids = states.map { it.decl.zoneId }
+        assertTrue(ids.indexOf("music") < ids.indexOf("zone-1"))
+        assertTrue(ids.indexOf("zone-4") < ids.indexOf("settings"))
+    }
+
+    @Test fun bottomBarSlotPluginAlsoModule() {
+        val legacy = plugin("com.demo.legacy",
+            slots = listOf(PluginSlotDecl("bottom_bar", "旧入口", "plug", 5)))
+        val decl = ZoneModules.pluginModule(legacy)
+        assertNotNull(decl)
+        assertEquals("旧入口", decl!!.title)
+        assertEquals("com.demo.legacy", decl.ownerId)
+    }
+}

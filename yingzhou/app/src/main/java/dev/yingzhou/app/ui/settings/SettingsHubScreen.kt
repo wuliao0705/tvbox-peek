@@ -74,11 +74,15 @@ internal fun NightWaterLines(modifier: Modifier = Modifier, color: Color) {
 fun SettingsHubScreen(onInterfaces: () -> Unit,
     onPlaybackSettings: () -> Unit = {}, onLogs: () -> Unit = {},
     onHomeTheme: () -> Unit = {}, onPlugins: () -> Unit = {},
+    onOpenPlugin: (dev.yingzhou.app.plugin.PluginSlotEntry) -> Unit = {},
     onQuickImportInterfaces: (String) -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
     val incognito by dev.yingzhou.app.data.IncognitoMode.enabled.collectAsState()
     val context = LocalContext.current
+    // 路5 插件设置项宿主位：无启用插件声明 settings 时为空，设置页零变化。
+    val pluginSettingsEntries =
+        dev.yingzhou.app.ui.plugin.rememberPluginSlotEntries("settings")
     var query by rememberSaveable { mutableStateOf("") }
     var inline by rememberSaveable { mutableStateOf<String?>(null) }
     val appearanceStore = remember(context) {
@@ -240,6 +244,11 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                         }
                     }
                 }
+                if (!searching && pluginSettingsEntries.isNotEmpty())
+                    item(key = "plugin-settings-entries") {
+                        dev.yingzhou.app.ui.plugin.PluginSettingsEntries(
+                            pluginSettingsEntries, onOpenPlugin)
+                    }
                 item(key = "version") {
                     Text("直播/音乐在底栏，TG/网盘在外观页打开",
                         style = MaterialTheme.typography.bodySmall,
@@ -338,9 +347,17 @@ private fun BackupSection() {
                 "不会清空现有数据；接口逐个校验导入、已有同链接跳过，失败不影响原有接口。" +
                 "现有历史 ${AppGraph.library.history().size} 条 · " +
                 "收藏 ${AppGraph.library.favorites().size} 条。" +
+                // 恢复差异预览（自主想法08）：新增/重叠分开报，不只报总数。
+                dev.yingzhou.app.data.BackupDiff.diff(
+                    bundle, AppGraph.library.history(), AppGraph.library.favorites(),
+                    dev.yingzhou.app.follow.FollowStore(context).list()
+                        .map { it.key }.toSet(),
+                    dev.yingzhou.app.data.BackupRestore.captureInterfaces()
+                        .map { it.url }.toSet(),
+                ).describe() + "。" +
                 (if (bundle.warnings.isNotEmpty())
                     "注意：" + bundle.warnings.joinToString("；") + "。" else "") +
-                "备份不含登录凭据与 Cookie。",
+                dev.yingzhou.app.data.BackupDiff.manifest(),
             confirmLabel = "合并恢复",
             onConfirm = { pendingRestore = null; applyRestore(bundle) },
             onDismiss = { pendingRestore = null })
@@ -390,6 +407,26 @@ private fun BackupSection() {
             dev.yingzhou.app.ui.YzTonalButton("从备份文件恢复",
                 onClick = { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 modifier = Modifier.fillMaxWidth(), icon = "upload")
+            // 本地自动备份（每 24 小时一份、保留 3 份，只存本机）：
+            // 有档才显恢复入口，点按走上方同一预览确认，不静默覆盖。
+            val autoLatest = remember {
+                dev.yingzhou.app.data.AutoBackup.latest(context) }
+            if (autoLatest != null) {
+                Text("自动备份：最近一份 " + java.text.SimpleDateFormat(
+                    "yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
+                    .format(java.util.Date(autoLatest.second)) +
+                    "（本机私有目录，每 24 小时一份）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                dev.yingzhou.app.ui.YzTonalButton("恢复最近自动备份",
+                    onClick = {
+                        val text = dev.yingzhou.app.data.AutoBackup
+                            .latestText(context)
+                        if (text == null) message = "自动备份读取失败，请改用备份文件恢复"
+                        else restore(text)
+                    },
+                    modifier = Modifier.fillMaxWidth(), icon = "history")
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 dev.yingzhou.app.ui.YzTonalButton("复制到剪贴板", onClick = {
                     clipboard.setText(AnnotatedString(backupText()))

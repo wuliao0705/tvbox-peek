@@ -54,6 +54,7 @@ internal fun SearchResultsBody(
     onEdit: (() -> Unit)? = null,
     wallpaperThrough: Boolean = false,
     onResubmit: ((String) -> Unit)? = null,
+    rewriteNotice: String? = null,
 ) {
     val (layout, setLayout) = rememberSearchResultLayout()
     var filter by rememberSaveable(state.keyword) { mutableStateOf("") }
@@ -111,6 +112,12 @@ internal fun SearchResultsBody(
                     fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface)
             }
+            // 无结果改写明示（自主想法04）：现在搜的不是原词必须说清。
+            if (!rewriteNotice.isNullOrBlank()) Text(rewriteNotice,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(when {
                     state.opening -> "正在打开所选来源…"

@@ -790,15 +790,37 @@ def m_book(args):
 # http_get 只放公网 http/https、拒私网/环回/链路本地、限 2MiB，与 JS 沙箱同口径；
 # DNS 重绑定 TOCTOU 与 TVBox py 源同为已知残余风险，不冒充强沙箱。
 
-def _plugin_http_get(url, headers_json=""):
+# 权限对等（优化28 登记缺失）：与 JS 沙箱同口径——未声明 network/storage
+# 拒、域名白名单、危险模块禁 import、墙钟截止（settrace 行计数检查）。
+# 权限与域名由 Kotlin PluginRuntime 传入；旧调用方不传时按遗留兼容
+# network+storage（与 YzPluginManifestRules.effectivePermissions 同口径）。
+_PLUGIN_BLOCKED_MODULES = frozenset({
+    "os", "sys", "subprocess", "socket", "ctypes", "importlib",
+    "pathlib", "shutil", "threading", "multiprocessing", "pty",
+    "webbrowser", "urllib", "http", "ftplib", "telnetlib", "smtplib",
+})
+
+
+class _PluginTimeout(Exception):
+    pass
+
+
+def _plugin_http_get(url, headers_json="", permissions=("network",), domains=(),
+                     deadline=None):
     import ipaddress
     import socket
+    import time
     import urllib.request
     from urllib.parse import urlparse
+    if "network" not in permissions:
+        raise BridgeError("bad_request", "插件未声明 network 权限")
     parsed = urlparse(str(url))
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise BridgeError("bad_request", "插件只能访问公网 http/https 地址")
     host = parsed.hostname.lower()
+    if domains and not any(host == d or host.endswith("." + d) for d in domains):
+        raise BridgeError("bad_request",
+                          "插件只能访问声明域名：%s" % ",".join(domains))
     if host == "localhost" or host.endswith(".local"):
         raise BridgeError("bad_request", "插件只能访问公网 http/https 地址")
     try:
@@ -820,7 +842,10 @@ def _plugin_http_get(url, headers_json=""):
             if str(k).lower() not in ("host", "cookie", "authorization", "content-length"):
                 headers[str(k)] = str(v)[:512]
     req = urllib.request.Request(str(url), headers=headers)
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    timeout = 15
+    if deadline is not None:
+        timeout = max(1, min(15, int(deadline - time.monotonic())))
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = resp.read(2 * 1024 * 1024 + 1)
     if len(body) > 2 * 1024 * 1024:
         raise BridgeError("bad_request", "插件响应超过 2 MiB")
@@ -828,39 +853,233 @@ def _plugin_http_get(url, headers_json=""):
 
 
 def m_plugin_call(args):
+    import builtins
+    import sys
+    import time
     import types
     script = require_str(args, "script")
     capability = require_str(args, "capability")
     if not capability.isidentifier() or capability.startswith("_"):
         raise BridgeError("bad_request", "能力名无效")
-    storage = dict(args.get("kv") or {})
+    permissions = args.get("permissions")
+    if permissions is None:
+        permissions = ("network", "storage")  # 遗留兼容，与清单规则同口径
+    permissions = tuple(str(p) for p in permissions)
+    domains = tuple(str(d).lower() for d in (args.get("networkDomains") or ()))
+    timeout_ms = args.get("timeoutMs") or 15000
+    deadline = time.monotonic() + max(1, int(timeout_ms)) / 1000.0
+    storage = dict(args.get("kv") or {}) if "storage" in permissions else {}
+    # 插件间数据与事件（与 JS yz.shared/yz.events.publish 对等）：
+    # shared 只给声明白名单内的可读快照，变更返回宿主再过属主校验；
+    # publish 只收声明主题，事件返回宿主投递给订阅者 on_event。
+    shared_keys = tuple(str(k) for k in (args.get("sharedKeys") or ()))
+    publishes = tuple(str(t) for t in (args.get("publishes") or ()))
+    shared = {}
+    if "inter_plugin" in permissions:
+        shared = {str(k): str(v) for k, v in dict(args.get("shared") or {}).items()
+                  if str(k) in shared_keys}
+    published_events = []
+
+    def _publish(topic, payload=None):
+        topic = str(topic)
+        if "inter_plugin" not in permissions or topic not in publishes:
+            raise BridgeError("bad_request",
+                              "插件未声明发布主题 %s" % topic)
+        if len(published_events) >= 8:
+            raise BridgeError("bad_request", "单次调用最多发布 8 个事件")
+        if payload is None:
+            payload = {}
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload or "{}")
+            except Exception:
+                raise BridgeError("bad_request", "事件载荷须为 JSON 对象")
+        if not isinstance(payload, dict):
+            raise BridgeError("bad_request", "事件载荷须为 JSON 对象")
+        published_events.append({"topic": topic, "payload": payload})
+
+    def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        root = str(name).split(".")[0]
+        if root in _PLUGIN_BLOCKED_MODULES:
+            raise BridgeError("bad_request",
+                              "插件不允许 import %s，请用 yz.http_get 等宿主能力" % root)
+        return builtins.__import__(name, globals, locals, fromlist, level)
+
+    safe_builtins = dict(vars(builtins))
+    safe_builtins["__import__"] = _guarded_import
+    for _danger in ("eval", "exec", "compile", "open", "input", "breakpoint"):
+        safe_builtins.pop(_danger, None)
+
+    # 宿主能力 API v2（与 JS yz.host/playback/library/... 对等）：
+    # 桥无 Kotlin 回调，只读走调用时刻快照（hostSnapshot，仅已授予
+    # 能力的数据），写/跳转/播放收进 hostEffects 由宿主回放执行；
+    # 门控认 Kotlin 协商授予表 hostGranted，未授予明示拒绝可降级。
+    host_granted = set(str(c) for c in (args.get("hostGranted") or ()))
+    try:
+        host_info = json.loads(args.get("hostInfo") or "{}")
+    except Exception:
+        host_info = {}
+    try:
+        host_snapshot = json.loads(args.get("hostSnapshot") or "{}")
+    except Exception:
+        host_snapshot = {}
+    host_effects = []
+
+    def _host_require(capability):
+        if capability not in host_granted:
+            raise BridgeError(
+                "bad_request",
+                "宿主能力 %s 未授予（权限或版本协商），"
+                "请用 yz.host.supports 先查再降级" % capability)
+
+    def _host_effect(capability, payload=None, plain_key=""):
+        _host_require(capability)
+        if len(host_effects) >= 8:
+            raise BridgeError("bad_request", "单次调用最多 8 个宿主效果")
+        if payload is None:
+            payload = {}
+        elif isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except Exception:
+                payload = {plain_key or "value": payload}
+        if not isinstance(payload, dict):
+            payload = {plain_key or "value": payload}
+        host_effects.append({"capability": capability, "args": payload})
+        return json.dumps({"accepted": True}, ensure_ascii=False)
+
+    def _host_snapshot_list(capability, key, limit=0):
+        _host_require(capability)
+        items = list(host_snapshot.get(key) or ())
+        if isinstance(limit, dict):
+            limit = limit.get("limit") or 0
+        try:
+            limit = int(limit or 0)
+        except Exception:
+            limit = 0
+        if limit > 0:
+            items = items[:max(1, min(100, limit))]
+        return json.dumps({"list": items}, ensure_ascii=False)
+
+    def _host_theme_info():
+        _host_require("theme.read")
+        return json.dumps(host_snapshot.get("theme") or {},
+                          ensure_ascii=False)
+
     yz = types.SimpleNamespace(
         storage=storage,
+        shared=shared,
+        publish=_publish,
         settings=dict(args.get("settings") or {}),
         log=lambda *a: None,
-        http_get=_plugin_http_get,
+        http_get=lambda url, headers_json="": _plugin_http_get(
+            url, headers_json, permissions, domains, deadline),
+        host=types.SimpleNamespace(
+            api_version=host_info.get("apiVersion", 1),
+            negotiated_version=host_info.get("negotiatedVersion", 1),
+            info=lambda: json.dumps(host_info, ensure_ascii=False),
+            supports=lambda name: str(name) in host_granted,
+        ),
+        playback=types.SimpleNamespace(
+            play_url=lambda payload="": _host_effect(
+                "playback.playUrl", payload, "url"),
+            open_detail=lambda payload="": _host_effect(
+                "playback.openDetail", payload),
+            open_search=lambda payload="": _host_effect(
+                "playback.openSearch", payload, "keyword"),
+            continue_play=lambda: _host_effect("playback.continue"),
+        ),
+        library=types.SimpleNamespace(
+            favorites=lambda limit=0: _host_snapshot_list(
+                "library.favorites", "favorites", limit),
+            history=lambda limit=0: _host_snapshot_list(
+                "library.history", "history", limit),
+            pool=lambda limit=0: _host_snapshot_list(
+                "library.pool", "pool", limit),
+            is_favorite=lambda payload="": _host_effect(
+                "library.write",
+                dict(payload if isinstance(payload, dict) else {},
+                     op="isFavorite")),
+            set_favorite=lambda payload="": _host_effect(
+                "library.write",
+                dict(payload if isinstance(payload, dict) else {},
+                     op="setFavorite")),
+            remove_history=lambda payload="": _host_effect(
+                "library.write",
+                dict(payload if isinstance(payload, dict) else {},
+                     op="removeHistory")),
+            open_favorites=lambda: _host_effect(
+                "library.open", {"tab": "favorites"}),
+            open_history=lambda: _host_effect(
+                "library.open", {"tab": "history"}),
+        ),
+        download=types.SimpleNamespace(
+            enqueue=lambda payload="": _host_effect(
+                "download.enqueue", payload, "url"),
+            status=lambda payload="": _host_effect(
+                "download.status", payload, "id"),
+        ),
+        notify=types.SimpleNamespace(
+            send=lambda payload="": _host_effect(
+                "notify.send", payload, "body"),
+        ),
+        theme=types.SimpleNamespace(
+            info=_host_theme_info,
+            set=lambda payload="": _host_effect("theme.write", payload),
+        ),
+        reading=types.SimpleNamespace(
+            open=lambda: _host_effect("reading.open"),
+        ),
     )
-    namespace = {"__name__": "yz_plugin", "yz": yz}
+    namespace = {"__name__": "yz_plugin", "__builtins__": safe_builtins, "yz": yz}
+
+    # 墙钟截止：settrace 每 2000 行查一次时钟，纯 Python 死循环也能停；
+    # 阻塞在 socket 的调用由 http_get 的剩余时间 timeout 兜底。
+    line_count = [0]
+
+    def _tracer(frame, event, arg):
+        if event == "line":
+            line_count[0] += 1
+            if line_count[0] % 2000 == 0 and time.monotonic() > deadline:
+                raise _PluginTimeout()
+        return _tracer
+
+    previous_tracer = sys.gettrace()
     try:
-        exec(compile(script, "<yz-plugin>", "exec"), namespace)
-    except BridgeError:
-        raise
-    except Exception as e:
-        raise BridgeError("plugin_error", "Python 插件加载失败：%s" % e) from e
-    fn = namespace.get(capability)
-    if not callable(fn):
-        raise BridgeError("plugin_error", "插件未实现函数 %s" % capability)
-    try:
-        result = fn(str(args.get("argsJson") or "{}"))
-    except BridgeError:
-        raise
-    except Exception as e:
-        raise BridgeError("plugin_error", "Python 插件执行失败：%s" % e) from e
+        sys.settrace(_tracer)
+        try:
+            exec(compile(script, "<yz-plugin>", "exec"), namespace)
+        except BridgeError:
+            raise
+        except _PluginTimeout:
+            raise BridgeError("plugin_error", "插件执行超时（15 秒）")
+        except Exception as e:
+            raise BridgeError("plugin_error", "Python 插件加载失败：%s" % e) from e
+        fn = namespace.get(capability)
+        if not callable(fn):
+            raise BridgeError("plugin_error", "插件未实现函数 %s" % capability)
+        try:
+            result = fn(str(args.get("argsJson") or "{}"))
+        except BridgeError:
+            raise
+        except _PluginTimeout:
+            raise BridgeError("plugin_error", "插件执行超时（15 秒）")
+        except Exception as e:
+            raise BridgeError("plugin_error", "Python 插件执行失败：%s" % e) from e
+    finally:
+        sys.settrace(previous_tracer)
     if not isinstance(result, str):
         result = json.dumps(result, ensure_ascii=False)
-    kv = {str(k)[:64]: str(v)[:4096] for k, v in list(storage.items())[:64]}
-    return {"result": result, "kv": kv}
-
+    kv = {}
+    if "storage" in permissions:
+        kv = {str(k)[:64]: str(v)[:4096] for k, v in list(storage.items())[:64]}
+    shared_out = {}
+    if "inter_plugin" in permissions:
+        shared_out = {str(k)[:64]: str(v)[:4096]
+                      for k, v in list(shared.items())[:16]
+                      if str(k) in shared_keys}
+    return {"result": result, "kv": kv, "shared": shared_out,
+            "events": published_events, "hostEffects": host_effects}
 
 _METHODS = {
     "plugin.call": m_plugin_call,

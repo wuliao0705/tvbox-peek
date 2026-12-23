@@ -21,7 +21,7 @@ class AdapterDiagnosticsTest {
         assertEquals(AdapterKind.JAVASCRIPT, SubscriptionParser.recognize(3, "https://example.com/drpy2.min.js"))
         assertEquals(AdapterKind.CAT_NODE, SubscriptionParser.recognize(3, "https://example.com/index.js.md5"))
         assertEquals(AdapterKind.UNKNOWN, SubscriptionParser.recognize(9, "https://example.com/whatever"))
-        assertTrue(AdapterKind.JAVASCRIPT.supportNote.contains("暂不支持"))
+        assertTrue(AdapterKind.JAVASCRIPT.supportNote.contains("drpy"))
         assertTrue(AdapterKind.CMS_XML.supportNote.contains("可直接使用"))
     }
 
@@ -40,7 +40,8 @@ class AdapterDiagnosticsTest {
         assertEquals("", byKey.getValue("xml").unsupportedReason)
         assertTrue(byKey.getValue("cat").runtimeSupported)
         assertEquals("", byKey.getValue("cat").unsupportedReason)
-        assertTrue(byKey.getValue("drpy").unsupportedReason.contains("drpy"))
+        assertTrue(byKey.getValue("drpy").runtimeSupported)
+        assertEquals("", byKey.getValue("drpy").unsupportedReason)
     }
 
     @Test fun pyUnderscoreSiteUsesExtScript() {

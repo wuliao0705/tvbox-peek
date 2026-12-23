@@ -53,9 +53,12 @@ class PluginSlotsTest {
         val pkg = PluginPackage.read(
             PluginExamples.readingDemoJson().toByteArray(Charsets.UTF_8), "0.16.36")
         assertEquals(YzPluginType.FEATURE, pkg.manifest.type)
-        assertEquals(setOf("storage"), pkg.manifest.permissions)
+        assertEquals(setOf("storage", "inter_plugin"), pkg.manifest.permissions)
         val installed = InstalledPlugin(pkg.manifest, true, 0L, pkg.scriptSha256)
-        assertEquals(2, PluginSlots.totalCount(listOf(installed)))
+        // 示例插件六宿主位（底栏含区块去重）：底栏/首页卡/首页货架/
+        // 设置/详情动作/播放动作，启停即时增删同一注册表。
+        assertEquals(6, PluginSlots.totalCount(listOf(installed)))
+        assertEquals(0, PluginSlots.totalCount(listOf(installed.copy(enabled = false))))
         assertTrue(pkg.script.contains("function open"))
     }
 }

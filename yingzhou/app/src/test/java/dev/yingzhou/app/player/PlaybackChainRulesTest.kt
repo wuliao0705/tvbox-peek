@@ -69,7 +69,7 @@ class PlaybackChainRulesTest {
         assertEquals("网盘 · 需登录", PlaybackChainRules.siteBadge("CATVOD", true))
         assertEquals("CMS 直连", PlaybackChainRules.siteBadge("CMS_JSON", false))
         assertEquals("CMS 直连", PlaybackChainRules.siteBadge("CMS_XML", false))
-        assertEquals("JS 源 · 不支持", PlaybackChainRules.siteBadge("JAVASCRIPT", false))
+        assertEquals("drpy JS 源", PlaybackChainRules.siteBadge("JAVASCRIPT", false))
         assertEquals("", PlaybackChainRules.siteBadge("CATVOD", false))
         assertEquals("", PlaybackChainRules.siteBadge("REMOTE_PYTHON", false))
     }

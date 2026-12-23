@@ -97,7 +97,9 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
     }
     fun export(item: LibraryTheme?) {
         exportKey = item?.key
-        exporter.launch((item?.manifest?.id ?: "我的映舟主题") + ".yzpack")
+        exporter.launch(item?.manifest?.let {
+            dev.yingzhou.app.themes.ThemeEcosystem.exportFileName(it)
+        } ?: "我的映舟主题.yzpack")
     }
     val openPicker = { picker.launch(arrayOf("*/*")) }
     LaunchedEffect(library, retry) {
@@ -154,6 +156,21 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                         val imported = library.importText(clipboard.getText()?.text.orEmpty())
                         query = ""; filter = 2; showPreview(imported, false); grid.scrollToItem(0)
                     } })
+                DropdownMenuItem(text = { Text("导入示例主题") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("palette"), null) },
+                    onClick = { menu = false; action(null) {
+                        val imported = library.importText(
+                            dev.yingzhou.app.themes.ThemeEcosystem.exampleJson())
+                        query = ""; filter = 2; showPreview(imported, false); grid.scrollToItem(0)
+                    } })
+                DropdownMenuItem(text = { Text("校验剪贴板主题") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("shield"), null) },
+                    onClick = { menu = false
+                        val text = clipboard.getText()?.text.orEmpty()
+                        error = if (text.isBlank()) "剪贴板是空的，先复制主题 JSON 再校验。"
+                        else dev.yingzhou.app.themes.ThemeEcosystem
+                            .preflight(text.toByteArray(Charsets.UTF_8)).summary()
+                    })
                 DropdownMenuItem(text = { Text("复制当前配置 JSON") },
                     leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
                     onClick = { menu = false; action(null) {
@@ -302,7 +319,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
     }
     error?.let { message ->
-        AlertDialog(onDismissRequest = { error = null }, title = { Text("主题操作未完成") },
+        AlertDialog(onDismissRequest = { error = null }, title = { Text("主题提示") },
             text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("知道了") } })
     }
 }
