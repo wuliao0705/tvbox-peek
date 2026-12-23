@@ -86,7 +86,7 @@ object PlaybackChainRules {
         needsPanConfig -> "网盘 · 需登录"
         kindName == "CMS_JSON" || kindName == "CMS_XML" || kindName == "CMS" -> "CMS 直连"
         kindName == "T4" -> "T4 直连"
-        kindName == "JAVASCRIPT" -> "JS 源 · 不支持"
+        kindName == "JAVASCRIPT" -> "drpy JS 源"
         kindName == "UNKNOWN" -> "类型未知 · 不支持"
         kindName == "LIVE_M3U" || kindName == "LIVE_TXT" -> "直播"
         else -> ""

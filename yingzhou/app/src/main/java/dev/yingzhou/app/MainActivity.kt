@@ -79,12 +79,20 @@ class MainActivity : ComponentActivity() {
                 isInPictureInPictureMode)
         dev.yingzhou.app.diagnostics.SessionDiagnostics.lifecycle("进入前台")
         // 桌面长按「继续播放」标题跟最近一部真实历史走（优化27-C）。
-        runCatching {
-            val latest = AppGraph.library.history()
-                .firstOrNull { !it.isMetadataOnly && it.vodName.isNotBlank() }
-            dev.yingzhou.app.convenience.AppShortcuts
-                .publishContinue(this, latest?.vodName)
-        }
+        // 2026-12-23 路4 启动瘦身：history() 首次调用要全量解析历史
+        // JSON（上限 500 条）、publishContinue 是 ShortcutManager
+        // IPC，都不该堵 onStart 主线程；移后台线程，标题没变时
+        // AppShortcuts 内部去重跳过 IPC。快捷标题晚几百毫秒更新
+        // 无感知差别。
+        val appContext = applicationContext
+        Thread {
+            runCatching {
+                val latest = AppGraph.library.history()
+                    .firstOrNull { !it.isMetadataOnly && it.vodName.isNotBlank() }
+                dev.yingzhou.app.convenience.AppShortcuts
+                    .publishContinue(appContext, latest?.vodName)
+            }
+        }.apply { isDaemon = true; name = "shortcut-continue" }.start()
     }
 
     override fun onStop() {

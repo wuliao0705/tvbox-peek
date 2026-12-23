@@ -3,6 +3,8 @@ package dev.yingzhou.app.player.kernel
 import android.content.Context
 import dev.yingzhou.app.data.getBooleanSafe
 import dev.yingzhou.app.data.getStringSafe
+import dev.yingzhou.app.data.getStringSetSafe
+import dev.yingzhou.app.plugin.KernelPlugins
 
 enum class BufferPreset(
     val title: String, val minMs: Int, val maxMs: Int,
@@ -57,6 +59,22 @@ class KernelOptionsStore(context: Context) {
         .putBoolean("hw", value.decoderMode != DecoderMode.SOFTWARE).putString("decoder-mode", value.decoderMode.name)
         .putBoolean("focus", value.audioFocus).putString("buffer", value.buffer.name)
         .putString("loudness", value.loudness.name).apply() }
+
+    // 优化40 内核插件启停：停用集与首选同仓落盘，插件中心/播放设置
+    // 同一开关；Exo 宿主核心不可停用（KernelPlugins 归一兜底）。
+    fun disabledKernels(): Set<String> = KernelPlugins.normalizeDisabled(
+        prefs.getStringSetSafe("disabled-kernels", mutableSetOf()).orEmpty())
+
+    /** 切换某内核启停并落盘；停用当前首选时首选回退 Exo，不留悬空选择。 */
+    fun setKernelEnabled(kernelId: String, enabled: Boolean): Set<String> {
+        val next = KernelPlugins.toggle(disabledKernels(), kernelId, enabled)
+        prefs.edit().putStringSet("disabled-kernels", next).apply()
+        val options = read()
+        if (!KernelPlugins.isEnabled(options.preferredKernel, next)) {
+            write(options.copy(preferredKernel = KernelPlugins.EXO))
+        }
+        return next
+    }
 }
 /** 场景预设（优化13）：一次套用解码+缓冲+自动换源+去广告四项；
  *  手动改任一项后组合不再与任一预设一致，界面呈现「自定义组合」，
@@ -76,14 +94,20 @@ object ScenePresets {
         else all.firstOrNull { it.decoder == decoder && it.buffer == buffer }
 }
 
-data class KernelCapability(val id: String, val title: String, val available: Boolean, val detail: String)
+data class KernelCapability(
+    val id: String, val title: String,
+    /** 本机 native 可用性（.so 能否加载/系统版本），与启停无关。 */
+    val available: Boolean, val detail: String,
+    /** 内核插件启停（优化40）：停用后不被选择/回退选中；Exo 恒启用。 */
+    val enabled: Boolean = true,
+) {
+    /** 真能被选/被回退选中：可用且启用。 */
+    val usable: Boolean get() = available && enabled
+}
 object KernelRegistry {
-    /** 三内核：Exo 默认，IJK / MPV 设置可选，失败由 Service 回滚/回退 Exo。 */
-    fun normalize(id: String?): String = when (id?.trim()?.lowercase()) {
-        "ijk" -> "ijk"
-        "mpv" -> "mpv"
-        else -> "exo"
-    }
+    /** 三内核注册为内核插件（KernelPlugins 声明单源）：Exo 宿主核心
+     *  默认兜底，IJK / MPV 可启停可选，失败由 Service 回滚/回退。 */
+    fun normalize(id: String?): String = KernelPlugins.normalize(id)
 
     private fun classPresent(name: String): Boolean =
         runCatching { Class.forName(name, false, KernelRegistry::class.java.classLoader) }
@@ -106,21 +130,36 @@ object KernelRegistry {
 
     fun capabilities(context: Context): List<KernelCapability> {
         val ijkOk = ijkAvailable()
+        val disabled = KernelOptionsStore(context).disabledKernels()
         return listOf(
             KernelCapability("exo", "Exo / Media3（默认）", true,
-                "系统硬件 / 软件解码 · HLS / DASH / 字幕 · 起播最快"),
+                "系统硬件 / 软件解码 · HLS / DASH / 字幕 · 起播最快",
+                enabled = true),
             KernelCapability("ijk", "IJKPlayer", ijkOk,
                 if (ijkOk) "FFmpeg 软解 + MediaCodec · 直播/老格式兼容 · 失败自动回退"
-                else "native 库无法加载（本机不可用）· 请用 Exo / MPV"),
+                else "native 库无法加载（本机不可用）· 请用 Exo / MPV",
+                enabled = KernelPlugins.isEnabled("ijk", disabled)),
             KernelCapability("mpv", "MPV",
                 android.os.Build.VERSION.SDK_INT >= 26 &&
                     classPresent("dev.jdtech.mpv.MPVLib"),
-                "libmpv + FFmpeg · gpu-next 修杜比视界/HDR 偏色 · MKV/ASS/多音轨最强 · 需 Android 8.0+ · 失败自动回退"),
+                "libmpv + FFmpeg · gpu-next 修杜比视界/HDR 偏色 · MKV/ASS/多音轨最强 · 需 Android 8.0+ · 失败自动回退",
+                enabled = KernelPlugins.isEnabled("mpv", disabled)),
         )
     }
 
-    fun create(context: Context, id: String, options: KernelOptions): dev.yingzhou.app.player.VideoKernel =
-        when (normalize(id)) {
+    /** 当前真能被选中的内核 id 集（可用且启用），回退链/首选解析共用。 */
+    fun usableIds(context: Context): Set<String> =
+        capabilities(context).filter { it.usable }.map { it.id }.toSet()
+
+    fun create(context: Context, id: String, options: KernelOptions): dev.yingzhou.app.player.VideoKernel {
+        // 内核插件停用守卫：所有创建路径（首选/手动切/杜比切/回退）
+        // 都过注册表，停用的内核不许被任何路径偷偷拉起。
+        val target = normalize(id)
+        require(KernelPlugins.isEnabled(
+            target, KernelOptionsStore(context).disabledKernels())) {
+            "${KernelPlugins.displayName(target)} 内核插件已停用，已回退 Exo"
+        }
+        return when (target) {
             "ijk" -> {
                 require(ijkAvailable()) { "IJK native 库无法加载，已回退 Exo" }
                 dev.yingzhou.app.player.IjkKernel(context, options)
@@ -131,4 +170,5 @@ object KernelRegistry {
             }
             else -> dev.yingzhou.app.player.ExoKernel(context, options)
         }
+    }
 }

@@ -107,6 +107,18 @@
                 <data android:scheme="content" android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <!-- 桌面小组件「继续观看」（优化27）：只读本机历史，点按走深链续播。 -->
+        <receiver
+            android:name=".convenience.ContinueWidgetProvider"
+            android:exported="true"
+            android:label="映舟 · 继续观看">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_continue_info" />
+        </receiver>
         <!-- Preserve explicit old share shortcuts without a second Activity or resolver row. -->
         <activity-alias
             android:name=".importing.PythonImportActivity"

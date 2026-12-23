@@ -15,7 +15,7 @@ data class LocalSource(
     val sourceKey: String, val httpKind: AdapterKind = AdapterKind.CMS_JSON,
     val scriptMeta: String = "",
 ) {
-    val runtimeSupported: Boolean get() = kind != LocalSourceKind.JS
+    val runtimeSupported: Boolean get() = true
     val location: String get() = if (kind == LocalSourceKind.HTTP) url else path
 }
 

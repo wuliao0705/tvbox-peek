@@ -59,7 +59,30 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
                             o.optInt("order", 100))
                     }
                 } ?: emptyList(),
+                zone = json.optJSONObject("zone")?.let { z ->
+                    PluginZoneDecl(z.optString("id").trim().lowercase(),
+                        z.optString("title").trim(),
+                        z.optString("icon", "plug").trim().ifBlank { "plug" },
+                        z.optInt("order", 100))
+                },
                 signature = json.optString("signature").trim(),
+                content = json.optJSONObject("content")?.let { c ->
+                    PluginContentDecl(
+                        kind = c.optString("kind", "interface").trim().lowercase(),
+                        configUrl = c.optString("configUrl").trim(),
+                        siteKeys = c.optJSONArray("siteKeys")?.let { arr ->
+                            (0 until arr.length()).mapNotNull {
+                                arr.optString(it).trim().takeIf { k -> k.isNotBlank() } }
+                        } ?: emptyList(),
+                        builtin = c.optBoolean("builtin", false),
+                    )
+                },
+                sharedKeys = strings("sharedKeys").map { it.trim().lowercase() },
+                publishes = strings("publishes").map { it.trim().lowercase() },
+                subscribes = strings("subscribes").map { it.trim().lowercase() },
+                hostApiMin = json.optInt("hostApiMin", 1),
+                hostApiMax = json.optInt("hostApiMax", 0),
+                hostCapabilities = strings("hostCapabilities").map { it.trim() },
             )
         }
 
@@ -80,6 +103,21 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
             .put("slots", JSONArray(m.slots.map { slot -> JSONObject()
                 .put("slot", slot.slot).put("title", slot.title)
                 .put("icon", slot.icon).put("order", slot.order) }))
+            .apply {
+                m.zone?.let { zone -> put("zone", JSONObject()
+                    .put("id", zone.id).put("title", zone.title)
+                    .put("icon", zone.icon).put("order", zone.order)) }
+            }
+            .apply {
+                m.content?.let { c -> put("content", JSONObject()
+                    .put("kind", c.kind).put("configUrl", c.configUrl)
+                    .put("siteKeys", JSONArray(c.siteKeys)).put("builtin", c.builtin)) }
+            }
+            .put("sharedKeys", JSONArray(m.sharedKeys))
+            .put("publishes", JSONArray(m.publishes))
+            .put("subscribes", JSONArray(m.subscribes))
+            .put("hostApiMin", m.hostApiMin).put("hostApiMax", m.hostApiMax)
+            .put("hostCapabilities", JSONArray(m.hostCapabilities))
             .put("signature", m.signature)
 
         /** 解析并校验；appVersion 用于 minAppVersion 检查。失败抛 IllegalArgumentException 中文说明。 */
@@ -91,6 +129,13 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
             require(errors.isEmpty()) { "插件清单无效：${errors.joinToString("；")}" }
             require(pkg.script.isNotBlank() && pkg.script.toByteArray(Charsets.UTF_8).size <= MAX_SCRIPT) {
                 "插件脚本为空或超过 2 MiB"
+            }
+            // 接口/站点包内嵌形态：entry 配置在安装前就解析校验，站点为空或
+            // siteKeys 一个都对不上直接拒装，不等启用同步时才发现是空包。
+            // 链接形态（configUrl）不在此拉网，同步时走订阅仓预检同一链路。
+            if (pkg.manifest.type == YzPluginType.INTERFACE &&
+                pkg.manifest.content?.configUrl.isNullOrBlank()) {
+                InterfacePluginRules.validateEmbedded(pkg.manifest, pkg.script)
             }
             // 完整性：清单声明了脚本哈希就必须对上，防更新劫持与篡改。
             pkg.manifest.integrity[pkg.manifest.entry]?.let { expected ->

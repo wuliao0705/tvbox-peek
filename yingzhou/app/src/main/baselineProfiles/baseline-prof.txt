@@ -14,17 +14,45 @@ HSPLdev/yingzhou/app/YingzhouApp;->newImageLoader()Lcoil/ImageLoader;
 # 2026-12-20 启动/首帧批补：首帧必经的装配与主题/外观/更新门类
 # （类级规则，签名不符只会不命中、不影响运行；真机 Macrobenchmark
 # 生成全量 profile 后整文件替换）。
-HSPLdev/yingzhou/app/AppGraph;
-HSPLdev/yingzhou/app/themes/ThemeLibrary;
-HSPLdev/yingzhou/app/ui/appearance/AppearanceStore;
-HSPLdev/yingzhou/app/update/UpdateGate;
-HSPLdev/yingzhou/app/data/SettingsStore;
-HSPLdev/yingzhou/app/data/LibraryStore;
-HSPLdev/yingzhou/app/diagnostics/AppLog;
-HSPLdev/yingzhou/app/ui/ThemeStartupGateKt;
+Ldev/yingzhou/app/AppGraph;
+Ldev/yingzhou/app/themes/ThemeLibrary;
+Ldev/yingzhou/app/ui/appearance/AppearanceStore;
+Ldev/yingzhou/app/update/UpdateGate;
+Ldev/yingzhou/app/data/SettingsStore;
+Ldev/yingzhou/app/data/LibraryStore;
+Ldev/yingzhou/app/diagnostics/AppLog;
+Ldev/yingzhou/app/ui/ThemeStartupGateKt;
 # 2026-12-22 优化23 速度性能线补：AppGraph.init 首帧装配的内容/订阅
 # 仓库与共享 HTTP 底座、导航根（类级规则，真机全量 profile 后替换）。
-HSPLdev/yingzhou/app/data/ContentRepository;
-HSPLdev/yingzhou/app/subscription/SubscriptionRepository;
-HSPLdev/yingzhou/app/net/SharedHttp;
-HSPLdev/yingzhou/app/ui/AppNavigationKt;
+Ldev/yingzhou/app/data/ContentRepository;
+Ldev/yingzhou/app/subscription/SubscriptionRepository;
+Ldev/yingzhou/app/net/SharedHttp;
+Ldev/yingzhou/app/ui/AppNavigationKt;
+# 2026-12-23 路1 扩覆盖：主链首屏/切页热路径类级规则（首页/详情/
+# 播放/直播/音乐/设置/片库/搜索 + 底栏设计系统 + 播放服务）。
+# 类级规则签名不符只不命中、不影响运行；真机 Macrobenchmark 生成
+# 全量 profile 后整文件替换（审计 P1-5）。注意：须 assembleRelease
+# 才生成 .prof 进包，debug 包不带（审计 P0-1）。
+Ldev/yingzhou/app/ui/home/RefinedHomeScreenKt;
+Ldev/yingzhou/app/ui/home/SearchScreenKt;
+Ldev/yingzhou/app/ui/detail/DetailScreenKt;
+Ldev/yingzhou/app/ui/player/PlayerScreenKt;
+Ldev/yingzhou/app/ui/player/VideoPlayerPageKt;
+Ldev/yingzhou/app/ui/live/LiveScreenKt;
+Ldev/yingzhou/app/ui/music/MusicZoneScreenKt;
+Ldev/yingzhou/app/ui/settings/SettingsHubScreenKt;
+Ldev/yingzhou/app/ui/library/LibraryScreenKt;
+Ldev/yingzhou/app/ui/GlassBottomBarKt;
+Ldev/yingzhou/app/ui/YzDesignKt;
+Ldev/yingzhou/app/player/PlaybackService;
+Ldev/yingzhou/app/data/LiveHealthStore;
+Ldev/yingzhou/app/data/AutoBackup;
+Ldev/yingzhou/app/convenience/ContinueWidgetProvider;
+# 2026-12-23 路4 启动瘦身补：Archive Application 本体（YingzhouApp
+# super.onCreate 必经）与首帧组合入口（主题根/更新门/首页）。
+# 类名均已核对源码包名+文件名（Kotlin 文件级类 *Kt）；自有包
+# keepnames 保名，release 下规则仍命中。真机 Macrobenchmark
+# 生成全量 profile 后整文件替换，本段随之退役。
+Lio/legado/app/App;
+Ldev/yingzhou/app/ui/ThemeKt;
+Ldev/yingzhou/app/ui/update/UpdateGateHostKt;

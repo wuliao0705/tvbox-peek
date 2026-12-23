@@ -62,6 +62,19 @@ object AppGraph {
                 python = pythonRepo,
                 bridge = pythonBridge,
             )
+            // 接口/站点插件：内置种子（当前为空表）+ 启用集同步进订阅仓，
+            // 停用/卸载残留摘除。后台执行，失败不阻断启动，进插件中心可重试。
+            kotlin.concurrent.thread(name = "yz-interface-plugin-sync", isDaemon = true) {
+                runCatching {
+                    val store = dev.yingzhou.app.plugin.PluginStore(app)
+                    dev.yingzhou.app.plugin.BuiltinInterfacePlugins.seed(
+                        store, BuildConfig.VERSION_NAME)
+                    kotlinx.coroutines.runBlocking {
+                        dev.yingzhou.app.plugin.InterfacePluginBridge.sync(
+                            store, content.subscriptions)
+                    }
+                }
+            }
             initialized = true
         }
     }

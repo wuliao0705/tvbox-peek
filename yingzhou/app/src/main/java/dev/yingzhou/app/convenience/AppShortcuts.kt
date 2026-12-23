@@ -17,11 +17,27 @@ import dev.yingzhou.app.R
  */
 object AppShortcuts {
 
+    // 2026-12-23 路4 启动瘦身：此前每次 onStart 都全量重发动态快捷
+    // （ShortcutManager IPC + 图标资源解析），标题没变也发。进程内
+    // 记住上次已发布标题（含空=已撤），相同则跳过；进程重启后首发
+    // 一次与系统侧对齐。调用方已移后台线程，这里再加锁防并发重发。
+    @Volatile private var lastPublishedTitle: String? = null
+
+    /** 是否需要（重新）发布：从未发布过、或标题（含空）变了。 */
+    internal fun shouldPublish(lastPublished: String?, title: String): Boolean =
+        lastPublished == null || lastPublished != title
+
     fun publishContinue(context: Context, latestTitle: String?) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        val title = latestTitle?.trim()?.take(24).orEmpty()
+        synchronized(this) {
+            if (!shouldPublish(lastPublishedTitle, title)) return
+            // 先记账再发布：发布失败（ROM 拒绝）不反复重试刷 IPC，
+            // 静态快捷兜底；标题变化时自然再发。
+            lastPublishedTitle = title
+        }
         runCatching {
             val manager = context.getSystemService(ShortcutManager::class.java) ?: return
-            val title = latestTitle?.trim()?.take(24).orEmpty()
             if (title.isBlank()) {
                 manager.removeDynamicShortcuts(listOf("continue"))
                 return

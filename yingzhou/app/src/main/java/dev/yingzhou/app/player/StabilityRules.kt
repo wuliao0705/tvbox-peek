@@ -166,8 +166,9 @@ object DanmakuStabilityRules {
  * 链尽头才发布原错误，播放页同线重试/换线恢复照常接手，不静默。
  */
 object KernelFallbackRules {
-    /** 全部内核 id（与 KernelRegistry.normalize 口径一致）。 */
-    val ALL: List<String> = listOf("exo", "ijk", "mpv")
+    /** 全部内核 id（优化40：以内核插件注册表声明为单源）。 */
+    val ALL: List<String> =
+        dev.yingzhou.app.plugin.KernelPlugins.DECLARATIONS.map { it.kernelId }
 
     private val KERNEL_CLASS_ERRORS = setOf(
         // 看门狗超时（prepare 卡住/黑屏无首帧/缓冲停滞且无 onError）：
@@ -194,15 +195,11 @@ object KernelFallbackRules {
      * IJK/MPV 失败先回 Exo（起播与系统解码最稳）再另一个。
      * 已试过/不可用（库未就绪）跳过；无可试返回 null 表示链尽头。
      */
-    fun nextKernel(currentId: String, tried: Set<String>, available: Set<String>): String? {
-        val preference = when (currentId) {
-            "exo" -> listOf("ijk", "mpv")
-            "ijk" -> listOf("exo", "mpv")
-            "mpv" -> listOf("exo", "ijk")
-            else -> listOf("exo", "ijk", "mpv")
-        }
-        return preference.firstOrNull { it != currentId && it !in tried && it in available }
-    }
+    fun nextKernel(currentId: String, tried: Set<String>, available: Set<String>): String? =
+        // 优化40：回退链走内核插件注册表；available 由调用方喂
+        // 「可用且启用」集，停用的内核插件不进链（注册表内再过滤一遍）。
+        dev.yingzhou.app.plugin.KernelPlugins.fallbackChain(
+            currentId, emptySet(), available, tried).firstOrNull()
 
     /**
      * 是否启动/继续自动回退。
@@ -228,11 +225,8 @@ object KernelFallbackRules {
         return nextKernel(currentId, tried + currentId, available)
     }
 
-    fun displayName(id: String): String = when (id) {
-        "ijk" -> "IJK"
-        "mpv" -> "MPV"
-        else -> "Exo"
-    }
+    fun displayName(id: String): String =
+        dev.yingzhou.app.plugin.KernelPlugins.displayName(id)
 }
 
 /**

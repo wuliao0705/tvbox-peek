@@ -13,11 +13,18 @@ object AppEntry {
 
     sealed interface Request {
         data object Continue : Request
-        data class Search(val keyword: String = "") : Request
+        /** ep/pos 为分享深链携带的集号/进度坐标（0=未带），找源后定位用。 */
+        data class Search(val keyword: String = "", val episode: Int = 0,
+            val positionMs: Long = 0L) : Request
         data object Reading : Request
         data object Live : Request
         data object History : Request
         data object Favorites : Request
+        data object Follow : Request
+        /** 插件宿主 API：打开某条记录详情（resume=true 直达续播），
+         *  导航根走 openRecorded 同一链路（恢复站源/文件夹判定）。 */
+        data class Detail(val sourceId: String, val vodId: String,
+            val resume: Boolean = false) : Request
     }
 
     private val _pending = MutableStateFlow<Request?>(null)
@@ -42,13 +49,24 @@ object AppEntry {
                     .trim().take(80).ifBlank { null }
             } else null
         }.orEmpty()
+        fun param(name: String): String? = query.orEmpty().split('&')
+            .firstNotNullOfOrNull { pair ->
+                val (k, v) = pair.split('=', limit = 2).let {
+                    it.firstOrNull().orEmpty() to it.getOrNull(1).orEmpty()
+                }
+                if (k == name) v else null
+            }
         return when (action) {
             "continue" -> Request.Continue
-            "search" -> Request.Search(keyword)
+            "search" -> Request.Search(keyword,
+                episode = param("ep")?.toIntOrNull()?.takeIf { it in 1..10000 } ?: 0,
+                positionMs = param("pos")?.toLongOrNull()
+                    ?.takeIf { it in 1..(24L * 60 * 60 * 1000) } ?: 0L)
             "reading" -> Request.Reading
             "live" -> Request.Live
             "history" -> Request.History
             "favorites" -> Request.Favorites
+            "follow" -> Request.Follow
             else -> null
         }
     }

@@ -86,12 +86,18 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 72
-        versionName = "0.16.38"
-        // 界面文案只有中文；库资源只保留 en/zh，避免几十种语言的
-        // appcompat/material/media3 字符串与布局进包。
+        versionCode = 73
+        versionName = "0.16.39"
+        // 界面文案只有简体中文；库资源只保留 en/zh-rCN，避免几十种
+        // 语言的 appcompat/material/media3 字符串与布局进包。
+        // 2026-12-23 路4 由 "zh" 收窄为 "zh-rCN"："zh" 会连带保留
+        // Archive 的 values-zh-rTW / values-zh-rHK（繁体字符串源
+        // 合计约 153KB），简中界面用不到；繁中设备回退简中/默认
+        // 中文，与此前界面口径一致。回退：改回 "zh" 一行。出包后
+        // 须用 aapt dump resources 核对 arsc 内语言集只剩
+        // en/zh/zh-rCN/默认（本地无构建工具，未验）。
         androidResources {
-            localeFilters += setOf("en", "zh")
+            localeFilters += setOf("en", "zh-rCN")
         }
 
         // Chaquopy：首版只打包真机主流 ABI，减少体积并避开已停供的 32 位解释器
@@ -244,6 +250,13 @@ android {
             excludes += "/META-INF/README*"
             excludes += "/META-INF/**/LICENSE*"
             excludes += "/META-INF/native-image/**"
+            // 2026-12-23 路4：Maven 坐标元数据与 multi-release jar 的
+            // 版本化类（META-INF/versions/*）在 Android/ART 上从不被
+            // 加载（ART 不认 MR jar），纯占包。注意不排除
+            // META-INF/services（ServiceLoader 运行时要读）。
+            // 回退：删下面两行。
+            excludes += "/META-INF/maven/**"
+            excludes += "/META-INF/versions/**"
         }
     }
 }

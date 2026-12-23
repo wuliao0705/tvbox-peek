@@ -320,7 +320,13 @@ class PlaybackService : MediaSessionService() {
         AppGraph.init(this)
         order = PlaybackBehaviorPreferences(this).order
         val options = KernelOptionsStore(this).read()
-        kernel = runCatching { KernelRegistry.create(this, options.preferredKernel, options) }
+        // 优化40：首选经内核插件注册表解析（停用/不可用自动落到
+        // 下一个启用可用核，Exo 兜底），不直接信落盘首选。
+        val initialKernel = dev.yingzhou.app.plugin.KernelPlugins.resolvePreferred(
+            options.preferredKernel,
+            KernelOptionsStore(this).disabledKernels(),
+            KernelRegistry.usableIds(this))
+        kernel = runCatching { KernelRegistry.create(this, initialKernel, options) }
             .getOrElse { switchError = "默认内核不可用，已使用 Exo"; ExoKernel(this, options) }
         val activity = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -614,7 +620,11 @@ class PlaybackService : MediaSessionService() {
     private fun ensureKernelProfile(item: PlaybackItem) {
         if (rollback != null || destroyed) return
         val live = LiveDolbyRules.isLiveSourceKind(item.sourceKind)
-        val preferred = KernelOptionsStore(this).read().preferredKernel
+        // 回首选也过注册表解析：首选已被停用时回 Exo，不拉起停用核。
+        val preferred = dev.yingzhou.app.plugin.KernelPlugins.resolvePreferred(
+            KernelOptionsStore(this).read().preferredKernel,
+            KernelOptionsStore(this).disabledKernels(),
+            KernelRegistry.usableIds(this))
         val restorePreferred = (dolbyAutoSwitched || fallbackAutoSwitched) &&
             dolbySwitchedIdentity != item.identity && fallbackIdentity != item.identity &&
             kernel.id != preferred
@@ -669,8 +679,9 @@ class PlaybackService : MediaSessionService() {
         if (!LiveDolbyRules.shouldSwitchToIjkForDolby(audio, audioDisabled)) return
         // 先闩锁再切：onTracksChanged 连发/回滚后重发都不再触发第二次。
         dolbySwitchedIdentity = item.identity
+        // 杜比自动切也尊重内核插件启停：IJK 停用就不切，明示无声风险。
         val ijkAvailable = KernelRegistry.capabilities(this)
-            .firstOrNull { it.id == "ijk" }?.available == true
+            .firstOrNull { it.id == "ijk" }?.usable == true
         if (!ijkAvailable) {
             trace("杜比音轨无解码且 IJK 不可用", text = item.episodeName, level = "WARN")
             guarded("杜比提示失败") {
@@ -713,8 +724,8 @@ class PlaybackService : MediaSessionService() {
             fallbackIdentity = item.identity; fallbackTried.clear(); viaFallback = false
         }
         val preferred = KernelOptionsStore(this).read().preferredKernel
-        val available = KernelRegistry.capabilities(this)
-            .filter { it.available }.map { it.id }.toSet()
+        // 回退链候选=可用且启用（停用的内核插件不进链）。
+        val available = KernelRegistry.usableIds(this)
         val next = KernelFallbackRules.decide(error.errorCodeName, kernel.id,
             preferred, viaFallback, fallbackTried, available) ?: return false
         fallbackTried += kernel.id; fallbackTried += next
@@ -791,7 +802,10 @@ class PlaybackService : MediaSessionService() {
 
     /** Starts prepare synchronously. Async failure/timeout restores the exact original item. */
     fun applyPlaybackOptions(): Result<Unit> =
-        switchKernel(KernelOptionsStore(this).read().preferredKernel, true)
+        switchKernel(dev.yingzhou.app.plugin.KernelPlugins.resolvePreferred(
+            KernelOptionsStore(this).read().preferredKernel,
+            KernelOptionsStore(this).disabledKernels(),
+            KernelRegistry.usableIds(this)), true)
             .recoverCatching {
                 // 所选内核不可用/创建失败：回退 Exo 并把偏好改回默认，不卡死播放。
                 KernelOptionsStore(this).write(
@@ -813,7 +827,11 @@ class PlaybackService : MediaSessionService() {
         // 换核不丢直播档：直播中手动/自动切 IJK/MPV 仍走直播小缓冲。
         val option = KernelOptionsStore(this).read().copy(live = kernelLiveProfile)
         val capability = KernelRegistry.capabilities(this).firstOrNull { it.id == targetId }
-        require(capability?.available == true) { "内核库未就绪或无法加载" }
+        require(capability?.usable == true) {
+            if (capability != null && !capability.enabled)
+                "${KernelFallbackRules.displayName(targetId)} 内核插件已停用，先在插件中心启用"
+            else "内核库未就绪或无法加载"
+        }
         cancelNext()
         val old = kernel
         val item = current

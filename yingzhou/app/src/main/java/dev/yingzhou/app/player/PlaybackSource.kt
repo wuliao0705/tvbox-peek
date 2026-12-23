@@ -113,6 +113,8 @@ object PlaybackSource {
                 "JAR" -> PlaybackJarSource.player(site ?: throw YingzhouException("订阅站点已不存在"), flag, token, key, vodId)
                 "T4" -> dev.yingzhou.app.subscription.HttpSourceRepository(repo.subscriptions)
                     .player(site ?: throw YingzhouException("订阅站点已不存在"), flag, token)
+                "JS" -> dev.yingzhou.app.subscription.drpy.DrpySourceRepository()
+                    .player(repo.jsScriptPath(site), extend, flag, token)
                 "UNSUPPORTED" -> throw YingzhouException("该源类型暂不支持运行")
                 else -> throw YingzhouException("尚未配置可播放数据源")
             }

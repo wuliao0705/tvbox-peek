@@ -79,6 +79,18 @@ class YingzhouApp : io.legado.app.App(), coil.ImageLoaderFactory {
             runCatching { dev.yingzhou.app.reader.ArchiveDefaultSources.ensureImported(this) }
                 .onFailure { android.util.Log.e("YingzhouApp", "默认书源导入失败", it) }
         }.apply { isDaemon = true; name = "archive-default-sources" }.start()
+        // 本地自动备份（优化26/27）：延后到首帧后后台跑，每 24 小时
+        // 最多一份、保留 3 份，只存私有目录；失败不影响启动，
+        // 设置页「恢复最近自动备份」走预览确认恢复。
+        Thread {
+            runCatching { Thread.sleep(8_000L) }
+            runCatching { dev.yingzhou.app.data.AutoBackup.maybeRun(this) }
+                .onFailure { android.util.Log.e("YingzhouApp", "自动备份失败", it) }
+            // 追剧低频检查（自主想法28）：到期（≥6h）才同步本机历史
+            // 集数并通知新集；无后台常驻，进程被杀期间不检查。
+            runCatching { dev.yingzhou.app.follow.FollowSync.run(this) }
+                .onFailure { android.util.Log.e("YingzhouApp", "追剧检查失败", it) }
+        }.apply { isDaemon = true; name = "auto-backup" }.start()
     }
 
     override fun onTrimMemory(level: Int) {

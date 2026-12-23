@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 // 插件只返回 JSON 描述取流，宿主原生播放；未声明 capability 的函数不给调用。
 
 object PluginRuntime {
-    private const val TIMEOUT_MS = 15_000L
+    private const val TIMEOUT_MS = PluginGuardRules.TIMEOUT_MS
     private const val MAX_HTTP_BYTES = PluginGuardRules.MAX_OUTPUT_BYTES
 
     // 优化28：单插件并发上限 + 连续失败计数（进程内；停用落盘由调用方回调完成）。
@@ -57,7 +57,12 @@ object PluginRuntime {
         }
     }
 
-    fun httpGet(url: String, headersJson: String = ""): String {
+    fun httpGet(url: String, headersJson: String = ""): String =
+        String(httpGetBytes(url, headersJson), Charsets.UTF_8)
+
+    /** 二进制下载（链接导入 .yzp 用）；SSRF/大小口径与 httpGet 一致。 */
+    fun httpGetBytes(url: String, headersJson: String = "",
+                     maxBytes: Int = MAX_HTTP_BYTES): ByteArray {
         require(isPublicHttpUrl(url)) { "插件只能访问公网 http/https 地址" }
         val builder = Request.Builder().url(url)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android) Yingzhou")
@@ -72,17 +77,17 @@ object PluginRuntime {
         http.newCall(builder.build()).execute().use { response ->
             // 404/403 的错误页不是脚本：明确失败，别拿错误页去解析报"无法识别"。
             require(response.isSuccessful) { "链接返回 HTTP ${response.code}" }
-            val body = response.body ?: return ""
-            val bytes = body.byteStream().use { input ->
+            val body = response.body ?: return ByteArray(0)
+            return body.byteStream().use { input ->
                 val out = java.io.ByteArrayOutputStream(); val block = ByteArray(16384)
                 while (true) {
                     val n = input.read(block); if (n < 0) break
-                    require(out.size() + n <= MAX_HTTP_BYTES) { "插件响应超过 2 MiB" }
+                    require(out.size() + n <= maxBytes) {
+                        "插件响应超过 ${maxBytes / 1024 / 1024} MiB" }
                     out.write(block, 0, n)
                 }
                 out.toByteArray()
             }
-            return String(bytes, Charsets.UTF_8)
         }
     }
 
@@ -104,6 +109,13 @@ object PluginRuntime {
         onKvChanged: (Map<String, String>) -> Unit,
         settings: Map<String, String> = emptyMap(),
         onAutoDisable: ((String) -> Unit)? = null,
+        // 插件间数据与事件会话（PluginBusHost 生成）；null=宿主未提供
+        // 通道，yz.shared/yz.events 调用会明示失败而非静默无-op。
+        interop: PluginInterop? = null,
+        // 宿主能力 API v2 服务（播放/收藏历史/下载/通知/主题等）；
+        // null=试运行/后台入口，v2 调用明示不可用，yz.host 仍可查协商。
+        host: PluginHostServices? = null,
+        appVersion: String = "",
     ): String {
         require(plugin.enabled) { "插件已禁用" }
         require(capability in plugin.manifest.capabilities) { "插件未声明能力 $capability" }
@@ -114,19 +126,85 @@ object PluginRuntime {
         require(permit.tryAcquire()) { "插件正在忙（并发上限 ${PluginGuardRules.MAX_CONCURRENT_PER_PLUGIN}），稍后再试" }
         try {
             val result = if (!plugin.manifest.entry.endsWith(".py")) {
-                call(plugin, script, capability, argsJson, kv, onKvChanged, settings)
+                call(plugin, script, capability, argsJson, kv, onKvChanged, settings,
+                    interop, host, appVersion)
             } else {
-                val data = dev.yingzhou.app.AppGraph.pythonBridge.call("plugin.call", mapOf(
-                    "script" to script, "capability" to capability, "argsJson" to argsJson,
-                    "kv" to kv.toMap(), "settings" to settings,
-                ))
-                data.optJSONObject("kv")?.let { obj ->
-                    kv.clear()
-                    obj.keys().asSequence().take(PluginGuardRules.MAX_KV_KEYS)
-                        .forEach { k -> kv[k.take(64)] = obj.optString(k).take(4096) }
-                    onKvChanged(kv)
+                // Python 权限对等（优化28 登记缺失）：权限/域名/墙钟传进桥强制，
+                // 协程 withTimeout 兜底（桥内 settrace 截止先停纯 Python 循环），
+                // 返回 kv 再按 storage 权限过滤、结果 JSON 校验与 JS 同口径。
+                val permissions = YzPluginManifestRules.effectivePermissions(plugin.manifest)
+                val data = try {
+                    kotlinx.coroutines.withTimeout(TIMEOUT_MS + 5_000) {
+                        dev.yingzhou.app.AppGraph.pythonBridge.call("plugin.call", mapOf(
+                            "script" to script, "capability" to capability,
+                            "argsJson" to argsJson,
+                            "kv" to if (PluginGuardRules.canUseStorage(permissions))
+                                kv.toMap() else emptyMap(),
+                            "settings" to settings,
+                            "permissions" to permissions.toList(),
+                            "networkDomains" to plugin.manifest.networkDomains,
+                            "timeoutMs" to TIMEOUT_MS,
+                            "shared" to (interop?.sharedSnapshot() ?: emptyMap()),
+                            "sharedKeys" to plugin.manifest.sharedKeys,
+                            "publishes" to plugin.manifest.publishes,
+                            // 宿主能力 v2 对等：协商授予表 + 只读快照进桥，
+                            // 写/跳转走 hostEffects 回放（桥无回调）。
+                            "hostGranted" to PluginHostApi.negotiate(plugin.manifest)
+                                .granted.toList(),
+                            "hostInfo" to PluginHostApi.infoJson(
+                                plugin.manifest, appVersion).toString(),
+                            "hostSnapshot" to (host?.snapshot(plugin,
+                                PluginHostApi.negotiate(plugin.manifest))
+                                ?: JSONObject()).toString(),
+                        ))
+                    }
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    throw IllegalStateException("插件执行超时（15 秒）")
                 }
-                data.optString("result")
+                val returnedKv = data.optJSONObject("kv")?.let { obj ->
+                    obj.keys().asSequence().associateWith { obj.optString(it) }
+                }.orEmpty()
+                val accepted = PluginGuardRules.acceptKv(permissions, returnedKv)
+                if (accepted != kv.toMap()) {
+                    kv.clear(); kv.putAll(accepted); onKvChanged(kv)
+                }
+                // Python 插件间通道对等：返回的 shared 变更/删除与
+                // events 发布逐项过宿主白名单+属主校验（与 JS 同口径）。
+                if (interop != null) {
+                    val returnedShared = data.optJSONObject("shared")?.let { obj ->
+                        obj.keys().asSequence().associateWith { obj.optString(it) }
+                    }.orEmpty()
+                    val before = interop.sharedSnapshot()
+                    returnedShared.forEach { (key, value) ->
+                        if (before[key] != value) interop.sharedSet(key, value)
+                    }
+                    before.keys.filter { it !in returnedShared }
+                        .forEach { key -> runCatching { interop.sharedRemove(key) } }
+                    data.optJSONArray("events")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val ev = arr.optJSONObject(i) ?: continue
+                            interop.publish(ev.optString("topic"),
+                                ev.optJSONObject("payload")?.toString() ?: "{}")
+                        }
+                    }
+                }
+                val result = data.optString("result")
+                runCatching { JSONObject(result) }.getOrElse {
+                    runCatching { org.json.JSONArray(result) }.getOrElse {
+                        error("插件返回不是 JSON")
+                    }
+                }
+                // Python 宿主效果回放：逐项再过门控交服务执行，失败聚合明示。
+                val effects = data.optJSONArray("hostEffects")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        val ev = arr.optJSONObject(i) ?: return@mapNotNull null
+                        ev.optString("capability").takeIf { it.isNotBlank() }?.let {
+                            it to (ev.optJSONObject("args") ?: JSONObject())
+                        }
+                    }
+                }.orEmpty()
+                PluginHostRuntime.replayEffects(plugin, host, effects)
+                result
             }
             // 优化28 输出上限 JS/Python 同口径（字节）；Python 路径此前无上限。
             require(PluginGuardRules.outputWithinLimit(result)) { "插件返回过大（超过 2 MiB）" }
@@ -153,6 +231,9 @@ object PluginRuntime {
         kv: MutableMap<String, String>,
         onKvChanged: (Map<String, String>) -> Unit,
         settings: Map<String, String> = emptyMap(),
+        interop: PluginInterop? = null,
+        host: PluginHostServices? = null,
+        appVersion: String = "",
     ): String {
         require(plugin.enabled) { "插件已禁用" }
         require(capability in plugin.manifest.capabilities) { "插件未声明能力 $capability" }
@@ -185,18 +266,22 @@ object PluginRuntime {
                 override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
                     thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
                     android.util.Log.i("YzPlugin", "${plugin.manifest.id}: " +
-                        Context.toString(args.getOrNull(0)).take(500))
+                        dev.yingzhou.app.diagnostics.LogRedaction.text(
+                            Context.toString(args.getOrNull(0)), 500))
                     return org.mozilla.javascript.Undefined.instance
                 }
             })
             val storage = cx.newObject(scope)
             ScriptableObject.putProperty(storage, "get", object : org.mozilla.javascript.BaseFunction() {
                 override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
-                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any =
-                    if ("storage" in YzPluginManifestRules.effectivePermissions(plugin.manifest))
-                        kv[Context.toString(args.getOrNull(0))]
-                            ?: org.mozilla.javascript.Undefined.instance
-                    else org.mozilla.javascript.Undefined.instance
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
+                    // 与 set 同口径明示拒绝（此前 get 静默空，规格登记的不一致）。
+                    require("storage" in YzPluginManifestRules.effectivePermissions(plugin.manifest)) {
+                        "插件未声明 storage 权限"
+                    }
+                    return kv[Context.toString(args.getOrNull(0))]
+                        ?: org.mozilla.javascript.Undefined.instance
+                }
             })
             ScriptableObject.putProperty(storage, "set", object : org.mozilla.javascript.BaseFunction() {
                 override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
@@ -214,9 +299,60 @@ object PluginRuntime {
                 }
             })
             ScriptableObject.putProperty(yz, "storage", storage)
+            // 插件间数据：yz.shared.get/set/remove（sharedKeys 白名单+
+            // 属主写，宿主 PluginBusHost 强制；未提供通道明示失败）。
+            fun requireInterop(): PluginInterop = interop
+                ?: throw IllegalStateException("宿主未提供插件间通道")
+            val shared = cx.newObject(scope)
+            ScriptableObject.putProperty(shared, "get", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any =
+                    requireInterop().sharedGet(Context.toString(args.getOrNull(0)))
+                        ?: org.mozilla.javascript.Undefined.instance
+            })
+            ScriptableObject.putProperty(shared, "set", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
+                    requireInterop().sharedSet(Context.toString(args.getOrNull(0)),
+                        Context.toString(args.getOrNull(1)))
+                    return org.mozilla.javascript.Undefined.instance
+                }
+            })
+            ScriptableObject.putProperty(shared, "remove", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
+                    requireInterop().sharedRemove(Context.toString(args.getOrNull(0)))
+                    return org.mozilla.javascript.Undefined.instance
+                }
+            })
+            ScriptableObject.putProperty(yz, "shared", shared)
+            // 插件间事件：yz.events.publish(topic, payloadJson)，调用
+            // 结束后宿主推给订阅者的 on_event（publishes 白名单强制）。
+            val events = cx.newObject(scope)
+            ScriptableObject.putProperty(events, "publish", object : org.mozilla.javascript.BaseFunction() {
+                override fun call(c: Context, s: org.mozilla.javascript.Scriptable,
+                    thisObj: org.mozilla.javascript.Scriptable, args: Array<out Any?>): Any {
+                    val payload = args.getOrNull(1)?.let { raw ->
+                        if (raw is org.mozilla.javascript.Scriptable) {
+                            val json = ScriptableObject.getProperty(scope, "JSON")
+                                as? org.mozilla.javascript.Scriptable
+                            val stringify = json?.let {
+                                ScriptableObject.getProperty(it, "stringify") as? Function }
+                            stringify?.call(c, scope, scope, arrayOf(raw))
+                                ?.let { Context.toString(it) } ?: "{}"
+                        } else Context.toString(raw)
+                    } ?: "{}"
+                    requireInterop().publish(Context.toString(args.getOrNull(0)), payload)
+                    return org.mozilla.javascript.Undefined.instance
+                }
+            })
+            ScriptableObject.putProperty(yz, "events", events)
             val settingsObj = cx.newObject(scope)
             settings.forEach { (k, v) -> ScriptableObject.putProperty(settingsObj, k, v) }
             ScriptableObject.putProperty(yz, "settings", settingsObj)
+            // 宿主能力 API v2：yz.host/playback/library/download/notify/
+            // theme/reading（版本协商+权限门控在 PluginHostRuntime）。
+            PluginHostRuntime.install(cx, scope, yz, plugin, host, appVersion)
             ScriptableObject.putProperty(scope, "yz", yz)
             cx.evaluateString(scope, script, plugin.manifest.entry, 1, null)
             val fn = ScriptableObject.getProperty(scope, capability) as? Function

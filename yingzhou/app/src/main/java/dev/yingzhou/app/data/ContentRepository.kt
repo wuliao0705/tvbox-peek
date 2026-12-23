@@ -10,7 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
-enum class SourceKind { CMS, PYTHON, JAR, T4, LIVE, UNSUPPORTED }
+enum class SourceKind { CMS, PYTHON, JAR, T4, LIVE, JS, UNSUPPORTED }
 
 /** Interface -> child source -> content. Playback owns an immutable independent snapshot. */
 class ContentRepository(private val settings: SettingsStore, val cms: CmsRepository,
@@ -21,6 +21,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     val rule = dev.yingzhou.app.subscription.rule.RuleSourceRepository(subscriptions)
     private val http = HttpSourceRepository(subscriptions, settings.applicationContext)
     private val live = LiveSourceRepository(subscriptions)
+    private val drpy = dev.yingzhou.app.subscription.drpy.DrpySourceRepository()
 
     suspend fun awaitReady() { subscriptions.awaitLoaded(); local.awaitLoaded() }
     fun localSelected(): LocalSource? = local.state.value.entries.firstOrNull { it.id == settings.activeCustomSourceId }
@@ -43,7 +44,8 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         AdapterKind.CMS_JSON, AdapterKind.CMS_XML -> SourceKind.CMS
         AdapterKind.T4, AdapterKind.CAT_NODE -> SourceKind.T4
         AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT -> SourceKind.LIVE
-        AdapterKind.JAVASCRIPT, AdapterKind.UNKNOWN -> SourceKind.UNSUPPORTED
+        AdapterKind.JAVASCRIPT -> SourceKind.JS
+        AdapterKind.UNKNOWN -> SourceKind.UNSUPPORTED
         null -> null
     }
     val activeKind: SourceKind? get() = when {
@@ -53,7 +55,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         settings.activeCustomSourceId.isNotBlank() -> when (localSelected()?.kind) {
             LocalSourceKind.PYTHON -> SourceKind.PYTHON
             LocalSourceKind.HTTP -> kindOf(localSelected()?.httpKind)
-            LocalSourceKind.JS -> SourceKind.UNSUPPORTED
+            LocalSourceKind.JS -> SourceKind.JS
             null -> null
         }
         settings.hasCms -> SourceKind.CMS
@@ -73,6 +75,14 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
     private fun unsupported(): Nothing = throw YingzhouException("已识别此脚本，当前运行器尚未启用", "该脚本仍保留在自定义接口中，可编辑或更换。")
     private suspend fun pyPath(): String = selected()?.takeIf { it.kind == AdapterKind.REMOTE_PYTHON }
         ?.let { subscriptions.pythonPath(it) } ?: settings.activeSourcePath
+    /** drpy 脚本路径：订阅站远程下载缓存，本地 JS 源用导入文件路径。 */
+    suspend fun jsScriptPath(site: SubscriptionSite? = selected()): String =
+        site?.takeIf { it.kind == AdapterKind.JAVASCRIPT }
+            ?.let { subscriptions.jsPath(it) }
+            ?: localSelected()?.takeIf { it.kind == LocalSourceKind.JS }?.path
+            ?: throw YingzhouException("drpy 脚本不存在，请重新选择 JS 站源")
+    private fun jsExtend(): String =
+        selected()?.extend ?: localSelected()?.extString ?: settings.sourceExtend
     private fun pyExtend(): String {
         val raw = selected()?.extend ?: local.recordByPath(settings.activeSourcePath)?.extString ?: settings.sourceExtend
         // 网盘一键登录凭据分发：源名命中某网盘时，把已登录凭据合并进 extend（源级配置优先）。
@@ -161,6 +171,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
             SourceKind.PYTHON -> python.home(pyPath(), pyExtend())
             SourceKind.JAR -> requireSelected().let { site -> jarOrRule<HomeData>(site, { it.classes.isEmpty() && it.list.isEmpty() }, false, { it.home() }, { jar.home(site) }) }
             SourceKind.LIVE -> live.home(requireSelected())
+            SourceKind.JS -> drpy.home(jsScriptPath(), jsExtend())
             SourceKind.UNSUPPORTED -> unsupported()
         }
     }
@@ -177,6 +188,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
                 SourceKind.PYTHON -> python.category(pyPath(), pyExtend(), typeId, page, filters)
                 SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.category(typeId, page, filters) }, { jar.category(site, typeId, page, filters) }) }
                 SourceKind.LIVE -> live.category(requireSelected(), typeId, page)
+                SourceKind.JS -> drpy.category(jsScriptPath(), jsExtend(), typeId, page)
                 SourceKind.UNSUPPORTED -> unsupported()
             }
         }
@@ -190,6 +202,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
                 SourceKind.PYTHON -> python.search(pyPath(), pyExtend(), keyword, page)
                 SourceKind.JAR -> requireSelected().let { site -> jarOrRule<PageData>(site, { it.list.isEmpty() }, true, { it.search(keyword, page) }, { jar.search(site, keyword, page) }) }
                 SourceKind.LIVE -> live.search(requireSelected(), keyword, page)
+                SourceKind.JS -> drpy.search(jsScriptPath(), jsExtend(), keyword, page)
                 SourceKind.UNSUPPORTED -> unsupported()
             }
         }
@@ -229,6 +242,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
                     SourceKind.PYTHON -> python.detail(pyPath(), pyExtend(), vodId)
                     SourceKind.JAR -> requireSelected().let { site -> jarOrRule<Vod?>(site, { it == null }, false, { it.detail(vodId) }, { jar.detail(site, vodId) }) }
                     SourceKind.LIVE -> live.detail(requireSelected(), vodId)
+                    SourceKind.JS -> drpy.detail(jsScriptPath(), jsExtend(), vodId)
                     SourceKind.UNSUPPORTED -> unsupported()
                 }
             }.also { detailInFlight[cacheKey] = it }
@@ -264,6 +278,7 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         SourceKind.T4 -> http.player(requireSelected(), flag, id)
         SourceKind.LIVE -> live.player(requireSelected(), id)
         SourceKind.CMS -> selected()?.let { http.player(it, flag, id) } ?: PlayerData(url = id)
+        SourceKind.JS -> drpy.player(jsScriptPath(), jsExtend(), flag, id)
         SourceKind.UNSUPPORTED -> unsupported()
     }
     suspend fun pythonStatus(): String = python.ping()
