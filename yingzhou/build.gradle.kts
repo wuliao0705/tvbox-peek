@@ -38,7 +38,23 @@ defaultTasks(":app:assembleRelease")
 // 避免 .b64 副本与产物双份进包）。仓库里的 .b64 源文件不动，
 // 构建树内的删除可由 git reset 恢复；解码失败则抛错暴露，不静默跳过。
 listOf("app", "archive", "modules/book", "modules/rhino").forEach { module ->
-    fileTree("$module/src") { include("**/res/**/*.b64", "**/assets/**/*.b64") }.forEach { b64 ->
+    // 同名资源 png/webp 双份（如图标 .png.b64 与 .webp.b64 并存）会致
+    // duplicate resource：按目录+资源名分组，只留优先级最高一份
+    // （webp > png > 其他），其余 .b64 直接删不解码。
+    val b64Files = fileTree("$module/src") {
+        include("**/res/**/*.b64", "**/assets/**/*.b64")
+    }.files.toList()
+    val extRank = mapOf("webp" to 0, "png" to 1, "jpg" to 2, "jpeg" to 2)
+    val winners = b64Files.groupBy { b64 ->
+        val decoded = b64.name.removeSuffix(".b64")
+        b64.parentFile.absolutePath + "/" + decoded.substringBeforeLast('.')
+    }.values.map { group ->
+        group.minByOrNull {
+            extRank[it.name.removeSuffix(".b64").substringAfterLast('.').lowercase()] ?: 3
+        }!!
+    }.toSet()
+    b64Files.filter { it !in winners }.forEach { it.delete() }
+    winners.forEach { b64 ->
         val decoded = File(b64.path.removeSuffix(".b64"))
         if (!decoded.isFile) {
             decoded.parentFile?.mkdirs()

@@ -806,14 +806,16 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val horizontalPadding = resources.getDimensionPixelSize(R.dimen.main_bottom_nav_horizontal_padding)
         val standardContentHeight = resources.getDimensionPixelSize(R.dimen.main_bottom_standard_height)
         val floatingContentHeight = resources.getDimensionPixelSize(R.dimen.main_bottom_bar_height)
-        // 优化16：与映舟主界面 dock 同规格——居中簇而非整宽平铺。
-        // 簇宽按每键 61dp（主界面自然格 54dp×频率权重均值）+ 内边距 8dp，
-        // 两侧对称内收、最小留边 12dp；键数变化时簇宽随之变、高/图标不变。
+        // 优化16+36：与映舟主界面 dock 同规格——居中簇而非整宽平铺。
+        // 簇宽与 GlassBottomBar 阅读模式同一公式（ZoneDockRules
+        // .archiveClusterWidthDp）：自然格 54dp×阅读四键频率权重和
+        // 4.36+内边距 8dp=243.44dp，本体等宽分格；两侧对称内收、
+        // 最小留边 12dp（YzChromeSpec.dockSideDp），高/图标/标签不变。
         val dockSidePadding = if (standardMode) 0 else {
             val screenWidthDp = resources.displayMetrics.widthPixels /
                 resources.displayMetrics.density
             val itemCount = bottomNavigationView.menu.size().coerceAtLeast(1)
-            val clusterWidthDp = itemCount * 61f + 8f
+            val clusterWidthDp = itemCount * (54f * 4.36f / 4f) + 8f
             val sideDp = ((screenWidthDp - clusterWidthDp) / 2f).coerceAtLeast(12f)
             (sideDp * resources.displayMetrics.density).toInt()
         }
@@ -2023,10 +2025,9 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val targetWidth = if (standardMode) {
             bottomIndicatorWidth
         } else {
-            minOf(
-                bottomIndicatorWidth,
-                (itemView.width - 16.dpToPx()).coerceAtLeast(42.dpToPx())
-            )
+            // 优化36：选中透镜与主界面同宽口径——整格宽减左右各 3dp，
+            // 不再封顶 52dp/格宽-16dp（旧值比主界面透镜窄一截）。
+            (itemView.width - 6.dpToPx()).coerceAtLeast(42.dpToPx())
         }
         val targetHeight = if (standardMode) {
             resources.getDimensionPixelSize(R.dimen.main_bottom_indicator_height)

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "configVersion": 52,
+  "configVersion": 53,
   "issuedAt": 1797956860,
   "expiresAt": 1805732860,
   "enabled": true,
@@ -12,12 +12,12 @@
   "forceMessage": "",
   "downloadUrl": "",
   "latest": {
-    "versionCode": 72,
-    "versionName": "0.16.38",
-    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.38/yingzhou.apk",
+    "versionCode": 73,
+    "versionName": "0.16.39",
+    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.39/yingzhou.apk",
     "sha256": "",
-    "notes": "全部界面布局级重设计+功能大升级，正式包构建，IJK回退强化",
+    "notes": "全App插件化：功能区块/接口站点包/扩展能力/插件中心，构建修复回源",
     "force": false
   },
-  "checksum": "5e1fa93543dc39f62539995df5ce76fe268c7da63408445005af340fd016ad06"
+  "checksum": "f7deb5459764d3b399bffb341137645d17fd5a9e9ec10e77af68508f370671a9"
 }

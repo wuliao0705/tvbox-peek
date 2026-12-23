@@ -1,0 +1,30 @@
+{
+  "manifest": {
+    "schema": 1,
+    "id": "com.yingzhou.demo.watch_challenge",
+    "name": "示例·观影挑战卡",
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "映舟",
+    "type": "tool",
+    "description": "玩功能插件：播放功能区抽观影挑战卡计分，停用即消失。",
+    "minAppVersion": "0.16.38",
+    "entry": "main.js",
+    "capabilities": [
+      "open",
+      "action"
+    ],
+    "permissions": [
+      "storage"
+    ],
+    "slots": [
+      {
+        "slot": "player_action",
+        "title": "观影挑战",
+        "icon": "favorite",
+        "order": 50
+      }
+    ]
+  },
+  "script": "var CARDS = [\n  \"猜中下一句台词\", \"找出一个穿帮镜头\", \"认出一位客串演员\",\n  \"猜中本集结尾反转\", \"听出背景音乐的乐器\", \"数清主角换了几套衣服\",\n  \"预判下一个出场的人物\", \"记住一句最喜欢的台词\"\n];\nfunction num(key) { return parseInt(yz.storage.get(key) || \"0\", 10) || 0; }\nfunction page(note) {\n  var card = yz.storage.get(\"card\") || \"\";\n  var score = num(\"score\"), draws = num(\"draws\");\n  var items = card ? [{ title: card, subtitle: \"做到就点完成计分\",\n    badge: \"挑战中\" }] : [{ title: \"还没抽卡\",\n    subtitle: \"点下方按钮抽一张观影挑战\" }];\n  items.push({ title: \"战绩\", subtitle: \"已抽 \" + draws +\n    \" 张 · 完成 \" + score + \" 张\", badge: score + \" 分\" });\n  return JSON.stringify({\n    title: \"观影挑战卡\",\n    body: \"玩功能靠插件扩展长出来，不内置堆。宿主只传插槽名、\" +\n      \"不传片名与进度，计分存插件私有存储，停用入口消失、数据保留。\" + note,\n    items: items,\n    actions: [\n      { id: \"draw\", label: \"抽一张挑战卡\", primary: true },\n      { id: \"done\", label: \"完成了，计分\" },\n      { id: \"reset\", label: \"重置战绩\" }\n    ]\n  });\n}\nfunction open(argsJson) { return page(\"\"); }\nfunction action(argsJson) {\n  var args = JSON.parse(argsJson || \"{}\");\n  if (args.action === \"draw\") {\n    var card = CARDS[Math.floor(Math.random() * CARDS.length)];\n    yz.storage.set(\"card\", card);\n    yz.storage.set(\"draws\", String(num(\"draws\") + 1));\n    return page(\"（抽到了）\");\n  }\n  if (args.action === \"done\") {\n    if (!yz.storage.get(\"card\")) return page(\"（先抽卡再计分）\");\n    yz.storage.set(\"card\", \"\");\n    yz.storage.set(\"score\", String(num(\"score\") + 1));\n    return page(\"（计分成功）\");\n  }\n  if (args.action === \"reset\") {\n    yz.storage.set(\"card\", \"\"); yz.storage.set(\"score\", \"0\");\n    yz.storage.set(\"draws\", \"0\");\n    return page(\"（战绩已重置）\");\n  }\n  return page(\"\");\n}"
+}

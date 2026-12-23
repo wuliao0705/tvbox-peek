@@ -67,6 +67,12 @@
         <item name="android:textSize">16sp</item>
     </style>
 
+    <!-- 优化36：阅读底栏标签与主界面 dock 同字号 11sp（YzChromeSpec
+         .dockLabelSp），选中/未选中同号不跳动，颜色仍走主题色表。 -->
+    <style name="Style.BottomNavLabel" parent="@android:style/TextAppearance">
+        <item name="android:textSize">11sp</item>
+    </style>
+
     <style name="Style.PopupMenu" parent="Widget.AppCompat.PopupMenu">
         <item name="android:popupBackground">@drawable/bg_popup_action_modern</item>
         <item name="android:popupAnimationStyle">@style/AnimPopupMenu</item>

@@ -109,6 +109,8 @@
                 android:paddingStart="@dimen/main_bottom_nav_horizontal_padding"
                 android:paddingEnd="@dimen/main_bottom_nav_horizontal_padding"
                 app:itemIconSize="@dimen/main_bottom_nav_icon_size"
+                app:itemTextAppearanceActive="@style/Style.BottomNavLabel"
+                app:itemTextAppearanceInactive="@style/Style.BottomNavLabel"
                 app:labelVisibilityMode="labeled"
                 app:menu="@menu/main_bnv" />
 

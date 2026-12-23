@@ -42,8 +42,10 @@ BASELINE_PROFILE_ENTRIES = (
 def require_fixed_signature(exit_code: int, report: str) -> None:
     if exit_code != 0:
         raise ValueError(f"apksigner verify failed: exit={exit_code}")
+    # apksigner 输出两种形态：旧版 "Signer #1 certificate SHA-256 digest:"
+    # 与 V2/V3 签名块的 "V2 Signer: certificate SHA-256 digest:"，都认。
     digests = re.findall(
-        r"^Signer #[0-9]+ certificate SHA-256 digest: "
+        r"^(?:Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest: "
         r"([0-9a-fA-F]{64})[ \t]*$",
         report,
         flags=re.MULTILINE,

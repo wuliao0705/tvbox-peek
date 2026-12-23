@@ -39,13 +39,16 @@ object MainBottomNavConfig {
         val lockedVisible: Boolean = false
     )
 
-    // 映舟阅读瘦身（09）：底栏固定四键 书架/发现/书源管理/返回主页。
+    // 映舟阅读瘦身（09）+底栏统一（优化36）：底栏固定四键 书架/发现/书源/
+    // 返回主页，顺序与键数与主界面同规格、返回主页恒末位（normalize 强制
+    // 本表顺序，旧 prefs/底栏按钮管理的排序不再打乱逃生口位置；标签两字
+    // 与原生阅读底栏一致，不用四字「书源管理」挤格）。
     // RSS/阅读记录/我的入口删除（代码保留，旧 prefs 键由 normalize 过滤）；
-    // 书源管理与返回主页不是 Pager 页，fragmentId 5/6 仅作标识，点击由 MainActivity 处理。
+    // 书源与返回主页不是 Pager 页，fragmentId 5/6 仅作标识，点击由 MainActivity 处理。
     val specs = listOf(
         ItemSpec(KEY_BOOKSHELF, R.string.bookshelf, R.id.menu_bookshelf, R.drawable.ic_bottom_books, 0, true),
         ItemSpec(KEY_DISCOVERY, R.string.discovery, R.id.menu_discovery, R.drawable.ic_bottom_explore, 1, true),
-        ItemSpec(KEY_BOOK_SOURCE, R.string.book_source_manage, R.id.menu_book_source, R.drawable.ic_cfg_source, 5, true),
+        ItemSpec(KEY_BOOK_SOURCE, R.string.book_source, R.id.menu_book_source, R.drawable.ic_cfg_source, 5, true),
         ItemSpec(KEY_HOME, R.string.return_home, R.id.menu_return_home, R.drawable.ic_arrow_back, 6, true)
     )
 
@@ -100,16 +103,9 @@ object MainBottomNavConfig {
             .filter { state -> specs.any { it.key == state.key } }
             .distinctBy { it.key }
             .associateBy { it.key }
-        val orderedKeys = buildList {
-            items.forEach { state ->
-                if (state.key !in this && specs.any { it.key == state.key }) {
-                    add(state.key)
-                }
-            }
-            specs.forEach { spec ->
-                if (spec.key !in this) add(spec.key)
-            }
-        }
+        // 优化36：恒按 specs 固定顺序（书架/发现/书源/返回主页），
+        // 存量 prefs 里的自定义排序一律归一，返回主页永远在末位。
+        val orderedKeys = specs.map { it.key }
         return orderedKeys.mapNotNull { key ->
             val spec = spec(key) ?: return@mapNotNull null
             val visible = if (spec.lockedVisible) {

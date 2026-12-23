@@ -37,8 +37,9 @@
 
     <dimen name="fixed_height_bottom_padding">8dp</dimen>
 
-    <!-- Main floating bottom navigation -->
-    <dimen name="main_bottom_controls_horizontal_padding">20dp</dimen>
+    <!-- Main floating bottom navigation（优化36 与 YzChromeSpec 同值：
+         高62/悬浮底距12/最小侧边12/图标22/透镜高52=62-2×5/圆角24） -->
+    <dimen name="main_bottom_controls_horizontal_padding">12dp</dimen>
     <dimen name="main_bottom_controls_bottom_padding">12dp</dimen>
     <dimen name="main_bottom_bar_height">62dp</dimen>
     <dimen name="main_bottom_bar_gap">10dp</dimen>
@@ -48,7 +49,7 @@
     <dimen name="main_bottom_nav_icon_size">22dp</dimen>
     <dimen name="main_bottom_standard_height">66dp</dimen>
     <dimen name="main_bottom_standard_icon_size">24dp</dimen>
-    <dimen name="main_bottom_indicator_width">52dp</dimen>
+    <dimen name="main_bottom_indicator_width">64dp</dimen>
     <dimen name="main_bottom_indicator_height">52dp</dimen>
     <dimen name="main_bottom_indicator_margin_start">6dp</dimen>
     <dimen name="main_bottom_indicator_corner_radius">20dp</dimen>

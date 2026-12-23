@@ -1,0 +1,30 @@
+{
+  "manifest": {
+    "schema": 1,
+    "id": "com.yingzhou.demo.random_pick",
+    "name": "示例·今晚看什么",
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "映舟",
+    "type": "tool",
+    "description": "玩功能插件：首页货架随机选片，治选择困难，停用即消失。",
+    "minAppVersion": "0.16.38",
+    "entry": "main.js",
+    "capabilities": [
+      "open",
+      "action"
+    ],
+    "permissions": [
+      "storage"
+    ],
+    "slots": [
+      {
+        "slot": "home_card",
+        "title": "今晚看什么",
+        "icon": "carousel",
+        "order": 50
+      }
+    ]
+  },
+  "script": "var POOL = [\n  \"示例·山海来信（剧情）\", \"示例·夜班便利店（喜剧）\",\n  \"示例·雾桥侦探（悬疑）\", \"示例·夏日乐队（音乐）\",\n  \"示例·星尘快递员（科幻）\", \"示例·老街茶馆（生活）\",\n  \"示例·雪原列车（冒险）\", \"示例·纸飞机大赛（动画）\"\n];\nfunction history() {\n  try { return JSON.parse(yz.storage.get(\"history\") || \"[]\"); }\n  catch (e) { return []; }\n}\nfunction page(note) {\n  var pick = yz.storage.get(\"pick\") || \"\";\n  var hist = history();\n  var items = pick ? [{ title: pick,\n    subtitle: \"随机选中的示例候选，不满意就再转一次\", badge: \"今晚看它\" }]\n    : [{ title: \"还没选\", subtitle: \"点下方按钮随机选一部\" }];\n  items.push({ title: \"候选池\", subtitle: POOL.length +\n    \" 部示例候选 · 已选过 \" + hist.length + \" 次\", badge: \"货架\" });\n  return JSON.stringify({\n    title: \"今晚看什么\",\n    body: \"随机选片是插件玩功能，不内置。候选为明确标注的示例数据，\" +\n      \"真实插件换自己的片单或声明 network 拉公开榜单；\" +\n      \"选择历史存插件私有存储，停用卡片消失、数据保留。\" + note,\n    items: items,\n    actions: [\n      { id: \"spin\", label: \"随机选一部\", primary: true },\n      { id: \"again\", label: \"不满意，再转一次\" },\n      { id: \"reset\", label: \"清空选择历史\" }\n    ]\n  });\n}\nfunction spin() {\n  var pick = POOL[Math.floor(Math.random() * POOL.length)];\n  var hist = history(); hist.push(pick);\n  if (hist.length > 20) hist = hist.slice(hist.length - 20);\n  yz.storage.set(\"pick\", pick);\n  yz.storage.set(\"history\", JSON.stringify(hist));\n  return page(\"（选好了）\");\n}\nfunction open(argsJson) { return page(\"\"); }\nfunction action(argsJson) {\n  var args = JSON.parse(argsJson || \"{}\");\n  if (args.action === \"spin\" || args.action === \"again\") return spin();\n  if (args.action === \"reset\") {\n    yz.storage.set(\"pick\", \"\"); yz.storage.set(\"history\", \"[]\");\n    return page(\"（历史已清空）\");\n  }\n  return page(\"\");\n}"
+}
