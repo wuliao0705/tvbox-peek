@@ -5,6 +5,16 @@ import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSwitch
 import dev.yingzhou.app.ui.YzWakeMark
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,6 +93,11 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     val colors = MaterialTheme.colorScheme
     val ratio = options.resizeMode.coerceIn(0, 2)
     var expanded by remember { mutableStateOf<FunctionPanelRules.QuickPanel?>(null) }
+    // 优化55：编辑区退场时保留最后一项渲染，收起动画不闪空。
+    var lastExpanded by remember { mutableStateOf<FunctionPanelRules.QuickPanel?>(null) }
+    LaunchedEffect(expanded) { if (expanded != null) lastExpanded = expanded }
+    var panelShown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { panelShown = true }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
@@ -95,9 +110,23 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                 .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null, onClick = onDismiss))
+            AnimatedVisibility(panelShown,
+                modifier = Modifier.align(
+                    if (landscape) Alignment.CenterEnd else Alignment.BottomCenter),
+                // 竖屏自下、横屏自右滑入（与贴边一致）：空间 spring
+                // 轻微过冲 + 淡入不过冲（M3 Expressive 动效令牌）。
+                enter = fadeIn(tween(PlayerFunctionLayoutRules.PANEL_ENTER_MS)) +
+                    if (PlayerFunctionLayoutRules.panelEnterFrom(landscape) ==
+                        PlayerFunctionLayoutRules.PanelEnterFrom.RIGHT)
+                        slideInHorizontally(spring(
+                            dampingRatio = PlayerFunctionLayoutRules.PANEL_SPRING_DAMPING,
+                            stiffness = PlayerFunctionLayoutRules.PANEL_SPRING_STIFFNESS)) { it }
+                    else slideInVertically(spring(
+                        dampingRatio = PlayerFunctionLayoutRules.PANEL_SPRING_DAMPING,
+                        stiffness = PlayerFunctionLayoutRules.PANEL_SPRING_STIFFNESS)) { it },
+                exit = fadeOut(tween(PlayerFunctionLayoutRules.EDITOR_EXIT_MS))) {
             Surface(
                 Modifier
-                    .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
                     .then(if (landscape) Modifier.width(PlayerFunctionLayoutRules
                               .landscapePanelWidthDp(maxWidth.value).dp).fillMaxHeight()
                           else Modifier.fillMaxWidth().widthIn(max =
@@ -139,8 +168,8 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                         verticalArrangement = Arrangement.spacedBy(pm.sectionGap.dp)) {
 
                         // 优化49 四宫格状态舱：值即状态，点按就地展开唯一编辑区。
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(pm.tileGap.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(pm.tileGap.dp)) {
                             StateTile(pm.tileMinHeight, appGlyph("speed"), "倍速", PlaybackSpeedRules.label(speed),
                                 speed != 1f, chevron = true,
                                 expanded = expanded == FunctionPanelRules.QuickPanel.SPEED) {
@@ -153,7 +182,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 expanded = FunctionPanelRules.toggleQuickPanel(
                                     expanded, FunctionPanelRules.QuickPanel.RATIO) }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(pm.tileGap.dp)) {
                             StateTile(pm.tileMinHeight, appGlyph(if (options.showDanmaku) "danmaku" else "danmaku-off"), "弹幕",
                                 if (options.showDanmaku) "已开启" else "已关闭", options.showDanmaku) {
                                 if (onToggleDanmaku != null) onToggleDanmaku()
@@ -167,14 +196,24 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     expanded, FunctionPanelRules.QuickPanel.TIMER) }
                         }
                         // 唯一编辑区：倍速/比例/定时三选一展开，不再在分组里重复出现。
-                        if (expanded != null) Column(Modifier.fillMaxWidth()
+                        AnimatedVisibility(expanded != null,
+                            enter = fadeIn(tween(
+                                PlayerFunctionLayoutRules.EDITOR_ENTER_MS)) +
+                                expandVertically(spring(
+                                    dampingRatio = PlayerFunctionLayoutRules.PANEL_SPRING_DAMPING,
+                                    stiffness = PlayerFunctionLayoutRules.PANEL_SPRING_STIFFNESS)),
+                            exit = fadeOut(tween(
+                                PlayerFunctionLayoutRules.EDITOR_EXIT_MS)) +
+                                shrinkVertically(tween(
+                                    PlayerFunctionLayoutRules.EDITOR_EXIT_MS))) {
+                        Column(Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(colors.surfaceContainerLow)
                             .border(1.dp, colors.primary.copy(alpha = .35f),
                                 RoundedCornerShape(18.dp))
                             .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            when (expanded) {
+                            when (lastExpanded) {
                                 FunctionPanelRules.QuickPanel.SPEED -> {
                                     ControlHead(appGlyph("speed"), "播放速度",
                                         PlaybackSpeedRules.label(speed))
@@ -187,7 +226,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                             .takeIf { it >= 0 }
                                             ?: if (FunctionPanelRules.isCustomSpeed(speed))
                                                 FunctionPanelRules.speedQuickChoices.size else -1,
-                                        semanticsPrefix = "倍速",
+                                        semanticsPrefix = "倍速", minHeightDp = pm.segmentedMinHeight,
                                     ) { index ->
                                         if (index < FunctionPanelRules.speedQuickChoices.size)
                                             onSpeedValue(
@@ -199,7 +238,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     ControlHead(appGlyph("crop"), "画面比例",
                                         FunctionPanelRules.ratioLabel(ratio))
                                     Segmented(FunctionPanelRules.ratioLabels, ratio,
-                                        "画面比例") { index ->
+                                        "画面比例", pm.segmentedMinHeight) { index ->
                                         onOptions(options.copy(resizeMode = index))
                                     }
                                 }
@@ -215,7 +254,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                                 .timerState(timerLabel) ==
                                             FunctionPanelRules.TimerState.END_OF_EPISODE)
                                             FunctionPanelRules.timerQuickMinutes.size else -1,
-                                        semanticsPrefix = "定时关闭",
+                                        semanticsPrefix = "定时关闭", minHeightDp = pm.segmentedMinHeight,
                                     ) { index ->
                                         if (index < FunctionPanelRules.timerQuickMinutes.size)
                                             onTimerMinutes(
@@ -235,14 +274,16 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             }
                         }
                         }
+                        }
 
                         Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            horizontalArrangement = Arrangement.spacedBy(pm.tileGap.dp)) {
                             Shortcut(pm.shortcutMinHeight, appGlyph("refresh"), "重载视频", "重新取链", onReload)
                             Shortcut(pm.shortcutMinHeight, appGlyph("info"), "播放信息", "编码码率", onInformation)
                             if (pipSupported)
                                 Shortcut(pm.shortcutMinHeight, appGlyph("corner"), "画中画", "小窗续播",
                                     onPictureInPicture)
+                            else Spacer(Modifier.weight(1f)) // 三槽恒定，卡宽不漂移
                         }
 
                         FunctionGroup("播放") {
@@ -362,6 +403,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                     }
                 }
             }
+            }
         }
     }
 }
@@ -381,12 +423,12 @@ private fun ControlHead(icon: ImageVector, label: String, value: String) {
 }
 
 /**
- * 等宽分段档：整行拇指热区（高 46dp），选中主色舱+船头形，
+ * 等宽分段档：整行拇指热区（高走 52 规范令牌 ≥48dp），选中主色舱+船头形，
  * 未选中静默；selectedIndex=-1 表示无档可证实选中，不假亮。
  */
 @Composable
 private fun Segmented(labels: List<String>, selectedIndex: Int,
-    semanticsPrefix: String, onPick: (Int) -> Unit) {
+    semanticsPrefix: String, minHeightDp: Int = 48, onPick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
         .background(c.surfaceContainerHigh).padding(4.dp),
@@ -402,8 +444,7 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
                     contentDescription = "$semanticsPrefix $label" +
                         if (selected) "，当前" else ""
                 }
-                .heightIn(min = PlayerFunctionLayoutRules.panelMetrics(false)
-                    .segmentedMinHeight.dp).padding(horizontal = 2.dp),
+                .heightIn(min = minHeightDp.dp).padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
                 // 优化53：分段选中实心主色+✓，与单选行同一语言。
                 Row(verticalAlignment = Alignment.CenterVertically,
@@ -449,9 +490,14 @@ private fun RowScope.StateTile(minHeightDp: Int, icon: ImageVector, label: Strin
                 color = if (active) c.onSurface else c.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (chevron) Icon(appGlyph("chevron"), null,
-            Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
-            tint = if (expanded) c.primary else c.outline)
+        if (chevron) {
+            val chevronAngle by animateFloatAsState(if (expanded) 90f else 0f,
+                tween(PlayerFunctionLayoutRules.CHEVRON_ROTATE_MS),
+                label = "tileChevron")
+            Icon(appGlyph("chevron"), null,
+                Modifier.size(18.dp).rotate(chevronAngle),
+                tint = if (expanded) c.primary else c.outline)
+        }
     }
 }
 

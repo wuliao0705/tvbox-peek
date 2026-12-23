@@ -332,7 +332,8 @@ fun YzIndexBadge(index: Int, modifier: Modifier = Modifier) {
     ) {
         Text(
             index.toString().padStart(2, '0'),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+            style = MaterialTheme.typography.labelMedium.yzTabularNumbers()
+                .copy(letterSpacing = 1.sp),
             fontWeight = FontWeight.Bold,
             color = c.onPrimaryContainer,
             maxLines = 1,
@@ -373,6 +374,12 @@ object YzAlpha {
     val hairline = .40f
     /** 禁用态文字/图标。 */
     val disabled = .38f
+    /** 禁用态整件分级（优化55 路A，数值与原裸值相等）：行/chip 最退、
+     *  图标座次之、按钮/卡面居中、主按钮保留存在感（主行动禁用也要一眼可见）。 */
+    val disabledRow = .55f
+    val disabledIcon = .60f
+    val disabledSurface = .62f
+    val disabledPrimary = .70f
     /** 海报上叠字/角标的压暗底。 */
     val scrim = .58f
     /** 背景水痕线：日间极淡、夜间略显，克制不抢字。 */
@@ -496,7 +503,7 @@ fun YzSectionHeader(
         if (actionLabel.isNotBlank() && onAction != null) {
             val actionSource = remember { MutableInteractionSource() }
             Row(
-                Modifier.heightIn(min = YzIcon.touch).yzPressScale(actionSource, .95f)
+                Modifier.heightIn(min = YzIcon.touch).yzPressScale(actionSource, YzPressTier.action)
                     .shadow(YzElevation.card, YzShape.prowControl, clip = false,
                         ambientColor = colors.primary.copy(alpha = .16f),
                         spotColor = colors.primary.copy(alpha = .12f))
@@ -548,8 +555,8 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
     Box(
         modifier
             .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
-            .then(if (onClick != null && enabled) Modifier.yzPressScale(source, .94f) else Modifier)
-            .alpha(if (enabled) 1f else .55f)
+            .then(if (onClick != null && enabled) Modifier.yzPressScale(source, YzPressTier.chip) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledRow)
             .then(if (selected) Modifier.shadow(YzElevation.selected, shape, clip = false,
                 ambientColor = c.primary.copy(alpha = YzAlpha.glow),
                 spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
@@ -617,7 +624,8 @@ fun YzQuickAction(
     val c = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     Column(
-        modifier.yzPressScale(source, .95f).clip(YzShape.prowCard)
+        modifier.yzPressScale(source, YzPressTier.action).clip(YzShape.prowCard)
+            .yzFocusRing(source, YzShape.prowCard)
             .then(if (selected) Modifier.background(
                 c.primaryContainer.copy(alpha = .50f)) else Modifier)
             .clickable(interactionSource = source, indication = null,
@@ -699,8 +707,9 @@ fun YzTextTabs(
                 if (active) 1f else 0f,
                 YzMotion.selection(reducedMotion), label = "yzTabWake")
             Box(
-                Modifier.heightIn(min = YzIcon.touch).yzPressScale(tabSource, .96f)
+                Modifier.heightIn(min = YzIcon.touch).yzPressScale(tabSource, YzPressTier.segment)
                     .clip(YzShape.prowControl)
+                    .yzFocusRing(tabSource, YzShape.prowControl)
                     .selectable(active, interactionSource = tabSource,
                         indication = null, role = Role.Tab,
                         onClick = { onSelect(index) }),
@@ -743,7 +752,8 @@ fun YzRating(score: String, modifier: Modifier = Modifier, tint: Color? = null) 
         SvgIcon("favorite-filled", null, Modifier.size(14.dp), tint = color)
         Text(
             score,
-            style = MaterialTheme.typography.labelMedium,
+            // 等宽数字：评分变化不横跳（优化55 路A）。
+            style = MaterialTheme.typography.labelMedium.yzTabularNumbers(),
             fontWeight = FontWeight.SemiBold,
             color = color,
             maxLines = 1,
@@ -786,8 +796,8 @@ private fun YzIconSeat(
     val focused = source.yzFocused()
     Box(
         modifier.size(YzIcon.touch)
-            .then(if (enabled) Modifier.yzPressScale(source, .92f) else Modifier)
-            .alpha(if (enabled) 1f else .60f)
+            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.icon) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledIcon)
             .then(if (selected) Modifier.shadow(YzElevation.selected,
                 YzShape.prowControl, clip = false,
                 ambientColor = c.primary.copy(alpha = YzAlpha.glow),
@@ -887,7 +897,7 @@ fun YzGroupLabel(
             val actionSource = remember { MutableInteractionSource() }
             Box(
                 Modifier.heightIn(min = YzIcon.touch)
-                    .yzPressScale(actionSource, .95f)
+                    .yzPressScale(actionSource, YzPressTier.action)
                     .clip(YzShape.prowControl)
                     .clickable(interactionSource = actionSource, indication = null,
                         role = Role.Button, onClick = onAction)
@@ -928,8 +938,8 @@ fun YzGlassCard(
     Box(
         modifier
             .then(if (onClick != null && enabled)
-                Modifier.yzPressScale(source, .985f) else Modifier)
-            .alpha(if (enabled) 1f else .62f)
+                Modifier.yzPressScale(source, YzPressTier.row) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledSurface)
             // 单层色影（2026-12-23 卡顿审计 P0-2：旧双 shadow 每卡付两次
             // 阴影渲染，列表滚动是过绘制大头）。ambient 走主色晕、spot 走
             // 黑影定形，一次 shadow 同时保留两种影感；深影只给 elevated。
@@ -1021,12 +1031,13 @@ fun YzSegmented(
                 YzMotion.selection(reducedMotion), label = "yzSegGlow")
             Box(
                 Modifier.then(if (fillWidth) Modifier.weight(1f) else Modifier)
-                    .yzPressScale(segSource, .96f)
+                    .yzPressScale(segSource, YzPressTier.segment)
                     .heightIn(min = YzInnerSpec.segmentedMinHeight)
                     .shadow(glow, YzShape.prowControl, clip = false,
                         ambientColor = c.primary.copy(alpha = YzAlpha.glow),
                         spotColor = c.primary.copy(alpha = YzAlpha.glow))
                     .clip(YzShape.prowControl)
+                    .yzFocusRing(segSource, YzShape.prowControl)
                     .selectable(active, interactionSource = segSource,
                         indication = null, role = Role.RadioButton,
                         onClick = { onSelect(index) })
@@ -1080,8 +1091,8 @@ fun YzPrimaryButton(
     val focused = source.yzFocused()
     Box(
         modifier.heightIn(min = 52.dp)
-            .then(if (enabled) Modifier.yzPressScale(source, .97f) else Modifier)
-            .alpha(if (enabled) 1f else .70f)
+            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.primary) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledPrimary)
             .then(if (enabled) Modifier.shadow(YzElevation.raised, shape, clip = false,
                 ambientColor = c.primary.copy(alpha = YzAlpha.glow),
                 spotColor = c.primary.copy(alpha = YzAlpha.glow)) else Modifier)
@@ -1140,8 +1151,8 @@ fun YzTonalButton(
     val focused = source.yzFocused()
     Box(
         modifier.heightIn(min = 52.dp)
-            .then(if (enabled) Modifier.yzPressScale(source, .97f) else Modifier)
-            .alpha(if (enabled) 1f else .62f)
+            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.primary) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledSurface)
             .then(if (enabled) Modifier.shadow(YzElevation.card, shape, clip = false,
                 ambientColor = c.primary.copy(alpha = .14f),
                 spotColor = c.primary.copy(alpha = .10f)) else Modifier)
@@ -1183,9 +1194,10 @@ fun YzGhostButton(
     val source = remember { MutableInteractionSource() }
     Box(
         modifier.heightIn(min = YzIcon.touch)
-            .then(if (enabled) Modifier.yzPressScale(source, .95f) else Modifier)
-            .alpha(if (enabled) 1f else .62f)
+            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.action) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledSurface)
             .clip(YzShape.prowControl)
+            .yzFocusRing(source, YzShape.prowControl, enabled)
             .clickable(interactionSource = source, indication = null,
                 enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = 16.dp, end = 12.dp, top = YzSpace.rowGap, bottom = YzSpace.rowGap),

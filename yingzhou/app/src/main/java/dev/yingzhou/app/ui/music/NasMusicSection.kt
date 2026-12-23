@@ -8,10 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -407,10 +407,16 @@ fun NasBrowsePage(
                     },
                     modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp))
             }
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp),
+            // 优化55：NAS 歌曲与歌单详情同口径，竖屏单列、横屏双列。
+            LazyVerticalGrid(
+                GridCells.Fixed(musicListColumns(
+                    androidx.compose.ui.platform.LocalConfiguration
+                        .current.screenWidthDp)),
+                Modifier.weight(1f).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)) {
-                itemsIndexed(currentSongs, key = { _, s -> s.key },
+                gridItemsIndexed(currentSongs, key = { _, s -> s.key },
                     contentType = { _, _ -> "song" }) { index, song ->
                     SongRow(song, repository, player,
                         isCurrent = currentKey == song.key,

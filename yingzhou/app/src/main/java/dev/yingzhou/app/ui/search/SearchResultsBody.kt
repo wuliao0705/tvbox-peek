@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -95,10 +97,19 @@ internal fun SearchResultsBody(
         }.map { it.source.id }
     }
     val reducedMotion = rememberYzReducedMotion()
+    // 优化55 横屏增列+限宽：按容器实宽算（播放器内嵌搜索是窄窗，
+    // 不能拿整屏宽误增列），超宽收进 1240dp 居中，页头与网格同边距。
+    val density = LocalDensity.current
+    var containerWidthDp by remember { mutableIntStateOf(0) }
+    val sidePadding = ShelfLayoutRules.sidePaddingDp(
+        containerWidthDp, dev.yingzhou.app.ui.YzSpace.page.value.toInt(),
+        ShelfLayoutRules.GRID_MAX_WIDTH_DP,
+    ).dp
 
-    Column(modifier.fillMaxWidth().background(page)) {
+    Column(modifier.fillMaxWidth().background(page)
+        .onSizeChanged { containerWidthDp = with(density) { it.width.toDp().value.toInt() } }) {
         Column(Modifier.fillMaxWidth().background(panel)
-            .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 10.dp, bottom = 8.dp),
+            .padding(start = sidePadding, end = sidePadding, top = 10.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (onResubmit != null) {
                 SearchQuery(draft, { draft = it.take(200) }, "输入片名、演员或导演",
@@ -157,7 +168,7 @@ internal fun SearchResultsBody(
                             FilterChip(selected = sourceFilterId == null,
                                 onClick = { sourceFilterId = null },
                                 label = { Text("全部 $totalItems") },
-                                modifier = Modifier.heightIn(min = 40.dp))
+                                modifier = Modifier.heightIn(min = 48.dp))
                         }
                         items(state.groups, key = { "chip:${it.source.id}" }) { group ->
                             val chosen = sourceFilterId == group.source.id
@@ -183,7 +194,7 @@ internal fun SearchResultsBody(
                                     FilterChipDefaults.filterChipColors(
                                         labelColor = MaterialTheme.colorScheme.error)
                                 else FilterChipDefaults.filterChipColors(),
-                                modifier = Modifier.heightIn(min = 40.dp))
+                                modifier = Modifier.heightIn(min = 48.dp))
                         }
                         item(key = "chip-divider") {
                             Box(Modifier.width(1.dp).height(24.dp)
@@ -194,7 +205,7 @@ internal fun SearchResultsBody(
                         FilterChip(selected = sort == option,
                             onClick = { sortName = option.name },
                             label = { Text(option.label, maxLines = 1) },
-                            modifier = Modifier.heightIn(min = 40.dp))
+                            modifier = Modifier.heightIn(min = 48.dp))
                     }
                 }
                 MediaLayoutPicker(
@@ -214,7 +225,7 @@ internal fun SearchResultsBody(
                     label = { Text(if (filter.isNotBlank()) "筛选中" else "筛选") },
                     leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null,
                         Modifier.size(16.dp)) },
-                    modifier = Modifier.heightIn(min = 40.dp))
+                    modifier = Modifier.heightIn(min = 48.dp))
             }
             if (showFilter || filter.isNotBlank()) SearchQuery(filter, { filter = it.take(200) }, "本地筛选片名或来源",
                 Modifier.fillMaxWidth(),
@@ -222,7 +233,7 @@ internal fun SearchResultsBody(
         }
 
         state.error?.let { error ->
-            Box(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = 8.dp)) {
                 SearchStateCard(
                     title = "搜索没跑完", hint = error, panelColor = panel, error = true,
                     primaryLabel = "重新搜索",
@@ -234,18 +245,16 @@ internal fun SearchResultsBody(
         }
 
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val effectiveColumns = when (layout) {
-                SearchResultLayout.LIST -> 1
-                SearchResultLayout.CARDS -> 2
-                SearchResultLayout.THREE -> if (maxWidth >= 360.dp) 3 else 2
-            }
+            // 优化55：横屏增列（双列→3/4、三列→4/5），窄窗三列仍降双列。
+            val effectiveColumns = if (layout == SearchResultLayout.THREE && maxWidth < 360.dp) 2
+                else ShelfLayoutRules.searchColumns(maxWidth.value.toInt(), layout.columns)
             LazyVerticalGrid(columns = GridCells.Fixed(effectiveColumns), state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page,
-                    end = dev.yingzhou.app.ui.YzSpace.page, top = 10.dp,
+                contentPadding = PaddingValues(start = sidePadding,
+                    end = sidePadding, top = 10.dp,
                     bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                 horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 if (state.loading && state.groups.isEmpty() && state.error == null) {
                     items(count = layout.columns * 2, key = { "search-skeleton:$it" },
                         contentType = { "search-skeleton:${layout.preference}" }) {
@@ -523,8 +532,8 @@ private fun AggregatedResultCard(
                 CardSynopsisRules.synopsis(vod)
             }
             if (synopsis.isNotBlank()) Text(synopsis,
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 2.dp),
-                style = MaterialTheme.typography.labelSmall,
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (badges.isNotEmpty()) Row(
@@ -547,7 +556,7 @@ private fun AggregatedResultCard(
                     CardSynopsisRules.synopsis(vod)
                 }
                 if (rowSynopsis.isNotBlank()) Text(rowSynopsis,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp),

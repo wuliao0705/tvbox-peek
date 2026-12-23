@@ -252,9 +252,11 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
             if (meta.isNotBlank()) Text(meta, Modifier.fillMaxWidth(),fontSize=metaSize.sp,lineHeight=(metaSize*1.35f).sp,
                 color=metaInk,
                 maxLines=1, textAlign=d.align("cardAlign"),overflow=TextOverflow.Ellipsis)
+            // 优化55 字号层级：简介比元信息大 1sp、行距更松、墨色取
+            // 标题墨 82%——旧版两者同字号同色糊成一团，分不清哪行是简介。
             if (synopsisLines > 0 && synopsis.isNotBlank()) Text(synopsis, Modifier.fillMaxWidth(),
-                fontSize=metaSize.sp,lineHeight=(metaSize*1.4f).sp,
-                color=metaInk,
+                fontSize=(metaSize + 1f).sp,lineHeight=((metaSize + 1f)*1.45f).sp,
+                color=titleInk.copy(alpha = .82f),
                 minLines=synopsisLines, maxLines=synopsisLines,
                 textAlign=d.align("cardAlign"),overflow=TextOverflow.Ellipsis)
             if(badge=="below" && remark.isNotBlank()) StudioBadge(remark,d)
@@ -304,7 +306,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
             val descriptionHeight =
                 (if (meta.isNotBlank()) (metaSize * 1.35f).sp.toDp() + 3.dp else 0.dp) +
                 (if (synopsisLines > 0 && synopsis.isNotBlank())
-                    (metaSize * 1.4f * synopsisLines).sp.toDp() + 3.dp else 0.dp)
+                    ((metaSize + 1f) * 1.45f * synopsisLines).sp.toDp() + 3.dp else 0.dp)
             (titleSize * 1.32f * titleLines).sp.toDp() +
                 descriptionHeight + badgeHeight +
                 maxOf(pad, 7.dp) * 2 + 26.dp

@@ -18,3 +18,20 @@ internal fun liveGridColumns(widthDp: Int): Int = when {
 /** 列表布局列数：竖屏单列，横屏/宽屏（≥720）双列。 */
 internal fun liveListColumns(widthDp: Int): Int =
     if (widthDp >= 720) 2 else 1
+
+/**
+ * 优化55·路D 直播层级动效纯规则（学直播平台：页签横滑方向感、
+ * 子页上推、底栏恒定不动）。只决定方向/时长/位移，不编造数据；
+ * 动效只动 graphicsLayer（alpha/translation），不双组合列表、
+ * 不重组频道墙，播放通路 onPlay 不变。
+ */
+internal const val LIVE_TAB_ENTER_MS = 220
+internal const val LIVE_TAB_SLIDE_DP = 24
+internal const val LIVE_TAB_RISE_DP = 8
+
+/** 页签切换方向：向右切 +1（新页自右入）、向左切 -1、同页 0。 */
+internal fun liveTabMotionDirection(fromOrdinal: Int, toOrdinal: Int): Int =
+    toOrdinal.compareTo(fromOrdinal)
+
+/** 源管理卡片列数：竖屏单列、横屏/宽屏双列（与频道列表同断点）。 */
+internal fun liveSourceColumns(widthDp: Int): Int = liveListColumns(widthDp)

@@ -56,16 +56,27 @@ data class HomeLayoutSpec(
         val gap = detail.n("columnGapDp")
         val available = (widthDp - inset * 2f).coerceAtLeast(1f)
         val wide = widthDp >= 600f
+        // 优化55：宽屏逐档增列（≥960 在主题 wideColumns 上 +1、
+        // ≥1280 +2，上限 8），横卡宽屏也可到 3 列；旧版宽屏恒
+        // wideColumns/横卡恒 ≤2 列，平板上卡被拉到近 200dp 宽。
         val requested = when {
-            cardStyle == "landscape" -> effectiveColumns
-            wide -> detail.n("wideColumns").toInt().coerceIn(3, 8)
+            cardStyle == "landscape" ->
+                if (widthDp >= 960f) 3 else effectiveColumns
+            wide -> (detail.n("wideColumns").toInt().coerceIn(3, 8) + when {
+                widthDp >= 1280f -> 2
+                widthDp >= 960f -> 1
+                else -> 0
+            }).coerceAtMost(8)
             else -> effectiveColumns
         }
 
-        val minimumCardWidth = when (cardStyle) {
-            "landscape" -> 142f
-            "square" -> 92f
-            "magazine" -> 100f
+        val minimumCardWidth = when {
+            cardStyle == "landscape" -> if (wide) 200f else 142f
+            cardStyle == "square" -> 92f
+            cardStyle == "magazine" -> 100f
+            // 宽屏海报下限抬到 108：600dp 横屏 4 列而非挤 5 列小卡；
+            // 竖屏仍 96，360dp 手机保持用户选的 3 列不被砍。
+            wide -> 108f
             else -> 96f
         }
         val fitting = ((available + gap) / (minimumCardWidth + gap))

@@ -359,7 +359,7 @@ private fun HistoryList(
                 androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns)),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (hero != null) item(key = "continue-hero", span = { GridItemSpan(maxLineSpan) },
                 contentType = { "continue-hero" }) {
                 ContinueHeroCard(hero, onOpenDetail, onResumePlay)
@@ -550,7 +550,7 @@ private fun FavoritesList(
                 androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns)), modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp,
                 bottom = 24.dp + LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             itemsIndexed(shown, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
                 Box(Modifier.animateItem()) { FavoriteGridItem(f, index, InnerPageRules.gridColumns(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns), onOpenDetail) { _, _ -> pendingRemove = f } }

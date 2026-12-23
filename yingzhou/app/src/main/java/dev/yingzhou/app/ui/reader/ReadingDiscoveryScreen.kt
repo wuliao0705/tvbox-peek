@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.reader.BookUrlMatch
@@ -835,8 +836,8 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit, onShe
 @Composable
 private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: Boolean = false,
     sourceCountLabel: String = "", rank: Int = -1) {
-    // Archive 榜单大卡：标题横贯卡顶（序号徽章+书名+在架标），下左 96×128 大封面、
-    // 右作者/标签/简介/最新章。旧版 72×96 小封面+右列标题与普通列表无区别，用户看不出搬了 Archive。
+    // 发现大卡（微信读书式层级）：标题横贯卡顶（序号徽章+书名+在架标），
+    // 下左大封面、右作者/标签/简介/最新章，与普通列表拉开层级。
     val c = MaterialTheme.colorScheme
     val (coverW, coverH) = dev.yingzhou.app.reader.discoveryCoverSizeDp(
         androidx.compose.ui.platform.LocalDensity.current.fontScale)
@@ -874,11 +875,10 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
                     Modifier.width(coverW.dp).height(coverH.dp), book.vodPicHeaders)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     val format = remember(book.contentType, book.typeName) { readingFormat(book) }
-                    // Archive 大卡信息层级：作者 · 字数 · 状态一行（源没给的不编），
+                    // 大卡信息层级：作者 · 字数 · 状态一行（源没给的不编），
                     // 格式标签只在非文字时补（漫画/音频等需要区分）。
-                    val byline = listOf(readingCardMetaLine(book),
-                        format.label.takeIf { it.isNotBlank() && it != "文字" }.orEmpty())
-                        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    val byline = ReaderHierarchy.metaLine(listOf(readingCardMetaLine(book),
+                        format.label.takeIf { it.isNotBlank() && it != "文字" }))
                     if (byline.isNotBlank()) Text(byline,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant)
@@ -903,10 +903,14 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
                         }
                     }
                     if (book.vodContent.isNotBlank()) Text(remember(book.vodContent) {
-                        android.text.Html.fromHtml(book.vodContent.take(1000),
-                            android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+                        ReaderHierarchy.cleanIntro(android.text.Html.fromHtml(
+                            book.vodContent.take(1000),
+                            android.text.Html.FROM_HTML_MODE_LEGACY).toString())
                     }, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = ReaderHierarchy.INTRO_SP.sp,
+                            lineHeight = ReaderHierarchy.INTRO_LINE_SP.sp),
+                        color = c.onSurfaceVariant)
                     val foot = listOf(
                         book.latest.takeIf { it.isNotBlank() }?.let { "最新 · $it" }.orEmpty(),
                         book.updateTime,

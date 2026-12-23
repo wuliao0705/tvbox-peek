@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import dev.yingzhou.app.ui.selection.SelectionPanel
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -715,8 +716,11 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
             ReadingCover(book.vodPic, book.vodName, Modifier.width(96.dp).height(128.dp), book.vodPicHeaders)
         }
         val details: @Composable ColumnScope.() -> Unit = {
-            Text(book.vodName.ifBlank { "未命名作品" }, style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            Text(book.vodName.ifBlank { "未命名作品" },
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = ReaderHierarchy.DETAIL_TITLE_SP.sp,
+                    lineHeight = ReaderHierarchy.DETAIL_TITLE_LINE_SP.sp),
+                fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text(listOf(sourceName.ifBlank { "原书源" }, format.label).filter { it.isNotBlank() }
                 .distinct().joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -739,7 +743,7 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
                 }
             }
         }
-        // Archive 沉浸式详情头：封面放大模糊作底 + 渐变融进页面，封面/书名压其上。
+        // 详情头：封面放大模糊作底 + 渐变融进页面，封面/书名压其上（映舟自己的层级）。
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))) {
             if (book.vodPic.isNotBlank()) {
                 val coverContext = LocalContext.current

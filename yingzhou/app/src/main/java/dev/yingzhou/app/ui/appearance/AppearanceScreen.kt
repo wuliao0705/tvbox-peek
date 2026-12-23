@@ -100,6 +100,7 @@ internal fun AppearanceThemeSection(snack: SnackbarHostState) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
+    val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
     val saver = rememberAppearanceSaver(snack)
     val state = saver.state
     val save = saver.save
@@ -117,7 +118,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                         colors.primary, colors.outlineVariant),
                         dev.yingzhou.app.ui.YzShape.prowControl)
                     .toggleable(value = state.glassEnabled, role = Role.Switch,
-                        onValueChange = { enabled -> save { it.copy(glassEnabled = enabled) } })
+                        onValueChange = { enabled -> tapHaptic(); save { it.copy(glassEnabled = enabled) } })
                     .heightIn(min = 70.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +185,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                         colors.primary, colors.outlineVariant),
                         dev.yingzhou.app.ui.YzShape.prowControl)
                     .toggleable(value = state.blindRatingEnabled, role = Role.Switch,
-                        onValueChange = { enabled ->
+                        onValueChange = { enabled -> tapHaptic()
                             save { it.copy(blindRatingEnabled = enabled) } })
                     .heightIn(min = 70.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -283,6 +284,7 @@ private fun AccentSwatch(key: String, label: String, selected: Boolean, onClick:
     val shape = if (selected) dev.yingzhou.app.ui.YzShape.prowControl
         else androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.chip)
     val source = remember { MutableInteractionSource() }
+    val tapHaptic = dev.yingzhou.app.ui.rememberYzTapHaptic()
     Row(Modifier.heightIn(min = 48.dp)
         .yzPressScale(source, .94f)
         .then(if (selected) Modifier.shadow(dev.yingzhou.app.ui.YzElevation.selected,
@@ -296,7 +298,8 @@ private fun AccentSwatch(key: String, label: String, selected: Boolean, onClick:
         .border(1.dp, if (selected) dev.yingzhou.app.ui.yzSelectedEdgeBrush(colors.primary)
             else dev.yingzhou.app.ui.yzEdgeBrush(dark, colors.primary, colors.outlineVariant), shape)
         .clickable(interactionSource = source,
-            indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+            indication = androidx.compose.material3.ripple(), role = Role.Button,
+            onClick = { tapHaptic(); onClick() })
         .semantics { this.selected = selected }
         .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

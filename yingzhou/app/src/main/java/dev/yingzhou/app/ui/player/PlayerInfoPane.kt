@@ -20,7 +20,7 @@ import dev.yingzhou.app.player.PlaybackItem
  * PlayerOverview 头部一处说清（旧版行动条与横幅/本集卡三处
  * 重复集名）。顺序：头部（标题/评分/简介/行动钮）→ 选集
  * （线路行并入）→ 演职/详情 → 推荐货架。搜索与全部选集是
- * 覆盖层；弹幕开关只在视频顶栏一处，本区不重复放。
+ * 覆盖层；弹幕开关只在功能面板四宫格一处，本区不重复放。
  */
 @Composable
 fun PlayerInfoPane(

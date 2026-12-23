@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -450,6 +451,8 @@ private fun formatCount(count: Int): String = when {
 internal fun DetailSectionTitle(
     title: String, glyph: String? = null, compact: Boolean = false,
     actionLabel: String? = null, onAction: (() -> Unit)? = null,
+    // 优化55：详情主页传限宽边距，弹层/播放页内不传保持页面边距。
+    sidePadding: Dp? = null,
 ) {
     // 夜航分区头：大字标题 + 一道向右渐隐的干净横线。
     // 真机截图：旧三道交叉斜水痕在浅色底上像划痕、尾部装饰小图标
@@ -457,7 +460,8 @@ internal fun DetailSectionTitle(
     val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(
-            start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page,
+            start = sidePadding ?: dev.yingzhou.app.ui.YzSpace.page,
+            end = sidePadding ?: dev.yingzhou.app.ui.YzSpace.page,
             top = if (compact) 16.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
             bottom = if (compact) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -597,6 +601,7 @@ internal fun DetailCastSection(
     cast: List<CastMember>, title: String = "演员表",
     showEmpty: Boolean = false, emptyHint: String = "",
     onPerson: ((CastMember) -> Unit)? = null,
+    sidePadding: Dp? = null,
 ) {
     // 清洗合并后再判空：全是占位名时显示空态而不是一排「未知」。
     val people = remember(cast) { cleanDetailCast(cast) }
@@ -604,9 +609,9 @@ internal fun DetailCastSection(
         if (showEmpty) DetailEmptySection(title, emptyHint.ifBlank { "暂无$title。" }, "user")
         return
     }
-    DetailSectionTitle(title, "user")
+    DetailSectionTitle(title, "user", sidePadding = sidePadding)
     LazyRow(
-        contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+        contentPadding = PaddingValues(horizontal = sidePadding ?: dev.yingzhou.app.ui.YzSpace.page),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(people, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { personIndex, person ->

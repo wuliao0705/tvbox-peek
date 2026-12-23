@@ -16,3 +16,27 @@ internal fun dramaPosterColumns(widthDp: Int, cellDp: Int, gapDp: Int = 10): Int
     if (widthDp <= 0) return 2
     return ((widthDp + gapDp) / (cell + gapDp)).coerceIn(2, 8)
 }
+
+/**
+ * 优化55·路D 短剧层级动效纯规则（学短视频/直播平台：页签横滑
+ * 方向感、进详情舞台上推、播放层底栏退场）。只决定方向/时长/
+ * 位移与底栏可见性，不编造剧目；动效只动 graphicsLayer，
+ * 不双组合舞台（不双播放器），返回分层不变。
+ */
+internal const val DRAMA_TAB_ENTER_MS = 220
+internal const val DRAMA_PUSH_ENTER_MS = 280
+internal const val DRAMA_TAB_SLIDE_DP = 24
+internal const val DRAMA_TAB_RISE_DP = 8
+internal const val DRAMA_PUSH_RISE_DP = 28
+
+/** 页签切换方向：向右切 +1（新页自右入）、向左切 -1、同页 0。 */
+internal fun dramaTabMotionDirection(fromIndex: Int, toIndex: Int): Int =
+    toIndex.compareTo(fromIndex)
+
+/**
+ * 区块底栏（含末位返回主页）可见性：浏览层常驻；进详情播放层
+ * 或清屏沉浸时退场，退出靠舞台返回键/系统返回分层（不叠底栏
+ * 压播放画面）。推荐流（无详情）保留底栏，与短视频平台同口径。
+ */
+internal fun dramaBottomBarVisible(hasDetail: Boolean, clean: Boolean): Boolean =
+    !hasDetail && !clean

@@ -153,7 +153,7 @@ object PlayerControlsRules {
     fun remainingLabel(positionMs: Long, durationMs: Long, format: (Long) -> String): String =
         if (durationMs > 0) "-${format((durationMs - positionMs).coerceAtLeast(0))}" else ""
 
-    /** 时钟/电量只在全屏出现：竖屏小窗顶栏让给片名与弹幕状态键。 */
+    /** 时钟/电量只在全屏出现：竖屏小窗顶栏让给片名与内核/数据键。 */
     fun showClockBattery(mode: Mode): Boolean = mode == Mode.FULLSCREEN
 
     /** 剩余时长只在非紧凑档出现：小窗进度条行程优先，不被两端时间夹短。 */
@@ -233,4 +233,60 @@ object PlayerControlsRules {
     /** 长按倍速是否真的加速：目标倍速不高于当前倍速时不装作在加速。 */
     fun boostEffective(holdSpeed: Float, currentSpeed: Float): Boolean =
         holdSpeed.isFinite() && currentSpeed.isFinite() && holdSpeed > currentSpeed + 0.01f
+
+    // ---- 优化55 路C 横竖屏控件层级/手势/动效（Keenable 调研纳入）----
+    // 学长处不照抄：Netflix 控件克制+大触控+拖动预览、YouTube 熟悉
+    // 手势位置不乱动（双击三分区/左亮右音/横滑进度/长按加速全保留
+    // 原位）、Infuse 玻璃极简与起播淡入、B站观看页简化控件；
+    // Material3 Expressive：尺寸/动效走令牌不写裸值、空间动效
+    // spring 可轻微过冲、效果动效（淡入淡出）不过冲、每屏一 hero
+    // （中央播放盘唯一实心大圆，其余无底）。
+
+    /** 显面键序令牌：中央与行动行位置恒定，横竖只变尺寸不变序。 */
+    val centerKeyOrder = listOf("prev-episode", "play-pause", "next-episode")
+    val actionKeyOrder = listOf("episodes", "speed", "subtitle", "fullscreen")
+
+    /**
+     * 内核键图标显隐：横屏全屏/宽竖屏图标+内核名；窄竖屏（<400dp）
+     * 只显内核名，把宽度还给片名——键面状态不丢、触控高不降。
+     * 内核切换与播放数据恒在顶栏右（优化50 点名），弹幕不回顶栏。
+     */
+    fun kernelShowsIcon(mode: Mode, widthDp: Float): Boolean =
+        mode == Mode.FULLSCREEN || widthDp >= 400f
+
+    /**
+     * 手势起始带：控件可见时，顶栏带与底部进度/行动带不启动
+     * 竖滑亮度音量/横滑进度（防在键区附近拖动误触手势）；控件
+     * 隐藏时全屏都是手势区（沉浸态手感不变）；锁定恒不启动。
+     * 高度太矮（chrome 占满）时不设禁区，免得手势无处下手。
+     * yDp/heightDp 为视频区内坐标（dp）。
+     */
+    fun gestureStartAllowed(
+        yDp: Float, heightDp: Float, mode: Mode,
+        controlsVisible: Boolean, locked: Boolean,
+    ): Boolean {
+        if (locked) return false
+        if (!controlsVisible) return true
+        val m = metrics(mode)
+        val bottomBand = m.progressRowHeight + m.actionRowHeight + m.bottomPadding
+        if (heightDp <= m.topBarHeight + bottomBand + 48f) return true
+        return yDp >= m.topBarHeight && yDp <= heightDp - bottomBand
+    }
+
+    /** 进度拇指/轨道尺寸令牌：拖动时放大一档，松手回落。 */
+    fun seekThumbDp(active: Boolean): Int = if (active) 18 else 14
+    fun seekTrackDp(active: Boolean): Int = if (active) 5 else 3
+
+    // 动效令牌：入场略慢于退场（退场不拖沓）；空间位移 spring
+    // 阻尼 <1 轻微过冲，淡入淡出 tween 不过冲。
+    const val CHROME_ENTER_MS = 180
+    const val CHROME_EXIT_MS = 140
+    const val CHROME_SPRING_DAMPING = 0.85f
+    const val CHROME_SPRING_STIFFNESS = 420f
+    const val FEEDBACK_ENTER_MS = 160
+    const val SEEK_SIZE_MS = 120
+
+    /** 控件层入场上移量：屏高 1/24，封顶 28dp，不整层大滑。 */
+    fun chromeSlideOffsetDp(heightDp: Float): Float =
+        (heightDp / 24f).coerceIn(0f, 28f)
 }

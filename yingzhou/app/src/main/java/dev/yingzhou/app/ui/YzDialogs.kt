@@ -203,8 +203,8 @@ fun YzDangerButton(
     val focused = source.yzFocused()
     Box(
         modifier.heightIn(min = 52.dp)
-            .then(if (enabled) Modifier.yzPressScale(source, .97f) else Modifier)
-            .alpha(if (enabled) 1f else .62f)
+            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.primary) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledSurface)
             .clip(shape)
             .background(
                 Brush.linearGradient(

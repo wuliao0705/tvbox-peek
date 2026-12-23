@@ -8,7 +8,11 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.BatteryManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -208,6 +212,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     val primary = MaterialTheme.colorScheme.primary
     val accent = lerp(primary, Color.White,
         PlayerControlsRules.accentLightenFraction(primary.luminance()))
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
     BoxWithConstraints(modifier.fillMaxSize()) {
         val safePadding = WindowInsets.safeDrawing.asPaddingValues()
         val available = maxHeight - safePadding.calculateTopPadding() - safePadding.calculateBottomPadding()
@@ -296,11 +301,18 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         if (wasBoosting) visible = visibleBeforeBoost
                     }
                 } })
-        }.pointerInput(player, locked) {
+        }.pointerInput(player, locked, mode) {
             var brightnessSide = true
             var fraction = 0f
+            var active = false
             detectVerticalDragGestures(
                 onDragStart = { offset ->
+                    // 优化55：控件可见时顶/底键带不启动竖滑，防误触；
+                    // 隐藏时全屏手势区不变（熟悉手势位置不乱动）。
+                    active = PlayerControlsRules.gestureStartAllowed(
+                        offset.y / density, size.height / density,
+                        mode, visible, locked)
+                    if (!active) return@detectVerticalDragGestures
                     brightnessSide = offset.x < size.width / 2f
                     fraction = if (brightnessSide) {
                         val window = activity?.window?.attributes?.screenBrightness ?: -1f
@@ -315,7 +327,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     }
                 },
                 onVerticalDrag = { change, dragAmount ->
-                    if (!locked) {
+                    if (active && !locked) {
                         change.consume()
                         fraction = PlaybackLoadingRules.adjustFraction(
                             fraction, dragAmount, size.height.toFloat())
@@ -337,15 +349,18 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         interaction++
                     }
                 })
-        }.pointerInput(player, locked) {
+        }.pointerInput(player, locked, mode) {
             // 横滑进度：拖动只预览（气泡显目标/总长/位移），松手才 seek，
             // 取消不跳；与竖滑亮度/音量靠方向锁定仲裁，互不抢手势。
             var startMs = 0L
             var totalDragPx = 0f
             var active = false
             detectHorizontalDragGestures(
-                onDragStart = {
-                    active = !locked && player.canSeekInItem() && player.duration > 0
+                onDragStart = { offset ->
+                    active = !locked && player.canSeekInItem() && player.duration > 0 &&
+                        PlayerControlsRules.gestureStartAllowed(
+                            offset.y / density, size.height / density,
+                            mode, visible, locked)
                     startMs = player.currentPosition.coerceAtLeast(0)
                     totalDragPx = 0f
                     if (active) {
@@ -417,13 +432,22 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     .padding(horizontal = 16.dp, vertical = 10.dp))
         }
         // 中间双击播放/暂停闪标：动作结果当场可见，不靠猜状态。
-        if (playFlash != null) Box(
+        if (playFlash != null) {
+            // 闪标自 .82 放大到 1：动作结果当场可见且有落点感。
+            val flashScale = remember(playFlashTick) {
+                androidx.compose.animation.core.Animatable(.82f) }
+            LaunchedEffect(playFlashTick) {
+                flashScale.animateTo(1f,
+                    tween(PlayerControlsRules.FEEDBACK_ENTER_MS)) }
+            Box(
             Modifier.align(Alignment.Center).size(76.dp)
+                .graphicsLayer { scaleX = flashScale.value; scaleY = flashScale.value }
                 .background(Color.Black.copy(alpha = .5f), CircleShape),
             contentAlignment = Alignment.Center) {
             Icon(dev.yingzhou.app.ui.appGlyph(
                 if (playFlash == true) "play-filled" else "pause-filled"),
                 contentDescription = null, Modifier.size(36.dp), tint = Color.White)
+            }
         }
         // 横滑预览气泡：目标 / 总长 + 相对位移，松手才真正跳转。
         if (swipeTarget != null && duration > 0) {
@@ -463,7 +487,18 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             Modifier.align(Alignment.Center).padding(horizontal = 24.dp))
         AnimatedVisibility(
             visible = visible && !locked && !loading,
-            enter = fadeIn(tween(160)), exit = fadeOut(tween(160)),
+            // 优化55 动效令牌：淡入不过冲 + 空间上移 spring 轻微过冲；
+            // 加载结束控件淡入如影院熄灯（Infuse 长处），退场更快不拖沓。
+            enter = fadeIn(tween(PlayerControlsRules.CHROME_ENTER_MS)) +
+                slideInVertically(spring(
+                    dampingRatio = PlayerControlsRules.CHROME_SPRING_DAMPING,
+                    stiffness = PlayerControlsRules.CHROME_SPRING_STIFFNESS)) {
+                    (PlayerControlsRules.chromeSlideOffsetDp(
+                        available.value) * density).toInt() },
+            exit = fadeOut(tween(PlayerControlsRules.CHROME_EXIT_MS)) +
+                slideOutVertically(tween(PlayerControlsRules.CHROME_EXIT_MS)) {
+                    (PlayerControlsRules.chromeSlideOffsetDp(
+                        available.value) * density).toInt() },
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -511,13 +546,16 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             PlayerControlsRules.clockBatteryLine(
                                 if (display.showClock) clock else "",
                                 if (display.showBattery) battery else "")
-                        else 
+                        else ""
                         if (clockBattery.isNotBlank()) Text(clockBattery,
                             color = Color.White.copy(alpha = .75f), fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace, style = playerTextShadow,
                             maxLines = 1, modifier = Modifier.padding(end = 2.dp))
                         PlayerTextAction(
-                            icon = dev.yingzhou.app.ui.appGlyph("kernel"),
+                            // 窄竖屏只显内核名让宽给片名，横屏/宽屏图标+名。
+                            icon = if (PlayerControlsRules.kernelShowsIcon(
+                                    mode, maxWidth.value))
+                                dev.yingzhou.app.ui.appGlyph("kernel") else null,
                             label = PlayerLayoutRules.kernelTopLabel(kernelId),
                             description = "切换播放内核，当前 ${PlayerLayoutRules.kernelTopLabel(kernelId)}",
                             active = false, accent = accent,
@@ -714,6 +752,12 @@ private fun PlaybackSeekBar(
     active: Boolean = false, barHeight: Dp = 44.dp
 ) {
     val focused by interactions.collectIsFocusedAsState()
+    val thumbSize by animateDpAsState(
+        PlayerControlsRules.seekThumbDp(active).dp,
+        tween(PlayerControlsRules.SEEK_SIZE_MS), label = "seekThumb")
+    val trackSize by animateDpAsState(
+        PlayerControlsRules.seekTrackDp(active).dp,
+        tween(PlayerControlsRules.SEEK_SIZE_MS), label = "seekTrack")
     Slider(
         value = fraction, onValueChange = onChange, onValueChangeFinished = onFinish,
         enabled = enabled, interactionSource = interactions,
@@ -722,7 +766,7 @@ private fun PlaybackSeekBar(
             stateDescription = description
         },
         thumb = {
-            Box(Modifier.wrapContentSize().size(if (active) 18.dp else 14.dp)
+            Box(Modifier.wrapContentSize().size(thumbSize)
                 .then(if (focused) Modifier.graphicsLayer {
                     scaleX = 1.35f
                     scaleY = 1.35f
@@ -733,7 +777,7 @@ private fun PlaybackSeekBar(
         },
         track = {
             ProgressLine(fraction, accent,
-                Modifier.wrapContentHeight().height(if (active) 5.dp else 3.dp),
+                Modifier.wrapContentHeight().height(trackSize),
                 enabled = enabled, bufferedFraction = bufferedFraction)
         }
     )
@@ -758,11 +802,11 @@ private fun ProgressLine(fraction: Float, accent: Color, modifier: Modifier,
 
 /**
  * 无底文字键：图标+文字同行，键面显真实状态（当前集名/当前倍速/
- * 弹幕开-关）；开着的状态走强调色+粗体，其余白字。触控高 48。
+ * 当前内核名）；开着的状态走强调色+粗体，其余白字。触控高 48。
  */
 @Composable
 private fun PlayerTextAction(
-    icon: ImageVector, label: String, description: String,
+    icon: ImageVector?, label: String, description: String,
     active: Boolean, accent: Color, modifier: Modifier = Modifier,
     emphasized: Boolean = false, alignStart: Boolean = false,
     iconSize: Dp = 20.dp, labelSp: Int = 13, enabled: Boolean = true,
@@ -788,8 +832,10 @@ private fun PlayerTextAction(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, Modifier.size(iconSize), tint = tint)
-        Spacer(Modifier.width(6.dp))
+        if (icon != null) {
+            Icon(icon, contentDescription = null, Modifier.size(iconSize), tint = tint)
+            Spacer(Modifier.width(6.dp))
+        }
         Text(label, color = tint, fontSize = labelSp.sp,
             fontWeight = if (active || emphasized) FontWeight.Bold else FontWeight.Medium,
             style = playerTextShadow,

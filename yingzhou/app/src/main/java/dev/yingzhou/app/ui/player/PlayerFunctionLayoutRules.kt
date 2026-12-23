@@ -168,4 +168,39 @@ object PlayerFunctionLayoutRules {
      */
     fun landscapeInnerPanelWidthDp(screenWidthDp: Float): Float =
         landscapePanelWidthDp(screenWidthDp)
+
+    // ---- 优化55 路C 顶栏序/四宫格序/面板动效令牌 ----
+    // 遵 52 分层：顶栏右恒为内核切换→播放数据→(横屏锁定)→功能，
+    // 弹幕开关只在功能面板四宫格，绝不回顶栏（优化50/55 点名）。
+    // 熟悉位置不乱动（Keenable：YouTube 改版被批不可预测）。
+
+    /** 顶栏右键序（左→右）：内核与播放数据相邻、功能恒最右。 */
+    fun topRightKeys(landscape: Boolean): List<String> =
+        if (landscape) listOf(
+            "kernel-switch", "playback-info", "lock-controls",
+            "function-panel-entry")
+        else listOf("kernel-switch", "playback-info", "function-panel-entry")
+
+    /** 四宫格行优先序：倍速/比例上行，弹幕/定时下行，横竖同序。 */
+    val quickTileOrder = listOf("speed", "ratio", "danmaku-toggle", "timer")
+
+    /** 三快捷槽位恒 3：无画中画时留空槽，卡宽不随设备漂移。 */
+    const val SHORTCUT_SLOTS = 3
+    fun shortcutOrder(pictureInPictureSupported: Boolean): List<String> =
+        if (pictureInPictureSupported)
+            listOf("reload", "playback-info", "picture-in-picture")
+        else listOf("reload", "playback-info")
+
+    // 面板动效令牌（M3 Expressive）：空间滑入 spring 轻微过冲、
+    // 淡入不过冲；竖屏自下、横屏自右，与面板贴边方向一致。
+    enum class PanelEnterFrom { BOTTOM, RIGHT }
+    fun panelEnterFrom(landscape: Boolean): PanelEnterFrom =
+        if (landscape) PanelEnterFrom.RIGHT else PanelEnterFrom.BOTTOM
+
+    const val PANEL_ENTER_MS = 220
+    const val PANEL_SPRING_DAMPING = 0.9f
+    const val PANEL_SPRING_STIFFNESS = 360f
+    const val EDITOR_ENTER_MS = 180
+    const val EDITOR_EXIT_MS = 140
+    const val CHEVRON_ROTATE_MS = 160
 }

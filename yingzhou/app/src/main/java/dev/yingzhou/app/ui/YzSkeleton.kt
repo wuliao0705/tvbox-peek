@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -70,7 +71,7 @@ fun YzSkeletonBar(
     val progress = transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            tween(YzMotion.long4 * 2, easing = LinearEasing),
+            tween(YzMotion.skeletonPeriod, easing = LinearEasing),
             RepeatMode.Restart),
         label = "yz-skeleton-sweep",
     )
@@ -106,32 +107,92 @@ fun YzPosterSkeletonCard(modifier: Modifier = Modifier, list: Boolean = false) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             YzSkeletonBar(
-                Modifier.width(64.dp).aspectRatio(2f / 3f),
+                Modifier.width(YzSkeletonSpec.listThumbWidth)
+                    .aspectRatio(YzSkeletonSpec.posterAspect),
                 shape = YzShape.prowPoster,
             )
             Column(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap),
             ) {
-                YzSkeletonBar(Modifier.fillMaxWidth(.8f).height(14.dp))
-                YzSkeletonBar(Modifier.fillMaxWidth(.5f).height(11.dp))
-                YzSkeletonBar(Modifier.fillMaxWidth(.35f).height(11.dp))
+                YzSkeletonBar(Modifier.fillMaxWidth(.8f).height(YzSkeletonSpec.listTitleBarHeight))
+                YzSkeletonBar(Modifier.fillMaxWidth(.5f).height(YzSkeletonSpec.listMetaBarHeight))
+                YzSkeletonBar(Modifier.fillMaxWidth(.35f).height(YzSkeletonSpec.listMetaBarHeight))
             }
         }
     } else {
         Column(modifier.clearAndSetSemantics { }) {
             YzSkeletonBar(
-                Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+                Modifier.fillMaxWidth().aspectRatio(YzSkeletonSpec.posterAspect),
                 shape = YzShape.prowPoster,
             )
             Spacer(Modifier.height(YzSpace.chipGap))
-            YzSkeletonBar(Modifier.fillMaxWidth(.82f).height(12.dp))
-            Spacer(Modifier.height(6.dp))
-            YzSkeletonBar(Modifier.fillMaxWidth(.55f).height(10.dp))
-            Spacer(Modifier.height(6.dp))
-            YzSkeletonBar(Modifier.fillMaxWidth(.94f).height(10.dp))
-            Spacer(Modifier.height(5.dp))
-            YzSkeletonBar(Modifier.fillMaxWidth(.7f).height(10.dp))
+            YzSkeletonBar(Modifier.fillMaxWidth(.82f).height(YzSkeletonSpec.titleBarHeight))
+            Spacer(Modifier.height(YzSkeletonSpec.lineGap))
+            YzSkeletonBar(Modifier.fillMaxWidth(.55f).height(YzSkeletonSpec.metaBarHeight))
+            Spacer(Modifier.height(YzSkeletonSpec.lineGap))
+            YzSkeletonBar(Modifier.fillMaxWidth(.94f).height(YzSkeletonSpec.metaBarHeight))
+            Spacer(Modifier.height(YzSkeletonSpec.lineGap - 1.dp))
+            YzSkeletonBar(Modifier.fillMaxWidth(YzSkeletonSpec.lastLineFraction).height(YzSkeletonSpec.metaBarHeight))
+        }
+    }
+}
+
+/**
+ * 列表行骨架（优化55 路A）：与设置/选项行同构（图标座 + 标题/副题两行 +
+ * 右端值位），行高走 YzInnerRules 同口径，加载完换真行不跳高。
+ * showTrailing=false 时不画右端值位（纯导航行形态）。
+ */
+@Composable
+fun YzListRowSkeleton(
+    modifier: Modifier = Modifier,
+    showSubtitle: Boolean = true,
+    showTrailing: Boolean = true,
+) {
+    Row(
+        modifier.fillMaxWidth().clearAndSetSemantics { }
+            .height(YzInnerRules.rowMinHeightDp(showSubtitle).dp)
+            .padding(horizontal = YzInnerSpec.rowPaddingH),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
+    ) {
+        YzSkeletonBar(
+            Modifier.width(YzInnerSpec.rowIconSeat).height(YzInnerSpec.rowIconSeat),
+            shape = YzShape.prowControl,
+        )
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(YzSkeletonSpec.lineGap),
+        ) {
+            YzSkeletonBar(Modifier.fillMaxWidth(.55f).height(YzSkeletonSpec.listTitleBarHeight))
+            if (showSubtitle) YzSkeletonBar(
+                Modifier.fillMaxWidth(.8f).height(YzSkeletonSpec.listMetaBarHeight))
+        }
+        if (showTrailing) YzSkeletonBar(
+            Modifier.width(44.dp).height(YzSkeletonSpec.listMetaBarHeight))
+    }
+}
+
+/**
+ * 文本段落骨架（优化55 路A）：简介/正文加载占位，行数钳制 1..6，
+ * 末行收窄到 lastLineFraction（真段落末行不满行）；行高走 meta 条高、
+ * 行距走 lineGap，与海报卡文字位同语言。只占位不编造字数/内容。
+ */
+@Composable
+fun YzTextLinesSkeleton(
+    modifier: Modifier = Modifier,
+    lines: Int = 3,
+) {
+    val count = lines.coerceIn(1, YzSkeletonSpec.maxTextLines)
+    Column(
+        modifier.fillMaxWidth().clearAndSetSemantics { },
+        verticalArrangement = Arrangement.spacedBy(YzSkeletonSpec.lineGap),
+    ) {
+        repeat(count) { index ->
+            val fraction = if (index == count - 1 && count > 1)
+                YzSkeletonSpec.lastLineFraction else 1f
+            YzSkeletonBar(
+                Modifier.fillMaxWidth(fraction).height(YzSkeletonSpec.metaBarHeight))
         }
     }
 }

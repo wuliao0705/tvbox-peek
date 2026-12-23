@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -65,6 +66,7 @@ import dev.yingzhou.app.recommendation.EnrichedTitleDetail
 import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.recommendation.TmdbEpisodeInfo
 import dev.yingzhou.app.ui.YzChip
+import dev.yingzhou.app.ui.medialist.ShelfLayoutRules
 import dev.yingzhou.app.ui.appGlyph
 import kotlinx.coroutines.launch
 
@@ -85,6 +87,17 @@ private val immersiveBowCard = RoundedCornerShape(
     topStart = 26.dp, topEnd = 8.dp, bottomEnd = 26.dp, bottomStart = 8.dp)
 private val immersiveBowChip = RoundedCornerShape(
     topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+
+/**
+ * 详情下半区左右留白（优化55）：宽屏/横屏内容收进 880dp 阅读宽
+ * 居中，头图仍通栏出血；竖屏保持页面边距不变。
+ */
+@Composable
+internal fun detailSidePadding(): Dp = ShelfLayoutRules.sidePaddingDp(
+    LocalConfiguration.current.screenWidthDp,
+    dev.yingzhou.app.ui.YzSpace.page.value.toInt(),
+    ShelfLayoutRules.DETAIL_MAX_WIDTH_DP,
+).dp
 
 /**
  * 沉浸头图 + 首屏资料块。
@@ -114,8 +127,9 @@ internal fun ImmersiveDetailHeader(
         detail.backdrop.ifBlank { detail.poster.ifBlank { vod.vodPic } })
     Column(Modifier.fillMaxWidth()) {
         if (!inlinePlaying) {
-            val screenHeight = LocalConfiguration.current.screenHeightDp
-            val headerHeight = (screenHeight * 0.46f).toInt().coerceIn(330, 470).dp
+            val configuration = LocalConfiguration.current
+            val headerHeight = ShelfLayoutRules.detailHeaderHeightDp(
+                configuration.screenWidthDp, configuration.screenHeightDp).dp
             Box(Modifier.fillMaxWidth().height(headerHeight)) {
                 when {
                     detail.backdrop.isNotBlank() -> DetailFallbackImage(
@@ -148,7 +162,7 @@ internal fun ImmersiveDetailHeader(
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .padding(
-                            horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                            horizontal = detailSidePadding(),
                             vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -208,7 +222,7 @@ internal fun ImmersiveDetailHeader(
             Text(
                 title,
                 Modifier.padding(
-                    horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
+                    horizontal = detailSidePadding(), vertical = 4.dp),
                 fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
@@ -217,7 +231,7 @@ internal fun ImmersiveDetailHeader(
         // 评分带人数、来源分开标注，盲开同步遮。
         Row(
             Modifier.fillMaxWidth().padding(
-                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
+                horizontal = detailSidePadding(), vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
@@ -311,7 +325,7 @@ internal fun ImmersiveDetailHeader(
         }
         if (detail.tmdbTagline.isNotBlank()) Text(
             detail.tmdbTagline.trim(),
-            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+            Modifier.padding(horizontal = detailSidePadding()),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
@@ -323,7 +337,7 @@ internal fun ImmersiveDetailHeader(
             BlindVeil(BlindSection.OVERVIEW, identity = overview) {
                 Column(
                     Modifier.fillMaxWidth().padding(
-                        horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+                        horizontal = detailSidePadding(), vertical = 6.dp),
                 ) {
                     Text(
                         overview.trim(),
@@ -448,7 +462,8 @@ internal fun ImmersiveEpisodeSection(
     val total = episodes?.size ?: season.episodeCount
     Row(
         Modifier.fillMaxWidth().padding(
-            start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 10.dp),
+            start = detailSidePadding(),
+            end = maxOf(4.dp, detailSidePadding() - 14.dp), top = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -477,7 +492,7 @@ internal fun ImmersiveEpisodeSection(
 
     if (panel.seasons.size > 1) LazyRow(
         contentPadding = PaddingValues(
-            horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
+            horizontal = detailSidePadding(), vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(panel.seasons, key = { it.seasonNumber }) { item ->
@@ -499,7 +514,7 @@ internal fun ImmersiveEpisodeSection(
     when {
         panel.failed -> Row(
             Modifier.fillMaxWidth().padding(
-                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                horizontal = detailSidePadding(), vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -514,7 +529,7 @@ internal fun ImmersiveEpisodeSection(
         }
         episodes == null -> Row(
             Modifier.fillMaxWidth().height(150.dp).padding(
-                horizontal = dev.yingzhou.app.ui.YzSpace.page),
+                horizontal = detailSidePadding()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -528,7 +543,7 @@ internal fun ImmersiveEpisodeSection(
         episodes.isEmpty() -> Text(
             "本季暂无剧集资料，可用全部选集播",
             Modifier.padding(
-                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                horizontal = detailSidePadding(), vertical = 10.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -553,7 +568,7 @@ internal fun ImmersiveEpisodeSection(
                     ranges, firstVisible)
                 LazyRow(
                     contentPadding = PaddingValues(
-                        horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
+                        horizontal = detailSidePadding(), vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(ranges, key = { _, range -> range.first }) { index, range ->
@@ -571,7 +586,7 @@ internal fun ImmersiveEpisodeSection(
                 LazyRow(
                     state = rowState,
                     contentPadding = PaddingValues(
-                        horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+                        horizontal = detailSidePadding(), vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(ordered, key = { it.episodeNumber }) { episode ->
@@ -683,7 +698,8 @@ private fun ImmersiveEpisodeCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     Column(
-        Modifier.width(176.dp)
+        Modifier.width(ShelfLayoutRules.episodeCardWidthDp(
+                LocalConfiguration.current.screenWidthDp, tmdb = true).dp)
             .clip(immersiveBowCard)
             .background(
                 if (highlighted) primary.copy(alpha = .14f)
@@ -792,7 +808,8 @@ internal fun SiteEpisodeCardSection(
     }
     Row(
         Modifier.fillMaxWidth().padding(
-            start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp, top = 10.dp),
+            start = detailSidePadding(),
+            end = maxOf(4.dp, detailSidePadding() - 14.dp), top = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -822,7 +839,7 @@ internal fun SiteEpisodeCardSection(
         Text(
             "这条线路没有剧集，可换一条线路或重新加载详情。",
             Modifier.padding(
-                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                horizontal = detailSidePadding(), vertical = 10.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -832,7 +849,7 @@ internal fun SiteEpisodeCardSection(
         LazyRow(
             state = rowState,
             contentPadding = PaddingValues(
-                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+                horizontal = detailSidePadding(), vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(ordered, key = { it }) { index ->
@@ -869,7 +886,8 @@ private fun SiteEpisodeCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     Column(
-        Modifier.width(156.dp)
+        Modifier.width(ShelfLayoutRules.episodeCardWidthDp(
+                LocalConfiguration.current.screenWidthDp, tmdb = false).dp)
             .clip(immersiveBowCard)
             .background(
                 if (highlighted) primary.copy(alpha = .14f)

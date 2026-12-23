@@ -146,8 +146,8 @@ fun YzOptionRow(
     androidx.compose.foundation.layout.Row(
         modifier.fillMaxWidth()
             .heightIn(min = YzInnerRules.rowMinHeightDp(subtitle.isNotBlank()).dp)
-            .then(if (enabled) Modifier.yzPressScale(source, .98f) else Modifier)
-            .alpha(if (enabled) 1f else .55f)
+            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.option) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledRow)
             .clip(shape)
             .background(yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
             .border(
@@ -299,8 +299,8 @@ fun YzSettingRow(
     Row(
         modifier.fillMaxWidth()
             .heightIn(min = YzInnerRules.rowMinHeightDp(subtitle.isNotBlank()).dp)
-            .then(if (onClick != null && enabled) Modifier.yzPressScale(source, .985f) else Modifier)
-            .alpha(if (enabled) 1f else .55f)
+            .then(if (onClick != null && enabled) Modifier.yzPressScale(source, YzPressTier.row) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledRow)
             .clip(shape)
             .then(
                 if (selected) Modifier.background(c.primary.copy(alpha = .10f))
@@ -405,8 +405,8 @@ fun YzSwitchRow(
     Row(
         modifier.fillMaxWidth()
             .heightIn(min = YzInnerRules.rowMinHeightDp(subtitle.isNotBlank()).dp)
-            .then(if (enabled) Modifier.yzPressScale(source, .985f) else Modifier)
-            .alpha(if (enabled) 1f else .55f)
+            .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.row) else Modifier)
+            .alpha(if (enabled) 1f else YzAlpha.disabledRow)
             .clip(shape)
             .then(
                 if (checked) Modifier.border(1.dp, yzSelectedEdgeBrush(c.primary), shape)

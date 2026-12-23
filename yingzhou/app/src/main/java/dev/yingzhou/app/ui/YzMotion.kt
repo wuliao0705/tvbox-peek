@@ -6,6 +6,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -73,6 +74,47 @@ object YzMotion {
      */
     fun <T> selection(reducedMotion: Boolean): AnimationSpec<T> =
         if (reducedMotion) snap() else inPlace(short4)
+
+    /**
+     * 语义时长别名（优化55 路A）：调用方按语义选，不再自挑阶梯档。
+     * 内容交叉淡入（骨架→真内容/图片）medium1；起播熄灯 long2
+     * （Infuse/Netflix 影院熄灯口径：界面退后、黑场淡入，播放路消费）；
+     * 骨架光带一周期 long4×2（太快显焦虑、太慢像卡死）。
+     */
+    const val contentCrossfade = medium1
+    const val cinemaFade = long2
+    const val skeletonPeriod = long4 * 2
+
+    /**
+     * Spring 双档（M3 Expressive 口径）：空间动效（位移/缩放/形状变形）
+     * 允许轻微过冲有弹性，效果动效（透明度/颜色）不过冲免闪烁。
+     * 阻尼/刚度为本 App 定值：空间 .75/420、效果 1.0/380。
+     */
+    const val spatialDamping = .75f
+    const val spatialStiffness = 420f
+    const val effectsDamping = 1f
+    const val effectsStiffness = 380f
+
+    /** 空间 spring：面板落位/选中透镜/形状变形；减少动效时 snap。 */
+    fun <T> spatialSpring(reducedMotion: Boolean): AnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(dampingRatio = spatialDamping, stiffness = spatialStiffness)
+
+    /** 效果 spring：透明度/颜色过渡，不过冲；减少动效时 snap。 */
+    fun <T> effectsSpring(reducedMotion: Boolean): AnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(dampingRatio = effectsDamping, stiffness = effectsStiffness)
+
+    /**
+     * 列表入场 stagger 延迟（纯规则）：每项 +30ms、上限 8 项封顶
+     * （第 9 项起同延迟，长列表尾部不越等越久）；减少动效归零。
+     * 只给首屏入场用，滚动复用项不重播（调用方以 key/已播标记保证）。
+     */
+    const val staggerStepMs = 30
+    const val staggerMaxItems = 8
+    fun staggerDelayMs(index: Int, reducedMotion: Boolean): Int =
+        if (reducedMotion) 0
+        else index.coerceIn(0, staggerMaxItems) * staggerStepMs
 
     /** 系统动画缩放为 0 即用户明确关动画，装饰动效停（纯函数便于单测）。 */
     fun isReducedMotion(animatorDurationScale: Float): Boolean =

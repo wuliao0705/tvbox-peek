@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.yingzhou.app.ui.yzPressScale
@@ -226,7 +227,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                     onClick = { tag = if (tag == name) "" else name })
             }
         }
-        // Archive 式继续阅读大卡：最近读过的一本置顶，点开直接续读；
+        // 继续阅读大卡（微信读书式层级）：最近读过的一本置顶，点开直接续读；
         // 筛选/管理时不显示，避免与结果列表抢位。
         val continueBook = remember(state.books) {
             dev.yingzhou.app.reader.continueReadingCandidate(state.books) { it.lastReadAt }
@@ -240,7 +241,7 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
             ) {
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     ReadingCover(continueBook.vod.vodPic, continueBook.vod.vodName,
                         Modifier.width(64.dp).height(86.dp), continueBook.vod.vodPicHeaders)
@@ -249,7 +250,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold)
                         Text(continueBook.vod.vodName,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = ReaderHierarchy.HERO_TITLE_SP.sp,
+                                lineHeight = ReaderHierarchy.HERO_TITLE_LINE_SP.sp),
                             fontWeight = FontWeight.SemiBold, maxLines = 2,
                             overflow = TextOverflow.Ellipsis)
                         Text(continueBook.chapterName.ifBlank { "尚未开始阅读" },

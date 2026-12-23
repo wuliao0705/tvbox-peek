@@ -441,7 +441,7 @@ fun DetailScreen(
                         if (detailOffline) {
                             item(key = "detail-offline", contentType = "offline-banner") {
                                 dev.yingzhou.app.ui.YzOfflineBanner(
-                                    Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                                    Modifier.padding(horizontal = detailSidePadding(),
                                         vertical = 8.dp))
                             }
                         }
@@ -479,7 +479,8 @@ fun DetailScreen(
                             Column(
                                 Modifier.fillMaxWidth()
                                     .padding(
-                                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                                        // 优化55：行动区与选集/演职同收进阅读宽。
+                                        horizontal = detailSidePadding(),
                                         vertical = 12.dp,
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -741,6 +742,7 @@ fun DetailScreen(
                                     castWithDirectors(detail.cast, detail.directors),
                                     title = "演职人员",
                                     onPerson = { member -> person = member },
+                                    sidePadding = detailSidePadding(),
                                 )
                             }
                         }

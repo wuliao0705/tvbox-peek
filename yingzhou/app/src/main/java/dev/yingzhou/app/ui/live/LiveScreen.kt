@@ -673,7 +673,12 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
         // 已为底栏让位，内容不再叠主底栏 clearance。
         LiveBottomBar(tab = tab, onSelect = { tab = it }, onExit = onExit)
     }) { padding ->
+        var prevTabOrdinal by remember { mutableIntStateOf(tab.ordinal) }
+        val tabDirection = liveTabMotionDirection(prevTabOrdinal, tab.ordinal)
+        LaunchedEffect(tab) { prevTabOrdinal = tab.ordinal }
         Column(Modifier.fillMaxSize().padding(padding)
+            .liveZoneEnter(tab,
+                slideXDp = tabDirection * LIVE_TAB_SLIDE_DP)
             .nestedScroll(headerScroll)) {
             if (dev.yingzhou.app.ui.rememberIsOffline()) {
                 dev.yingzhou.app.ui.YzOfflineBanner(
@@ -1151,6 +1156,27 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
                 else playLive(site, preferredVod(site, playVod),
                     recordLine = false)
             })
+    }
+}
+
+/**
+ * 优化55·路D 层级入场动效：页签切换按 ordinal 方向横滑淡入，
+ * 底栏（Scaffold bottomBar）不在此层内恒定不动。方向在 key 首帧
+ * 捕获；只动 graphicsLayer，不双组合频道墙、不改滚动与播放状态。
+ */
+@Composable
+private fun Modifier.liveZoneEnter(
+    key: Any?, slideXDp: Int = 0, riseDp: Int = LIVE_TAB_RISE_DP,
+    durationMs: Int = LIVE_TAB_ENTER_MS,
+): Modifier {
+    val slideX = remember(key) { slideXDp }
+    val rise = remember(key) { riseDp }
+    val progress = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) { progress.animateTo(1f, tween(durationMs)) }
+    return graphicsLayer {
+        alpha = progress.value
+        translationX = (1f - progress.value) * slideX * density
+        translationY = (1f - progress.value) * rise * density
     }
 }
 
@@ -2449,13 +2475,19 @@ private fun LiveSourceManager(
     }
 
     val addedUrls = sources.map { it.third.api }.toSet()
-    // LazyColumn：源卡与 27 条预置只组合可见项（旧版整列 verticalScroll
-    // 全量组合，进源管理页先付全部卡片的组合与绘制）。
-    LazyColumn(Modifier.fillMaxSize(),
+    // 优化55：源卡与预置只组合可见项，且横屏双列（旧版 LazyColumn
+    // 横屏一列拉满宽屏）；页头/分组题整行 span。
+    LazyVerticalGrid(
+        GridCells.Fixed(liveSourceColumns(
+            androidx.compose.ui.platform.LocalConfiguration
+                .current.screenWidthDp)),
+        Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(key = "manager-head", contentType = "head") {
+        item(span = { GridItemSpan(maxLineSpan) },
+            key = "manager-head", contentType = "head") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // 添加入口只留顶栏「+」一处（19 删冗余）；这里只做管理动作。
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2574,7 +2606,8 @@ private fun LiveSourceManager(
             }
         }
         // 预置直播源（实测收录，见 LivePresets）：一键导入，已添加的不重复加。
-        item(key = "presets-head", contentType = "head") {
+        item(span = { GridItemSpan(maxLineSpan) },
+            key = "presets-head", contentType = "head") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Spacer(Modifier.height(6.dp))
         Text("预置直播源", fontSize = 17.sp, lineHeight = 22.sp,
@@ -2588,7 +2621,8 @@ private fun LiveSourceManager(
         }
         }
         LivePresets.groups.forEach { group ->
-            item(key = "preset-group:$group",
+            item(span = { GridItemSpan(maxLineSpan) },
+                key = "preset-group:$group",
                 contentType = "preset-group") {
                 Text(group, fontSize = 12.sp, letterSpacing = 1.2.sp,
                     fontWeight = FontWeight.Bold,

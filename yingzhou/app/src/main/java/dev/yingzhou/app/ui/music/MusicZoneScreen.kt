@@ -111,6 +111,28 @@ internal fun Modifier.musicCoverFade(key: String): Modifier {
     return graphicsLayer { this.alpha = alpha.value }
 }
 
+/**
+ * 优化55·路D 层级入场动效：key 变化时淡入+位移归零（页签横滑/
+ * 子页上推/播放页展开共用）。方向与位移在 key 首帧捕获，动画中
+ * 父级状态变化不翻向；只读 graphicsLayer，不双组合、不改布局，
+ * 列表滚动位置与播放状态都不受影响。
+ */
+@Composable
+internal fun Modifier.musicZoneEnter(
+    key: Any?, slideXDp: Int = 0, riseDp: Int = MUSIC_TAB_RISE_DP,
+    durationMs: Int = MUSIC_TAB_ENTER_MS,
+): Modifier {
+    val slideX = remember(key) { slideXDp }
+    val rise = remember(key) { riseDp }
+    val progress = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) { progress.animateTo(1f, tween(durationMs)) }
+    return graphicsLayer {
+        alpha = progress.value
+        translationX = (1f - progress.value) * slideX * density
+        translationY = (1f - progress.value) * rise * density
+    }
+}
+
 /** 水痕斜线：三道渐隐斜线沉在卡面右下。 */
 @Composable
 internal fun MusicWaterLines(modifier: Modifier = Modifier, color: Color) {
@@ -471,7 +493,31 @@ fun MusicZoneScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(1f)) {
+            // 优化55：内容层入场动效——页签切换按 ordinal 方向横滑淡入，
+            // 子页（歌单详情/搜索/NAS 等）上推淡入；底栏与迷你条不在
+            // 此层内，恒定不动（Spotify 层级口径）。
+            val branchKey = when {
+                openSheet != null -> "sheet:" + openSheet!!.id
+                showFavorites -> "favorites"
+                showHistory -> "history"
+                showDaily -> "daily"
+                openNas != null -> "nas:" + openNas.hashCode()
+                showSearch -> "search"
+                showSheets -> "sheets"
+                openUserPlaylist != null -> "playlist:" + openUserPlaylist!!.id
+                else -> "tab:" + tab.ordinal
+            }
+            var prevTabOrdinal by remember { mutableIntStateOf(tab.ordinal) }
+            val tabDirection = musicTabMotionDirection(prevTabOrdinal, tab.ordinal)
+            LaunchedEffect(tab) { prevTabOrdinal = tab.ordinal }
+            Box(Modifier.weight(1f).musicZoneEnter(
+                branchKey,
+                slideXDp = if (inSubPage) 0
+                    else tabDirection * MUSIC_TAB_SLIDE_DP,
+                riseDp = if (inSubPage) MUSIC_PUSH_RISE_DP
+                    else MUSIC_TAB_RISE_DP,
+                durationMs = if (inSubPage) MUSIC_PUSH_ENTER_MS
+                    else MUSIC_TAB_ENTER_MS)) {
                 when {
                     openSheet != null -> SheetDetail(
                         repository, player, openSheet!!,
@@ -598,7 +644,10 @@ fun MusicZoneScreen(
             }
             if (hasCurrentSong && !showSongDetail) {
                 MusicMiniBar(player, onOpen = { showSongDetail = true },
-                    modifier = Modifier.padding(horizontal = YzSpace.page))
+                    modifier = Modifier.padding(horizontal = YzSpace.page)
+                        .musicZoneEnter("mini-bar",
+                            riseDp = MUSIC_PUSH_RISE_DP,
+                            durationMs = MUSIC_PUSH_ENTER_MS))
                 Spacer(Modifier.height(8.dp))
             }
             // 专区自己的底栏常驻（子页里点任一页签先清子页再切页）。
@@ -607,9 +656,15 @@ fun MusicZoneScreen(
             }
         }
         if (showSongDetail) {
-            MusicSongDetailScreen(repository, player,
-                onClose = { showSongDetail = false },
-                onMessage = { message = it })
+            // 优化55：播放页自迷你条位置上推展开（Spotify Now Playing
+            // 口径），展开中下层专区可见；关闭仍即时收起回迷你条层。
+            Box(Modifier.fillMaxSize().musicZoneEnter("player",
+                riseDp = MUSIC_PLAYER_EXPAND_RISE_DP,
+                durationMs = MUSIC_PLAYER_EXPAND_MS)) {
+                MusicSongDetailScreen(repository, player,
+                    onClose = { showSongDetail = false },
+                    onMessage = { message = it })
+            }
         }
     }
 }
@@ -1434,9 +1489,13 @@ private fun SheetsPage(
                 modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp),
             )
         }
+        // 优化55：封面网格列数随宽（竖双列/横三列/宽四列）。
+        val coverColumns = musicCoverGridColumns(
+            androidx.compose.ui.platform.LocalConfiguration
+                .current.screenWidthDp)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(sheets.chunked(2),
+            items(sheets.chunked(coverColumns),
                 key = { row -> row.joinToString { it.id } },
                 contentType = { "playlist-row" }) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1448,7 +1507,8 @@ private fun SheetsPage(
                             }
                         }
                     }
-                    repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(coverColumns - row.size) {
+                        Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -1766,17 +1826,25 @@ private fun SearchTab(
                     color = MaterialTheme.colorScheme.primary)
             }
         }
-        LazyColumn(Modifier.weight(1f),
+        // 优化55：搜索结果与歌单详情同口径，竖屏单列、横屏双列
+        // （旧版横屏一列拉满宽屏）。
+        LazyVerticalGrid(
+            GridCells.Fixed(musicListColumns(
+                androidx.compose.ui.platform.LocalConfiguration
+                    .current.screenWidthDp)),
+            Modifier.weight(1f).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
-            itemsIndexed(results, key = { _, song -> song.key },
+            gridItemsIndexed(results, key = { _, song -> song.key },
                 contentType = { _, _ -> "song" }) { index, song ->
                 SongRow(song, repository, player,
                     isCurrent = currentKey == song.key,
                     onPlay = { player.playQueue(results, index) },
                     onMessage = onMessage, onOpenDetail = onOpenSong)
             }
-            if (results.isNotEmpty()) item(key = "more") {
+            if (results.isNotEmpty()) item(
+                span = { GridItemSpan(maxLineSpan) }, key = "more") {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.Center) {
                     MusicChip(if (searching) "加载中…" else "加载更多",
@@ -1801,6 +1869,9 @@ private fun LibraryTab(
     var showCreate by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     // 本页只做自建歌单：旧收藏渐变横幅与发现页主打卡三入口同去向，已删。
+    val coverColumns = musicCoverGridColumns(
+        androidx.compose.ui.platform.LocalConfiguration
+            .current.screenWidthDp)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item(key = "library-head", contentType = "head") {
@@ -1823,8 +1894,9 @@ private fun LibraryTab(
                 actionLabel = "新建歌单", onAction = { showCreate = true },
             )
         }
-        // 自建歌单双列封面网格（不再单列长条）。
-        items(playlists.chunked(2),
+        // 自建歌单封面网格（不再单列长条；优化55 列数随宽：
+        // 竖双列/横三列/宽四列）。
+        items(playlists.chunked(coverColumns),
             key = { row -> row.joinToString { it.id } },
             contentType = { "user-playlist-row" }) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1874,7 +1946,8 @@ private fun LibraryTab(
                         }
                     }
                 }
-                repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(coverColumns - row.size) {
+                    Spacer(Modifier.weight(1f)) }
             }
         }
     }

@@ -80,20 +80,24 @@ internal fun InkBamboo(modifier: Modifier, accent: Color, ink: Color) {
 @Composable
 internal fun InkChapterHeading(title: String, height: Dp, dark: Boolean) {
     val (number, name) = remember(title) { InkReaderRules.chapter(title) }
-    val red = if (dark) Color(0xFFE59B89) else Color(0xFF942B20)
+    // 微信读书式章名：安静左对齐，序号作小眉标，标题与正文同色系，
+    // 不再居中红字大标题抢正文首屏（去 Archive 装饰）。
+    val accent = if (dark) Color(0xFFE59B89) else Color(0xFF942B20)
     val compact = height < 128.dp
     val showNumber = !compact && number.isNotEmpty()
     Column(Modifier.fillMaxWidth().height(height), verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        if (height >= 160.dp) InkBamboo(Modifier.size(138.dp, 60.dp), red,
-            MaterialTheme.colorScheme.onBackground.copy(alpha = .8f))
-        if (showNumber) Text(number, color = red, fontFamily = FontFamily.Serif, fontSize = 19.sp,
-            letterSpacing = 2.sp, lineHeight = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (showNumber) name else title, color = red, fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.SemiBold, fontSize = (if (compact) 21 else 27).sp,
-            letterSpacing = 1.6.sp, lineHeight = (if (compact) 30 else 36).sp,
+        horizontalAlignment = Alignment.Start) {
+        if (showNumber) Text(number, color = accent, fontFamily = FontFamily.Serif,
+            fontSize = ReaderHierarchy.META_SP.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (showNumber) name else title,
+            color = MaterialTheme.colorScheme.onBackground, fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = (if (compact) ReaderHierarchy.CHAPTER_TITLE_COMPACT_SP
+                else ReaderHierarchy.CHAPTER_TITLE_SP).sp,
+            letterSpacing = .4.sp, lineHeight = ReaderHierarchy.CHAPTER_TITLE_LINE_SP.sp,
             maxLines = if (height >= 184.dp || (!compact && !showNumber)) 2 else 1,
-            textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+            textAlign = TextAlign.Start, overflow = TextOverflow.Ellipsis)
     }
 }
 

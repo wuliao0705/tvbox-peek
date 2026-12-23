@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yingzhou.app.AppGraph
@@ -168,7 +167,13 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     }
     HomeThemeScope(layout) {
     val d = layout.detail
-    val pageInset = d.n("pageInsetDp").dp
+    // 优化55：超宽屏内容收进 1240dp 居中（货架/网格/分类轨同边距），
+    // 大图与吸顶轨仍出血通栏、内部按同一边距对齐，不再整宽拉伸。
+    val viewportWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val pageInset = dev.yingzhou.app.ui.medialist.ShelfLayoutRules.sidePaddingDp(
+        viewportWidthDp, d.n("pageInsetDp").toInt(),
+        dev.yingzhou.app.ui.medialist.ShelfLayoutRules.GRID_MAX_WIDTH_DP,
+    ).dp
     // 大图高度按屏高占比钳制：主题高度与 46% 屏高取小，保证首屏内
     // 见分类轨与货架标题；用户调小轮播高度仍按其设置。
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
@@ -176,8 +181,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val eyebrow = rememberTimeKicker() + " · " + rememberTimeGreeting()
     // 性能审计 P0-2：首页自带三层氛围渐变+光晕+光带已删，根表面
     // PageAppearanceSurface 的氛围底只付一次费，不再叠三层过绘制。
-    val columns = if (d.active && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 &&
-        layout.cardStyle !in setOf("list", "landscape")) d.n("wideColumns").roundToInt() else layout.effectiveColumns
+    // 优化55：列数统一走视口函数——旧版仅主题 detail 激活时才用
+    // wideColumns，默认主题横屏恒 3 列大卡；现默认也横屏增列，
+    // 竖屏保持用户选的列数，列表恒 1 列。
+    val columns = layout.columnsForViewport(viewportWidthDp.toFloat())
     val homeOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
     LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
         // safeDrawing 顶/底 inset 避让状态栏、挖孔与系统手势区。
@@ -342,13 +349,32 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 index = railIndex,
                 onOpenAll = onOpenAll)
         }
+        // 优化55 分类页标题层级：旧版进分类只有吸顶轨选中胶囊，
+        // 内容区无标题无计数，深滑后不知身在哪个分类。补货架头
+        // （分类名+真实已加载数），与首页货架同一语言；文件夹页
+        // 已有面包屑不重复摆。
+        if (mode == HomeViewModel.Mode.CATEGORY)
+            item(key = "category-header", span = { GridItemSpan(maxLineSpan) }) {
+                NightShelfHeader(
+                    index = 0,
+                    title = homeClasses.firstOrNull { it.typeId == activeType }
+                        ?.typeName?.ifBlank { "分类" } ?: "分类",
+                    meta = dev.yingzhou.app.ui.medialist.ShelfLayoutRules
+                        .categoryMeta(content.size, hasMore),
+                    modifier = Modifier.padding(
+                        top = dev.yingzhou.app.ui.medialist.ShelfLayoutRules.SHELF_TOP_GAP_DP.dp,
+                        bottom = 2.dp),
+                )
+            }
         if (mode == HomeViewModel.Mode.HOME && content.isNotEmpty() && blockShown("featured"))
             item(key = "featured-header", span = { GridItemSpan(maxLineSpan) }) {
                 NightShelfHeader(
                     index = rails.size,
                     title = "为你精选",
                     meta = "向下继续航行",
-                    modifier = Modifier.padding(top = 6.dp),
+                    // 货架间距大于卡行距：与上方货架拉开层级。
+                    modifier = Modifier.padding(
+                        top = dev.yingzhou.app.ui.medialist.ShelfLayoutRules.SHELF_TOP_GAP_DP.dp),
                 )
             }
         if (folderStack.isNotEmpty()) item(key = "folder-breadcrumb", span = { GridItemSpan(maxLineSpan) }) {

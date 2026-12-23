@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,7 +37,9 @@ import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
 import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.medialist.ShelfLayoutRules
 import dev.yingzhou.app.ui.rememberYzReducedMotion
+import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 import kotlinx.coroutines.delay
@@ -370,7 +373,12 @@ private fun HomeHeroFavoriteButton(vod: Vod, sourceId: String) {
 fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() -> Unit)?, index: Int = 0) {
     val variant = HomeRules.railVariant(index)
     val keys = remember(section.items) { homePosterKeys(section.items) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // 优化55 货架节奏：货架间距（上 14+网格行距）明显大于卡行距，
+    // 货架头与卡行之间留 12dp 呼吸，层级一眼分开。
+    Column(
+        Modifier.padding(top = ShelfLayoutRules.SHELF_TOP_GAP_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(ShelfLayoutRules.SHELF_HEADER_GAP_DP.dp),
+    ) {
         // 夜航货架头：编号+大字标题，「全部」键右端拇指区。
         NightShelfHeader(
             index = index,
@@ -425,15 +433,37 @@ private fun HomeRailImage(vod: Vod, art: String, widthPx: Int, heightPx: Int, mo
     )
 }
 
+/**
+ * 货架卡简介两行（优化55）：与网格/搜索卡同一口径——只用源站真实
+ * 简介（缺失回落主演/导演），无数据整行隐藏不编造。字号 bodySmall
+ * 正常字重，与 labelSmall 半粗的元信息行拉开层级（旧货架卡无简介，
+ * 只有标题+年份，信息密度低于网格卡）。
+ */
+@Composable
+private fun HomeRailSynopsis(vod: Vod) {
+    val synopsis = remember(vod.vodContent, vod.vodActor, vod.vodDirector, vod.vodName) {
+        CardSynopsisRules.synopsis(vod)
+    }
+    if (synopsis.isNotBlank()) Text(
+        synopsis, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+    )
+}
+
 @Composable
 private fun HomeRailCard(vod: Vod, index: Int = -1, lead: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val displayName = vod.vodName.ifBlank { "未知片名" }
     val shape = NightSailCardShape
+    val interaction = remember(vod.vodId, vod.vodName) { MutableInteractionSource() }
+    val viewportWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     Column(
-        modifier.width(if (lead) 134.dp else 112.dp)
+        modifier.width(ShelfLayoutRules.railPosterWidthDp(viewportWidth, lead).dp)
+            .yzPressScale(interaction, .97f)
             .semantics { contentDescription = "打开影片：$displayName" }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null,
+                role = Role.Button, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).shadow(6.dp, shape).clip(shape)) {
@@ -452,6 +482,7 @@ private fun HomeRailCard(vod: Vod, index: Int = -1, lead: Boolean = false, modif
         val meta = listOf(vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
             color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        HomeRailSynopsis(vod)
     }
 }
 
@@ -461,10 +492,14 @@ private fun HomeRailLandscapeCard(vod: Vod, modifier: Modifier = Modifier, onCli
     val c = MaterialTheme.colorScheme
     val displayName = vod.vodName.ifBlank { "未知片名" }
     val shape = NightSailCardShape
+    val interaction = remember(vod.vodId, vod.vodName) { MutableInteractionSource() }
+    val viewportWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     Column(
-        modifier.width(208.dp)
+        modifier.width(ShelfLayoutRules.railLandscapeWidthDp(viewportWidth).dp)
+            .yzPressScale(interaction, .97f)
             .semantics { contentDescription = "打开影片：$displayName" }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null,
+                role = Role.Button, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).shadow(6.dp, shape).clip(shape)) {
@@ -483,6 +518,7 @@ private fun HomeRailLandscapeCard(vod: Vod, modifier: Modifier = Modifier, onCli
             .filter { it.isNotBlank() }.distinct().joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
             color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        HomeRailSynopsis(vod)
     }
 }
 
@@ -492,10 +528,14 @@ private fun HomeRailRankCard(vod: Vod, rank: Int, modifier: Modifier = Modifier,
     val c = MaterialTheme.colorScheme
     val displayName = vod.vodName.ifBlank { "未知片名" }
     val shape = NightSailCardShape
+    val interaction = remember(vod.vodId, vod.vodName) { MutableInteractionSource() }
+    val viewportWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     Row(
-        modifier.width(224.dp)
+        modifier.width(ShelfLayoutRules.railRankWidthDp(viewportWidth).dp)
+            .yzPressScale(interaction, .97f)
             .semantics { contentDescription = "第${rank + 1}名，打开影片：$displayName" }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null,
+                role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -523,6 +563,7 @@ private fun HomeRailRankCard(vod: Vod, rank: Int, modifier: Modifier = Modifier,
             ).joinToString(" · ")
             if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
                 color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            HomeRailSynopsis(vod)
         }
     }
 }

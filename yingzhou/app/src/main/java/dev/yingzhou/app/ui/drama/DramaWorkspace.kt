@@ -10,6 +10,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +34,27 @@ internal val Stage = Color(0xff101115)
 internal val Spark = Color(0xffff826e)
 internal val Pearl = Color(0xffd1d2d9)
 internal val Slate = Color(0xff202127)
+
+/**
+ * 优化55·路D 层级入场动效：页签切换横滑淡入、进详情舞台上推
+ * 淡入，底栏不在此层内。方向在 key 首帧捕获；只动 graphicsLayer，
+ * 不双组合舞台（不双播放器）、不改返回分层。
+ */
+@Composable
+private fun Modifier.dramaZoneEnter(
+    key: Any?, slideXDp: Int = 0, riseDp: Int = DRAMA_TAB_RISE_DP,
+    durationMs: Int = DRAMA_TAB_ENTER_MS,
+): Modifier {
+    val slideX = remember(key) { slideXDp }
+    val rise = remember(key) { riseDp }
+    val progress = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) { progress.animateTo(1f, tween(durationMs)) }
+    return graphicsLayer {
+        alpha = progress.value
+        translationX = (1f - progress.value) * slideX * density
+        translationY = (1f - progress.value) * rise * density
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +95,9 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
             else -> onExit()
         }
     }
+    var prevTabIndex by remember { mutableIntStateOf(tab) }
+    val tabDirection = dramaTabMotionDirection(prevTabIndex, tab)
+    LaunchedEffect(tab) { prevTabIndex = tab }
     val appearanceState by androidx.compose.runtime.remember(context) {
         dev.yingzhou.app.ui.appearance.AppearanceStore.get(context)
     }.state.collectAsState()
@@ -92,7 +119,19 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                         secondaryGlow = Color(0xffff6b8a), dark = true,
                         modifier = Modifier.fillMaxSize())
                     val contentInset = if (playing) 0.dp else dev.yingzhou.app.ui.bottomBarClearance()
-                    Box(Modifier.fillMaxSize().padding(bottom = contentInset)) {
+                    Box(Modifier.fillMaxSize().padding(bottom = contentInset)
+                        .dramaZoneEnter(
+                            when {
+                                entry != null -> "stage-detail"
+                                playing -> "stage-feed"
+                                else -> "tab:$tab"
+                            },
+                            slideXDp = if (playing) 0
+                                else tabDirection * DRAMA_TAB_SLIDE_DP,
+                            riseDp = if (entry != null)
+                                DRAMA_PUSH_RISE_DP else DRAMA_TAB_RISE_DP,
+                            durationMs = if (entry != null)
+                                DRAMA_PUSH_ENTER_MS else DRAMA_TAB_ENTER_MS)) {
                         when {
                             site == null -> DramaBlank(catalog.scanning,
                                 if (catalog.scanning) "正在准备导入源" else "还没有导入源",
@@ -114,7 +153,8 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 onOpenFolder = { tab = 1 }) }
                         }
                     }
-                    if (entry == null && !clean) dev.yingzhou.app.ui.GlassBottomBar(tab, ::navigate,
+                    if (dramaBottomBarVisible(entry != null, clean))
+                        dev.yingzhou.app.ui.GlassBottomBar(tab, ::navigate,
                         Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
                         style = dev.yingzhou.app.ui.LocalThemeNavigation.current, drama = true)
                 }

@@ -30,3 +30,28 @@ internal fun musicSheetEmptyTitle(isTopList: Boolean): String =
 
 internal fun musicSheetEmptyHint(isTopList: Boolean): String =
     if (isTopList) "换个榜单看看，或稍后重试。" else "换个歌单看看，或稍后重试。"
+
+/**
+ * 优化55·路D 音乐层级动效纯规则（学 Spotify：页签淡入横滑、
+ * 子页上推、迷你条点开播放页自下展开、底栏恒定不动）。
+ * 只决定方向/时长/位移与列数，不编造歌曲/歌单；动效只动
+ * graphicsLayer，不双组合页面、不碰播放器状态。
+ */
+internal const val MUSIC_TAB_ENTER_MS = 220
+internal const val MUSIC_PUSH_ENTER_MS = 280
+internal const val MUSIC_TAB_SLIDE_DP = 24
+internal const val MUSIC_TAB_RISE_DP = 8
+internal const val MUSIC_PUSH_RISE_DP = 28
+internal const val MUSIC_PLAYER_EXPAND_MS = 300
+internal const val MUSIC_PLAYER_EXPAND_RISE_DP = 56
+
+/** 页签切换方向：向右切 +1（新页自右入）、向左切 -1、同页 0。 */
+internal fun musicTabMotionDirection(fromOrdinal: Int, toOrdinal: Int): Int =
+    toOrdinal.compareTo(fromOrdinal)
+
+/**
+ * 封面网格列数（推荐歌单/自建歌单）：竖屏双列、横屏三列、宽屏四列。
+ * 旧版 chunked(2) 写死，横屏两张大卡拉满整宽。
+ */
+internal fun musicCoverGridColumns(widthDp: Int): Int =
+    musicAlbumColumns(widthDp)
