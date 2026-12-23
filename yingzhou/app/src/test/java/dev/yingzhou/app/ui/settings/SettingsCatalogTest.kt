@@ -25,7 +25,8 @@ class SettingsCatalogTest {
         assertEquals(listOf("appearance"),
             SettingsCatalog.search("网盘").map { it.key })
         assertEquals(listOf("backup"), SettingsCatalog.search("数据 备份").map { it.key })
-        assertEquals(listOf("appearance"),
+        // 外观（底栏区块）与插件中心（区块插件）都真含区块功能，两项都命中。
+        assertEquals(listOf("appearance", "plugins"),
             SettingsCatalog.search("区块").map { it.key })
         // 壁纸显示全 App 已禁用、无设置入口，搜索不应命中外观页冒充有此功能。
         assertTrue(SettingsCatalog.search("壁纸").isEmpty())

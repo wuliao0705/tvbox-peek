@@ -10,7 +10,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,9 +64,12 @@ internal fun NightWaterLines(modifier: Modifier = Modifier, color: Color) {
 }
 
 /**
- * 设置首屏（32 条重做，按 preview5）：分组列表摊开 12 项，分类只作分组标题，
- * 无常用置顶、无大卡猜功能；搜索真过滤。直播/网盘/TG/音乐/更多区块入口不在
- * 设置露出——直播/音乐走底栏，TG/网盘走外观页区块行「打开」，音乐音源走音乐专区。
+ * 设置首屏（2026-12-23 列表流定稿，预览一版）：标题+版本/当前接口副题、
+ * 搜索框、单卡八行（接口管理/播放器/外观/弹幕/TMDB/插件中心/备份/关于），
+ * 行内真实状态值，图标+标题+副题+右值/箭头、分隔线；其余入口（快捷导入/
+ * 缓存/无痕/日志）按分组目录摊在单卡下方，搜索真过滤全量命中。直播/网盘/
+ * TG/音乐/更多区块入口不在设置露出——直播/音乐走底栏，TG/网盘走外观页
+ * 区块行「打开」，音乐音源走音乐专区。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,7 +90,18 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val appearanceStore = remember(context) {
         dev.yingzhou.app.ui.appearance.AppearanceStore.get(context) }
     val appearance by appearanceStore.state.collectAsState()
-    val kernelName = remember {
+    // 从播放器/插件中心等外页返回时刷新行内真值（内核/插件数/TMDB/弹幕），
+    // 不摆进页那一刻的旧状态。inline 子页返回同样触发重读。
+    var resumeTick by remember { mutableStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val kernelName = remember(resumeTick) {
         when (dev.yingzhou.app.player.kernel.KernelOptionsStore(context)
             .read().preferredKernel) {
             "ijk" -> "IJK"; "mpv" -> "MPV"; else -> "Exo"
@@ -97,14 +110,59 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { it in appearance.hiddenNav } +
         listOf(dev.yingzhou.app.convenience.Zones.TELEGRAM,
             dev.yingzhou.app.convenience.Zones.CLOUD_PAN).count { !zoneStore.visible(it) }
+    // 列表流：行内副题/右值即真实状态（当前接口/内核/日夜/弹幕/TMDB/
+    // 插件数/备份条数/版本）。弹幕与 TMDB 只报启用与是否已设服务/Token，
+    // 不露地址与 Token 本身；读不到的回落功能说明，不假报数字。
+    val currentInterfaceLabel =
+        interfaces.configs.firstOrNull { it.id == interfaces.selectedConfigId }?.label
+            ?: if (interfaces.selectedConfigId == "local") "本地自定义" else null
+    val danmakuPrefs = remember(inline, resumeTick) {
+        dev.yingzhou.app.player.DanmakuPrefsStore(context).read() }
+    val danmakuHasService = remember(inline, resumeTick) {
+        dev.yingzhou.app.player.DanmakuConfigStore(context).activeBase().isNotBlank() }
+    val tmdbConfig = remember(inline, resumeTick) {
+        runCatching { dev.yingzhou.app.recommendation.DiscoverPreferences(context).read() }
+            .getOrNull() }
+    val pluginCounts = remember(inline, resumeTick) {
+        runCatching {
+            val installed = dev.yingzhou.app.plugin.PluginStore(context).list()
+            installed.size to installed.count { it.enabled }
+        }.getOrNull() }
+    val backupCounts = remember(inline, resumeTick) {
+        runCatching {
+            AppGraph.library.history().size to AppGraph.library.favorites().size
+        }.getOrNull() }
     fun statusOf(key: String): String? = when (key) {
-        "interfaces" -> if (interfaces.configs.isEmpty()) "还没有配置"
-            else "${interfaces.configs.size} 个配置"
-        "appearance" -> if (hiddenZones == 0) "全部区块显示中" else "已隐藏 $hiddenZones 个区块"
+        "interfaces" -> SettingsDashboardRules.interfaceStatus(
+            currentInterfaceLabel, interfaces.configs.size)
+        "player" -> SettingsDashboardRules.playerStatus(kernelName)
+        "appearance" -> SettingsDashboardRules.appearanceStatus(
+            appearance.themeMode, hiddenZones)
+        "danmaku" -> SettingsDashboardRules.danmakuStatus(
+            danmakuPrefs.enabled, danmakuHasService)
+        "tmdb" -> tmdbConfig?.let {
+            SettingsDashboardRules.tmdbStatus(it.tmdbEnabled, it.token.isNotBlank()) }
+        "plugins" -> SettingsDashboardRules.pluginStatus(
+            pluginCounts?.first, pluginCounts?.second ?: 0)
+        "backup" -> SettingsDashboardRules.backupStatus(
+            backupCounts?.first, backupCounts?.second)
         "update" -> "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME
         "logs" -> if (recording) "记录中" else "已关闭"
         "incognito" -> if (incognito) "已开启 · 不记历史与进度" else "已关闭"
         else -> null
+    }
+    // 单卡八行副题（预览一版措辞 + 真值）：右值已报的（内核/日夜/版本）
+    // 副题不重复，状态只出现一次。
+    fun mainSubtitle(entry: SettingsEntry): String = when (entry.key) {
+        "interfaces" -> statusOf("interfaces") ?: entry.subtitle
+        "appearance" -> SettingsDashboardRules.appearanceRowSubtitle(hiddenZones)
+        "danmaku" -> (statusOf("danmaku") ?: entry.subtitle) + " · 密度与速度"
+        "tmdb" -> statusOf("tmdb")?.let { "$it · 资料开关、样式与代理" }
+            ?: entry.subtitle
+        "plugins" -> (statusOf("plugins") ?: entry.subtitle) + " · 导入与更新"
+        "backup" -> statusOf("backup") ?: entry.subtitle
+        "update" -> "版本 " + dev.yingzhou.app.BuildConfig.VERSION_NAME + " · 检查更新"
+        else -> entry.subtitle
     }
     fun openEntry(key: String) {
         when (key) {
@@ -128,14 +186,27 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     Scaffold(containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.YzPageHeader(
             inlineEntry?.title ?: "设置",
-            inlineEntry?.subtitle ?: "状态仪表盘 · 常用直达 · 分组目录",
+            inlineEntry?.subtitle ?: SettingsDashboardRules.headerSubtitle(
+                dev.yingzhou.app.BuildConfig.VERSION_NAME,
+                currentInterfaceLabel, interfaces.configs.size),
             Modifier.statusBarsPadding(),
             eyebrow = if (inlineEntry != null) "设置" else "",
             collapseFraction = hubCollapse,
             leading = {
                 if (inlineEntry != null) dev.yingzhou.app.ui.YzIconButton(
                     "arrow", "返回", onClick = { inline = null })
-            }) {}
+            },
+            actions = {
+                // 日夜一键直达保留（原宫格标题行芯片收进页头），不进二级页。
+                if (inlineEntry == null) dev.yingzhou.app.ui.YzIconButton(
+                    if (appearance.themeMode == "dark") "moon" else "sun",
+                    "日夜：" + SettingsDashboardRules
+                        .themeModeLabel(appearance.themeMode) + "，点按切换",
+                    onClick = {
+                        appearanceStore.update { state -> state.copy(
+                            themeMode = SettingsDashboardRules
+                                .toggledThemeMode(state.themeMode)) } })
+            })
     }) { padding ->
         // 优化26-B 大屏适配：平板/折叠屏展开时设置行不再横贯全屏拉长，
         // 内容限宽 840dp 居中（手机宽度不受影响）；首页网格等宽屏受益页不动。
@@ -159,44 +230,22 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     SettingsSearchField(query) { query = it }
                 }
                 val searching = query.isNotBlank()
-                if (!searching) item(key = "dashboard") {
-                    // 仪表盘骨架（大升级）：状态四格真值直达 + 常用四宫格，
-                    // 分组目录降为其后且剔除宫格已出现的四项，不重复摆入口。
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val currentInterface = interfaces.configs
-                                .firstOrNull { it.id == interfaces.selectedConfigId }?.label
-                                ?: if (interfaces.selectedConfigId == "local") "本地自定义" else "未选择"
-                            DashboardCell("当前接口", currentInterface,
-                                Modifier.weight(1f)) { openEntry("interfaces") }
-                            DashboardCell("日夜",
-                                SettingsDashboardRules.themeModeLabel(appearance.themeMode) +
-                                    " · 点按切换",
-                                Modifier.weight(1f)) {
-                                appearanceStore.update { state -> state.copy(
-                                    themeMode = SettingsDashboardRules
-                                        .toggledThemeMode(state.themeMode)) }
+                if (!searching) item(key = "main-list") {
+                    // 列表流定稿单卡八行：图标+标题+副题（真值）+右值/箭头，
+                    // 行间分隔线；顺序与预览一版一致（SettingsDashboardRules.MAIN_KEYS）。
+                    SettingsSection("") {
+                        SettingsDashboardRules.mainEntries()
+                            .forEachIndexed { index, entry ->
+                                if (index > 0) SettingsDivider()
+                                SettingsNavigationRow(entry.title,
+                                    mainSubtitle(entry),
+                                    onClick = { openEntry(entry.key) },
+                                    icon = entry.icon,
+                                    trailingValue = SettingsDashboardRules
+                                        .mainTrailingValue(entry.key, kernelName,
+                                            appearance.themeMode,
+                                            dev.yingzhou.app.BuildConfig.VERSION_NAME))
                             }
-                        }
-                        Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DashboardCell("播放内核", kernelName, Modifier.weight(1f)) {
-                                openEntry("player") }
-                            DashboardCell("版本",
-                                "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME,
-                                Modifier.weight(1f)) { openEntry("update") }
-                        }
-                        SettingsDashboardRules.quickEntries().chunked(2).forEach { row ->
-                            Row(Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { entry ->
-                                    DashboardQuickTile(entry, statusOf(entry.key),
-                                        Modifier.weight(1f)) { openEntry(entry.key) }
-                                }
-                                if (row.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
                     }
                 }
                 val shown = if (searching) SettingsCatalog.search(query) else SettingsCatalog.ENTRIES
@@ -230,8 +279,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     else SettingsDashboardRules.groupEntries(category.key)
                     if (entries.isNotEmpty()) {
                         item(key = "group-" + category.key) {
-                            SettingsSection(category.title,
-                                trailing = "${entries.size} 项") {
+                            SettingsSection(category.title) {
                                 entries.forEachIndexed { index, entry ->
                                     if (index > 0) SettingsDivider()
                                     val status = statusOf(entry.key)
@@ -250,7 +298,8 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                             pluginSettingsEntries, onOpenPlugin)
                     }
                 item(key = "version") {
-                    Text("直播/音乐在底栏，TG/网盘在外观页打开",
+                    Text("映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME +
+                        " · 直播/音乐在底栏，TG/网盘在外观页打开",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
@@ -289,6 +338,17 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 else -> item(key = "in-update") { AboutUpdateSection(onLogs) }
             }
         }
+        // 优化45 底栏遮挡修复：悬浮玻璃 dock 透出滚动正文（截图插件行
+        // 文字压在 dock 下不可读）。列表尾部留白只管滚到底，滚动途中
+        // 仍重叠；在内容与 dock 之间垫渐隐遮罩，正文滑入 dock 区先
+        // 淡出。遮罩不拦截触摸，dock 本体在导航根后绘制仍在最上。
+        val clearance = dev.yingzhou.app.ui.LocalBottomBarClearance.current
+        if (clearance > 0.dp) Box(Modifier.align(Alignment.BottomCenter)
+            .fillMaxWidth().height(clearance + 30.dp)
+            .background(Brush.verticalGradient(listOf(
+                Color.Transparent,
+                MaterialTheme.colorScheme.background.copy(alpha = .88f),
+                MaterialTheme.colorScheme.background.copy(alpha = .97f)))))
         }
     }
 }
@@ -396,7 +456,7 @@ private fun BackupSection() {
             else restore(text)
         }
     }
-    SettingsSection("数据备份", description = "历史、收藏、追剧、接口链接与设置；不含登录凭据/Cookie/本地文件，接口链接可能带 token 请勿公开分享。书架走书架页「阅读备份与恢复」") {
+    SettingsSection("备份与恢复", description = "历史、收藏、追剧、接口链接与设置；不含登录凭据/Cookie/本地文件，接口链接可能带 token 请勿公开分享。书架走书架页「阅读备份与恢复」") {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             dev.yingzhou.app.ui.YzPrimaryButton("导出备份文件", onClick = {
@@ -532,48 +592,4 @@ private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
             }
         },
     )
-}
-
-/** 仪表盘状态格：真实值 + 点按直达对应设置（日夜格点按即真切换）。 */
-@Composable
-private fun DashboardCell(label: String, value: String,
-    modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Column(modifier.heightIn(min = 72.dp)
-        .clip(dev.yingzhou.app.ui.YzShape.prowCard)
-        .background(c.surfaceContainerHigh.copy(alpha = .55f))
-        .border(1.dp, c.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.border),
-            dev.yingzhou.app.ui.YzShape.prowCard)
-        .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold, color = c.primary, maxLines = 1)
-        Text(value, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold, color = c.onSurface,
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-    }
-}
-
-/** 常用宫格大图标瓷砖：接口/播放器/外观/弹幕置顶，分组里不再重复。 */
-@Composable
-private fun DashboardQuickTile(entry: SettingsEntry, status: String?,
-    modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Column(modifier.heightIn(min = 96.dp)
-        .clip(dev.yingzhou.app.ui.YzShape.prowCard)
-        .background(c.primaryContainer.copy(alpha = .45f))
-        .border(1.dp, c.primary.copy(alpha = .30f),
-            dev.yingzhou.app.ui.YzShape.prowCard)
-        .clickable(onClick = onClick)
-        .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        dev.yingzhou.app.ui.SvgIcon(entry.icon, null, Modifier.size(26.dp),
-            tint = c.primary)
-        Text(entry.title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold, color = c.onSurface, maxLines = 1)
-        Text(status ?: entry.subtitle, style = MaterialTheme.typography.bodySmall,
-            color = c.onSurfaceVariant, maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-    }
 }

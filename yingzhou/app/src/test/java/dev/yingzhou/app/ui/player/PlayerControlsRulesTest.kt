@@ -89,6 +89,77 @@ class PlayerControlsRulesTest {
         assertFalse(PlayerControlsRules.speedActive(Float.NaN))
     }
 
+    @Test fun `buffered fraction never behind played`() {
+        assertEquals(0.8f, PlayerControlsRules.bufferedFraction(48_000, 60_000, 0.5f), 0.001f)
+        // 缓冲读数异常小于已播时钳到已播，不出现缓冲段倒退。
+        assertEquals(0.5f, PlayerControlsRules.bufferedFraction(10_000, 60_000, 0.5f), 0.001f)
+        assertEquals(0f, PlayerControlsRules.bufferedFraction(48_000, 0, 0f), 0.001f)
+        assertEquals(1f, PlayerControlsRules.bufferedFraction(90_000, 60_000, 0.5f), 0.001f)
+    }
+
+    @Test fun `remaining label and per-mode chrome`() {
+        val fmt = { ms: Long -> "${ms / 1000}s" }
+        assertEquals("-30s", PlayerControlsRules.remainingLabel(30_000, 60_000, fmt))
+        assertEquals("-0s", PlayerControlsRules.remainingLabel(70_000, 60_000, fmt))
+        assertEquals("", PlayerControlsRules.remainingLabel(30_000, 0, fmt))
+        // 时钟电量只全屏；剩余时长紧凑档隐藏保拖动行程。
+        assertTrue(PlayerControlsRules.showClockBattery(PlayerControlsRules.Mode.FULLSCREEN))
+        assertFalse(PlayerControlsRules.showClockBattery(PlayerControlsRules.Mode.PORTRAIT))
+        assertFalse(PlayerControlsRules.showRemaining(PlayerControlsRules.Mode.COMPACT))
+        assertTrue(PlayerControlsRules.showRemaining(PlayerControlsRules.Mode.PORTRAIT))
+    }
+
+    @Test fun `double tap accumulates same side within window`() {
+        assertEquals(10, PlayerControlsRules.accumulatedDoubleTapSeconds(0, 0, 1, 0))
+        assertEquals(20, PlayerControlsRules.accumulatedDoubleTapSeconds(1, 10, 1, 500))
+        assertEquals(30, PlayerControlsRules.accumulatedDoubleTapSeconds(1, 20, 1, 900))
+        // 换侧或超时重置；累加封顶 90 秒。
+        assertEquals(10, PlayerControlsRules.accumulatedDoubleTapSeconds(1, 30, -1, 300))
+        assertEquals(10, PlayerControlsRules.accumulatedDoubleTapSeconds(1, 30, 1, 901))
+        assertEquals(90, PlayerControlsRules.accumulatedDoubleTapSeconds(1, 90, 1, 300))
+    }
+
+    @Test fun `double tap delta clamps at edges and label is honest`() {
+        assertEquals(10_000L, PlayerControlsRules.actualDoubleTapDeltaMs(30_000, 60_000, 1, 10))
+        assertEquals(3_000L, PlayerControlsRules.actualDoubleTapDeltaMs(57_000, 60_000, 1, 10))
+        assertEquals(-4_000L, PlayerControlsRules.actualDoubleTapDeltaMs(4_000, 60_000, -1, 10))
+        assertEquals("快进 20 秒 »", PlayerControlsRules.doubleTapHintLabel(1, 20_000))
+        assertEquals("« 快退 3 秒", PlayerControlsRules.doubleTapHintLabel(-1, -3_000))
+    }
+
+    @Test fun `swipe seek scales with duration and clamps`() {
+        assertEquals(30, PlayerControlsRules.swipeFullWidthSeconds(4 * 60_000L))
+        assertEquals(120, PlayerControlsRules.swipeFullWidthSeconds(20 * 60_000L))
+        assertEquals(300, PlayerControlsRules.swipeFullWidthSeconds(90 * 60_000L))
+        assertEquals(600, PlayerControlsRules.swipeFullWidthSeconds(3 * 60 * 60_000L))
+        // 20 分钟片横滑半屏 = +60 秒；越界钳到片头片尾。
+        assertEquals(90_000L, PlayerControlsRules.swipeSeekTargetMs(30_000, 0.5f, 20 * 60_000L))
+        assertEquals(0L, PlayerControlsRules.swipeSeekTargetMs(30_000, -1f, 20 * 60_000L))
+        assertEquals(20 * 60_000L,
+            PlayerControlsRules.swipeSeekTargetMs(30_000, 5f, 20 * 60_000L))
+        assertEquals(30_000L, PlayerControlsRules.swipeSeekTargetMs(30_000, 0.5f, 0))
+    }
+
+    @Test fun `preview bubble center clamps and auto hide rhythm`() {
+        assertEquals(0.14f, PlayerControlsRules.previewBubbleCenterFraction(0f), 0.001f)
+        assertEquals(0.5f, PlayerControlsRules.previewBubbleCenterFraction(0.5f), 0.001f)
+        assertEquals(0.86f, PlayerControlsRules.previewBubbleCenterFraction(1f), 0.001f)
+        assertEquals(3500L, PlayerControlsRules.autoHideDelayMs(
+            playing = true, dragging = false, swipeSeeking = false, boosting = false))
+        // 暂停/拖动/横滑/加速中常显。
+        assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(false, false, false, false))
+        assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(true, true, false, false))
+        assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(true, false, true, false))
+        assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(true, false, false, true))
+    }
+
+    @Test fun `boost only when faster than current`() {
+        assertTrue(PlayerControlsRules.boostEffective(2f, 1f))
+        assertFalse(PlayerControlsRules.boostEffective(1.5f, 2f))
+        assertFalse(PlayerControlsRules.boostEffective(2f, 2f))
+        assertFalse(PlayerControlsRules.boostEffective(Float.NaN, 1f))
+    }
+
     @Test fun `accent lighten by luminance`() {
         // 日间深色 primary 提亮多，夜间亮色不混白。
         assertEquals(0.55f, PlayerControlsRules.accentLightenFraction(0.05f), 0.001f)

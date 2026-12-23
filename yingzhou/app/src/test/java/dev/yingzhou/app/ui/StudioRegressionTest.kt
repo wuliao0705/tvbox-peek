@@ -36,7 +36,7 @@ class StudioRegressionTest {
         assertFalse(resume.consume(null, item, 1, true))
     }
     @Test fun allDetailFieldsAcceptOnlyTheirDeclaredValues() {
-        assertEquals(54, detailFields.size)
+        assertEquals(55, detailFields.size)
         val base = HomeDetail()
         fun invalid(name: String, v: Any) { assertTrue("$name $v", runCatching { base.edit(name,v) }.isFailure) }
         for ((name, f) in detailFields) {

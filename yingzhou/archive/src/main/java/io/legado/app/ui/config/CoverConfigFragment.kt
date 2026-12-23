@@ -68,14 +68,6 @@ class CoverConfigFragment : ComposeSettingFragment() {
                                 updateBooleanSetting(PreferKey.bookCoverShadow, it)
                             }
                         ),
-                        SettingActionSpec(
-                            key = KEY_COVER_RULE,
-                            title = getString(R.string.cover_rule),
-                            summary = getString(R.string.cover_rule_summary),
-                            onClick = {
-                                showDialogFragment(CoverRuleConfigDialog())
-                            }
-                        ),
                         SettingSwitchSpec(
                             key = "useDefaultCover",
                             title = getString(R.string.use_default_cover),

@@ -125,6 +125,7 @@ import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.ui.association.OnLineImportActivity
 import io.legado.app.ui.book.info.BookInfoUseWebHost
+import io.legado.app.ui.book.info.YingzhouBookInfoLayout
 import io.legado.app.ui.book.info.BookInfoTocPhase
 import io.legado.app.ui.book.info.BookInfoWebIntroDocument
 import io.legado.app.ui.book.info.BookInfoWebIntroHeightScheduler
@@ -379,7 +380,6 @@ fun BookInfoComposeRoute(
         bookInfoComposeStyle(context, coverColor)
     }
     var showMoreMenu by remember { mutableStateOf(false) }
-    var showQuickActionEditor by remember { mutableStateOf(false) }
     var showCloudEntrySelector by remember { mutableStateOf(false) }
     var quickActionConfigVersion by remember { mutableStateOf(0) }
     var metricPreview by remember { mutableStateOf<BookInfoMetricPreview?>(null) }
@@ -471,13 +471,18 @@ fun BookInfoComposeRoute(
                 }
             }
             BookInfoContentPanel(style = style) {
-                BookInfoIntroPanel(
-                    intro = state.intro,
-                    state = state,
-                    actions = actions,
-                    style = style,
-                    webIntroExpandPages = webIntroExpandPages
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    BookInfoIntroPanel(
+                        intro = state.intro,
+                        state = state,
+                        actions = actions,
+                        style = style,
+                        webIntroExpandPages = webIntroExpandPages
+                    )
+                    // 映舟骨架：目录预览进主流程（真实章节、点章直达），
+                    // 不再只藏在状态格长按预览里。
+                    BookInfoChapterSection(state = state, actions = actions, style = style)
+                }
             }
             Spacer(
                 modifier = Modifier
@@ -524,22 +529,7 @@ fun BookInfoComposeRoute(
                 state = state,
                 style = style,
                 actions = actions,
-                onEditQuickActions = {
-                    showMoreMenu = false
-                    showQuickActionEditor = true
-                },
                 onDismiss = { showMoreMenu = false }
-            )
-        }
-        if (showQuickActionEditor) {
-            BookInfoQuickActionEditDialog(
-                state = state,
-                style = style,
-                onDismiss = { showQuickActionEditor = false },
-                onSaved = {
-                    quickActionConfigVersion += 1
-                    actions.onQuickActionsChanged()
-                }
             )
         }
         if (showCloudEntrySelector) {
@@ -576,7 +566,8 @@ private fun BookInfoStatusStrip(
     onPreviewEnd: () -> Unit
 ) {
     val configuredItems = remember(configVersion) {
-        BookInfoQuickActionConfig.load()
+        // 映舟骨架：加入书架/阅读与底栏重复，恒剔除；同类型去重。
+        YingzhouBookInfoLayout.statusStripItems(BookInfoQuickActionConfig.load())
     }
     val configuredActions = mutableListOf<BookInfoQuickActionUi>()
     configuredItems.forEach { item ->
@@ -1077,7 +1068,6 @@ private fun BookInfoMoreActionSheet(
     state: BookInfoUiState,
     style: BookInfoComposeStyle,
     actions: BookInfoActions,
-    onEditQuickActions: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1124,69 +1114,56 @@ private fun BookInfoMoreActionSheet(
                     showCloudOptions = false
                 }
             } else {
-                if (state.hasSourceLogin) {
-                    BookInfoMoreActionItem(stringResource(R.string.login), style) {
-                        onDismiss()
-                        actions.onLogin()
-                    }
-                }
-                BookInfoMoreActionItem(stringResource(R.string.book_cloud_entry_mode), style) {
-                    showCloudOptions = true
-                }
-                if (state.canScheduleUpdate) {
-                    BookInfoMoreActionItem(stringResource(R.string.auto_task_book_update), style) {
-                        onDismiss()
-                        actions.onBookAutoTask()
-                    }
-                }
-                BookInfoMoreActionItem(stringResource(R.string.book_info_quick_action_edit), style) {
-                    onEditQuickActions()
-                }
-                if (state.hasBookSource) {
-                    BookInfoToggleActionItem(
-                        text = stringResource(R.string.allow_update),
-                        checked = state.canUpdate,
-                        style = style
-                    ) {
-                        actions.onAllowUpdateChanged(!state.canUpdate)
-                    }
-                }
-                BookInfoMoreActionItem(stringResource(R.string.group_select), style) {
-                    onDismiss()
-                    actions.onChangeGroup()
-                }
-                BookInfoMoreActionItem(stringResource(R.string.book_info_edit), style) {
-                    onDismiss()
-                    actions.onEditBookInfo()
-                }
-                BookInfoMoreActionItem(stringResource(R.string.copy_book_url), style) {
-                    onDismiss()
-                    actions.onCopyBookUrl()
-                }
-                BookInfoMoreActionItem(stringResource(R.string.copy_toc_url), style) {
-                    onDismiss()
-                    actions.onCopyTocUrl()
-                }
-                BookInfoMoreActionItem(stringResource(R.string.set_source_variable), style) {
-                    onDismiss()
-                    actions.onSetSourceVariable()
-                }
-                BookInfoMoreActionItem(stringResource(R.string.set_book_variable), style) {
-                    onDismiss()
-                    actions.onSetBookVariable()
-                }
-                BookInfoMoreActionItem(
-                    text = stringResource(R.string.clear_cache),
-                    style = style,
-                    danger = true
-                ) {
-                    onDismiss()
-                    actions.onClearCache()
-                }
-                if (state.hasCustomButton) {
-                    BookInfoMoreActionItem(stringResource(R.string.custom_button), style) {
-                        onDismiss()
-                        actions.onCustomButton()
+                // 映舟骨架：更多只留管理本书 + 书源真实动作（见 YingzhouBookInfoLayout）。
+                YingzhouBookInfoLayout.moreActions(
+                    hasSourceLogin = state.hasSourceLogin,
+                    hasCustomButton = state.hasCustomButton,
+                    hasBookSource = state.hasBookSource
+                ).forEach { moreAction ->
+                    when (moreAction) {
+                        YingzhouBookInfoLayout.MoreAction.LOGIN ->
+                            BookInfoMoreActionItem(stringResource(R.string.login), style) {
+                                onDismiss()
+                                actions.onLogin()
+                            }
+                        YingzhouBookInfoLayout.MoreAction.CUSTOM_BUTTON ->
+                            BookInfoMoreActionItem(stringResource(R.string.custom_button), style) {
+                                onDismiss()
+                                actions.onCustomButton()
+                            }
+                        YingzhouBookInfoLayout.MoreAction.EDIT_INFO ->
+                            BookInfoMoreActionItem(stringResource(R.string.book_info_edit), style) {
+                                onDismiss()
+                                actions.onEditBookInfo()
+                            }
+                        YingzhouBookInfoLayout.MoreAction.GROUP ->
+                            BookInfoMoreActionItem(stringResource(R.string.group_select), style) {
+                                onDismiss()
+                                actions.onChangeGroup()
+                            }
+                        YingzhouBookInfoLayout.MoreAction.CLOUD_ENTRY ->
+                            BookInfoMoreActionItem(
+                                stringResource(R.string.book_cloud_entry_mode), style
+                            ) {
+                                showCloudOptions = true
+                            }
+                        YingzhouBookInfoLayout.MoreAction.ALLOW_UPDATE ->
+                            BookInfoToggleActionItem(
+                                text = stringResource(R.string.allow_update),
+                                checked = state.canUpdate,
+                                style = style
+                            ) {
+                                actions.onAllowUpdateChanged(!state.canUpdate)
+                            }
+                        YingzhouBookInfoLayout.MoreAction.CLEAR_CACHE ->
+                            BookInfoMoreActionItem(
+                                text = stringResource(R.string.clear_cache),
+                                style = style,
+                                danger = true
+                            ) {
+                                onDismiss()
+                                actions.onClearCache()
+                            }
                     }
                 }
             }
@@ -1379,204 +1356,6 @@ private fun BookInfoCenterDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content
         )
-    }
-}
-
-@Composable
-private fun BookInfoQuickActionEditDialog(
-    state: BookInfoUiState,
-    style: BookInfoComposeStyle,
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit
-) {
-    var draft by remember { mutableStateOf(BookInfoQuickActionConfig.load()) }
-    var customAlias by remember(state.sourceUrl) {
-        mutableStateOf(BookInfoQuickActionConfig.customButtonAlias(state.sourceUrl))
-    }
-    BookInfoCenterDialog(onDismiss = onDismiss, style = style) {
-        Text(
-            text = stringResource(R.string.book_info_quick_action_edit),
-            color = style.colors.primaryText,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        draft.forEachIndexed { index, item ->
-            BookInfoQuickActionEditRow(
-                item = item,
-                index = index,
-                total = draft.size,
-                state = state,
-                customAlias = customAlias,
-                style = style,
-                onToggle = {
-                    draft = draft.toMutableList().also { list ->
-                        list[index] = item.copy(enabled = !item.enabled)
-                    }
-                },
-                onAliasChange = { alias ->
-                    if (item.type == BookInfoQuickActionType.CUSTOM_BUTTON) {
-                        customAlias = alias
-                    } else {
-                        draft = draft.toMutableList().also { list ->
-                            list[index] = item.copy(alias = alias)
-                        }
-                    }
-                },
-                onMoveUp = {
-                    if (index > 0) {
-                        draft = draft.toMutableList().also { list ->
-                            val moved = list.removeAt(index)
-                            list.add(index - 1, moved)
-                        }
-                    }
-                },
-                onMoveDown = {
-                    if (index < draft.lastIndex) {
-                        draft = draft.toMutableList().also { list ->
-                            val moved = list.removeAt(index)
-                            list.add(index + 1, moved)
-                        }
-                    }
-                }
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = {
-                    draft = BookInfoQuickActionConfig.defaults()
-                    customAlias = ""
-                }
-            ) {
-                Text(text = stringResource(R.string.reset), color = style.colors.secondaryText)
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cancel), color = style.colors.secondaryText)
-            }
-            TextButton(
-                onClick = {
-                    BookInfoQuickActionConfig.save(draft)
-                    BookInfoQuickActionConfig.saveCustomButtonAlias(state.sourceUrl, customAlias)
-                    onSaved()
-                    onDismiss()
-                }
-            ) {
-                Text(text = stringResource(R.string.action_save), color = style.colors.accent)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BookInfoQuickActionEditRow(
-    item: BookInfoQuickActionItem,
-    index: Int,
-    total: Int,
-    state: BookInfoUiState,
-    customAlias: String,
-    style: BookInfoComposeStyle,
-    onToggle: () -> Unit,
-    onAliasChange: (String) -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit
-) {
-    val aliasValue = if (item.type == BookInfoQuickActionType.CUSTOM_BUTTON) customAlias else item.alias
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(style.metrics.actionRadius))
-            .background(style.colors.surfaceVariant.copy(alpha = 0.72f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Checkbox(
-                checked = item.enabled,
-                onCheckedChange = { onToggle() },
-                colors = CheckboxDefaults.colors(
-                    checkedColor = style.colors.accent,
-                    uncheckedColor = style.colors.secondaryText
-                )
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.type.editorTitle(),
-                    color = style.colors.primaryText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                if (item.type == BookInfoQuickActionType.CUSTOM_BUTTON && state.sourceUrl.isNotBlank()) {
-                    Text(
-                        text = stringResource(R.string.book_info_quick_action_source_alias_hint),
-                        color = style.colors.secondaryText,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            TextButton(onClick = onMoveUp, enabled = index > 0) {
-                Text(text = stringResource(R.string.move_up))
-            }
-            TextButton(onClick = onMoveDown, enabled = index < total - 1) {
-                Text(text = stringResource(R.string.move_down))
-            }
-        }
-        OutlinedTextField(
-            value = aliasValue,
-            onValueChange = onAliasChange,
-            singleLine = true,
-            label = { Text(stringResource(R.string.book_info_quick_action_alias)) },
-            placeholder = { Text(item.type.defaultAliasPlaceholder()) },
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = style.colors.accent,
-                focusedLabelColor = style.colors.accent,
-                cursorColor = style.colors.accent,
-                focusedTextColor = style.colors.primaryText,
-                unfocusedTextColor = style.colors.primaryText,
-                unfocusedBorderColor = style.colors.secondaryText.copy(alpha = 0.42f),
-                unfocusedLabelColor = style.colors.secondaryText
-            )
-        )
-    }
-}
-
-@Composable
-private fun BookInfoQuickActionType.editorTitle(): String {
-    return when (this) {
-        BookInfoQuickActionType.SOURCE -> "书源"
-        BookInfoQuickActionType.TOC -> "目录"
-        BookInfoQuickActionType.GALLERY -> "图库"
-        BookInfoQuickActionType.GROUP -> stringResource(R.string.group)
-        BookInfoQuickActionType.CLOUD -> stringResource(R.string.book_cloud_entry_mode)
-        BookInfoQuickActionType.CUSTOM_BUTTON -> stringResource(R.string.custom_button)
-        BookInfoQuickActionType.EDIT_INFO -> stringResource(R.string.book_info_edit)
-        BookInfoQuickActionType.SHELF -> stringResource(R.string.bookshelf)
-        BookInfoQuickActionType.READ -> stringResource(R.string.reading)
-    }
-}
-
-@Composable
-private fun BookInfoQuickActionType.defaultAliasPlaceholder(): String {
-    return when (this) {
-        BookInfoQuickActionType.SOURCE -> "书源"
-        BookInfoQuickActionType.TOC -> "目录"
-        BookInfoQuickActionType.GALLERY -> "图库"
-        BookInfoQuickActionType.GROUP -> stringResource(R.string.group)
-        BookInfoQuickActionType.CLOUD -> stringResource(R.string.book_cloud_entry_mode)
-        BookInfoQuickActionType.CUSTOM_BUTTON -> stringResource(R.string.custom_button)
-        BookInfoQuickActionType.EDIT_INFO -> stringResource(R.string.book_info_edit)
-        BookInfoQuickActionType.SHELF -> stringResource(R.string.bookshelf)
-        BookInfoQuickActionType.READ -> stringResource(R.string.reading)
     }
 }
 
@@ -1783,6 +1562,36 @@ private fun BookInfoPosterHero(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            // 映舟骨架：海报头给真实阅读进度（当前章/总章），未知不画。
+            YingzhouBookInfoLayout.progressFraction(
+                state.currentChapterIndex, state.chapterCount
+            )?.let { fraction ->
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = "已读 ${state.currentChapterIndex + 1}/${state.chapterCount} 章 · " +
+                            "${YingzhouBookInfoLayout.progressPercent(state.currentChapterIndex, state.chapterCount)}%",
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.22f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(style.colors.accent)
+                        )
+                    }
+                }
+            }
             val tags = remember(state.kinds, state.customTags) {
                 (state.kinds + state.customTags)
                     .map(String::trim)
@@ -1891,6 +1700,94 @@ private fun BookInfoIntroPanel(
 }
 
 @Composable
+private fun BookInfoChapterSection(
+    state: BookInfoUiState,
+    actions: BookInfoActions,
+    style: BookInfoComposeStyle
+) {
+    val rows = YingzhouBookInfoLayout.chapterPreviewRows(
+        currentWindow = state.currentChapterPreview,
+        headWindow = state.chapterPreview
+    )
+    if (rows.isEmpty() && state.chapterCount <= 0) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "目录",
+                color = style.colors.primaryText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.chapterCount > 0) {
+                Text(
+                    text = "共 ${state.chapterCount} 章",
+                    color = style.colors.secondaryText,
+                    fontSize = 12.sp
+                )
+            }
+            Text(
+                text = "查看全部",
+                color = style.colors.accent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clickable(onClick = actions.onOpenToc)
+                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp)
+            )
+        }
+        rows.forEach { chapter ->
+            val isCurrent = chapter.index == state.currentChapterIndex
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(style.metrics.actionRadius))
+                    .background(
+                        if (isCurrent) style.colors.accentContainer.copy(alpha = 0.55f)
+                        else Color.Transparent
+                    )
+                    .clickable { actions.onOpenChapter(chapter) }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "${chapter.index + 1}",
+                    color = if (isCurrent) style.colors.accent else style.colors.secondaryText,
+                    fontSize = 12.sp,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                )
+                Text(
+                    text = chapter.title,
+                    color = if (isCurrent) style.colors.primaryText else style.colors.secondaryText,
+                    fontSize = 13.5.sp,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isCurrent) {
+                    Text(
+                        text = "读到这里",
+                        color = style.colors.accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BookInfoBottomActions(
     state: BookInfoUiState,
     actions: BookInfoActions,
@@ -1926,11 +1823,11 @@ private fun BookInfoBottomActions(
                 modifier = Modifier.weight(1f)
             )
             BookInfoActionButton(
-                text = stringResource(R.string.reading),
+                text = YingzhouBookInfoLayout.readButtonLabel(state.currentChapterIndex),
                 primary = true,
                 style = style,
                 onClick = actions.onRead,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.6f)
             )
         }
     }

@@ -24,6 +24,7 @@ import kotlin.math.round
 
 private val captions = mapOf("count" to "数字", "dots" to "圆点", "bar" to "进度条", "none" to "隐藏",
     "start" to "靠左", "center" to "居中", "end" to "靠右", "one" to "一行", "two" to "两行", "three" to "三行",
+    "auto" to "自动两行",
     "normal" to "常规", "medium" to "中等", "bold" to "粗体", "bottom" to "右下", "topStart" to "左上",
     "topEnd" to "右上", "below" to "图下", "fill" to "填充", "outline" to "描边", "underline" to "短线")
 

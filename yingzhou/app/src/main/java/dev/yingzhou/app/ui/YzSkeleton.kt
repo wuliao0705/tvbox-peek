@@ -93,7 +93,7 @@ fun YzSkeletonBar(
 }
 
 /**
- * 海报骨架卡：与 MediaPoster 真卡同构（2:3 海报位 + 两行文字位），
+ * 海报骨架卡：与真卡同构（2:3 海报位 + 标题/元信息/简介两行文字位，优化46），
  * 网格/横滑货架/搜索结果共用，加载完换真卡不跳高。
  * list=true 为横排列表形态（小海报 + 右侧三行）。
  */
@@ -128,6 +128,10 @@ fun YzPosterSkeletonCard(modifier: Modifier = Modifier, list: Boolean = false) {
             YzSkeletonBar(Modifier.fillMaxWidth(.82f).height(12.dp))
             Spacer(Modifier.height(6.dp))
             YzSkeletonBar(Modifier.fillMaxWidth(.55f).height(10.dp))
+            Spacer(Modifier.height(6.dp))
+            YzSkeletonBar(Modifier.fillMaxWidth(.94f).height(10.dp))
+            Spacer(Modifier.height(5.dp))
+            YzSkeletonBar(Modifier.fillMaxWidth(.7f).height(10.dp))
         }
     }
 }

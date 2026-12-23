@@ -227,8 +227,8 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                         val label = copy.heroMeta
                         if (label.isNotBlank()) HeroText(label,metaSize,ink,d,1)
                         if (split && height >= 185.dp && vod.vodContent.isNotBlank()) {
-                            val synopsis = remember(vod.vodContent) {
-                                studioSynopsis(vod.vodContent, 300)
+                            val synopsis = remember(vod.vodContent, vod.vodName) {
+                                CardSynopsisRules.overviewSynopsis(vod.vodContent, vod.vodName)
                             }
                             if (synopsis.isNotBlank()) {
                                 HeroText(synopsis,metaSize,ink,d,3)

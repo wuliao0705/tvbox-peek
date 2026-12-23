@@ -29,6 +29,7 @@ import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.YzMotion
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.home.CardSynopsisRules
 import dev.yingzhou.app.ui.home.NightSailPanelShape
 import dev.yingzhou.app.ui.medialist.*
 import dev.yingzhou.app.ui.player.*
@@ -517,6 +518,15 @@ private fun AggregatedResultCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // 优化46：搜索卡标题下方简介两行真实数据，无简介隐藏。
+            val synopsis = remember(vod.vodContent, vod.vodActor, vod.vodDirector, vod.vodName) {
+                CardSynopsisRules.synopsis(vod)
+            }
+            if (synopsis.isNotBlank()) Text(synopsis,
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (badges.isNotEmpty()) Row(
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -532,10 +542,14 @@ private fun AggregatedResultCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (vod.vodActor.isNotBlank()) Text(vod.vodActor,
+                // 优化46：列表行简介两行（无简介时规则回落主演/导演真实字段）。
+                val rowSynopsis = remember(vod.vodContent, vod.vodActor, vod.vodDirector, vod.vodName) {
+                    CardSynopsisRules.synopsis(vod)
+                }
+                if (rowSynopsis.isNotBlank()) Text(rowSynopsis,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     badges.forEach { (label, accent) -> SearchBadge(label, accent) }

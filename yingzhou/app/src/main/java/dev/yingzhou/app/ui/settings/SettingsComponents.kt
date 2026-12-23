@@ -109,6 +109,9 @@ internal fun SettingsNavigationRow(
     onClick: () -> Unit,
     enabled: Boolean = true,
     icon: String? = null,
+    // 列表流右值（如内核 Exo / 日夜浅色 / 版本号）：非空时替代箭头座，
+    // 与预览一版「右值/箭头」一致；为空仍显示箭头。
+    trailingValue: String? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -130,6 +133,13 @@ internal fun SettingsNavigationRow(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsRowIcon(icon, active = pressed)
             SettingsRowText(title, subtitle, Modifier.weight(1f))
+            if (trailingValue != null) Text(trailingValue,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (pressed) c.primary else c.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 6.dp))
+            else
             // chevron 船头座：按压时座面转主色容器、箭头右移，指向感随手势走。
             Box(Modifier.size(38.dp)
                 .padding(start = if (pressed) 3.dp else 0.dp)

@@ -84,10 +84,13 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
                 Text(displayName, style = title, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (remark.isNotBlank()) Text(remark, style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val description = vod.vodContent.replace(Regex("<[^>]*>"), "").trim().take(240)
-                val detail = description.ifBlank { listOf(vod.typeName, vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ") }
-                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // 优化46：列表卡简介两行真实数据，无简介不编造。
+                val synopsis = CardSynopsisRules.synopsis(vod)
+                val synopsisLines = CardSynopsisRules.synopsisLines(spec.detail.s("cardSynopsis"))
+                if (synopsisLines > 0 && synopsis.isNotBlank()) Text(synopsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant, minLines = synopsisLines,
+                    maxLines = synopsisLines, overflow = TextOverflow.Ellipsis)
             }
         }
     } else {
@@ -112,6 +115,19 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
             }
             Text(displayName, Modifier.fillMaxWidth().padding(top = 8.dp), style = title,
                 color = colors.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // 优化46：标题下方元信息一行+简介两行（真实数据，无简介隐藏不编造）。
+            val meta = listOf(vod.typeName, vod.vodYear, vod.vodArea)
+                .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            if (meta.isNotBlank()) Text(meta, Modifier.fillMaxWidth().padding(top = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val synopsis = CardSynopsisRules.synopsis(vod)
+            val synopsisLines = CardSynopsisRules.synopsisLines(spec.detail.s("cardSynopsis"))
+            if (synopsisLines > 0 && synopsis.isNotBlank()) Text(synopsis,
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant, minLines = synopsisLines,
+                maxLines = synopsisLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }

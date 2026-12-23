@@ -30,6 +30,8 @@ val detailFields = listOf(
     DetailField("cardTitleSp", "卡片标题字号", 10.0, 22.0, 13.0),
     DetailField("cardMetaSp", "卡片副文字号", 9.0, 17.0, 11.0),
     DetailField("cardLines", "标题行数", choices = listOf("one", "two", "three")),
+    // 优化46：视频卡下方简介行数。auto=两行（默认，完整简介）；密排主题可 one/none。
+    DetailField("cardSynopsis", "卡片简介行数", choices = listOf("auto", "two", "one", "none")),
     DetailField("cardAlign", "标题对齐", choices = listOf("start", "center", "end")),
     DetailField("cardWeight", "标题字重", choices = listOf("medium", "normal", "bold")),
     DetailField("badge", "角标位置", choices = listOf("bottom", "topStart", "topEnd", "below", "none")),

@@ -60,6 +60,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
+import io.legado.app.utils.getBooleanSafe
 
 class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
 
@@ -162,7 +163,7 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
             titleRes = titleRes,
             sections = listOf(
                 SettingSectionSpec(
-                    title = getString(R.string.web_dav_set),
+                    title = "云端同步",
                     items = listOf(
                         choice(
                             key = PreferKey.cloudStorageType,
@@ -219,16 +220,6 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
                             summary = "管理用于同步阅读章节缓存的独立 S3 容器",
                             onClick = {
                                 requireContext().startActivity<LibraryContainerManageActivity>()
-                            }
-                        ),
-                        SettingSwitchSpec(
-                            key = PreferKey.autoSwitchS3Container,
-                            title = getString(R.string.s3_auto_switch_container),
-                            summary = getString(R.string.s3_auto_switch_container_summary),
-                            checked = booleanSetting(PreferKey.autoSwitchS3Container, true),
-                            visible = s3Visible,
-                            onCheckedChange = {
-                                updateBooleanSetting(PreferKey.autoSwitchS3Container, it)
                             }
                         ),
                         SettingSwitchSpec(
@@ -289,12 +280,6 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
                             title = getString(R.string.restore_ignore),
                             summary = getString(R.string.restore_ignore_summary),
                             onClick = ::backupIgnore
-                        ),
-                        SettingActionSpec(
-                            key = KEY_IMPORT_OLD,
-                            title = getString(R.string.menu_import_old_version),
-                            summary = getString(R.string.import_old_summary),
-                            onClick = { restoreOld.launch() }
                         ),
                         switch(
                             key = PreferKey.onlyLatestBackup,
@@ -590,7 +575,7 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
         if (CloudStorageType.from(getPrefString(PreferKey.cloudStorageType)) != CloudStorageType.S3) {
             return false
         }
-        if (appCtx.defaultSharedPreferences.getBoolean(PreferKey.s3FullWebDavFallbackNeverRemind, false)) {
+        if (appCtx.defaultSharedPreferences.getBooleanSafe(PreferKey.s3FullWebDavFallbackNeverRemind, false)) {
             return false
         }
         val items = AppCloudStorage.listContainers().filter { it.enabled }
@@ -598,7 +583,7 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
     }
 
     private fun showS3FullFallbackAfterFailure(backupPath: String): Boolean {
-        if (appCtx.defaultSharedPreferences.getBoolean(PreferKey.s3FullWebDavFallbackNeverRemind, false)) {
+        if (appCtx.defaultSharedPreferences.getBooleanSafe(PreferKey.s3FullWebDavFallbackNeverRemind, false)) {
             return false
         }
         showS3FullWebDavFallbackDialog(backupPath)

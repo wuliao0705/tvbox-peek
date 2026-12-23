@@ -27,7 +27,6 @@ import dev.yingzhou.app.ui.appearance.legibleInk
 internal fun Color.legibleOn(base: Color) = Color(legibleInk(toArgb().toLong(), base.toArgb().toLong(), 4.5).toInt())
 
 private val studioWhitespace = Regex("""\s+""")
-private val studioMarkup = Regex("<[^>]*>")
 private val studioFullYear = Regex(
     """^((?:18|19|20|21)\d{2})(?:年|[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01]))$"""
 )
@@ -46,17 +45,6 @@ private fun studioDisplayYear(value: String): String {
     val year = studioField(value)
     if (year == "0" || year == "0000") return ""
     return studioFullYear.matchEntire(year)?.groupValues?.get(1) ?: year
-}
-
-/** 只处理用于首页显示的简介副本，不改动 Vod 原始字段。 */
-internal fun studioSynopsis(value: String, limit: Int): String {
-    if (value.isBlank() || limit <= 0) return ""
-    return studioField(
-        value.take(limit)
-            .replace(studioMarkup, "")
-            .replace("&nbsp;", " ")
-            .replace("&#160;", " "),
-    )
 }
 
 @Immutable
@@ -197,9 +185,15 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
         animationSpec = tween(durationMillis = if (pressed) YzMotion.pressIn else YzMotion.pressOut),
     )
     val effectiveBacking = fill.compositeOver(c.surface)
-    val desc = remember(list, vod.vodContent, meta) {
-        if (list) studioSynopsis(vod.vodContent, 400).ifBlank { meta } else meta
+    // 优化46：全部卡形标题下方显示真实简介两行（主题 cardSynopsis 可调），
+    // 元信息（类型·年份·地区）单独一行，不再拿 meta 冒充简介。
+    val synopsis = remember(vod.vodContent, vod.vodActor, vod.vodDirector, vod.vodName) {
+        CardSynopsisRules.synopsis(vod)
     }
+    val synopsisLines = CardSynopsisRules.synopsisLines(d.s("cardSynopsis"))
+    // overlay 大卡（杂志头条）信息压图底；普通 overlay 卡信息移到图下方，
+    // 简介不遮海报、读得清（哥哥定简介在视频下方）。
+    val overlayInArt = overlay && featured
     val shell = modifier.fillMaxWidth()
         .graphicsLayer {
             scaleX = pressScale.value
@@ -217,8 +211,8 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
             onClick = open,
         )
     val info: @Composable () -> Unit = {
-        val ink = d.tint("cardInk",if(overlay) Color.White else c.onSurface)
-        val backing = if(overlay) (if(ink.luminance()>.23f) Color.Black else Color.White) else effectiveBacking
+        val ink = d.tint("cardInk",if(overlayInArt) Color.White else c.onSurface)
+        val backing = if(overlayInArt) (if(ink.luminance()>.23f) Color.Black else Color.White) else effectiveBacking
         val stripBrush = remember(backing) {
             Brush.verticalGradient(
                 0f to Color.Transparent,
@@ -227,15 +221,15 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
                 1f to backing.copy(alpha = .92f),
             )
         }
-        val strip = if (overlay) Modifier.background(stripBrush).padding(top=30.dp) else Modifier
+        val strip = if (overlayInArt) Modifier.background(stripBrush).padding(top=30.dp) else Modifier
         val horizontalPad = when {
-            overlay -> maxOf(pad, 8.dp)
+            overlayInArt -> maxOf(pad, 8.dp)
             list -> maxOf(pad, 8.dp)
             else -> pad
         }
-        val verticalPad = if (overlay) maxOf(pad, 7.dp) else pad
+        val verticalPad = if (overlayInArt) maxOf(pad, 7.dp) else pad
         val titleInk = remember(ink, backing) { ink.legibleOn(backing) }
-        val configuredMetaInk = d.tint("cardMetaInk",if (overlay) ink else c.onSurfaceVariant)
+        val configuredMetaInk = d.tint("cardMetaInk",if (overlayInArt) ink else c.onSurfaceVariant)
         val metaInk = remember(configuredMetaInk, backing) {
             configuredMetaInk.legibleOn(backing)
         }
@@ -244,7 +238,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
                 .padding(horizontal = horizontalPad, vertical = verticalPad),
             verticalArrangement=Arrangement.spacedBy(3.dp),
         ) {
-            if (overlay && badge == "bottom" && remark.isNotBlank()) {
+            if (overlayInArt && badge == "bottom" && remark.isNotBlank()) {
                 Box(
                     Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     contentAlignment = Alignment.CenterEnd,
@@ -253,11 +247,16 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
                 }
             }
             Text(copy.title,Modifier.fillMaxWidth(),fontSize=titleSize.sp,lineHeight=(titleSize*1.32f).sp,
-                minLines = if (!overlay && !list) titleLines else 1,
+                minLines = if (!overlayInArt && !list) titleLines else 1,
                 maxLines=titleLines, fontWeight=weight, textAlign=d.align("cardAlign"),color=titleInk,overflow=TextOverflow.Ellipsis)
-            if (desc.isNotBlank()) Text(desc, Modifier.fillMaxWidth(),fontSize=metaSize.sp,lineHeight=(metaSize*1.35f).sp,
+            if (meta.isNotBlank()) Text(meta, Modifier.fillMaxWidth(),fontSize=metaSize.sp,lineHeight=(metaSize*1.35f).sp,
                 color=metaInk,
-                maxLines=if(list) 2 else 1, textAlign=d.align("cardAlign"),overflow=TextOverflow.Ellipsis)
+                maxLines=1, textAlign=d.align("cardAlign"),overflow=TextOverflow.Ellipsis)
+            if (synopsisLines > 0 && synopsis.isNotBlank()) Text(synopsis, Modifier.fillMaxWidth(),
+                fontSize=metaSize.sp,lineHeight=(metaSize*1.4f).sp,
+                color=metaInk,
+                minLines=synopsisLines, maxLines=synopsisLines,
+                textAlign=d.align("cardAlign"),overflow=TextOverflow.Ellipsis)
             if(badge=="below" && remark.isNotBlank()) StudioBadge(remark,d)
         }
     }
@@ -272,9 +271,9 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
             if (!overlay && !list) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 .72f to Color.Transparent, 1f to Color.Black.copy(alpha = .16f))))
             if (vod.isFolder) FolderBadge(Modifier.align(Alignment.TopEnd).padding(5.dp))
-            if (overlay) Box(Modifier.align(Alignment.BottomStart)) { info() }
+            if (overlayInArt) Box(Modifier.align(Alignment.BottomStart)) { info() }
             if (remark.isNotBlank() && badge != "none" && badge != "below" &&
-                !(overlay && badge == "bottom")) {
+                !(overlayInArt && badge == "bottom")) {
                 // 22轮23：备注角标配 topEnd 且是文件夹时改左上，
                 // 不与固定右上的文件夹角标同角重叠。
                 val anchor = when {
@@ -296,22 +295,21 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
     if(list) Row(shell.padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
         art(Modifier.width(78.dp).aspectRatio(ratio)); Column(Modifier.weight(1f)) { info() }
     } else Column(shell) {
-        val minHeight=if(overlay) with(androidx.compose.ui.platform.LocalDensity.current) {
+        val minHeight=if(overlayInArt) with(androidx.compose.ui.platform.LocalDensity.current) {
             val badgeHeight = if (remark.isNotBlank() && badge != "none") {
                 (d.n("badgeSp") * 1.45f).sp.toDp() + 12.dp
             } else {
                 0.dp
             }
-            val descriptionHeight = if (desc.isNotBlank()) {
-                (metaSize * 1.4f).sp.toDp() + 3.dp
-            } else {
-                0.dp
-            }
+            val descriptionHeight =
+                (if (meta.isNotBlank()) (metaSize * 1.35f).sp.toDp() + 3.dp else 0.dp) +
+                (if (synopsisLines > 0 && synopsis.isNotBlank())
+                    (metaSize * 1.4f * synopsisLines).sp.toDp() + 3.dp else 0.dp)
             (titleSize * 1.32f * titleLines).sp.toDp() +
                 descriptionHeight + badgeHeight +
                 maxOf(pad, 7.dp) * 2 + 26.dp
         } else 0.dp
-        if (overlay) {
+        if (overlayInArt) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val artRatio = if (featured) 2.15f else ratio
                 val naturalHeight = maxWidth / artRatio
@@ -323,7 +321,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
         } else {
             art(Modifier.fillMaxWidth().heightIn(min=minHeight).aspectRatio(if(featured) 2.15f else ratio))
         }
-        if (!overlay) info()
+        if (!overlayInArt) info()
     }
 }
 

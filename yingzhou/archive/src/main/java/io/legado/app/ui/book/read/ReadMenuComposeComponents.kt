@@ -95,6 +95,18 @@ object YingzhouReadMenuLayout {
         if (max <= 0) return null
         return (progress.coerceIn(0, max) * 100 / max)
     }
+
+    /**
+     * 底栏进度标签（真实位置/总数 + 百分比）；总数未知返回 null。
+     * 章节名只在顶栏副题出现一次，底栏不再重复章节名。
+     */
+    fun progressLabel(progress: Int, max: Int): String? {
+        if (max < 0) return null
+        val current = progress.coerceIn(0, max) + 1
+        val total = max + 1
+        val percent = progressPercent(progress, max)
+        return if (percent != null) "$current/$total · $percent%" else "$current/$total"
+    }
 }
 
 data class ReadMenuTitleBarActions(
@@ -127,7 +139,6 @@ data class ReadMenuTitleBarActions(
 )
 
 data class ReadMenuActionBarState(
-    val chapterName: String?,
     val isLocalBook: Boolean,
     val sourceName: String?,
     val showCustomButton: Boolean,
@@ -138,8 +149,6 @@ data class ReadMenuActionBarState(
 )
 
 data class ReadMenuActionBarActions(
-    val onChapterClick: () -> Unit,
-    val onChapterLongClick: () -> Unit,
     val onLoginClick: () -> Unit,
     val onPayClick: () -> Unit,
     val onEditSourceClick: () -> Unit,
@@ -170,7 +179,6 @@ fun ReadMenuTitleBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = actions.onBookClick)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -183,7 +191,7 @@ fun ReadMenuTitleBar(
                 onClick = actions.onBackClick
             )
             Spacer(modifier = Modifier.width(4.dp))
-            // 书名 + 章节副题（点副题进目录，与原第二行章节点击一致）
+            // 书名（点进详情）+ 章节副题（点进目录）；章节名全菜单只出现这一次
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = state.bookName ?: "",
@@ -191,7 +199,8 @@ fun ReadMenuTitleBar(
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = actions.onBookClick)
                 )
                 state.chapterName?.takeIf { it.isNotBlank() }?.let { chapter ->
                     Text(
@@ -367,23 +376,8 @@ fun ReadMenuActionBar(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 章节信息（只显示章节名，不显示URL）
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = actions.onChapterClick)
-            ) {
-                state.chapterName?.takeIf { it.isNotBlank() }?.let {
-                    Text(
-                        text = it,
-                        color = style.secondaryText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            // 映舟骨架：章节名已在顶栏副题，第二行只留书源真实动作，右对齐。
+            Spacer(modifier = Modifier.weight(1f))
 
             // 云端图标（无背景）
             if (state.showCloudIcon) {

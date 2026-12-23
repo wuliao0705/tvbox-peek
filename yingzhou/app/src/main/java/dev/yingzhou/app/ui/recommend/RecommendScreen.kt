@@ -59,6 +59,7 @@ import dev.yingzhou.app.ui.yzQuietBrush
 import dev.yingzhou.app.ui.yzSelectedBrush
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
+import dev.yingzhou.app.ui.home.CardSynopsisRules
 import dev.yingzhou.app.ui.home.NightIndexBadge
 import dev.yingzhou.app.ui.home.NightSailCardShape
 import dev.yingzhou.app.ui.home.NightSailKeyShape
@@ -691,6 +692,20 @@ private fun PosterCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+            )
+        }
+        // 优化46：推荐卡标题下方简介两行（overview 真实数据，无简介隐藏）。
+        val synopsis = remember(title.overview, label) {
+            CardSynopsisRules.overviewSynopsis(title.overview, label)
+        }
+        if (synopsis.isNotBlank()) {
+            Text(
+                synopsis,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -675,6 +675,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 },
                 onSubtitle = { updateDisplay(display.copy(showSubtitles = !display.showSubtitles)) },
                 subtitlesOn = display.showSubtitles && hasSubtitles,
+                subtitlesAvailable = hasSubtitles,
                 progressAlwaysVisible = advanced.progressAlwaysVisible,
                 onSpeed = { showSpeed = true }, currentSpeed = speed)
         }

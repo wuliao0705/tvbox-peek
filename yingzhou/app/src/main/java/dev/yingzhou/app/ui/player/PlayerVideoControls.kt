@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -75,7 +76,14 @@ import kotlinx.coroutines.isActive
  * 中央（上下集实心大图标+半透明暗盘，播放唯一实心白圆）→ 底部
  * 进度行（时间合并左侧、进度条吃满宽度、已播段主题强调色）+
  * 行动行（选集显当前集/倍速显当前值/字幕/全屏，无底文字键，
- * 开着的状态走强调色）。回调签名与手势/轮询逻辑不变。
+ * 开着的状态走强调色）。回调签名不变（仅新增带默认值的
+ * subtitlesAvailable 可选参数）。
+ *
+ * 2026-12-23 对照知名播放器补齐（学长处不照抄，详见优化报告）：
+ * 进度条缓冲段+剩余时长、双击同侧累加+侧边压暗提示、中间双击
+ * 播放/暂停闪标、横滑进度预览松手才跳、长按倍速松手恢复显隐且
+ * 不高于当前倍速不装加速、时钟电量只在全屏、字幕无轨置灰、
+ * 拖动气泡跟拇指、自动隐藏 3.5 秒且暂停/拖动/横滑/加速中常显。
  */
 private val playerPill = RoundedCornerShape(999.dp)
 
@@ -93,7 +101,8 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     progressAlwaysVisible: Boolean = false,
     onSpeed: () -> Unit = {}, currentSpeed: Float = 1f,
     loading: Boolean = false, onSubtitle: () -> Unit = {},
-    subtitlesOn: Boolean = false, centerOverlay: @Composable () -> Unit = {}) {
+    subtitlesOn: Boolean = false, subtitlesAvailable: Boolean = true,
+    centerOverlay: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     var visible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
@@ -102,6 +111,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     val boost = remember(player) { HoldSpeedSession({ player.playbackParameters.speed }, { player.setPlaybackSpeed(it) }) }
     val hold by rememberUpdatedState(holdSpeed)
     var position by remember { mutableLongStateOf(0) }
+    var buffered by remember { mutableLongStateOf(0) }
     var duration by remember { mutableLongStateOf(0) }
     var playing by remember { mutableStateOf(player.playWhenReady) }
     var resolution by remember { mutableStateOf("") }
@@ -115,6 +125,16 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     var gestureLabel by remember { mutableStateOf("") }
     var gestureFraction by remember { mutableFloatStateOf(0f) }
     var gestureTick by remember { mutableIntStateOf(0) }
+    // 双击同侧连点累加（10→20→30…封顶 90 秒）；中间双击播放/暂停闪标。
+    var lastTapSide by remember { mutableIntStateOf(0) }
+    var lastTapSeconds by remember { mutableIntStateOf(0) }
+    var lastTapAtMs by remember { mutableLongStateOf(0L) }
+    var playFlash by remember { mutableStateOf<Boolean?>(null) }
+    var playFlashTick by remember { mutableIntStateOf(0) }
+    // 横滑进度预览目标（松手才真正 seek，取消不跳）。
+    var swipeTarget by remember { mutableStateOf<Long?>(null) }
+    var swipeStart by remember { mutableLongStateOf(0L) }
+    var visibleBeforeBoost by remember { mutableStateOf(true) }
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     val activity = remember(context) {
         var ctx: Context? = context
@@ -134,6 +154,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             playing = player.playWhenReady
             if (progressNeeded) {
                 position = player.currentPosition.coerceAtLeast(0)
+                buffered = player.bufferedPosition.coerceAtLeast(0)
                 duration = player.duration.coerceAtLeast(0)
                 seekable = duration > 0 && player.canSeekInItem()
                 val video = player.videoSize
@@ -151,15 +172,20 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             delay(250)
         }
     }
-    LaunchedEffect(visible, interaction, playing, dragging, pressing) {
-        if (visible && playing && !dragging && !pressing) {
-            delay(4000)
+    LaunchedEffect(visible, interaction, playing, dragging, pressing, seek, swipeTarget, boosting) {
+        val hideDelay = PlayerControlsRules.autoHideDelayMs(
+            playing, dragging || pressing || seek != null, swipeTarget != null, boosting)
+        if (visible && hideDelay >= 0) {
+            delay(hideDelay)
             visible = false
         }
     }
+    LaunchedEffect(playFlashTick) {
+        if (playFlashTick > 0) { delay(550); playFlash = null }
+    }
     LaunchedEffect(visible, locked) { onVisibleChanged(visible && !locked) }
     LaunchedEffect(seekHintTick) {
-        if (seekHintTick > 0) { delay(700); seekHint = "" }
+        if (seekHintTick > 0) { delay(900); seekHint = "" }
     }
     LaunchedEffect(gestureTick) {
         if (gestureTick > 0) { delay(900); gestureLabel = "" }
@@ -188,31 +214,87 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         val m = PlayerControlsRules.metrics(mode)
         val compactFeedback = available < (if (fullscreen) 224.dp else 300.dp)
         Box(Modifier.fillMaxSize().pointerInput(player, locked) {
-            detectTapGestures(onTap = { visible = !visible },
+            detectTapGestures(onTap = { offset ->
+                    // 双击快进后同侧续点继续累加（主流播放器手感），
+                    // 不当成显隐切换；窗口外/换侧才恢复单击显隐。
+                    val now = android.os.SystemClock.uptimeMillis()
+                    val zone = PlayerLayoutRules.doubleTapZone(
+                        if (size.width > 0) offset.x / size.width else .5f)
+                    if (!locked && zone != 0 && zone == lastTapSide &&
+                        seekHint.isNotBlank() && player.canSeekInItem() &&
+                        now - lastTapAtMs <=
+                            PlayerControlsRules.DOUBLE_TAP_ACCUMULATE_WINDOW_MS) {
+                        val seconds = PlayerControlsRules.accumulatedDoubleTapSeconds(
+                            lastTapSide, lastTapSeconds, zone, now - lastTapAtMs)
+                        val delta = PlayerControlsRules.actualDoubleTapDeltaMs(
+                            player.currentPosition, player.duration, zone,
+                            PlayerControlsRules.DOUBLE_TAP_STEP_SECONDS)
+                        if (delta != 0L) {
+                            player.seekTo(player.currentPosition + delta)
+                            lastTapSeconds = seconds; lastTapAtMs = now
+                            seekHint = PlayerControlsRules.doubleTapHintLabel(
+                                zone, zone * seconds * 1000L)
+                            seekHintSide = zone; seekHintTick++; interaction++
+                        }
+                    } else {
+                        visible = !visible
+                    }
+                },
                 onDoubleTap = { offset ->
                     if (!locked) {
                         val zone = PlayerLayoutRules.doubleTapZone(
                             if (size.width > 0) offset.x / size.width else .5f)
                         when {
-                            zone < 0 && player.canSeekInItem() -> {
-                                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
-                                seekHint = "« 10 秒"; seekHintSide = -1; seekHintTick++
-                            }
-                            zone > 0 && player.canSeekInItem() -> {
-                                val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-                                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(end))
-                                seekHint = "10 秒 »"; seekHintSide = 1; seekHintTick++
+                            zone != 0 && player.canSeekInItem() -> {
+                                // 同侧连点累加 10→20→30…（封顶 90 秒），
+                                // 提示显实际可跳秒数，贴片头片尾不虚报。
+                                val now = android.os.SystemClock.uptimeMillis()
+                                val seconds = PlayerControlsRules
+                                    .accumulatedDoubleTapSeconds(
+                                        lastTapSide, lastTapSeconds, zone,
+                                        now - lastTapAtMs)
+                                val delta = PlayerControlsRules.actualDoubleTapDeltaMs(
+                                    player.currentPosition, player.duration, zone,
+                                    PlayerControlsRules.DOUBLE_TAP_STEP_SECONDS)
+                                if (delta != 0L) {
+                                    player.seekTo(player.currentPosition + delta)
+                                    lastTapSide = zone
+                                    lastTapSeconds = seconds
+                                    lastTapAtMs = now
+                                    seekHint = PlayerControlsRules.doubleTapHintLabel(
+                                        zone,
+                                        if (kotlin.math.abs(delta) >=
+                                            PlayerControlsRules.DOUBLE_TAP_STEP_SECONDS * 1000L)
+                                            zone * seconds * 1000L else delta)
+                                    seekHintSide = zone; seekHintTick++
+                                }
                             }
                             else -> {
-                                if (player.playWhenReady) player.pause() else player.play()
+                                val willPlay = !player.playWhenReady
+                                if (willPlay) player.play() else player.pause()
+                                playFlash = willPlay; playFlashTick++
                                 visible = true
                             }
                         }
                         interaction++
                     }
                 },
-                onLongPress = { if (!locked) { boost.begin(hold); boosting = true; visible = false } },
-                onPress = { try { tryAwaitRelease() } finally { try { boost.end() } finally { boosting = false } } })
+                onLongPress = {
+                    // 目标倍速不高于当前倍速时不装加速、不藏控件。
+                    if (!locked && PlayerControlsRules.boostEffective(
+                            hold, player.playbackParameters.speed)) {
+                        visibleBeforeBoost = visible
+                        boost.begin(hold); boosting = true; visible = false
+                    }
+                },
+                onPress = { try { tryAwaitRelease() } finally {
+                    val wasBoosting = boosting
+                    try { boost.end() } finally {
+                        boosting = false
+                        // 松手恢复长按前的控件显隐，不把人留在无控件状态。
+                        if (wasBoosting) visible = visibleBeforeBoost
+                    }
+                } })
         }.pointerInput(player, locked) {
             var brightnessSide = true
             var fraction = 0f
@@ -254,6 +336,48 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         interaction++
                     }
                 })
+        }.pointerInput(player, locked) {
+            // 横滑进度：拖动只预览（气泡显目标/总长/位移），松手才 seek，
+            // 取消不跳；与竖滑亮度/音量靠方向锁定仲裁，互不抢手势。
+            var startMs = 0L
+            var totalDragPx = 0f
+            var active = false
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    active = !locked && player.canSeekInItem() && player.duration > 0
+                    startMs = player.currentPosition.coerceAtLeast(0)
+                    totalDragPx = 0f
+                    if (active) {
+                        // 控件隐藏时轮询停写状态，横滑开始先从播放器刷新
+                        // 真实时长/缓冲，预览气泡才不会因 stale 状态缺席。
+                        position = startMs
+                        duration = player.duration.coerceAtLeast(0)
+                        buffered = player.bufferedPosition.coerceAtLeast(0)
+                        swipeTarget = startMs; swipeStart = startMs
+                    }
+                },
+                onHorizontalDrag = { change, dragAmount ->
+                    if (active) {
+                        change.consume()
+                        totalDragPx += dragAmount
+                        swipeTarget = PlayerControlsRules.swipeSeekTargetMs(
+                            startMs,
+                            if (size.width > 0) totalDragPx / size.width else 0f,
+                            player.duration)
+                        interaction++
+                    }
+                },
+                onDragEnd = {
+                    val target = swipeTarget
+                    swipeTarget = null
+                    if (active && target != null && player.canSeekInItem()) {
+                        position = target
+                        player.seekTo(target)
+                        interaction++
+                    }
+                    active = false
+                },
+                onDragCancel = { swipeTarget = null; active = false })
         })
         centerOverlay()
         if (gestureLabel.isNotBlank()) Column(
@@ -263,19 +387,66 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                 .background(Color.Black.copy(alpha = .58f), playerPill)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$gestureLabel ${PlaybackLoadingRules.percentLabel(gestureFraction)}",
-                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(dev.yingzhou.app.ui.appGlyph(
+                    if (gestureLabel == "亮度") "sun" else "speaker"),
+                    contentDescription = null, Modifier.size(16.dp), tint = Color.White)
+                Spacer(Modifier.width(6.dp))
+                Text("$gestureLabel ${PlaybackLoadingRules.percentLabel(gestureFraction)}",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
             Spacer(Modifier.height(7.dp))
             ProgressLine(gestureFraction, accent, Modifier.width(120.dp).height(3.dp))
         }
-        // 双击提示落在被点的一侧（左快退/右快进），不居中让人猜方向。
-        if (seekHint.isNotBlank()) Text(seekHint, color = Color.White, fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(
-                    if (seekHintSide < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                .padding(horizontal = 28.dp)
-                .background(Color.Black.copy(alpha = .55f), playerPill)
-                .padding(horizontal = 16.dp, vertical = 10.dp))
+        // 双击提示落在被点的一侧三分之一并压暗该侧，方向一眼可辨；
+        // 累加秒数写在提示里，连点时数字跟着涨。
+        if (seekHint.isNotBlank()) Box(
+            Modifier.align(if (seekHintSide < 0) Alignment.CenterStart
+                else Alignment.CenterEnd)
+                .fillMaxHeight().width(maxWidth / 3)
+                .background(Brush.horizontalGradient(
+                    if (seekHintSide < 0)
+                        listOf(Color.Black.copy(alpha = .34f), Color.Transparent)
+                    else
+                        listOf(Color.Transparent, Color.Black.copy(alpha = .34f)))),
+            contentAlignment = Alignment.Center) {
+            Text(seekHint, color = Color.White, fontSize = 16.sp,
+                fontWeight = FontWeight.Bold, style = playerTextShadow,
+                modifier = Modifier.background(Color.Black.copy(alpha = .5f), playerPill)
+                    .padding(horizontal = 16.dp, vertical = 10.dp))
+        }
+        // 中间双击播放/暂停闪标：动作结果当场可见，不靠猜状态。
+        if (playFlash != null) Box(
+            Modifier.align(Alignment.Center).size(76.dp)
+                .background(Color.Black.copy(alpha = .5f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(dev.yingzhou.app.ui.appGlyph(
+                if (playFlash == true) "play-filled" else "pause-filled"),
+                contentDescription = null, Modifier.size(36.dp), tint = Color.White)
+        }
+        // 横滑预览气泡：目标 / 总长 + 相对位移，松手才真正跳转。
+        if (swipeTarget != null && duration > 0) {
+            val target = swipeTarget!!
+            val delta = PlayerControlsRules.seekDeltaLabel(target - swipeStart)
+            Column(Modifier.align(Alignment.Center)
+                .background(Color.Black.copy(alpha = .62f), playerPill)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(buildAnnotatedString {
+                    append("${videoTime(target)} / ${videoTime(duration)}")
+                    if (delta.isNotBlank()) withStyle(SpanStyle(color = accent)) {
+                        append("  $delta")
+                    }
+                }, color = Color.White, fontSize = 20.sp,
+                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                ProgressLine(PlayerControlsRules.progressFraction(target, duration),
+                    accent, Modifier.width(160.dp).height(3.dp),
+                    bufferedFraction = PlayerControlsRules.bufferedFraction(
+                        buffered, duration,
+                        PlayerControlsRules.progressFraction(target, duration)))
+            }
+        }
         if (boosting) Text("${PlaybackSpeedRules.label(hold)} 加速中", color = Color.White,
             fontSize = 12.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
@@ -334,9 +505,11 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        val clockBattery = PlayerControlsRules.clockBatteryLine(
-                            if (display.showClock) clock else "",
-                            if (display.showBattery) battery else "")
+                        val clockBattery = if (PlayerControlsRules.showClockBattery(mode))
+                            PlayerControlsRules.clockBatteryLine(
+                                if (display.showClock) clock else "",
+                                if (display.showBattery) battery else "")
+                        else 
                         if (clockBattery.isNotBlank()) Text(clockBattery,
                             color = Color.White.copy(alpha = .75f), fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace, style = playerTextShadow,
@@ -411,6 +584,9 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             modifier = Modifier.padding(end = 12.dp))
                         if (display.showProgress) PlaybackSeekBar(
                             fraction = seek ?: PlayerControlsRules.progressFraction(position, duration),
+                            bufferedFraction = PlayerControlsRules.bufferedFraction(
+                                buffered, duration,
+                                PlayerControlsRules.progressFraction(position, duration)),
                             enabled = seekable, accent = accent,
                             description = PlayerControlsRules.timePairLabel(
                                 preview, duration) { videoTime(it) },
@@ -429,6 +605,15 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             barHeight = m.progressRowHeight.dp,
                             modifier = Modifier.weight(1f),
                         ) else Spacer(Modifier.weight(1f))
+                        // 剩余时长靠右（紧凑档隐藏保拖动行程）：一眼知还剩多久。
+                        if (display.showTime &&
+                            PlayerControlsRules.showRemaining(mode) && duration > 0) Text(
+                            PlayerControlsRules.remainingLabel(preview, duration) {
+                                videoTime(it)
+                            },
+                            color = Color.White.copy(alpha = .75f), fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace, style = playerTextShadow,
+                            maxLines = 1, modifier = Modifier.padding(start = 12.dp))
                     }
                     // 行动行无底文字键：选集（显当前集、左对齐吃剩余宽）
                     // / 倍速（显当前值、非 1x 走强调色）/ 字幕（开走
@@ -457,8 +642,13 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         PlayerTextAction(
                             icon = dev.yingzhou.app.ui.appGlyph("subtitle"),
                             label = "字幕",
-                            description = if (subtitlesOn) "关闭字幕" else "开启字幕",
+                            description = when {
+                                !subtitlesAvailable -> "无字幕轨"
+                                subtitlesOn -> "关闭字幕"
+                                else -> "开启字幕"
+                            },
                             active = subtitlesOn, accent = accent,
+                            enabled = subtitlesAvailable,
                             iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
                         ) { action(onSubtitle) }
                         PlayerTextAction(
@@ -484,10 +674,14 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     },
                         color = Color.White, fontSize = 20.sp,
                         fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        modifier = Modifier.align(Alignment.BottomStart)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                            .padding(bottom = (m.progressRowHeight + m.actionRowHeight +
-                                m.bottomPadding + 18).dp)
+                            .padding(
+                                start = (maxWidth *
+                                    PlayerControlsRules.previewBubbleCenterFraction(seek!!) -
+                                    84.dp).coerceAtLeast(8.dp),
+                                bottom = (m.progressRowHeight + m.actionRowHeight +
+                                    m.bottomPadding + 18).dp)
                             .background(Color.Black.copy(alpha = .62f), playerPill)
                             .padding(horizontal = 18.dp, vertical = 10.dp))
                 }
@@ -497,7 +691,9 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             val fraction = PlayerControlsRules.progressFraction(position, duration)
             ProgressLine(fraction, accent,
                 Modifier.align(Alignment.BottomCenter).height(2.dp)
-                    .progressSemantics(fraction))
+                    .progressSemantics(fraction),
+                bufferedFraction = PlayerControlsRules.bufferedFraction(
+                    buffered, duration, fraction))
         }
     }
 }
@@ -510,6 +706,7 @@ private fun Player.canSeekInItem(): Boolean =
 @Composable
 private fun PlaybackSeekBar(
     fraction: Float, enabled: Boolean, accent: Color, description: String,
+    bufferedFraction: Float = 0f,
     interactions: MutableInteractionSource,
     onChange: (Float) -> Unit, onFinish: () -> Unit, modifier: Modifier = Modifier,
     active: Boolean = false, barHeight: Dp = 44.dp
@@ -535,18 +732,24 @@ private fun PlaybackSeekBar(
         track = {
             ProgressLine(fraction, accent,
                 Modifier.wrapContentHeight().height(if (active) 5.dp else 3.dp),
-                enabled = enabled)
+                enabled = enabled, bufferedFraction = bufferedFraction)
         }
     )
 }
 
 @Composable
 private fun ProgressLine(fraction: Float, accent: Color, modifier: Modifier,
-    enabled: Boolean = true) {
-    // 已播段实色强调色、未播段白 28%：一条线读清进度，无渐变无装饰。
+    enabled: Boolean = true, bufferedFraction: Float = 0f) {
+    // 三段一条线：已播强调色 / 已缓冲白 48% / 未缓冲白 24%，
+    // 缓冲到哪一眼可辨（真实 bufferedPosition，不编造）。
     Box(modifier.fillMaxWidth().clip(playerPill)
-        .background(Color.White.copy(alpha = if (enabled) .28f else .16f))) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).clip(playerPill)
+        .background(Color.White.copy(alpha = if (enabled) .24f else .14f))) {
+        if (bufferedFraction > fraction) Box(
+            Modifier.fillMaxHeight()
+                .fillMaxWidth(bufferedFraction.coerceIn(0f, 1f)).clip(playerPill)
+                .background(Color.White.copy(alpha = if (enabled) .48f else .28f)))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f))
+            .clip(playerPill)
             .background(accent.copy(alpha = if (enabled) 1f else .5f)))
     }
 }
@@ -560,10 +763,12 @@ private fun PlayerTextAction(
     icon: ImageVector, label: String, description: String,
     active: Boolean, accent: Color, modifier: Modifier = Modifier,
     emphasized: Boolean = false, alignStart: Boolean = false,
-    iconSize: Dp = 20.dp, labelSp: Int = 13, onClick: () -> Unit,
+    iconSize: Dp = 20.dp, labelSp: Int = 13, enabled: Boolean = true,
+    onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val tint = when {
+        !enabled -> Color.White.copy(alpha = .34f)
         active -> accent
         emphasized -> Color.White
         else -> Color.White.copy(alpha = .88f)
@@ -573,6 +778,7 @@ private fun PlayerTextAction(
             .yzPressScale(interaction, .94f)
             .semantics { contentDescription = description }
             .clickable(
+                enabled = enabled,
                 interactionSource = interaction, indication = null,
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = description) { onClick() }

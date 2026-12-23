@@ -301,6 +301,13 @@ fun TocComposeScreen(
             TocTopBar(
                 selectedPage = selectedPage,
                 searchQuery = searchQuery,
+                chapterCount = chapterList.size,
+                bookmarkCount = bookmarks.size,
+                resultCount = if (selectedPage == TocPage.Bookmarks) {
+                    bookmarks.size
+                } else {
+                    visibleChapters.size
+                },
                 onSearchQueryChange = { searchQuery = it },
                 onBack = onBack,
                 onSelectPage = { selectedPage = it },
@@ -474,6 +481,9 @@ private fun TocEmptyState(text: String) {
 private fun TocTopBar(
     selectedPage: TocPage,
     searchQuery: String,
+    chapterCount: Int,
+    bookmarkCount: Int,
+    resultCount: Int,
     onSearchQueryChange: (String) -> Unit,
     onBack: () -> Unit,
     onSelectPage: (TocPage) -> Unit,
@@ -486,6 +496,8 @@ private fun TocTopBar(
     } else {
         chapterActions()
     }
+    // 映舟骨架：顶栏一行（返回 + 目录/书签分段 + 更多），删与页签重复的标题行；
+    // 第二行搜索 + 真实计数。
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -502,16 +514,9 @@ private fun TocTopBar(
                 tint = palette.settings.primaryText,
                 onClick = onBack
             )
-            Text(
-                text = stringResource(
-                    if (selectedPage == TocPage.Bookmarks) R.string.bookmark else R.string.chapter_list
-                ),
-                color = palette.settings.primaryText,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = palette.settings.titleFontFamily,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            TocTabs(
+                selectedPage = selectedPage,
+                onSelectPage = onSelectPage,
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 8.dp)
@@ -523,16 +528,33 @@ private fun TocTopBar(
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
-        TocSearchField(
-            query = searchQuery,
-            onQueryChange = onSearchQueryChange
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        TocTabs(
-            selectedPage = selectedPage,
-            onSelectPage = onSelectPage,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                TocSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange
+                )
+            }
+            YingzhouTocLayout.headerMeta(
+                isBookmarks = selectedPage == TocPage.Bookmarks,
+                chapterCount = chapterCount,
+                bookmarkCount = bookmarkCount,
+                searchQuery = searchQuery,
+                resultCount = resultCount
+            )?.let { meta ->
+                Text(
+                    text = meta,
+                    color = palette.settings.secondaryText,
+                    fontSize = 12.sp,
+                    fontFamily = palette.settings.bodyFontFamily,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 10.dp)
+                )
+            }
+        }
     }
 }
 
@@ -836,6 +858,17 @@ private fun TocChapterRow(
                     .padding(end = 4.dp)
             )
         }
+        YingzhouTocLayout.chapterIndexLabel(chapter.index, chapter.isVolume)?.let { label ->
+            Text(
+                text = label,
+                color = if (isCurrent) palette.settings.accent else palette.settings.secondaryText,
+                fontSize = 12.sp,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                fontFamily = palette.settings.bodyFontFamily,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 10.dp)
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -980,8 +1013,17 @@ private fun TocBottomBar(
             onClick = onCurrentClick
         ) {
             Text(
-                text = book?.let { "${it.durChapterTitle}(${it.durChapterIndex + 1}/${it.simulatedTotalChapterNum()})" }
-                    ?: stringResource(R.string.chapter_list),
+                text = book?.let {
+                    val percent = YingzhouTocLayout.progressPercent(
+                        it.durChapterIndex, it.simulatedTotalChapterNum()
+                    )
+                    val position = "${it.durChapterIndex + 1}/${it.simulatedTotalChapterNum()}"
+                    if (percent != null) {
+                        "${it.durChapterTitle}($position · $percent%)"
+                    } else {
+                        "${it.durChapterTitle}($position)"
+                    }
+                } ?: stringResource(R.string.chapter_list),
                 color = palette.settings.primaryText,
                 fontSize = 12.sp,
                 fontFamily = palette.settings.bodyFontFamily,

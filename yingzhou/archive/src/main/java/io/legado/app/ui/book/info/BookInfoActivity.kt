@@ -529,7 +529,6 @@ class BookInfoActivity :
         initBookInfoPager()
         applyBookInfoComponents()
         binding.vwBg.applyNavigationBarPadding()
-        binding.tvToc.text = getString(R.string.toc_s, getString(R.string.loading))
         initDetailTabs()
         initCatalogPager()
         binding.vwBg.doOnLayout { updateDetailContentPanelHeight() }
@@ -979,7 +978,7 @@ class BookInfoActivity :
         listOfNotNull(llDetailPanel, llInfoPage, llDetailContentPanel, llCatalogPanel).forEach {
             it.background = UiCorner.panelRounded(this@BookInfoActivity, panelColor, UiCorner.panelRadius(this@BookInfoActivity))
         }
-        listOfNotNull(tvTabIntro, tvTabToc, tvTabInfo, tvIntroToggle, tvTocFull, etCatalogSearch).forEach {
+        listOfNotNull(tvTabIntro, tvTabToc, tvIntroToggle, tvTocFull, etCatalogSearch).forEach {
             it.background = UiCorner.actionSelector(
                 transparent,
                 menuColor,
@@ -1008,8 +1007,6 @@ class BookInfoActivity :
             tvName,
             tvTabIntro,
             tvTabToc,
-            tvTabInfo,
-            tvToc,
             tvIntroToggle,
             tvTocFull,
             tvCatalogTitle,
@@ -1031,8 +1028,6 @@ class BookInfoActivity :
             tvReadTime,
             tvGroup,
             tvOrigin,
-            tvToc,
-            tvTabInfo,
             tvCatalogPage
         ).forEach {
             it.setTextColor(secondaryColor)
@@ -1641,19 +1636,6 @@ class BookInfoActivity :
             R.id.menu_top -> viewModel.topBook()
             R.id.menu_set_source_variable -> setSourceVariable()
             R.id.menu_set_book_variable -> setBookVariable()
-            R.id.menu_copy_book_url -> viewModel.getBook()?.let {
-                SourceCallBack.callBackBtn(
-                    this,
-                    SourceCallBack.CLICK_COPY_BOOK_URL,
-                    viewModel.bookSource,
-                    it,
-                    null,
-                    result = it.bookUrl
-                ) {
-                    sendToClip(it.bookUrl)
-                }
-            }
-
             R.id.menu_copy_toc_url -> viewModel.getBook()?.let {
                 SourceCallBack.callBackBtn(
                     this,
@@ -2079,10 +2061,7 @@ class BookInfoActivity :
         upReadTime(book.name)
         showBookIntro(book)
         if (book.isWebFile) {
-            llToc.gone()
             tvLasted.text = getString(R.string.lasted_show, getString(R.string.downloading))
-        } else {
-            llToc.gone()
         }
         menuCustomBtn?.isVisible = viewModel.hasCustomBtn
         upTvBookshelf()
@@ -2370,21 +2349,14 @@ class BookInfoActivity :
             binding.refreshLayout.isRefreshing = false
         }
         when {
-            isLoading -> {
-                binding.tvToc.text = getString(R.string.toc_s, getString(R.string.loading))
-            }
+            isLoading -> Unit
 
             chapterList.isNullOrEmpty() -> {
-                binding.tvToc.text = getString(
-                    R.string.toc_s,
-                    getString(R.string.error_load_toc)
-                )
                 binding.tvLasted.text = getString(R.string.lasted_show, book?.latestChapterTitle)
             }
 
             else -> {
                 book?.let {
-                    binding.tvToc.text = getString(R.string.toc_s, it.durChapterTitle)
                     binding.tvLasted.text = getString(R.string.lasted_show, it.latestChapterTitle)
                 }
             }
@@ -3050,6 +3022,9 @@ class BookInfoActivity :
     }
 
     private fun upTvBookshelf() {
+        // 映舟骨架：读过才是「继续阅读」，与 Compose 详情同一口径。
+        binding.tvRead.text =
+            YingzhouBookInfoLayout.readButtonLabel(book?.durChapterIndex ?: 0)
         if (viewModel.inBookshelf) {
             binding.tvShelf.text = getString(R.string.remove_from_bookshelf)
         } else {
@@ -3130,7 +3105,6 @@ class BookInfoActivity :
             }
         }
         tvIntroToggle.gone()
-        tvTocView.setOnClickListener { openChapterListSafely() }
         tvChangeGroup.setOnClickListener {
             viewModel.getBook()?.let {
                 showDialogFragment(

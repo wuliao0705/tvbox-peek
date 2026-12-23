@@ -50,7 +50,7 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
             .format(java.util.Date(ms))
     }
 
-    SettingsSection("更新与关于") {
+    SettingsSection("关于映舟") {
         SettingsNavigationRow("检查更新",
             if (checking) "正在检查…" else "当前版本 ${dev.yingzhou.app.BuildConfig.VERSION_NAME} · $lastCheckText",
             {

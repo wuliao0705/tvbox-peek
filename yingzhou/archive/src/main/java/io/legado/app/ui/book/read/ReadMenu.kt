@@ -69,8 +69,6 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
-import io.legado.app.help.coroutine.Coroutine
-import io.legado.app.help.source.getSourceType
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.bottomBackground
@@ -80,7 +78,6 @@ import io.legado.app.lib.theme.uiTypeface
 import io.legado.app.ui.book.read.config.rememberReaderMenuDialogStyle
 import io.legado.app.model.ReadBook
 import io.legado.app.model.SourceCallBack
-import io.legado.app.ui.browser.WebViewActivity
 import io.legado.app.ui.widget.ModernActionPopup
 import io.legado.app.ui.widget.compose.AppDialogStyle
 import io.legado.app.ui.widget.compose.AppThemedStepperSlider
@@ -88,10 +85,8 @@ import io.legado.app.ui.widget.compose.toMiuixPalette
 import io.legado.app.utils.activity
 import io.legado.app.utils.buildMainHandler
 import io.legado.app.utils.getPrefBoolean
-import io.legado.app.utils.openUrl
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
-import io.legado.app.utils.startActivity
 
 class ReadMenu @JvmOverloads constructor(
     context: Context,
@@ -218,7 +213,6 @@ class ReadMenu @JvmOverloads constructor(
         replaceRulesSupported = callBack.supportsReplaceRules()
         currentBookName = currentBook?.name
         if (callBack.isEpubCoreBook()) {
-            currentChapterUrl = callBack.epubCoreChapterUrl()
             currentChapterName = callBack.epubCoreChapterTitle().orEmpty()
             upSeekBar()
             canGoPrev = ReadBook.durChapterIndex != 0
@@ -234,16 +228,10 @@ class ReadMenu @JvmOverloads constructor(
             currentChapterName = currentTextChapter?.title
                 ?: currentChapter.title.takeIf { it.isNotBlank() }
                 ?: currentBook?.durChapterTitle?.takeIf { it.isNotBlank() }
-            if (!ReadBook.isLocalBook) {
-                currentChapterUrl = resolveChapterUrl(currentChapter)
-            } else {
-                currentChapterUrl = null
-            }
             upSeekBar()
             canGoPrev = ReadBook.durChapterIndex != 0
             canGoNext = ReadBook.durChapterIndex != ReadBook.simulatedChapterSize - 1
         } else {
-            currentChapterUrl = null
             currentChapterName = currentBook?.durChapterTitle?.takeIf { it.isNotBlank() }
         }
     }
@@ -304,7 +292,6 @@ class ReadMenu @JvmOverloads constructor(
     private var brightnessAuto by mutableStateOf(true)
     private var currentBookName by mutableStateOf<String?>(null)
     private var currentChapterName by mutableStateOf<String?>(null)
-    private var currentChapterUrl by mutableStateOf<String?>(null)
     private var cloudState by mutableStateOf(LibraryCloudState.DISABLED)
     private var showCloudIcon by mutableStateOf(false)
     private var autoPageActive by mutableStateOf(false)
@@ -401,7 +388,7 @@ class ReadMenu @JvmOverloads constructor(
                         actions = ReadMenuTitleBarActions(
                             onBackClick = { callBack.returnToBookshelf() },
                             onBookClick = { callBack.openBookInfoActivity() },
-                            onChapterClick = { handleChapterClick() },
+                            onChapterClick = { runMenuOut { callBack.openChapterList() } },
                             onChangeSourceClick = { callBack.changeSource() },
                             onChangeSourceLongClick = { callBack.changeSourceSingle() },
                             onRefreshClick = { callBack.refreshContent() },
@@ -440,7 +427,6 @@ class ReadMenu @JvmOverloads constructor(
                         // 操作栏（章节信息 + 操作按钮）
                         ReadMenuActionBar(
                             state = ReadMenuActionBarState(
-                                chapterName = currentChapterName,
                                 isLocalBook = ReadBook.isLocalBook,
                                 sourceName = ReadBook.bookSource?.bookSourceName,
                                 showCustomButton = ReadBook.bookSource?.customButton == true,
@@ -452,8 +438,6 @@ class ReadMenu @JvmOverloads constructor(
                                         && ReadBook.curTextChapter?.isPay != true
                             ),
                             actions = ReadMenuActionBarActions(
-                                onChapterClick = { handleChapterClick() },
-                                onChapterLongClick = { handleChapterLongClick() },
                                 onLoginClick = { callBack.showLogin() },
                                 onPayClick = { callBack.payAction() },
                                 onEditSourceClick = { callBack.openSourceEditActivity() },
@@ -581,7 +565,7 @@ class ReadMenu @JvmOverloads constructor(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = currentChapterName?.takeIf { it.isNotBlank() } ?: "阅读进度",
+                            text = "阅读进度",
                             color = style.primaryText,
                             fontSize = 13.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
@@ -589,10 +573,10 @@ class ReadMenu @JvmOverloads constructor(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        YingzhouReadMenuLayout.progressPercent(seekProgress, seekMax)
-                            ?.let { percent ->
+                        YingzhouReadMenuLayout.progressLabel(seekProgress, seekMax)
+                            ?.let { label ->
                                 Text(
-                                    text = "$percent%",
+                                    text = label,
                                     color = style.secondaryText,
                                     fontSize = 12.sp,
                                     maxLines = 1
@@ -826,33 +810,6 @@ class ReadMenu @JvmOverloads constructor(
     // region Source popup (handled by ReadMenuTopBar DropdownMenu)
     // endregion
 
-    // region Chapter click
-    private fun handleChapterClick() {
-        if (ReadBook.isLocalBook) return
-        val url = currentChapterUrl?.trim().orEmpty().takeIf { it.isNotBlank() } ?: return
-        Coroutine.async {
-            context.startActivity<WebViewActivity> {
-                val bookSource = ReadBook.bookSource
-                putExtra("title", currentChapterName)
-                putExtra("url", url)
-                putExtra("sourceOrigin", bookSource?.bookSourceUrl)
-                putExtra("sourceName", bookSource?.bookSourceName)
-                putExtra("sourceType", bookSource?.getSourceType())
-            }
-        }
-    }
-
-    private fun handleChapterLongClick() {
-        if (ReadBook.isLocalBook) return
-        val url = currentChapterUrl?.trim().orEmpty().takeIf { it.isNotBlank() } ?: return
-        context.alert(R.string.open_fun) {
-            setMessage(R.string.use_browser_open)
-            okButton { context.openUrl(url) }
-            noButton()
-        }
-    }
-    // endregion
-
     // region Custom button
     private fun handleCustomButtonClick() {
         val book = ReadBook.book ?: return
@@ -890,17 +847,6 @@ class ReadMenu @JvmOverloads constructor(
         }
     }
 
-    private fun resolveChapterUrl(chapter: io.legado.app.data.entities.BookChapter): String? {
-        val candidates = listOf(
-            chapter.url,
-            runCatching { chapter.getAbsoluteURL() }.getOrNull(),
-            chapter.baseUrl,
-            ReadBook.book?.bookUrl
-        )
-        return candidates.asSequence()
-            .mapNotNull { it?.trim() }
-            .firstOrNull { it.isNotBlank() }
-    }
     // endregion
 
     interface CallBack {

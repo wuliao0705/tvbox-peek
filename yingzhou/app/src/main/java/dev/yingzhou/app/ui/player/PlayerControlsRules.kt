@@ -133,4 +133,104 @@ object PlayerControlsRules {
         luminance < 0.40f -> 0.20f
         else -> 0f
     }
+
+    // ---- 2026-12-23 知名播放器对照后补齐的纯规则（学长处不照抄） ----
+    // 对照口径见 ~/workspace/yingzhou/播放界面按键布局优化报告-20261223.md：
+    // 缓冲段（YouTube/Netflix/B站都有）、剩余时长（Netflix/Infuse）、
+    // 双击累加（YouTube/B站）、横滑进度（B站/爱奇艺）、顶栏信息按档
+    // 收放（竖屏不挤片名）、显隐节奏（播放中自动隐、暂停常显）。
+
+    /** 缓冲比例：总长未知为 0；不小于已播比例（缓冲段恒在已播段右侧）。 */
+    fun bufferedFraction(bufferedMs: Long, durationMs: Long, playedFraction: Float): Float =
+        if (durationMs > 0) {
+            (bufferedMs.toDouble() / durationMs).toFloat()
+                .coerceIn(playedFraction.coerceIn(0f, 1f), 1f)
+        } else {
+            0f
+        }
+
+    /** 剩余时长文案「-12:34」：总长未知返回空串，不编造。 */
+    fun remainingLabel(positionMs: Long, durationMs: Long, format: (Long) -> String): String =
+        if (durationMs > 0) "-${format((durationMs - positionMs).coerceAtLeast(0))}" else ""
+
+    /** 时钟/电量只在全屏出现：竖屏小窗顶栏让给片名与弹幕状态键。 */
+    fun showClockBattery(mode: Mode): Boolean = mode == Mode.FULLSCREEN
+
+    /** 剩余时长只在非紧凑档出现：小窗进度条行程优先，不被两端时间夹短。 */
+    fun showRemaining(mode: Mode): Boolean = mode != Mode.COMPACT
+
+    /** 双击单步秒数与累加上限（同侧连点累加，封顶防一次跳过头）。 */
+    const val DOUBLE_TAP_STEP_SECONDS = 10
+    const val DOUBLE_TAP_MAX_SECONDS = 90
+    const val DOUBLE_TAP_ACCUMULATE_WINDOW_MS = 900L
+
+    /**
+     * 双击累加：同侧且距上次 ≤900ms 则在原累加值上 +10（封顶 90），
+     * 换侧或超时重置为单步 10。side 为 -1/1（中间播放暂停不走这里）。
+     */
+    fun accumulatedDoubleTapSeconds(
+        previousSide: Int, previousSeconds: Int, side: Int, elapsedSinceLastMs: Long,
+    ): Int =
+        if (side != 0 && side == previousSide &&
+            elapsedSinceLastMs in 0..DOUBLE_TAP_ACCUMULATE_WINDOW_MS &&
+            previousSeconds > 0
+        ) {
+            (previousSeconds + DOUBLE_TAP_STEP_SECONDS)
+                .coerceAtMost(DOUBLE_TAP_MAX_SECONDS)
+        } else {
+            DOUBLE_TAP_STEP_SECONDS
+        }
+
+    /**
+     * 双击实际位移（带符号 ms）：贴近片头/片尾时按真实可跳距离钳制，
+     * 提示文案显示实际秒数，不拿名义 10 秒冒充只跳了 3 秒。
+     */
+    fun actualDoubleTapDeltaMs(positionMs: Long, durationMs: Long, side: Int, seconds: Int): Long {
+        val nominal = side.coerceIn(-1, 1).toLong() * seconds.coerceAtLeast(0) * 1000L
+        val target = (positionMs + nominal).let {
+            if (durationMs > 0) it.coerceIn(0L, durationMs) else it.coerceAtLeast(0L)
+        }
+        return target - positionMs
+    }
+
+    /** 双击提示文案：方向与实际秒数写明，如「快进 20 秒 »」。 */
+    fun doubleTapHintLabel(side: Int, actualDeltaMs: Long): String {
+        val seconds = (kotlin.math.abs(actualDeltaMs) + 500) / 1000
+        return if (side < 0) "« 快退 $seconds 秒" else "快进 $seconds 秒 »"
+    }
+
+    /**
+     * 横滑进度全宽映射秒数：片越长一屏滑得越远（短片精细、长片高效），
+     * 分档与主流播放器「按时长缩放」同理，数值自定不照抄。
+     */
+    fun swipeFullWidthSeconds(durationMs: Long): Int = when {
+        durationMs <= 5 * 60_000L -> 30
+        durationMs <= 30 * 60_000L -> 120
+        durationMs <= 2 * 60 * 60_000L -> 300
+        else -> 600
+    }
+
+    /** 横滑目标位置：起点 + 横滑占屏宽比例 × 全宽秒数，钳制在片内。 */
+    fun swipeSeekTargetMs(startMs: Long, dragFractionOfWidth: Float, durationMs: Long): Long {
+        if (durationMs <= 0) return startMs.coerceAtLeast(0)
+        val delta = (dragFractionOfWidth.toDouble() *
+            swipeFullWidthSeconds(durationMs) * 1000).toLong()
+        return (startMs + delta).coerceIn(0L, durationMs)
+    }
+
+    /** 拖动预览气泡中心比例钳制：气泡跟拇指走，但不探出屏幕两端。 */
+    fun previewBubbleCenterFraction(fraction: Float): Float =
+        fraction.coerceIn(0.14f, 0.86f)
+
+    /**
+     * 控件自动隐藏延迟：播放中 3.5 秒无操作隐藏；暂停/拖动/横滑/
+     * 长按加速中不隐藏（返回 -1 表示常显），与主流播放器节奏一致。
+     */
+    fun autoHideDelayMs(
+        playing: Boolean, dragging: Boolean, swipeSeeking: Boolean, boosting: Boolean,
+    ): Long = if (playing && !dragging && !swipeSeeking && !boosting) 3500L else -1L
+
+    /** 长按倍速是否真的加速：目标倍速不高于当前倍速时不装作在加速。 */
+    fun boostEffective(holdSpeed: Float, currentSpeed: Float): Boolean =
+        holdSpeed.isFinite() && currentSpeed.isFinite() && holdSpeed > currentSpeed + 0.01f
 }
