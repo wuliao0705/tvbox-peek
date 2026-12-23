@@ -261,8 +261,7 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
             }
         } else if (currentPages.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
-                Text("本章正文没有可显示的内容", style = MaterialTheme.typography.titleSmall,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                ReaderEmptyState("本章暂无正文", "书源没有返回可显示的内容，可换源或刷新本章。")
             }
         } else key(currentPages, paged) {
             val measured = currentPages
@@ -396,8 +395,10 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
                     contentPadding = PaddingValues(horizontal = margin)) {
                     itemsIndexed(measured, key = { _, page -> page.range.start }) { index, _ -> render(index) }
                     item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = onPreviousChapter, enabled = item.episodeIndex > 0) { Text("上一章") }
-                        TextButton(onClick = onNextChapter, enabled = item.episodeIndex + 1 < count) { Text("下一章") }
+                        TextButton(onClick = onPreviousChapter, enabled = item.episodeIndex > 0,
+                            modifier = Modifier.heightIn(min = 48.dp)) { Text("上一章") }
+                        TextButton(onClick = onNextChapter, enabled = item.episodeIndex + 1 < count,
+                            modifier = Modifier.heightIn(min = 48.dp)) { Text("下一章") }
                     } }
                 }
                 if (settings.infoVisible) InkFolio(displayPage, measured.size,

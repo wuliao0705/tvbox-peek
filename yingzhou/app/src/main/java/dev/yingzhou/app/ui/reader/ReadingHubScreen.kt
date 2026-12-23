@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,7 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
     var picking by remember { mutableStateOf(false) }
     LaunchedEffect(revision) { vm.refreshSources() }
     if (picking) YzBottomSheet(onDismissRequest = { picking = false }) {
-        Text("小说源", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("小说源", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(state.sources, key = { it.id }) { source ->
@@ -43,15 +44,17 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
                     interactionSource = interaction,
                     modifier = Modifier.yzPressScale(interaction, .985f),
                     shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
-                    color = if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
+                    color = if (current) MaterialTheme.colorScheme.primary else Color.Transparent) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(source.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(source.groupName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(source.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                            Text(source.groupName, style = MaterialTheme.typography.labelSmall,
+                                color = if (current) MaterialTheme.colorScheme.onPrimary.copy(alpha = .85f) else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (current) SvgIcon("check", "当前小说源", Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary)
+                        if (current) Text("✓", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
             }
@@ -80,7 +83,7 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
             if (state.classes.isNotEmpty()) LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.classes, key = { it.typeId }) { category ->
-                    dev.yingzhou.app.ui.YzChip(category.typeName,
+                    ReaderChoiceChip(category.typeName,
                         selected = state.category == category.typeId,
                         onClick = { vm.category(category.typeId) })
                 }
@@ -100,7 +103,7 @@ fun ReadingHubScreen(vm: ReadingHubViewModel, onOpen: (SourceSearchResult) -> Un
                     Text(state.error, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.bodyMedium)
                 }
-                LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).fillMaxWidth(),
+                LazyVerticalGrid(GridCells.Adaptive(minSize = shelfGridMinCellDp(LocalDensity.current.fontScale).dp), Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
                         bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {

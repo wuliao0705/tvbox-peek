@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -40,15 +41,28 @@ internal fun PlayerSettingsDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
-            Box(Modifier.fillMaxSize().clickable(
+            // 优化53：遮罩压暗下层画面，弹层表面不透明，防透底重影。
+            Box(Modifier.fillMaxSize()
+                .background(Color.Black.copy(
+                    alpha = PlayerFunctionLayoutRules.SCRIM_ALPHA))
+                .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null, onClick = onDismissRequest))
             Surface(
                 Modifier
                     .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
-                    .then(if (landscape) Modifier.width(400.dp).fillMaxHeight()
-                          else Modifier.fillMaxWidth().widthIn(max = 560.dp)
-                              .heightIn(max = maxHeight * .92f))
+                    // 优化53：横屏宽与功能面板/选集抽屉同一规则
+                    // （min(400, 屏宽46%) 下限300），小横屏不遮满画面；
+                    // 竖屏底部抽屉宽上限/高上限走同一规格常量。
+                    .then(if (landscape) Modifier.width(
+                              PlayerFunctionLayoutRules
+                                  .landscapeInnerPanelWidthDp(maxWidth.value).dp)
+                              .fillMaxHeight()
+                          else Modifier.fillMaxWidth().widthIn(max =
+                              PlayerFunctionLayoutRules.PORTRAIT_PANEL_MAX_WIDTH_DP.dp)
+                              .heightIn(max = maxHeight *
+                                  PlayerFunctionLayoutRules
+                                      .PORTRAIT_PANEL_HEIGHT_FRACTION))
                     .clickable(interactionSource = remember { MutableInteractionSource() },
                         indication = null, onClick = {}),
                 shape = if (landscape) RoundedCornerShape(topStart = 28.dp, bottomStart = 18.dp)
@@ -83,7 +97,7 @@ internal fun PlayerSettingsDialog(
                         color = colors.outlineVariant.copy(alpha = .35f))
                     Row(Modifier.fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .heightIn(min = 52.dp),
+                        .heightIn(min = 56.dp),
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically) {
                         dismissButton()

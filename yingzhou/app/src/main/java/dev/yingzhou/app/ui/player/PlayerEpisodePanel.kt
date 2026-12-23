@@ -248,6 +248,7 @@ fun PlayerEpisodePanel(
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f), state = listState,
                 contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 itemsIndexed(
                     segmentEpisodes,
@@ -261,10 +262,6 @@ fun PlayerEpisodePanel(
                             enabled = episode.url.isNotBlank(),
                             onClick = { onSelect(safeGroup, index) },
                         )
-                        if (offset < segmentEpisodes.lastIndex)
-                            androidx.compose.material3.HorizontalDivider(
-                                Modifier.padding(start = 46.dp),
-                                color = colors.outlineVariant.copy(alpha = .45f))
                     }
                 }
             }
@@ -336,17 +333,22 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 onClick = { onSegment(index) },
                 interactionSource = interaction,
                 shape = episodePillShape,
+                // 次选中：实心主色无徽标，不与线路/当前集抢层级；
+                // 未选不透明底，抽屉内不透底。
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
+                    MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f)
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 contentColor = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    MaterialTheme.colorScheme.onPrimary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).yzPressScale(interaction, .94f).semantics {
+                // 优化53：分段 pill 视觉高即触控高 48（旧 36 靠最小
+                // 交互尺寸撑触控、视觉与线路 pill 不齐）。
+                modifier = Modifier.heightIn(min = PlayerFunctionLayoutRules
+                    .SEGMENT_PILL_MIN_HEIGHT.dp).yzPressScale(interaction, .94f).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
                 },
@@ -393,21 +395,27 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f)
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 contentColor = if (isSelected) {
                     MaterialTheme.colorScheme.onPrimary
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.minimumInteractiveComponentSize().height(40.dp).yzPressScale(interaction, .96f)
+                modifier = Modifier.heightIn(min = PlayerFunctionLayoutRules
+                    .SOURCE_PILL_MIN_HEIGHT.dp).yzPressScale(interaction, .96f)
                     .semantics { this.selected = isSelected },
             ) {
                 Row(
-                    Modifier.padding(horizontal = 14.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
+                    // 主选中：实心主色 + ✓，与单选行同一语言。
+                    if (isSelected) Icon(
+                        dev.yingzhou.app.ui.appGlyph("check"), null,
+                        Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onPrimary)
                     Text(
                         group.name.ifBlank { "线路${index + 1}" },
                         style = MaterialTheme.typography.labelMedium,
@@ -448,13 +456,14 @@ internal fun EpisodeCell(
         onClick = { tapHaptic(); onClick() }, enabled = enabled,
         interactionSource = interaction,
         shape = episodeCellShape,
-        color = if (selected) colors.primary else colors.surfaceVariant.copy(alpha = .5f),
+        color = if (selected) colors.primary else colors.surfaceContainerHigh,
         contentColor = when {
             selected -> colors.onPrimary
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.minimumInteractiveComponentSize().height(48.dp).yzPressScale(interaction, .92f).semantics {
+        modifier = modifier.heightIn(min = PlayerFunctionLayoutRules
+            .EPISODE_CELL_MIN_HEIGHT.dp).yzPressScale(interaction, .92f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()
@@ -470,11 +479,16 @@ internal fun EpisodeCell(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
+            // 优化53：当前集实心主色 + 右上 ✓ 徽标（旧底部小点太弱）。
             if (selected) Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
-                    .size(width = 14.dp, height = 3.dp)
-                    .clip(episodePillShape)
-                    .background(colors.onPrimary.copy(alpha = .85f)))
+                Modifier.align(Alignment.TopEnd).padding(3.dp)
+                    .size(16.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(colors.onPrimary),
+                contentAlignment = Alignment.Center) {
+                Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
+                    Modifier.size(11.dp), tint = colors.primary)
+            }
         }
     }
 }
@@ -497,13 +511,17 @@ internal fun EpisodeRow(
         onClick = { tapHaptic(); onClick() }, enabled = enabled,
         interactionSource = interaction,
         shape = episodeCellShape,
-        color = if (selected) colors.primary.copy(alpha = .12f)
-            else androidx.compose.ui.graphics.Color.Transparent,
+        // 优化53：当前集行实心主色（旧 12% 浅底与集格实心两套语言），
+        // 未选不透明容器底，行高与单选行统一 56。
+        color = if (selected) colors.primary
+            else colors.surfaceContainerLow,
         contentColor = when {
+            selected -> colors.onPrimary
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp)
+        modifier = modifier.fillMaxWidth().heightIn(min = PlayerFunctionLayoutRules
+            .EPISODE_ROW_MIN_HEIGHT.dp)
             .yzPressScale(interaction, .985f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
@@ -515,18 +533,13 @@ internal fun EpisodeRow(
             Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(width = 3.dp, height = 24.dp)
-                    .clip(episodePillShape)
-                    .background(if (selected) colors.primary
-                        else androidx.compose.ui.graphics.Color.Transparent))
-            Spacer(Modifier.width(11.dp))
+            Spacer(Modifier.width(2.dp))
             Text(
                 String.format(java.util.Locale.ROOT, "%02d", index + 1),
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) colors.primary else colors.onSurfaceVariant,
+                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
                 modifier = Modifier.width(34.dp),
             )
             Text(
@@ -538,10 +551,10 @@ internal fun EpisodeRow(
             )
             if (selected && selectedTag != null) {
                 Spacer(Modifier.width(8.dp))
-                Surface(shape = episodePillShape, color = colors.primary,
-                    contentColor = colors.onPrimary) {
+                Surface(shape = episodePillShape, color = colors.onPrimary,
+                    contentColor = colors.primary) {
                     Text(
-                        selectedTag,
+                        "✓ $selectedTag",
                         Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,

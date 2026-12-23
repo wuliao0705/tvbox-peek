@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -449,21 +450,49 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         showDecoder = false
     }, onDismiss = { showDecoder = false })
     if (showEpisodes) androidx.compose.ui.window.Dialog(onDismissRequest = { showEpisodes = false },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        // 选集/线路抽屉：全屏右侧滑出（不退全屏），竖屏底部抽屉；
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false)) {
+        // 选集/线路抽屉：横屏右侧面板（不退全屏），竖屏底部抽屉；
         // 面板顶部即线路行，dock 不再另设「线路」键。
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
-            .padding(if (fullscreen) 0.dp else 8.dp),
-            contentAlignment = if (fullscreen) Alignment.CenterEnd else Alignment.BottomCenter) {
-            Surface(Modifier.widthIn(max = 480.dp)
-                .fillMaxWidth(if (fullscreen) .46f else 1f)
-                .fillMaxHeight(if (fullscreen) 1f else .78f),
-                shape = if (fullscreen)
+        // 优化53：横屏宽与功能面板/设置弹窗同一规则（旧 46% 上限
+        // 480 三处三宽），竖屏高占比走规格常量；遮罩压暗、点遮罩
+        // 关闭（旧版全屏窗点面板外无反应）、表面不透明防重影。
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val landscape = maxWidth > maxHeight
+            Box(Modifier.fillMaxSize()
+                .background(Color.Black.copy(
+                    alpha = PlayerFunctionLayoutRules.SCRIM_ALPHA))
+                .clickable(
+                    interactionSource = remember {
+                        androidx.compose.foundation.interaction
+                            .MutableInteractionSource() },
+                    indication = null,
+                    onClick = { showEpisodes = false }))
+            Surface(
+                Modifier.align(if (landscape) Alignment.CenterEnd
+                        else Alignment.BottomCenter)
+                    .then(if (landscape) Modifier.width(
+                              PlayerFunctionLayoutRules
+                                  .landscapeInnerPanelWidthDp(maxWidth.value).dp)
+                              .fillMaxHeight()
+                          else Modifier.fillMaxWidth().widthIn(max =
+                              PlayerFunctionLayoutRules.PORTRAIT_PANEL_MAX_WIDTH_DP.dp)
+                              .fillMaxHeight(PlayerFunctionLayoutRules
+                                  .PORTRAIT_EPISODE_SHEET_FRACTION))
+                    .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+                    .clickable(
+                        interactionSource = remember {
+                            androidx.compose.foundation.interaction
+                                .MutableInteractionSource() },
+                        indication = null, onClick = {}),
+                shape = if (landscape)
                     androidx.compose.foundation.shape.RoundedCornerShape(
-                        topStart = 24.dp, bottomStart = 24.dp)
+                        topStart = 28.dp, bottomStart = 18.dp)
                 else androidx.compose.foundation.shape.RoundedCornerShape(
-                    topStart = 24.dp, topEnd = 24.dp),
-                color = MaterialTheme.colorScheme.surface) {
+                    topStart = 28.dp, topEnd = 14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 2.dp, shadowElevation = 12.dp) {
                 PlayerEpisodePanel(item.groups, item.groupIndex, item.episodeIndex,
                     onSelect = { group, episode -> select(group, episode); showEpisodes = false },
                     onClose = { showEpisodes = false }, modifier = Modifier.fillMaxSize())

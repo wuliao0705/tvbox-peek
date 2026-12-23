@@ -6,7 +6,9 @@ import dev.yingzhou.app.ui.YzShape
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,13 +36,15 @@ internal fun ReadingPaperDialog(title: String, dismiss: () -> Unit, confirm: Str
         Surface(Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth().imePadding().heightIn(max = 720.dp),
             shape = RoundedCornerShape(12.dp), color = colors.surface) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(title, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                Text(title, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 content()
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = dismiss) { Text("取消") }
+                    TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
                     Spacer(Modifier.width(10.dp))
-                    Button(enabled = enabled, onClick = onConfirm) { Text(confirm) }
+                    Button(enabled = enabled, onClick = onConfirm,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(confirm) }
                 }
             }
         }
@@ -90,11 +94,24 @@ internal fun ReadingImportInput(kind: ReadingImportKind, history: List<String>, 
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (url) items(history, key = { it }) { link ->
-                Row(Modifier.fillMaxWidth().clickable { change(link) }.heightIn(min = 52.dp).padding(vertical = 4.dp),
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (text == link) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .45f))
+                    .clickable { change(link) }.heightIn(min = 56.dp).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    if (text == link) Text("✓", Modifier.padding(start = 12.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary)
                     Text(link.substringBefore('?'), Modifier.weight(1f).padding(horizontal = 10.dp),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { remove(link) }) { Text("删除") }
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                        color = if (text == link) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface)
+                    TextButton(onClick = { remove(link) },
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("删除", color = if (text == link) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
@@ -124,8 +141,9 @@ internal fun ReadingImportSelection(data: ReadingImportPreview, dismiss: () -> U
         LazyColumn(Modifier.weight(1f, fill = false)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { groupOpen = !groupOpen }) { Text("自定义分组") }
-                    if (hasUpdates) Row(Modifier.clickable { keep = !keep }, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { groupOpen = !groupOpen },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("自定义分组") }
+                    if (hasUpdates) Row(Modifier.heightIn(min = 48.dp).clickable { keep = !keep }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(keep, { keep = it })
                         Text("保留原名", style = MaterialTheme.typography.labelLarge)
                     }
@@ -139,26 +157,47 @@ internal fun ReadingImportSelection(data: ReadingImportPreview, dismiss: () -> U
                     add("仅解析基础规则，不运行书源中的 JS。")
                 }
                 Text(note.joinToString("\n"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                TextButton(onClick = { selected = if (selected == ids) emptySet() else ids }) {
+                TextButton(onClick = { selected = if (selected == ids) emptySet() else ids },
+                        modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("${if (selected == ids) "取消全选" else "全选"}（${selected.size}/${ids.size}）")
                 }
+            }
+            if (batch.rows.isEmpty()) item {
+                ReaderEmptyState("没有可导入的书源", "解析结果为空，换一份 JSON 或网址再预览。")
             }
             items(batch.rows, key = { it.source.id }) { row ->
                 val id = row.source.id
                 val checked = id in selected
                 val toggle = { selected = if (checked) selected - id else selected + id }
-                Row(Modifier.fillMaxWidth().clickable { toggle() }.padding(vertical = 5.dp),
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (checked) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .45f))
+                    .clickable { toggle() }.heightIn(min = 64.dp)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked, { toggle() })
+                    Text(if (checked) "✓" else "○",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = if (checked) colors.onPrimary else colors.onSurfaceVariant)
+                    Checkbox(checked, { toggle() },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = if (checked) colors.onPrimary else colors.primary,
+                            checkmarkColor = colors.primary,
+                            uncheckedColor = colors.onSurfaceVariant))
                     Column(Modifier.weight(1f)) {
-                        Text(row.source.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        Text(row.source.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                            color = if (checked) colors.onPrimary else colors.onSurface)
                         Text("${row.type} · ${group.ifBlank { row.source.groupName }}", maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        Text(row.compatibility, style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                            color = if (checked) colors.onPrimary.copy(alpha = .85f) else colors.onSurfaceVariant)
+                        Text(row.compatibility, style = MaterialTheme.typography.labelSmall,
+                            color = if (checked) colors.onPrimary else colors.primary)
                     }
-                    if (id in changedIds) Text("有更新", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    if (id in changedIds) Text("有更新", style = MaterialTheme.typography.labelSmall,
+                        color = if (checked) colors.onPrimary else colors.primary)
                     else if (id in data.existing) Text("已有·无变化", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    TextButton(onClick = { view = row }) { Text("查看") }
+                    TextButton(onClick = { view = row }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("查看", color = if (checked) colors.onPrimary else colors.primary) }
                 }
             }
         }

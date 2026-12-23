@@ -422,10 +422,12 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
             SelectionPanel(groups, readingAt?.first ?: 0, readingAt?.second ?: 0,
                 onSelect = { group, chapter ->
                     if (ReadingResumeRules.canSelect(loading, request, currentRequest)) open(group, chapter)
-                }, modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+                }, modifier = Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()
+                    .align(Alignment.CenterHorizontally).navigationBarsPadding(),
                 title = format.directory, unit = format.unit, preferList = true, stateKey = target.key,
                 declaredCount = dev.yingzhou.app.ui.selection.SelectionRules.declaredCount(book.vodRemarks))
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+        } else Column(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()
+            .align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             ReadingDetailHero(book, sourceName, format, capabilities)
@@ -459,9 +461,11 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
                             Text("重试目录") }
                     }
                     DetailLoadState.EMPTY ->
-                        if (error.isEmpty()) TextButton(onClick = { refresh() }, enabled = !loading) {
-                            Text("暂无可用章节，刷新目录") }
-                        else Text("已保留书架和阅读进度", Modifier.padding(16.dp))
+                        if (error.isEmpty()) ReaderEmptyState("暂无可用章节",
+                            "书源没有返回目录，可刷新重试；书架与进度不受影响。",
+                            actionLabel = if (loading) "" else "刷新目录",
+                            onAction = { refresh() })
+                        else ReaderEmptyState("目录暂时不可用", "已保留书架和阅读进度，稍后刷新即可。")
                 }
                 if (tocError.isNotBlank() && chapters.isNotEmpty()) Text(
                     "目录刷新失败，正在显示已保存目录；点右上角刷新可重试",
@@ -662,21 +666,23 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
     if (movingGroup && saved != null) AlertDialog(onDismissRequest = { movingGroup = false },
         title = { Text("改分组") },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (shelfState.groups.isEmpty())
+                    ReaderEmptyState("还没有分组", "先在书架分组管理里新建分组。")
                 shelfState.groups.forEach { group ->
-                    TextButton(onClick = {
-                        movingGroup = false
-                        if (group != saved.group && !busy) scope.launch {
-                            busy = true
-                            try { shelf.move(setOf(saved.key), group); message = "已移到「$group」" }
-                            catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { message = "改分组失败，请重试" }
-                            finally { busy = false }
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text(group, Modifier.weight(1f))
-                        if (group == saved.group) Icon(dev.yingzhou.app.ui.appGlyph("check"), "当前分组")
-                    }
+                    ReaderChoiceRow(group, selected = group == saved.group,
+                        subtitle = if (group == saved.group) "当前分组" else "",
+                        enabled = !busy,
+                        onClick = {
+                            movingGroup = false
+                            if (group != saved.group && !busy) scope.launch {
+                                busy = true
+                                try { shelf.move(setOf(saved.key), group); message = "已移到「$group」" }
+                                catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { message = "改分组失败，请重试" }
+                                finally { busy = false }
+                            }
+                        })
                 }
             }
         },

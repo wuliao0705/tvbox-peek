@@ -88,7 +88,11 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
             val landscape = maxWidth > maxHeight
             val pm = PlayerFunctionLayoutRules.panelMetrics(landscape)
             // 面板外点按关闭；面板自身吞掉点按不误关。
-            Box(Modifier.fillMaxSize().clickable(
+            // 优化53：遮罩压暗 + 面板不透明，展开/滚动不透底重影。
+            Box(Modifier.fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color.Black.copy(
+                    alpha = PlayerFunctionLayoutRules.SCRIM_ALPHA))
+                .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null, onClick = onDismiss))
             Surface(
@@ -385,7 +389,7 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
     semanticsPrefix: String, onPick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-        .background(c.surfaceContainerHigh.copy(alpha = .6f)).padding(4.dp),
+        .background(c.surfaceContainerHigh).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         labels.forEachIndexed { index, label ->
             val selected = index == selectedIndex
@@ -401,11 +405,17 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
                 .heightIn(min = PlayerFunctionLayoutRules.panelMetrics(false)
                     .segmentedMinHeight.dp).padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
-                Text(label, style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (selected) c.onPrimary else c.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center)
+                // 优化53：分段选中实心主色+✓，与单选行同一语言。
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (selected) Icon(appGlyph("check"), null,
+                        Modifier.size(14.dp), tint = c.onPrimary)
+                    Text(label, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) c.onPrimary else c.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center)
+                }
             }
         }
     }
@@ -418,8 +428,8 @@ private fun RowScope.StateTile(minHeightDp: Int, icon: ImageVector, label: Strin
     onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-        .background(if (active || expanded) c.primaryContainer.copy(alpha = .55f)
-                    else c.surfaceContainerHigh.copy(alpha = .5f))
+        .background(if (active || expanded) c.primaryContainer
+                    else c.surfaceContainerHigh)
         .border(1.dp, if (expanded) c.primary
                       else if (active) c.primary.copy(alpha = .5f)
                       else c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
@@ -505,9 +515,9 @@ internal fun FunctionToggle(label: String, value: Boolean, onChange: (Boolean) -
         onValueChange = { tapHaptic(); onChange(it) })
         .heightIn(min = rowMinHeightDp.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 优化53：无图标开关行不再留 20dp 空缩进，与滑杆/分组头左对齐。
         if (icon != null) Icon(icon, null, Modifier.size(20.dp).rotate(angle),
             tint = if (enabled) c.onSurfaceVariant else c.outline)
-        else Spacer(Modifier.width(20.dp))
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (enabled) c.onSurface else c.onSurfaceVariant)

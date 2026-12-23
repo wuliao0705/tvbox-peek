@@ -3,7 +3,10 @@ package dev.yingzhou.app.ui.reader
 import dev.yingzhou.app.ui.YzBottomSheet
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -381,18 +384,11 @@ internal fun ChangeSourceSheet(
     }
     YzBottomSheet(onDismissRequest = { if (executing == null) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("换源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text("为「$bookName」找其他源；进度、分组、置顶与已缓存章节会迁移，失败不丢原书。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = onDismiss, enabled = executing == null) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭")
-                }
-            }
+        Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth()
+            .padding(horizontal = 22.dp).navigationBarsPadding()) {
+            ReaderSheetHeader("换源",
+                "为「$bookName」找其他源；进度、分组、置顶与已缓存章节会迁移，失败不丢原书。",
+                onClose = if (executing == null) onDismiss else null)
             Spacer(Modifier.height(10.dp))
             if (searching) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -400,7 +396,7 @@ internal fun ChangeSourceSheet(
                     Spacer(Modifier.width(10.dp))
                     Text(if (total > 0) "正在搜索其他源 $done/$total…" else "正在读取书源…",
                         Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { searchJob?.cancel() }) { Text("停止") }
+                    TextButton(onClick = { searchJob?.cancel() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("停止") }
                 }
                 if (total > 0) LinearProgressIndicator(
                     progress = { done.toFloat() / total }, Modifier.fillMaxWidth().padding(top = 6.dp))
@@ -412,11 +408,11 @@ internal fun ChangeSourceSheet(
                 Spacer(Modifier.height(8.dp))
             }
             when {
-                searchError.isNotBlank() && options.isEmpty() -> Column {
-                    Text(searchError, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { retry++ }) { Text("重试搜索") }
-                }
+                searchError.isNotBlank() && options.isEmpty() ->
+                    ReaderEmptyState("搜索其他源失败", searchError,
+                        actionLabel = "重试搜索", onAction = { retry++ })
                 !searching && options.isEmpty() -> Column {
+                    ReaderSectionHeader("没有可换的源", "原书与进度都保留，可重试或启用更多源")
                     Text(when {
                         total > 0 && failedSources >= total ->
                             "$total 个源全部搜索失败或超时，无法确认其他源有没有同名书，检查网络后重试。"
@@ -426,7 +422,7 @@ internal fun ChangeSourceSheet(
                             "其他启用源里没搜到同名书。可以先去书源管理启用更多源，或稍后再试。"
                     }, color = if (failedSources > 0) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { retry++ }) { Text("重新搜索") }
+                    TextButton(onClick = { retry++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("重新搜索") }
                 }
                 else -> Column(Modifier.weight(1f)) {
                     if (!searching && failedSources > 0) Text(
@@ -436,17 +432,25 @@ internal fun ChangeSourceSheet(
                     LazyColumn(Modifier.weight(1f)) {
                     items(options, key = { it.result.key }) { option ->
                         val busy = executing?.result?.key == option.result.key
-                        Row(Modifier.fillMaxWidth()
+                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (busy) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .45f))
                             .clickable(enabled = executing == null) {
                                 if (option.match ==
                                     ChangeSourceRules.BookMatch.NAME_ONLY_AUTHOR_MISSING)
                                     confirmNameOnly = option else pick(option)
                             }
-                            .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (busy) Text("✓  ", style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary)
                             Column(Modifier.weight(1f)) {
                                 Text(option.sourceName.ifBlank { "书源" },
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                    color = if (busy) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurface,
                                     overflow = TextOverflow.Ellipsis)
                                 val meta = listOf(
                                     option.result.vod.author.takeIf { it.isNotBlank() }
@@ -457,7 +461,8 @@ internal fun ChangeSourceSheet(
                                 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
                                 if (meta.isNotBlank()) Text(meta,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (busy) MaterialTheme.colorScheme.onPrimary.copy(alpha = .85f)
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     if (option.match == ChangeSourceRules.BookMatch.SAME_NAME_AUTHOR)

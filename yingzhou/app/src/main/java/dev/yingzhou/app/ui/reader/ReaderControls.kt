@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -97,7 +99,7 @@ private fun ChipRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) 
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { index, label ->
-            YzChip(label, selected = index == selected, onClick = { onPick(index) })
+            ReaderChoiceChip(label, selected = index == selected, onClick = { onPick(index) })
         }
     }
 }
@@ -108,7 +110,8 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
     textPaged: Boolean, onTextMode: (Boolean) -> Unit, onChange: (ReaderProgressStore.Settings) -> Unit,
     onClose: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth()
+        .verticalScroll(rememberScrollState())
         .padding(horizontal = 22.dp).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (images) "图集阅读方式" else "界面排版", Modifier.weight(1f),
@@ -126,7 +129,7 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
             Spacer(Modifier.height(26.dp)); return@Column
         }
         // 阅读方向放最前：上下滚动与左右翻页的切换不要埋在滑杆下面。
-        Text("阅读方向与翻页方式", style = MaterialTheme.typography.titleSmall)
+        ReaderSectionHeader("阅读方向与翻页方式", "上下滚动或左右翻页，立即生效")
         Spacer(Modifier.height(6.dp))
         ChipRow(dev.yingzhou.app.reader.ReaderPageMode.entries.map { it.label },
             settings.mode.ordinal) { index ->
@@ -141,7 +144,7 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
         ValueSlider("行距", settings.spacing, 1.0f..2.8f, { "%.1f".format(it) }) { onChange(settings.copy(spacing = it)) }
         ValueSlider("段距", settings.paragraphSpacing, 0f..2f, { "%.1f".format(it) }) { onChange(settings.copy(paragraphSpacing = it)) }
         Spacer(Modifier.height(12.dp))
-        Text("翻页动画速度", style = MaterialTheme.typography.titleSmall)
+        ReaderSectionHeader("翻页动画速度")
         Spacer(Modifier.height(6.dp))
         ChipRow(dev.yingzhou.app.reader.ReaderPageSpeed.entries.map { it.label },
             settings.speed.ordinal) { index ->
@@ -154,16 +157,15 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("字体" to settings.serif, "信息" to settings.infoVisible).forEach { (label, on) ->
-                YzChip(if (label == "字体") (if (settings.serif) "字体·宋体" else "字体·黑体") else "信息", selected = on, onClick = {
+                ReaderChoiceChip(if (label == "字体") (if (settings.serif) "字体·宋体" else "字体·黑体") else "信息", selected = on, onClick = {
                     onChange(if (label == "字体") settings.copy(serif = !settings.serif)
                         else settings.copy(infoVisible = !settings.infoVisible))
                 })
             }
-            TextButton(onClick = onClose) { Text("关闭") }
         }
         ValueSlider("缩进", settings.indent, 0f..4f, { "%.1f字".format(it) }) { onChange(settings.copy(indent = it)) }
         ValueSlider("边距", settings.marginDp, -12f..48f, { "${it.roundToInt()}dp" }) { onChange(settings.copy(marginDp = it)) }
-        Row(Modifier.fillMaxWidth().toggleable(value = settings.sharedLayout, role = Role.Switch,
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = settings.sharedLayout, role = Role.Switch,
             onValueChange = { onChange(settings.copy(sharedLayout = it)) }).padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -174,7 +176,7 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
             YzSwitch(checked = settings.sharedLayout, onCheckedChange = null)
         }
         Spacer(Modifier.height(10.dp))
-        Text("主题", style = MaterialTheme.typography.titleSmall)
+        ReaderSectionHeader("主题", "纸色与墨色成对切换")
         Spacer(Modifier.height(8.dp))
         ReaderThemePresets(settings, onChange)
         Text("窗口大小变化时，会按当前原文位置重新排版。",
@@ -196,14 +198,17 @@ internal fun ReaderThemePresets(settings: ReaderProgressStore.Settings,
             val target = if (night) preset.night else preset.day
             val selected = settings.theme == target
             Column(horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { onChange(settings.copy(theme = target)) }.padding(vertical = 4.dp)) {
+                modifier = Modifier.widthIn(min = 56.dp).heightIn(min = 56.dp)
+                    .semantics { this.selected = selected }
+                    .clickable(role = Role.RadioButton) { onChange(settings.copy(theme = target)) }
+                    .padding(vertical = 4.dp)) {
                 Box(Modifier.size(52.dp).clip(CircleShape).background(readerColors(target).first)
                     .then(if (selected) Modifier.background(colors.primary.copy(alpha = .18f)) else Modifier),
                     contentAlignment = Alignment.Center) {
-                    Text(preset.name.take(1), color = readerColors(target).second,
-                        fontWeight = FontWeight.SemiBold)
+                    Text(if (selected) "✓" else preset.name.take(1), color = readerColors(target).second,
+                        fontWeight = FontWeight.Bold)
                 }
-                Text(preset.name, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.labelMedium,
+                Text(readerChoiceLabel(preset.name, selected), Modifier.padding(top = 5.dp), style = MaterialTheme.typography.labelMedium,
                     color = if (selected) colors.primary else colors.onSurfaceVariant, maxLines = 1)
             }
         }
@@ -219,7 +224,8 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
     val family = when (settings.theme) { 1, 5 -> 1; 7, 2 -> 2; 3, 6 -> 3; 8, 9 -> 4; 10, 11 -> 5; else -> 0 }
     val dayThemes = listOf(0, 5, 7, 3, 8, 10)
     val nightThemes = listOf(4, 1, 2, 6, 9, 11)
-    Column(Modifier.fillMaxHeight(.85f).verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxHeight(.85f).widthIn(max = 640.dp).fillMaxWidth()
+        .verticalScroll(rememberScrollState())
         .padding(horizontal = 24.dp).navigationBarsPadding()) {
         Text("阅读主题", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
@@ -236,32 +242,32 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
                 }
                 Surface(onClick = { if (dark != night) onChange(settings.copy(theme = nextTheme)) },
                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(18.dp),
-                    color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+                    color = if (selected) colors.primary else colors.surfaceContainerLow,
                     border = androidx.compose.foundation.BorderStroke(if (selected) 1.5.dp else 1.dp,
                         if (selected) colors.primary else colors.outlineVariant)) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(if (dark) dev.yingzhou.app.ui.appGlyph("moon") else dev.yingzhou.app.ui.appGlyph("sun"), null,
-                            tint = if (selected) colors.primary else colors.onSurfaceVariant)
-                        Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) colors.onPrimaryContainer else colors.onSurface)
+                            tint = if (selected) colors.onPrimary else colors.onSurfaceVariant)
+                        Text(readerChoiceLabel(label, selected), fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) colors.onPrimary else colors.onSurface)
                     }
                 }
             }
         }
         Spacer(Modifier.height(22.dp))
-        Text("纸张", style = MaterialTheme.typography.titleSmall)
+        ReaderSectionHeader("纸张", "点选即换，日夜配对保留")
         Spacer(Modifier.height(10.dp))
         families.forEachIndexed { index, name ->
             val selected = family == index
             val target = (if (night) nightThemes else dayThemes)[index]
             Surface(onClick = { onChange(settings.copy(theme = target)) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = if (selected) colors.primaryContainer
+                shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = if (selected) colors.primary
                     else colors.surfaceContainerLow,
                 border = androidx.compose.foundation.BorderStroke(if (selected) 1.5.dp else 1.dp,
                     if (selected) colors.primary else colors.outlineVariant)) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(Modifier.size(38.dp).clip(CircleShape).background(readerColors(target).first),
                         contentAlignment = Alignment.Center) {
@@ -270,12 +276,12 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
                         }
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(name, style = MaterialTheme.typography.bodyLarge,
+                        Text(readerChoiceLabel(name, selected), style = MaterialTheme.typography.bodyLarge,
+                            color = if (selected) colors.onPrimary else colors.onSurface,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                         Text(if (night) "夜读配色" else "日读配色", style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant)
+                            color = if (selected) colors.onPrimary.copy(alpha = .85f) else colors.onSurfaceVariant)
                     }
-                    RadioButton(selected = selected, onClick = { onChange(settings.copy(theme = target)) })
                 }
             }
         }

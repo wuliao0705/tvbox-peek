@@ -121,7 +121,7 @@ internal fun DanmakuSourcePanel(
         }
         if (danmakuStatus.isNotBlank()) Row(
             Modifier.fillMaxWidth().clip(YzShape.prowControl)
-                .background(colors.surfaceContainerHigh.copy(alpha = .55f))
+                .background(colors.surfaceContainerHigh)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,7 +173,7 @@ internal fun DanmakuSourcePanel(
         if (feedback.isNotBlank()) Row(
             Modifier.fillMaxWidth().clip(YzShape.prowControl)
                 .background(if (feedbackError) colors.errorContainer
-                            else colors.primaryContainer.copy(alpha = .6f))
+                            else colors.primaryContainer)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,12 +200,13 @@ internal fun DanmakuSourcePanel(
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(YzShape.prowControl)
+                        // 优化53：当前链接实心主色+✓徽标，未选不透明底。
                         .background(
-                            if (isActive) colors.primaryContainer.copy(alpha = .55f)
-                            else colors.surfaceContainerHigh.copy(alpha = .4f))
+                            if (isActive) colors.primary
+                            else colors.surfaceContainerHigh)
                         .border(1.dp,
-                            if (isActive) colors.primary.copy(alpha = .5f)
-                            else colors.outlineVariant.copy(alpha = .3f),
+                            if (isActive) colors.primary
+                            else colors.outlineVariant,
                             YzShape.prowControl)
                         .yzPressable(onClick = {
                             if (!isActive) applyBase(config.base, "已切换弹幕链接")
@@ -215,19 +216,27 @@ internal fun DanmakuSourcePanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(appGlyph(if (isActive) "check" else "link"), null,
-                        Modifier.size(20.dp),
-                        tint = if (isActive) colors.primary else colors.onSurfaceVariant)
+                    if (isActive) Box(Modifier.size(24.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(colors.onPrimary),
+                        contentAlignment = Alignment.Center) {
+                        Icon(appGlyph("check"), null, Modifier.size(16.dp),
+                            tint = colors.primary)
+                    } else Icon(appGlyph("link"), null,
+                        Modifier.size(20.dp), tint = colors.onSurfaceVariant)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(DanmakuConfigs.displayLabel(config.base),
                             style = MaterialTheme.typography.bodyLarge, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal)
+                            color = if (isActive) colors.onPrimary
+                                else colors.onSurface,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal)
                         Text(
                             (if (isActive) "当前启用 · " else "") +
                                 DanmakuConfigs.protocolLabel(config.base),
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant, maxLines = 1,
+                            color = if (isActive) colors.onPrimary.copy(alpha = .85f)
+                                else colors.onSurfaceVariant, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = {
@@ -237,7 +246,8 @@ internal fun DanmakuSourcePanel(
                         if (isActive) onReloadDanmaku()
                     }, modifier = Modifier.size(48.dp)) {
                         Icon(appGlyph("delete"), "删除这条链接", Modifier.size(20.dp),
-                            tint = colors.onSurfaceVariant)
+                            tint = if (isActive) colors.onPrimary
+                                else colors.onSurfaceVariant)
                     }
                 }
             }

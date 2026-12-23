@@ -84,13 +84,14 @@ internal fun AzFilter(facets: List<DiscoveryFacet>, active: Int, enabled: Boolea
                 val checked = i == active
                 Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (checked) c.primaryContainer else Color.Transparent)
+                    .background(if (checked) c.primary else Color.Transparent)
                     .selectable(checked, enabled, Role.RadioButton) { open = false; select(i) }
                     .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(facet.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                        color = if (checked) c.onPrimaryContainer else c.onSurface)
-                    if (checked) RadioButton(true, null, modifier = Modifier.padding(start = 6.dp))
+                        color = if (checked) c.onPrimary else c.onSurface)
+                    if (checked) Text("✓", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, color = c.onPrimary)
                 }
             }
         }
@@ -124,12 +125,12 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
             Box {
                 Text("浏览: ${filters.facets.getOrNull(index)?.title.orEmpty()}",
                     Modifier.clip(RoundedCornerShape(8.dp))
-                        .selectable(false, enabled, Role.Button) { open = true }
-                        .padding(vertical = 8.dp),
+                        .heightIn(min = 48.dp).selectable(false, enabled, Role.Button) { open = true }
+                        .padding(vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 1)
                 DropdownMenu(open, { open = false }) {
                     filters.facets.forEachIndexed { i, facet ->
-                        DropdownMenuItem(text = { Text(facet.title) },
+                        DropdownMenuItem(text = { Text(readerChoiceLabel(facet.title, i == index)) },
                             onClick = { open = false; onFacet(i) })
                     }
                 }
@@ -139,12 +140,12 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
         Box {
             Text("布局: ${if (twoColumns) "双列" else "紧凑"}",
                 Modifier.clip(RoundedCornerShape(8.dp))
-                    .selectable(false, true, Role.Button) { layoutOpen = true }
-                    .padding(vertical = 8.dp),
+                    .heightIn(min = 48.dp).selectable(false, true, Role.Button) { layoutOpen = true }
+                    .padding(vertical = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 1)
             DropdownMenu(layoutOpen, { layoutOpen = false }) {
-                DropdownMenuItem(text = { Text("紧凑") }, onClick = { layoutOpen = false; onLayout(false) })
-                DropdownMenuItem(text = { Text("双列") }, enabled = gridAllowed || twoColumns,
+                DropdownMenuItem(text = { Text(readerChoiceLabel("紧凑", !twoColumns)) }, onClick = { layoutOpen = false; onLayout(false) })
+                DropdownMenuItem(text = { Text(readerChoiceLabel("双列", twoColumns)) }, enabled = gridAllowed || twoColumns,
                     onClick = { layoutOpen = false; onLayout(true) })
             }
         }
@@ -167,12 +168,12 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
             val selected = item.id == active
             Box(Modifier.heightIn(min = 48.dp).selectable(selected, enabled, Role.Tab) { change(item, null) },
                 contentAlignment = Alignment.Center) {
-                Text(item.label, Modifier.widthIn(max = 166.dp).clip(RoundedCornerShape(50))
-                    .background(if (selected) c.primaryContainer else Color.Transparent)
-                    .padding(vertical = 6.dp, horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(readerChoiceLabel(item.label, selected), Modifier.widthIn(max = 180.dp).clip(RoundedCornerShape(50))
+                    .background(if (selected) c.primary else Color.Transparent)
+                    .padding(vertical = 8.dp, horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant)
+                    color = if (selected) c.onPrimary else c.onSurfaceVariant)
             }
         }
     }

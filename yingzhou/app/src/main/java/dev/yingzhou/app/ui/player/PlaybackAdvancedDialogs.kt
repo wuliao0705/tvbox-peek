@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,10 +59,20 @@ fun AdvancedTimerDialog(currentDeadline: Long, currentMode: SleepTimerMode,
             })
             // 播完本集（学 MyDouyin）：点即按当前集设置并关闭对话框，
             // 与分钟定时互斥；手动切到别的集自动取消。
-            FilledTonalButton(onClick = { onSetEndOfEpisode(); onDismiss() },
-                modifier = Modifier.fillMaxWidth()) {
-                Text(if (currentMode == SleepTimerMode.END_OF_EPISODE)
-                    "已按本集设置 · 播完本集后暂停" else "播完本集后暂停")
+            // 优化53：已按本集设置时实心主色+✓，未设置 tonal 次级，
+            // 与全内页选中语言一致；行高 ≥52 拇指可达。
+            if (currentMode == SleepTimerMode.END_OF_EPISODE) {
+                Button(onClick = { onSetEndOfEpisode(); onDismiss() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = YzShape.prowButton) {
+                    Text("✓ 已按本集设置 · 播完本集后暂停")
+                }
+            } else {
+                FilledTonalButton(onClick = { onSetEndOfEpisode(); onDismiss() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = YzShape.prowButton) {
+                    Text("播完本集后暂停")
+                }
             }
             Text("播完当前集后直接暂停，不自动播放下一集；手动切到别的集会自动取消。" +
                 "分钟定时到期同样直接暂停。",
@@ -164,15 +175,14 @@ fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdva
 fun PlaybackOrderDialog(order: PlaybackOrder, onSelect: (PlaybackOrder) -> Unit, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(order) }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("播放顺序") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PlaybackOrder.entries.forEach { candidate ->
-                Row(Modifier.fillMaxWidth().clickable { draft = candidate }.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = draft == candidate, onClick = null)
-                    Spacer(Modifier.width(8.dp)); Text(candidate.label)
-                }
+                PlayerSelectionRow(candidate.label,
+                    selected = draft == candidate) { draft = candidate }
             }
-            Text("顺序播放到最后一集后暂停。", style = MaterialTheme.typography.bodySmall)
+            Text("顺序播放到最后一集后暂停。", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }, confirmButton = { TextButton(onClick = { onSelect(draft); onDismiss() }) { Text("应用") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
@@ -194,14 +204,21 @@ fun VideoBookmarksDialog(
             Text("记住这一集的这个镜头，下次点书签直接跳回。", style = MaterialTheme.typography.bodySmall)
             if (bookmarks.isEmpty()) Text("还没有书签，看到想留住的镜头点下方添加。")
             bookmarks.forEach { bookmark ->
-                Row(Modifier.fillMaxWidth().clickable { onJump(bookmark) }
-                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth()
+                    .clip(YzShape.prowControl)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .clickable { onJump(bookmark) }
+                    .heightIn(min = PlayerFunctionLayoutRules
+                        .SELECTION_ROW_MIN_HEIGHT.dp)
+                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(bookmark.episodeName.ifBlank { "第 ${bookmark.episodeIndex + 1} 集" })
                         Text(dev.yingzhou.app.player.advanced.VideoBookmarks.timeLabel(bookmark.positionMs),
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = { onRemove(bookmark) }) { Text("删除") }
+                    TextButton(onClick = { onRemove(bookmark) },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("删除") }
                 }
             }
         }

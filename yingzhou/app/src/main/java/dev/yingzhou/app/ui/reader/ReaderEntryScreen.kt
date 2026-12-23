@@ -79,7 +79,7 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
     }
     if (synopsis) YzBottomSheet(onDismissRequest = { synopsis = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.8f).verticalScroll(rememberScrollState()).padding(20.dp),
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(.8f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(item.title, style = MaterialTheme.typography.titleLarge,
@@ -92,7 +92,7 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
             }
             Text(item.vod.typeName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             Text(item.vod.vodRemarks, style = MaterialTheme.typography.bodyMedium)
-            Text("简介", style = MaterialTheme.typography.titleMedium)
+            ReaderSectionHeader("简介", "来自当前书源的真实简介")
             Text(android.text.Html.fromHtml(item.vod.vodContent, android.text.Html.FROM_HTML_MODE_LEGACY).toString().ifBlank { "暂无简介" },
                 style = MaterialTheme.typography.bodyLarge)
         }

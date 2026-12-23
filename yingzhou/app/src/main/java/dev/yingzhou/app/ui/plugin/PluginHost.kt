@@ -240,7 +240,7 @@ fun PluginPlayerActions(contextJson: String = "") {
             .border(1.dp, c.outlineVariant.copy(alpha = .35f), YzShape.prowControl)
             .padding(horizontal = 12.dp, vertical = 6.dp)) {
             entries.forEach { entry ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .clickable(role = Role.Button) { opened = entry },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -536,10 +536,10 @@ fun PluginPageScreen(pluginId: String, slot: String, fallbackTitle: String,
             it != dev.yingzhou.app.ui.ZoneDockRules.RETURN_HOME_LABEL &&
             it != "首页" } ?: "区块"
     Scaffold(containerColor = Color.Transparent, topBar = {
-        dev.yingzhou.app.ui.appearance.ZoneSubHeader(
+        dev.yingzhou.app.ui.settings.SettingsSubPageHeader(
             title = fallbackTitle.ifBlank { "插件" },
             subtitle = "插件页面 · 宿主原生渲染",
-            eyebrow = YzPluginManifestRules.slotLabel(slot), onBack = onBack)
+            onBack = onBack, eyebrow = YzPluginManifestRules.slotLabel(slot))
     }, bottomBar = {
         if (isZone) dev.yingzhou.app.ui.GlassBottomBar(
             selectedIndex = selectedTab.coerceIn(0, tabActions.size),
@@ -559,12 +559,14 @@ fun PluginPageScreen(pluginId: String, slot: String, fallbackTitle: String,
             zoneTabs = listOf(homeTitle to "plug") +
                 tabActions.map { it.label to "plug" })
     }) { padding ->
+        dev.yingzhou.app.ui.settings.SettingsInnerPageFrame(Modifier.padding(padding)) {
         PluginPageContent(pluginId, slot, fallbackTitle,
-            Modifier.fillMaxSize().padding(padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxSize()
+                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
             onActionsChanged = { actions = it },
             homeSignal = homeSignal,
             actionSignal = actionSignal)
+        }
     }
 }
 

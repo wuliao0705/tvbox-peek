@@ -128,4 +128,44 @@ object PlayerFunctionLayoutRules {
 
     /** 竖屏面板宽上限：平板/折叠展开不拉满。 */
     const val PORTRAIT_PANEL_MAX_WIDTH_DP = 560
+
+    // ---- 优化53 路A 内页统一规格（播放/详情各分组内页共用）----
+    // 页头：标题 titleLarge 粗体 + 一行真实状态副文案，右侧完成/关闭
+    // 触控 ≥48；分组头：水痕 + titleSmall 粗体 + 可选计数/说明。
+    // 选中语言分级：主选中（单选行/线路/当前集/内核）实心主色 +
+    // 反色 ✓ 徽标；次选中（分段范围）实心主色无徽标，不与主选中抢；
+    // 开关类只看开关本身，不叠加整行染色。未选底一律不透明容器色，
+    // 弹层表面不透明 + 背景遮罩压暗，滑动/展开不透底重影。
+
+    /** 一切可点目标触控下限（dp）。 */
+    const val MIN_TOUCH_DP = 48
+
+    /** 单选行（轨道/顺序/解码/内核/播放源）统一行高。 */
+    const val SELECTION_ROW_MIN_HEIGHT = 56
+
+    /** 线路 pill / 分段 pill / 集格统一最小高（视觉高即触控高）。 */
+    const val SOURCE_PILL_MIN_HEIGHT = 48
+    const val SEGMENT_PILL_MIN_HEIGHT = 48
+    const val EPISODE_CELL_MIN_HEIGHT = 48
+
+    /** 集行（长标题）统一行高，与单选行同档。 */
+    const val EPISODE_ROW_MIN_HEIGHT = 56
+
+    /** 弹层背景遮罩不透明度：压暗下层，防文字重影又不全黑。 */
+    const val SCRIM_ALPHA = 0.45f
+
+    /** 竖屏选集抽屉高占比：留画面可见，线路+分段+集区一屏够用。 */
+    const val PORTRAIT_EPISODE_SHEET_FRACTION = 0.85f
+
+    /** 竖屏详情信息弹层默认/展开高占比（点把手切换）。 */
+    const val PORTRAIT_DETAIL_SHEET_FRACTION = 0.66f
+    const val PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION = 0.92f
+
+    /**
+     * 横屏一切右侧面板/弹窗共用宽规则（功能面板、设置弹窗、选集
+     * 抽屉同宽）：min(400, 屏宽 46%)，下限 300。旧设置弹窗写死
+     * 400、选集抽屉 46% 上限 480，三处三宽，53 统一到此。
+     */
+    fun landscapeInnerPanelWidthDp(screenWidthDp: Float): Float =
+        landscapePanelWidthDp(screenWidthDp)
 }

@@ -1,13 +1,11 @@
 package dev.yingzhou.app.ui.player
 
 import androidx.annotation.OptIn
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
@@ -60,15 +58,17 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit,
         revision++
     }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text(PlaybackTrackSelection.title(type)) }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!PlaybackTrackSelection.validType(type)) Text("不支持此轨道类型")
             if (!canSet) Text("播放器当前不允许切换轨道", style = MaterialTheme.typography.bodySmall)
-            TrackSelectionRow("自动（保留其他类型的轨道设置）",
-                parameters?.let { PlaybackTrackSelection.isAutomatic(it, type) } == true, canSet) {
+            PlayerSelectionRow("自动", subtitle = "保留其他类型的轨道设置",
+                selected = parameters?.let { PlaybackTrackSelection.isAutomatic(it, type) } == true,
+                enabled = canSet) {
                 apply(SavedTrackChoice(TrackMemoryMode.AUTO)) { PlaybackTrackSelection.automatic(player.trackSelectionParameters, type) }
             }
-            if (type == C.TRACK_TYPE_TEXT) TrackSelectionRow("关闭字幕",
-                parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true, canSet) {
+            if (type == C.TRACK_TYPE_TEXT) PlayerSelectionRow("关闭字幕",
+                selected = parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true,
+                enabled = canSet) {
                 apply(SavedTrackChoice(TrackMemoryMode.OFF)) { PlaybackTrackSelection.subtitlesOff(player.trackSelectionParameters) }
             }
             if (choices.isEmpty()) Text("当前媒体尚无可用${PlaybackTrackSelection.title(type)}；准备完成或切换媒体后会自动刷新。",
@@ -76,13 +76,20 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit,
             choices.forEachIndexed { ordinal, choice ->
                 val pinned = parameters?.overrides?.get(choice.group)?.trackIndices?.contains(choice.index) == true
                 val disabled = parameters?.disabledTrackTypes?.contains(type) == true
-                val label = buildString {
-                    append("${ordinal + 1}. ${choice.label}")
-                    if (!choice.supported) append("\n当前设备不支持")
-                    else if (!disabled && choice.selected) append("\n正在使用")
-                    if (pinned && !disabled) append(" · 已固定")
+                // 优化53：标题/状态分行，选中实心+✓；「正在使用」是
+                // 播放器真实选中态，与用户固定选择分开标注不混淆。
+                val subtitle = buildString {
+                    if (!choice.supported) append("当前设备不支持")
+                    else if (!disabled && choice.selected) append("正在使用")
+                    if (pinned && !disabled) {
+                        if (isNotEmpty()) append(" · ")
+                        append("已固定")
+                    }
                 }
-                TrackSelectionRow(label, pinned && !disabled, canSet && choice.supported) {
+                PlayerSelectionRow("${ordinal + 1}. ${choice.label}",
+                    subtitle = subtitle,
+                    selected = pinned && !disabled,
+                    enabled = canSet && choice.supported) {
                     apply(SavedTrackChoice(TrackMemoryMode.PINNED, choice.descriptor)) {
                         PlaybackTrackSelection.select(player.trackSelectionParameters, player.currentTracks,
                             type, choice.group, choice.index)
@@ -94,13 +101,3 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit,
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
 }
 
-@Composable
-private fun TrackSelectionRow(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-        Spacer(Modifier.width(8.dp))
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}

@@ -2,7 +2,9 @@ package dev.yingzhou.app.ui.reader
 
 import dev.yingzhou.app.ui.YzSlider
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -48,8 +50,7 @@ internal fun InkTopBar(title: String, chapter: String, back: () -> Unit, reload:
                     }
                     DropdownMenu(expanded = switchMenu, onDismissRequest = { switchMenu = false }) {
                         groups.forEachIndexed { index, name ->
-                            DropdownMenuItem(text = { Text(name.ifBlank { "线路 ${index + 1}" }) },
-                                leadingIcon = { if (index == groupIndex) Icon(dev.yingzhou.app.ui.appGlyph("check"), null) },
+                            DropdownMenuItem(text = { Text(readerChoiceLabel(name.ifBlank { "线路 ${index + 1}" }, index == groupIndex)) },
                                 onClick = { switchMenu = false; if (index != groupIndex) switchGroup(index) })
                         }
                     }
@@ -119,7 +120,9 @@ private fun RowScope.InkTool(icon: ImageVector, label: String, action: () -> Uni
     val colors = MaterialTheme.colorScheme
     val tint = if (active) colors.primary else colors.onSurface
     // 读屏合并为一个按钮节点（图标无名+文字），不逐个朗读碎片。
-    Column(Modifier.weight(1f).heightIn(min = 48.dp)
+    Column(Modifier.weight(1f).heightIn(min = 56.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (active) colors.primary.copy(alpha = .14f) else androidx.compose.ui.graphics.Color.Transparent)
         .semantics(mergeDescendants = true) {
             contentDescription = label; this.selected = active
         }
@@ -180,12 +183,12 @@ internal fun InkBottomBar(images: Boolean, index: Int, count: Int, page: Int, pa
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("上下滚动" to !paged, "左右翻页" to paged).forEach { (label, selected) ->
                         Surface(shape = RoundedCornerShape(50),
-                            color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+                            color = if (selected) colors.primary else colors.surfaceVariant,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 .semantics { this.selected = selected }
                                 .clickable(enabled = !selected, role = Role.Button) { switchMode() }) {
-                            Text(label, Modifier.padding(vertical = 14.dp),
-                                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                            Text(readerChoiceLabel(label, selected), Modifier.padding(vertical = 14.dp),
+                                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelLarge,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }

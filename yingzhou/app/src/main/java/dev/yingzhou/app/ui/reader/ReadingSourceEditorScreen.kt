@@ -128,7 +128,7 @@ internal fun ReadingSourceEditorScreen(
                         }
                     },
                     actions = {
-                        TextButton(enabled = !busy, onClick = {
+                        TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = {
                             // Switching views round-trips through the model so
                             // neither side silently drops the other's edits.
                             try {
@@ -142,20 +142,17 @@ internal fun ReadingSourceEditorScreen(
                             Icon(dev.yingzhou.app.ui.appGlyph("code"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp)); Text(if (jsonMode) "表单" else "JSON")
                         }
-                        Button(enabled = !busy, onClick = {
+                        Button(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = {
                             report = ""; task { if (save() != null && report.isBlank()) notify("已保存书源") }
                         }) { Text("保存") }
                         Spacer(Modifier.width(8.dp))
                     })
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (jsonMode) {
-                    Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+                    Column(Modifier.weight(1f).wrapContentWidth(Alignment.CenterHorizontally)
+                        .widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("书源 JSON", style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold)
-                        Text("原始规则，保存时校验；表单未覆盖的字段也在这里改。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant)
+                        ReaderSectionHeader("书源 JSON", "原始规则，保存时校验；表单未覆盖的字段也在这里改。")
                         OutlinedTextField(jsonText, { jsonText = it },
                             Modifier.weight(1f).fillMaxWidth(),
                             shape = YzShape.prowControl,
@@ -170,20 +167,24 @@ internal fun ReadingSourceEditorScreen(
                         SourceEditModel.tabs.forEachIndexed { index, title ->
                             val selected = tab == index
                             Surface(onClick = { tab = index },
-                                modifier = Modifier.semantics { this.selected = selected },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                                    .semantics { this.selected = selected },
                                 shape = RoundedCornerShape(50),
-                                color = if (selected) colors.primaryContainer
+                                color = if (selected) colors.primary
                                     else colors.surfaceVariant.copy(.45f),
-                                contentColor = if (selected) colors.onPrimaryContainer
+                                contentColor = if (selected) colors.onPrimary
                                     else colors.onSurfaceVariant) {
-                                Text(title, Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                Text(readerChoiceLabel(title, selected),
+                                    Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.SemiBold
                                         else FontWeight.Normal)
                             }
                         }
                     }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    Column(Modifier.weight(1f).wrapContentWidth(Alignment.CenterHorizontally)
+                        .widthIn(max = 760.dp).fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         // Grouped fields, Archive edit-page style: a section
@@ -193,16 +194,7 @@ internal fun ReadingSourceEditorScreen(
                         SourceEditModel.sectionsOf(SourceEditModel.tabs[tab])
                             .forEach { (section, specs) ->
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Box(Modifier.size(width = 3.dp, height = 16.dp)
-                                        .background(colors.primary, RoundedCornerShape(2.dp)))
-                                    Text(section, style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold, color = colors.primary)
-                                    Text("${specs.size} 项",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant)
-                                }
+                                ReaderSectionHeader(section, "${specs.size} 项")
                                 if (section == "登录") {
                                     val declared = listOf("loginUrl", "loginUi", "loginCheckJs")
                                         .any { values[it].orEmpty().isNotBlank() }
@@ -219,7 +211,7 @@ internal fun ReadingSourceEditorScreen(
                                         specs.forEach { spec ->
                                             val value = values[spec.path].orEmpty()
                                             if (spec.kind == SourceFieldKind.BOOLEAN) {
-                                                Row(Modifier.fillMaxWidth(),
+                                                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
                                                     verticalAlignment = Alignment.CenterVertically) {
                                                     Column(Modifier.weight(1f)) {
                                                         Text(spec.label,
@@ -302,7 +294,7 @@ internal fun ReadingSourceEditorScreen(
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(enabled = !busy && keyword.isNotBlank(),
-                                modifier = Modifier.weight(1f), onClick = {
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), onClick = {
                                 task {
                                     val saved = save() ?: return@task
                                     val data = withTimeout(65_000) {
@@ -315,7 +307,7 @@ internal fun ReadingSourceEditorScreen(
                                 }
                             }) { Text("测搜索") }
                             OutlinedButton(enabled = !busy,
-                                modifier = Modifier.weight(1f), onClick = {
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), onClick = {
                                 task {
                                     val saved = save() ?: return@task
                                     val data = withTimeout(65_000) { BookRules.explore(saved.id) }
@@ -326,7 +318,7 @@ internal fun ReadingSourceEditorScreen(
                                 }
                             }) { Text("测发现") }
                             OutlinedButton(enabled = !busy,
-                                modifier = Modifier.weight(.7f), onClick = {
+                                modifier = Modifier.weight(.7f).heightIn(min = 48.dp), onClick = {
                                 report = try {
                                     val check = validation()
                                     buildString {
@@ -341,7 +333,7 @@ internal fun ReadingSourceEditorScreen(
                             }) { Text("校验") }
                         }
                         OutlinedButton(enabled = !busy && keyword.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth(), onClick = {
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
                             task { save()?.let { debugging = it } }
                         }) { Text("调试链路（校验→搜索→详情→目录→正文）") }
                         Text("测试会先保存当前修改，再用保存后的规则联网验证。",

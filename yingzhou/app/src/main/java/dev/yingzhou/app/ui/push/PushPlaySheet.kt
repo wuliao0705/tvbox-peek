@@ -200,7 +200,10 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
     // 可用高不足（横屏/键盘）时紧凑布局：模式说明移入滚动区，优先保输入与播放钮；
     // 紧凑与否只看可用高、五模式一致，不按模式变高。
     val compactHeight = maxHeight < 560.dp
-    Column(Modifier.fillMaxSize()) {
+    // 内页重设53：横屏/宽屏内容居中限宽，不整宽拉伸；五模式一排。
+    Column(Modifier.widthIn(max = pushContentMaxWidthDp(
+            maxWidth.value.toInt()).dp)
+        .fillMaxHeight().align(Alignment.TopCenter)) {
         // 吸顶：标题栏（与各选择弹层统一 20sp 标题 + 48dp 关闭键/20dp 图标）。
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
             .padding(start = YzSpace.page, end = 10.dp, top = 4.dp),
@@ -225,7 +228,8 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
             // 模式瓷砖宫格（大升级骨架）：五模式 3+2 一屏看全，不再横滑 chips 找模式。
             Column(Modifier.fillMaxWidth().selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
-                pushModeRows(PushMode.entries).forEach { rowModes ->
+                pushModeRowsForWidth(PushMode.entries,
+                    maxWidth.value.toInt()).forEach { rowModes ->
                     Row(Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                         rowModes.forEach { mode ->
@@ -242,7 +246,8 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                                 onClick = { manualMode = true; vm.mode(mode)
                                     pasteError = ""; recognized = "" })
                         }
-                        repeat(3 - rowModes.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(pushModeRowSize(maxWidth.value.toInt())
+                            - rowModes.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -382,10 +387,12 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
             PushSection("接口用途") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    YzChip("读取媒体 JSON", selected = state.interfaceAction == InterfaceAction.MEDIA_JSON,
+                    YzChip(if (state.interfaceAction == InterfaceAction.MEDIA_JSON)
+                        "✓ 读取媒体 JSON" else "读取媒体 JSON",
+                        selected = state.interfaceAction == InterfaceAction.MEDIA_JSON,
                         onClick = { vm.interfaceAction(InterfaceAction.MEDIA_JSON); pasteError = "" },
                         enabled = !state.busy)
-                    YzChip("导入配置", selected = importing,
+                    YzChip(if (importing) "✓ 导入配置" else "导入配置", selected = importing,
                         onClick = { vm.interfaceAction(InterfaceAction.IMPORT_CONFIG); pasteError = "" },
                         enabled = !state.busy)
                 }
@@ -542,9 +549,13 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                         }
                     }
             }
-        } else if (state.mode == PushMode.MAGNET && !state.busy && error.isBlank()) {
+        } else if ((state.mode == PushMode.MAGNET ||
+                state.mode == PushMode.CLOUD) && !state.busy &&
+                error.isBlank()) {
             PushSection("媒体文件") {
-                Text("尚无文件列表。输入磁力链接后，点击“获取文件列表”。",
+                Text(if (state.mode == PushMode.CLOUD)
+                        "尚无文件列表。粘贴网盘分享后，点击“打开网盘”。"
+                    else "尚无文件列表。输入磁力链接后，点击“获取文件列表”。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -673,7 +684,7 @@ private fun PushSection(title: String, content: @Composable ColumnScope.() -> Un
     }
 }
 
-/** 推送模式瓷砖：图标座+模式名，选中态整砖升层级。 */
+/** 推送模式瓷砖：图标座+模式名，选中实心+✓（53），触控高 68dp。 */
 @Composable
 private fun PushModeTile(label: String, selected: Boolean, enabled: Boolean,
     icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -681,9 +692,9 @@ private fun PushModeTile(label: String, selected: Boolean, enabled: Boolean,
     Column(modifier.heightIn(min = 68.dp)
         .alpha(if (enabled) 1f else .55f)
         .clip(YzShape.prowControl)
-        .background(if (selected) Brush.linearGradient(listOf(
-                colors.primaryContainer.copy(alpha = .92f),
-                colors.primaryContainer.copy(alpha = .55f)))
+        // 内页重设53：选中实心主色面 + ✓ + onPrimary 字。
+        .background(if (selected)
+                androidx.compose.ui.graphics.SolidColor(colors.primary)
             else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
         .border(1.dp, if (selected) yzSelectedEdgeBrush(colors.primary)
             else yzEdgeBrush(LocalThemeDark.current, colors.primary,
@@ -692,11 +703,18 @@ private fun PushModeTile(label: String, selected: Boolean, enabled: Boolean,
             onClick = onClick)
         .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(dev.yingzhou.app.ui.appGlyph(icon), null, Modifier.size(20.dp),
-            tint = if (selected) colors.primary else colors.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(dev.yingzhou.app.ui.appGlyph(icon), null, Modifier.size(20.dp),
+                tint = if (selected) colors.onPrimary
+                    else colors.onSurfaceVariant)
+            if (selected) Text("✓",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold, color = colors.onPrimary)
+        }
         Text(label, style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.primary else colors.onSurface,
+            color = if (selected) colors.onPrimary else colors.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

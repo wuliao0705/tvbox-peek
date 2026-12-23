@@ -90,7 +90,7 @@ private fun AliceLoginDialog(name: String, dismiss: () -> Unit, onSessionChanged
     }
     AlertDialog(onDismissRequest = dismiss, title = { Text("爱丽丝书屋账号") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall)
+            ReaderSectionHeader(name, "账号只对当前书源生效")
             Text(when (state) {
                 "member" -> "已登录，登录态已保存到本书源。章节直接在映舟阅读器内看，不用去网站。"
                 "guest" -> "官网当前显示游客状态。请点下面按钮登录，完成后可直接回到章节。"
@@ -258,7 +258,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
     }
     AlertDialog(onDismissRequest = ::finish, title = { Text("账号与书源设置") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall)
+            ReaderSectionHeader(name, "账号只对当前书源生效")
             Text(when (hasSession) {
                 true -> "本源会话已保存，尚未确认登录。返回后请用书源检查登录状态。"
                 false -> "暂无本源会话。请核对网页域名后再登录。"
@@ -270,11 +270,11 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             home?.let { target ->
-                Button({ openPage(target) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("打开番茄官网登录 · fanqienovel.com") }
+                Button({ openPage(target) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) { Text("打开番茄官网登录 · fanqienovel.com") }
                 Text("段评设备初始化与网页登录分开处理。保存后请回到账号设置验证。", style = MaterialTheme.typography.bodySmall)
             }
             loginUrl.toHttpUrlOrNull()?.let { url ->
-                OutlinedButton({ openPage(loginUrl) }, Modifier.fillMaxWidth(), enabled = !busy) {
+                OutlinedButton({ openPage(loginUrl) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) {
                     Text("打开书源登录页 · ${url.scheme}://${url.host}:${url.port}")
                 }
             }
@@ -294,7 +294,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
                 }
             }
             if (widgets.any { it.type in setOf("text", "password", "select", "toggle") }) {
-                Button(onClick = { run { persist(); saveFailureShown = false; message = "表单已保存 · 请使用书源按钮验证" } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("保存表单") }
+                Button(onClick = { run { persist(); saveFailureShown = false; message = "表单已保存 · 请使用书源按钮验证" } }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) { Text("保存表单") }
             }
             if (hasSavedForm && !busy) TextButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("清除此书源的已保存表单", color = MaterialTheme.colorScheme.error)
@@ -303,7 +303,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
                 val current = persist()
                 ReadingActions.loginEntry(sourceId, mapOf("result" to current))
                 onSessionChanged()
-            } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("执行书源登录") }
+            } }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) { Text("执行书源登录") }
             if (hasSession == true) TextButton(onClick = { run {
                 if (sourceId == AliceSite.SOURCE) {
                     // Exclusive-window session must go too, or the next check re-syncs it.
@@ -318,7 +318,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
                 values = widgets.filter { it.type in setOf("text", "password", "select", "toggle") }.associate { it.title to it.initial }
                 message = "本书源会话已清除"; ReadingActions.changed(sourceId); onSessionChanged()
             } }, enabled = !busy) { Text("清除本书源会话", color = MaterialTheme.colorScheme.error) }
-            if (home == null && !canLoad && widgets.isEmpty() && loginUrl.isEmpty() && !loginScript && !busy) Text("此书源未声明登录或账号设置。")
+            if (home == null && !canLoad && widgets.isEmpty() && loginUrl.isEmpty() && !loginScript && !busy) ReaderEmptyState("未声明登录", "此书源未声明登录或账号设置，无需账号即可阅读。")
         }
     }, confirmButton = { TextButton(::finish) { Text("完成") } })
     if (confirmClear) AlertDialog(

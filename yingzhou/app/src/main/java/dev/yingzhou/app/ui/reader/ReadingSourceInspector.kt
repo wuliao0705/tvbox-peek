@@ -30,8 +30,7 @@ private fun RuleDescription(row: ImportRecord) {
 internal fun ReadingSourceView(row: ImportRecord, oldName: String?, dismiss: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, title = { Text("书源信息") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(row.source.name, style = MaterialTheme.typography.titleMedium)
-            Text("分组 · ${row.group.ifBlank { "未分组" }}")
+            ReaderSectionHeader(row.source.name, "分组 · ${row.group.ifBlank { "未分组" }}")
             if (oldName != null) Text("与「$oldName」同址，勾选后会更新本地规则。", color = MaterialTheme.colorScheme.primary)
             RuleDescription(row)
         }

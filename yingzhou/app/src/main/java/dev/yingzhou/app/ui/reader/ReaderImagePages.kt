@@ -95,8 +95,8 @@ internal fun ReaderImagePages(item: PlaybackItem, document: ResolvedDocument.Ima
             } else LazyColumn(state = list, userScrollEnabled = zoomed.values.none { it }, modifier = Modifier.fillMaxSize()) {
                 itemsIndexed(pages, key = { index, _ -> index }) { index, url -> ReaderImage(item, url, index, repo, false, tap) { zoomed[index] = it } }
                 item { Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(onClick = onPreviousChapter) { Text("上一话") }
-                    TextButton(onClick = onNextChapter) { Text("下一话") }
+                    TextButton(onClick = onPreviousChapter, modifier = Modifier.heightIn(min = 48.dp)) { Text("上一话") }
+                    TextButton(onClick = onNextChapter, modifier = Modifier.heightIn(min = 48.dp)) { Text("下一话") }
                 } }
             }
             if (!controlsVisible) Surface(Modifier.align(Alignment.BottomEnd).padding(12.dp),
@@ -136,12 +136,14 @@ private fun ReaderImage(item: PlaybackItem, url: String, index: Int, repo: Reade
             if (error != null) {
                 Text("第 ${index + 1} 张加载失败", style = MaterialTheme.typography.titleSmall)
                 Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-                TextButton(onClick = { repo.invalidateImage(item, url); retry++ }) { Text("重试本张") }
+                TextButton(onClick = { repo.invalidateImage(item, url); retry++ },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("重试本张") }
             } else {
                 dev.yingzhou.app.ui.YzLoadingSpinner(size = 24.dp)
                 Text("正在加载第 ${index + 1} 张", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
             }
-            if (horizontal) TextButton(onClick = { tap.value(1f, 2f) }) { Text("显示菜单") }
+            if (horizontal) TextButton(onClick = { tap.value(1f, 2f) },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("显示菜单") }
         }
     } else Box((if (horizontal) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height))
         .graphicsLayer { clip = true }
@@ -177,7 +179,8 @@ private fun ReaderImage(item: PlaybackItem, url: String, index: Int, repo: Reade
             modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y })
         if (zoom > 1.01f) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = .9f), shape = MaterialTheme.shapes.small) {
-            TextButton(onClick = { zoom = 1f; pan = Offset.Zero }) { Text("${String.format(java.util.Locale.US, "%.1f", zoom)}× 复位") }
+            TextButton(onClick = { zoom = 1f; pan = Offset.Zero },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("${String.format(java.util.Locale.US, "%.1f", zoom)}× 复位") }
         }
     }
 }

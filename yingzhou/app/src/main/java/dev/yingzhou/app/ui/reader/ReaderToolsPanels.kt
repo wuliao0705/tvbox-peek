@@ -43,20 +43,13 @@ import kotlin.math.roundToInt
 
 @Composable
 private fun PanelTitle(title: String, hint: String, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = onClose) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭") }
-    }
+    ReaderSheetHeader(title, hint, onClose)
     Spacer(Modifier.height(10.dp))
 }
 
 @Composable
 private fun SwitchRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onChange(!checked) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
@@ -80,12 +73,12 @@ internal fun ReaderBookmarkPanel(
     onClose: () -> Unit,
 ) {
     var note by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
+    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp).navigationBarsPadding()) {
         PanelTitle("书签", "记下当前章与位置，点条目跳回。", onClose)
         OutlinedTextField(note, { note = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("备注（可空）") }, placeholder = { Text(currentChapterTitle) }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { onAdd(note); note = "" }, enabled = canAdd, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { onAdd(note); note = "" }, enabled = canAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Icon(dev.yingzhou.app.ui.appGlyph("bookmark"), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp)); Text("添加当前位书签")
         }
@@ -99,7 +92,7 @@ internal fun ReaderBookmarkPanel(
             Spacer(Modifier.height(24.dp))
         } else LazyColumn(Modifier.weight(1f)) {
             items(bookmarks, key = { it.id }) { bookmark ->
-                Row(Modifier.fillMaxWidth().clickable { onJump(bookmark) }.padding(vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onJump(bookmark) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(dev.yingzhou.app.ui.appGlyph("bookmark"), null, Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.primary)
@@ -137,7 +130,7 @@ internal fun ReaderReplacePanel(
     var isRegex by remember { mutableStateOf(false) }
     val draft = ReplaceRule(id = "draft", find = find, replacement = replacement, isRegex = isRegex)
     val draftValid = find.isNotEmpty() && ReplaceRules.isValid(draft)
-    Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
         .padding(horizontal = 22.dp).navigationBarsPadding()) {
         PanelTitle("替换净化", "把正文里的广告词、错别字换掉；只影响显示，不改书源原文。", onClose)
         OutlinedTextField(find, { find = it.take(ReplaceRules.MAX_FIND_CHARS) }, Modifier.fillMaxWidth(),
@@ -155,13 +148,13 @@ internal fun ReaderReplacePanel(
             val rule = ReplaceRule(id = "r-${System.currentTimeMillis()}", find = find,
                 replacement = replacement, isRegex = isRegex)
             onChange(ReplaceRules.upsert(rules, rule)); find = ""; replacement = ""
-        }, enabled = draftValid, modifier = Modifier.fillMaxWidth()) { Text("添加规则") }
+        }, enabled = draftValid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("添加规则") }
         Spacer(Modifier.height(14.dp))
         if (rules.isEmpty()) dev.yingzhou.app.ui.InlineEmptyState(
             "还没有替换规则", "常见用法：删掉站名水印、把繁体词换成简体。",
             icon = dev.yingzhou.app.ui.appGlyph("edit"))
         rules.forEach { rule ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${rule.find} → ${rule.replacement.ifBlank { "（删除）" }}",
                         style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -252,21 +245,21 @@ internal fun ReaderTextSearchPanel(
             finally { wholeRunning = false }
         }
     }
-    Column(Modifier.fillMaxHeight(.88f).padding(horizontal = 22.dp).navigationBarsPadding()) {
+    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp).navigationBarsPadding()) {
         PanelTitle("搜索正文", "本章搜正文、目录搜章节名；全书逐章搜正文（已缓存先出，未缓存边加载边搜，可停止）。", onClose)
         OutlinedTextField(keyword, { keyword = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("关键词") },
             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            YzChip("本章${if (keyword.isNotBlank()) " · ${textHits.size}" else ""}", selected = scope == 0, onClick = { scope = 0 })
-            YzChip("目录${if (keyword.isNotBlank()) " · ${titleHits.size}" else ""}", selected = scope == 1, onClick = { scope = 1 })
-            YzChip("全书正文${if (wholeKeyword.isNotBlank()) " · ${wholeHits.size}" else ""}", selected = scope == 2, onClick = { scope = 2 })
+            ReaderChoiceChip("本章${if (keyword.isNotBlank()) " · ${textHits.size}" else ""}", selected = scope == 0, onClick = { scope = 0 })
+            ReaderChoiceChip("目录${if (keyword.isNotBlank()) " · ${titleHits.size}" else ""}", selected = scope == 1, onClick = { scope = 1 })
+            ReaderChoiceChip("全书正文${if (wholeKeyword.isNotBlank()) " · ${wholeHits.size}" else ""}", selected = scope == 2, onClick = { scope = 2 })
         }
         Spacer(Modifier.height(8.dp))
         when {
             keyword.isBlank() && scope != 2 ->
-                Text("输入关键词开始搜索。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ReaderEmptyState("输入关键词开始搜索", "本章搜正文，目录搜章节名，全书逐章搜正文。")
             scope == 2 -> Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = { runWholeSearch() },
@@ -292,12 +285,11 @@ internal fun ReaderTextSearchPanel(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                 if (!wholeRunning && wholeKeyword.isNotBlank() && wholeHits.isEmpty() &&
                     wholeTotal > 0 && wholeScanned >= wholeTotal)
-                    Text("全书已扫章节里没有找到「$wholeKeyword」。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ReaderEmptyState("全书没有找到", "已扫章节里没有「$wholeKeyword」，换个词再搜。")
                 LazyColumn(Modifier.weight(1f)) {
                     items(wholeHits, key = { "${it.episodeIndex}-${it.offset}" }) { hit ->
                         Column(Modifier.fillMaxWidth()
-                            .clickable { onJumpWholeHit(hit.episodeIndex, hit.fraction) }
+                            .heightIn(min = 56.dp).clickable { onJumpWholeHit(hit.episodeIndex, hit.fraction) }
                             .padding(vertical = 10.dp)) {
                             Text(hit.chapterTitle.ifBlank { "第 ${hit.episodeIndex + 1} 章" },
                                 style = MaterialTheme.typography.labelMedium,
@@ -311,14 +303,14 @@ internal fun ReaderTextSearchPanel(
                 }
             }
             scope == 0 && chapterText.isEmpty() ->
-                Text("本章正文尚未加载。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ReaderEmptyState("本章正文尚未加载", "等正文出来后再搜，或切到目录搜章节名。")
             scope == 0 && textHits.isEmpty() ->
-                Text("本章「$chapterTitle」没有找到。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ReaderEmptyState("本章没有找到", "「$chapterTitle」里没有这个词，换个词或搜全书正文。")
             scope == 1 && titleHits.isEmpty() ->
-                Text("目录里没有匹配的章节名。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ReaderEmptyState("目录里没有匹配", "没有匹配的章节名，换个词再试。")
             scope == 0 -> LazyColumn(Modifier.weight(1f)) {
                 items(textHits, key = { it.offset }) { hit ->
-                    Column(Modifier.fillMaxWidth().clickable { onJumpOffset(hit.offset) }
+                    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onJumpOffset(hit.offset) }
                         .padding(vertical = 10.dp)) {
                         Text(hit.snippet, style = MaterialTheme.typography.bodyLarge,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -332,7 +324,7 @@ internal fun ReaderTextSearchPanel(
             else -> LazyColumn(Modifier.weight(1f)) {
                 items(titleHits, key = { "${it.groupIndex}-${it.episodeIndex}" }) { hit ->
                     Row(Modifier.fillMaxWidth()
-                        .clickable { onJumpChapter(hit.groupIndex, hit.episodeIndex) }
+                        .heightIn(min = 56.dp).clickable { onJumpChapter(hit.groupIndex, hit.episodeIndex) }
                         .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(hit.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -358,7 +350,7 @@ internal fun ReaderComfortPanel(
     onOpenTouch: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
         .padding(horizontal = 22.dp).navigationBarsPadding()) {
         PanelTitle("亮度、翻页与标尺", "亮度只作用于阅读页，退出后恢复系统。", onClose)
         SwitchRow("跟随系统亮度", "关掉后用下面的滑杆单独调阅读亮度",
@@ -404,7 +396,7 @@ internal fun ReaderComfortPanel(
                 color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(2.dp))
-        Text("点击区域", style = MaterialTheme.typography.titleSmall)
+        ReaderSectionHeader("点击区域", "左 / 中 / 右点按动作，每套都保留菜单")
         Spacer(Modifier.height(4.dp))
         Text("当前：${ReaderComfortRules.presetOf(zones)?.label ?: "自定义"}。" +
             "点屏幕左/中/右区域执行对应动作，每套都保留菜单。",
@@ -412,10 +404,10 @@ internal fun ReaderComfortPanel(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReaderComfortRules.ZonePreset.entries.forEach { preset ->
-                YzChip(preset.label, selected = zones == preset.zones, onClick = { onZones(preset.zones) })
+                ReaderChoiceChip(preset.label, selected = zones == preset.zones, onClick = { onZones(preset.zones) })
             }
         }
-        TextButton(onClick = onOpenTouch) { Text("逐格自定义点击区域与滚屏速度") }
+        TextButton(onClick = onOpenTouch, modifier = Modifier.heightIn(min = 48.dp)) { Text("逐格自定义点击区域与滚屏速度") }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -432,7 +424,7 @@ internal fun ReaderCachePanel(
     onClose: () -> Unit,
 ) {
     var confirmClear by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxHeight(.88f).verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
         .padding(horizontal = 22.dp).navigationBarsPadding()) {
         PanelTitle("缓存管理", "离线缓存的章节正文/图片列表，清理后重新打开会再加载。", onClose)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -449,13 +441,13 @@ internal fun ReaderCachePanel(
             }
         }
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onDownload, enabled = !downloading, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onDownload, enabled = !downloading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             if (downloading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             else Icon(dev.yingzhou.app.ui.appGlyph("down"), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp)); Text("缓存本章起十章")
         }
         Spacer(Modifier.height(10.dp))
-        Text("清理旧缓存（保留最近）", style = MaterialTheme.typography.titleSmall)
+        ReaderSectionHeader("清理旧缓存", "保留最近的章节，清理后重新打开会再加载")
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(50, 100, 200).forEach { keep ->
@@ -465,14 +457,14 @@ internal fun ReaderCachePanel(
         Spacer(Modifier.height(16.dp))
         if (!confirmClear) {
             OutlinedButton(onClick = { confirmClear = true }, enabled = stats.chapters > 0,
-                modifier = Modifier.fillMaxWidth()) { Text("清空全部缓存") }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("清空全部缓存") }
         } else {
             Text("确定清空全部 ${stats.chapters} 章缓存？书架与阅读进度不受影响。",
                 style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { confirmClear = false; onClearAll() }, Modifier.weight(1f)) { Text("确定清空") }
-                OutlinedButton(onClick = { confirmClear = false }, Modifier.weight(1f)) { Text("取消") }
+                Button(onClick = { confirmClear = false; onClearAll() }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("确定清空") }
+                OutlinedButton(onClick = { confirmClear = false }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("取消") }
             }
         }
         Spacer(Modifier.height(24.dp))

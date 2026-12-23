@@ -147,17 +147,15 @@ internal fun ReadingSourceDebugDialog(
             shape = RoundedCornerShape(16.dp), color = colors.surface) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("书源调试", style = MaterialTheme.typography.titleLarge)
-                Text("$sourceName · 校验 → 搜索 → 详情 → 目录 → 正文",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant)
+                ReaderSheetHeader("书源调试", "$sourceName · 校验 → 搜索 → 详情 → 目录 → 正文")
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(keyword, { keyword = it.take(64) },
                         Modifier.weight(1f), singleLine = true, enabled = !running,
                         shape = YzShape.prowControl,
                         label = { Text("测试关键词") }, colors = yzOutlinedTextFieldColors())
-                    Button(enabled = !running && keyword.isNotBlank(), onClick = { run() }) {
+                    Button(enabled = !running && keyword.isNotBlank(), onClick = { run() },
+                        modifier = Modifier.heightIn(min = 52.dp)) {
                         Text(if (running) "调试中…" else if (started) "重新调试" else "开始调试")
                     }
                 }
@@ -166,9 +164,8 @@ internal fun ReadingSourceDebugDialog(
                 Column(Modifier.weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!started) Text("用保存后的规则逐段验证，停在第一个出问题的环节。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant)
+                    if (!started) ReaderEmptyState("还没开始调试",
+                        "用保存后的规则逐段验证，停在第一个出问题的环节。")
                     steps.forEach { step -> DebugStepRow(step) }
                     if (running && steps.size < DebugStage.entries.size)
                         Text("正在执行：${DebugStage.entries[steps.size].label}…",
@@ -176,7 +173,8 @@ internal fun ReadingSourceDebugDialog(
                             color = colors.onSurfaceVariant)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(enabled = !running || busyEscape, onClick = dismiss) { Text("关闭") }
+                    TextButton(enabled = !running || busyEscape, onClick = dismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("关闭") }
                 }
             }
         }
@@ -198,7 +196,8 @@ private fun DebugStepRow(step: DebugStep) {
             verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(step.stage.label, style = MaterialTheme.typography.titleSmall,
+                Text(readerChoiceLabel(step.stage.label, step.status == DebugStatus.OK),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold)
                 Text(step.status.label, style = MaterialTheme.typography.labelMedium,
                     color = tint, fontWeight = FontWeight.SemiBold)

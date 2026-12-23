@@ -94,7 +94,7 @@ fun PlaybackKernelDialog(current: String, capabilities: List<KernelCapability>, 
     val colors = MaterialTheme.colorScheme
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("播放内核") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("切换时保留当前集、进度、速度和请求头。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant)
@@ -102,46 +102,18 @@ fun PlaybackKernelDialog(current: String, capabilities: List<KernelCapability>, 
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 12.dp))
+            // 优化53：当前内核实心主色+「✓ 当前」徽标（旧版浅底描边），
+            // 与轨道/顺序/解码同一单选语言；不可用行降透明并写明原因。
             capabilities.forEach { capability ->
                 val isCurrent = FunctionPanelRules.isCurrentKernel(capability.id, current)
-                Row(Modifier.fillMaxWidth().clip(YzShape.prowCard)
-                    .background(if (isCurrent) colors.primaryContainer.copy(alpha = .55f)
-                                else colors.surfaceContainerLow)
-                    .border(1.dp, if (isCurrent) colors.primary.copy(alpha = .55f)
-                                  else colors.outlineVariant.copy(alpha = .4f),
-                        YzShape.prowCard)
-                    .alpha(if (capability.usable || isCurrent) 1f else .55f)
-                    .yzPressable(onClick = { onSelect(capability.id) },
-                        enabled = capability.usable, pressedScale = .98f)
-                    .semantics {
-                        selected = isCurrent
-                        contentDescription = capability.title +
-                            if (isCurrent) "，当前内核" else ""
-                    }
-                    .heightIn(min = 64.dp)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(appGlyph(if (isCurrent) "check-circle" else "kernel"), null,
-                        Modifier.size(24.dp),
-                        tint = if (isCurrent) colors.primary else colors.onSurfaceVariant)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(capability.title, style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        Text(FunctionPanelRules.kernelDetail(
-                                capability.enabled, capability.available, capability.detail),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                    if (isCurrent) Box(Modifier.clip(RoundedCornerShape(8.dp, 3.dp, 8.dp, 3.dp))
-                        .background(colors.primary)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)) {
-                        Text("当前", style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold, color = colors.onPrimary)
-                    }
-                }
+                PlayerSelectionRow(
+                    title = capability.title,
+                    subtitle = FunctionPanelRules.kernelDetail(
+                        capability.enabled, capability.available, capability.detail),
+                    selected = isCurrent,
+                    enabled = capability.usable,
+                    badgeLabel = if (isCurrent) "当前" else null,
+                ) { onSelect(capability.id) }
             }
         }
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })

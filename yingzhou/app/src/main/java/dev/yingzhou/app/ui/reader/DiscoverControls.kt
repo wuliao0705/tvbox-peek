@@ -67,11 +67,8 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
             if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(item.label) }, text = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp)) {
                     items(item.choices.distinct(), key = { it }) { option ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).yzPressable(onClick = { open = false; action(option) }, pressedScale = .985f),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(option, Modifier.weight(1f).padding(vertical = 8.dp), color = if (option == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                            if (option == current) Icon(dev.yingzhou.app.ui.appGlyph("check-circle"), "已选择", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
+                        ReaderChoiceRow(option, selected = option == current,
+                            onClick = { open = false; action(option) })
                     }
                 }
             }, confirmButton = { TextButton({ open = false }) { Text("关闭") } })
@@ -112,7 +109,7 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
     YzBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("发现分类与筛选", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("发现分类与筛选", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = refresh, enabled = enabled) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新发现菜单") }
                 IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭发现菜单") }
             }
@@ -138,11 +135,11 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
                                         DiscoverControl(item, values[item.title], enabled) { value -> select(item, value) }
                                     else -> Surface(onClick = { select(item, null) }, enabled = enabled,
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                        color = if (item.id == active) c.primaryContainer else c.surfaceContainerLow,
-                                        contentColor = if (item.id == active) c.onPrimaryContainer else c.onSurface,
+                                        color = if (item.id == active) c.primary else c.surfaceContainerLow,
+                                        contentColor = if (item.id == active) c.onPrimary else c.onSurface,
                                         shape = RoundedCornerShape(8.dp)) {
                                         Box(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                            Text(item.label, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                            Text(readerChoiceLabel(item.label, item.id == active), maxLines = 3, overflow = TextOverflow.Ellipsis,
                                                 style = MaterialTheme.typography.labelMedium)
                                         }
                                     }

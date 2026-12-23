@@ -37,15 +37,16 @@ internal fun ReaderInteractionSheet(
     val selected = tab.coerceIn(0, tabs.lastIndex)
     YzBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxHeight(.82f).verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxHeight(.82f).widthIn(max = 640.dp).fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp).navigationBarsPadding()) {
-            Text("章节互动", style = MaterialTheme.typography.headlineSmall)
-            Text(chapter, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ReaderSheetHeader("章节互动", chapter, onDismiss)
             Spacer(Modifier.height(12.dp))
             ScrollableTabRow(selectedTabIndex = selected, edgePadding = 0.dp) {
                 tabs.forEachIndexed { index, label ->
-                    Tab(selected = selected == index, onClick = { tab = index }, text = { Text(label.first) })
+                    Tab(selected = selected == index, onClick = { tab = index },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        text = { Text(readerChoiceLabel(label.first, selected == index)) })
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -124,9 +125,6 @@ internal fun ReaderInteractionSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("关闭") }
             }
             Spacer(Modifier.height(18.dp))
         }

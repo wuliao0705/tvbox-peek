@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -61,15 +63,26 @@ internal fun PosterViewerDialog(vod: Vod, onDismiss: () -> Unit) {
                 if (failed || vod.vodPic.isBlank()) Text("封面暂未加载，返回后可重新打开", color = Color.White,
                     modifier = Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = .4f)).padding(6.dp),
+            // 优化53：顶栏压暗加深保标题可读，关闭/复位触控 ≥48；
+            // 底部提示进胶囊，不裸浮在封面上。
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .background(Color.Black.copy(alpha = .72f)).padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onDismiss) { SvgIcon("close", "关闭封面", tint = Color.White) }
+                IconButton(onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)) {
+                    SvgIcon("close", "关闭封面", tint = Color.White) }
                 Text(vod.vodName, Modifier.weight(1f), color = Color.White, maxLines = 1,
                     style = MaterialTheme.typography.titleSmall)
-                TextButton(onClick = { scale = 1f; offset = Offset.Zero }) { Text("复位", color = Color.White) }
+                TextButton(onClick = { scale = 1f; offset = Offset.Zero },
+                    modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("复位", color = Color.White) }
             }
-            Text("双击或双指缩放", Modifier.align(Alignment.BottomCenter).padding(18.dp),
-                color = Color.White.copy(alpha = .72f), style = MaterialTheme.typography.labelSmall)
+            Text("双击或双指缩放",
+                Modifier.align(Alignment.BottomCenter).padding(18.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = .64f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                color = Color.White, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

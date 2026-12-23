@@ -7,7 +7,10 @@ import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzBottomSheet
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,11 +33,14 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
     val shown = sources.filter { (group.isBlank() || it.groupName == group) &&
         (query.isBlank() || it.name.contains(query, true) || it.groupName.contains(query, true)) }
     YzBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("筛选发现源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { dismiss(); manage() }) { Text("管理") }
-                IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选源") }
+                Text("筛选发现源", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                TextButton(onClick = { dismiss(); manage() },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("管理") }
+                IconButton(dismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选源") }
             }
             OutlinedTextField(query, { query = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("搜索书源或分组") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
@@ -44,17 +50,25 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
             if (groups.size > 1) {
                 var expanded by remember { mutableStateOf(false) }
                 Box {
-                    TextButton({ expanded = true }) { Text(group.ifBlank { "全部分组" }); Icon(dev.yingzhou.app.ui.appGlyph("expand"), null) }
+                    TextButton({ expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(readerChoiceLabel(group.ifBlank { "全部分组" }, group.isNotBlank()))
+                        Icon(dev.yingzhou.app.ui.appGlyph("expand"), null) }
                     DropdownMenu(expanded, { expanded = false }) {
-                        DropdownMenuItem(text = { Text("全部分组") }, onClick = { group = ""; expanded = false })
-                        groups.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { group = name; expanded = false }) }
+                        DropdownMenuItem(text = { Text(readerChoiceLabel("全部分组", group.isBlank())) },
+                            onClick = { group = ""; expanded = false })
+                        groups.forEach { name -> DropdownMenuItem(
+                            text = { Text(readerChoiceLabel(name, group == name)) },
+                            onClick = { group = name; expanded = false }) }
                     }
                 }
             }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(shown, key = { it.id }) { source ->
                     val active = source.id == selected
-                    Row(Modifier.fillMaxWidth().combinedClickable(
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .45f))
+                        .combinedClickable(
                         onClickLabel = "切换到${source.name}",
                         onLongClickLabel = "完整预览${source.name}发现页",
                         onClick = { choose(source) },
@@ -63,11 +77,16 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(source.name, style = MaterialTheme.typography.bodyLarge,
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
                             Text(source.groupName.ifBlank { "未分组" }, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = if (active) MaterialTheme.colorScheme.onPrimary.copy(alpha = .85f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        RadioButton(active, onClick = { choose(source) })
+                        Text(if (active) "✓" else "○",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = if (active) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (shown.isEmpty()) item {

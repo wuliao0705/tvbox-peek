@@ -330,7 +330,7 @@ private fun PlayerActionPill(
         contentColor = if (filled) colors.onPrimaryContainer else colors.onSurface,
         border = if (filled) null else androidx.compose.foundation.BorderStroke(
             1.dp, colors.outlineVariant),
-        modifier = modifier.height(42.dp),
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Row(Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.Center,

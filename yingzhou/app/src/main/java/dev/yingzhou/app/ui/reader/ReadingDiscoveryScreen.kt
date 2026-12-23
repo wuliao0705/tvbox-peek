@@ -498,7 +498,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
         if (pin) filterStrip()
-        LazyVerticalGrid(columns = GridCells.Fixed(if (displayGrid) 2 else 1), state = list,
+        LazyVerticalGrid(columns = GridCells.Fixed(readerDiscoveryColumns(LocalConfiguration.current.screenWidthDp, displayGrid, LocalDensity.current.fontScale)), state = list,
             modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
@@ -630,11 +630,11 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (multiTotal == 0) {
-                            TextButton(onClick = onSources) { Text("去书源管理") }
+                            TextButton(onClick = onSources, modifier = Modifier.heightIn(min = 48.dp)) { Text("去书源管理") }
                         } else {
-                            TextButton(onClick = { runMultiSearch(multiKeyword) }) {
+                            TextButton(onClick = { runMultiSearch(multiKeyword) }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text("重新搜索") }
-                            TextButton(onClick = onSources) { Text("书源管理") }
+                            TextButton(onClick = onSources, modifier = Modifier.heightIn(min = 48.dp)) { Text("书源管理") }
                         }
                     }
                 }
@@ -728,7 +728,7 @@ private fun DiscoveryErrorRowView(
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
         // 登录失效类错误直接给登录入口，不让用户猜。
         if (state.hasLogin && dev.yingzhou.app.reader.legado.account.LoginFormRules.authExpired(row.message)) {
-            TextButton(onClick = onLogin) { Text("重新登录") }
+            TextButton(onClick = onLogin, modifier = Modifier.heightIn(min = 48.dp)) { Text("重新登录") }
         }
     }
 }
@@ -767,7 +767,7 @@ private fun DiscoveryRecovery(
             RecoveryMessage(diagnosis.message.ifBlank { "当前栏目暂无书目" }, false, busy, retry)
         }
         if (noSources) {
-            TextButton(onClick = onSources) { Text("导入或管理书源") }
+            TextButton(onClick = onSources, modifier = Modifier.heightIn(min = 48.dp)) { Text("导入或管理书源") }
             return@Column
         }
         if (alternatives.isNotEmpty() && state.ready) {
@@ -783,12 +783,12 @@ private fun DiscoveryRecovery(
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            if (available) TextButton(onClick = onMenu) { Text("全部分类") }
-            if (state.hasLogin) TextButton(onClick = onLogin) { Text("登录与设置") }
+            if (available) TextButton(onClick = onMenu, modifier = Modifier.heightIn(min = 48.dp)) { Text("全部分类") }
+            if (state.hasLogin) TextButton(onClick = onLogin, modifier = Modifier.heightIn(min = 48.dp)) { Text("登录与设置") }
             if (state.selected?.searchable == true && state.keyword.isEmpty()) {
-                TextButton(onClick = onSearch) { Text("搜索当前书源") }
+                TextButton(onClick = onSearch, modifier = Modifier.heightIn(min = 48.dp)) { Text("搜索当前书源") }
             }
-            TextButton(onClick = onPick) { Text("切换书源") }
+            TextButton(onClick = onPick, modifier = Modifier.heightIn(min = 48.dp)) { Text("切换书源") }
         }
     }
 }
@@ -798,7 +798,7 @@ private fun RecoveryMessage(message: String, error: Boolean, busy: Boolean, retr
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        TextButton(onClick = retry, enabled = !busy) { Text("重试") }
+        TextButton(onClick = retry, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
     }
 }
 

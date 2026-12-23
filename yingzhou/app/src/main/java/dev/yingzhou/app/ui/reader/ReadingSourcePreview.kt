@@ -62,7 +62,7 @@ internal fun ReadingSourcePreview(
     val c = MaterialTheme.colorScheme
     YzBottomSheet(onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).navigationBarsPadding()
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(.88f).navigationBarsPadding()
             .padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -70,10 +70,11 @@ internal fun ReadingSourcePreview(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listOf(source.groupName.ifBlank { "未分组" },
                         if (source.searchable) "可搜索" else "无搜索",
-                        if (isCurrent) "当前书源" else "预览中，未切换").joinToString(" · "),
+                        if (isCurrent) "✓ 当前书源" else "预览中，未切换").joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                 }
-                IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭预览") }
+                IconButton(dismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                    Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭预览") }
             }
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()
@@ -88,8 +89,8 @@ internal fun ReadingSourcePreview(
                         Spacer(Modifier.height(10.dp))
                         Text("正在加载该书源发现页样式…", style = MaterialTheme.typography.bodyMedium)
                     }
-                    failure.isNotBlank() -> Text(failure, style = MaterialTheme.typography.bodyMedium,
-                        color = c.error, modifier = Modifier.verticalScroll(rememberScrollState()))
+                    failure.isNotBlank() -> ReaderEmptyState("预览加载失败", failure,
+                        modifier = Modifier.verticalScroll(rememberScrollState()))
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,16 +120,17 @@ internal fun ReadingSourcePreview(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             firstFacet.entries.take(24).forEachIndexed { chipIndex, item ->
                                 Surface(shape = RoundedCornerShape(50),
-                                    color = if (chipIndex == 0) c.surface else androidx.compose.ui.graphics.Color.Transparent) {
-                                    Text(item.label, Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                        color = if (chipIndex == 0) c.primary else c.onSurface,
+                                    color = if (chipIndex == 0) c.primary else androidx.compose.ui.graphics.Color.Transparent) {
+                                    Text(readerChoiceLabel(item.label, chipIndex == 0),
+                                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        color = if (chipIndex == 0) c.onPrimary else c.onSurface,
                                         style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 }
                             }
                         }
                         val samples = home?.list.orEmpty().take(6)
-                        if (samples.isEmpty()) Text("该源首页未直接给出书目，切换后按分类加载。",
-                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        if (samples.isEmpty()) ReaderEmptyState("首页暂无书目",
+                            "该源首页未直接给出书目，切换后按分类加载。")
                         samples.forEach { book ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                                 .background(pageAppearanceColor(true, c.surface.copy(alpha = .72f)))
@@ -175,9 +177,9 @@ internal fun ReadingSourcePreview(
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = dismiss, modifier = Modifier.weight(1f)) { Text("关闭") }
-                Button(onClick = switch, enabled = !isCurrent, modifier = Modifier.weight(1f)) {
-                    Text(if (isCurrent) "已是当前书源" else "切换到该书源")
+                OutlinedButton(onClick = dismiss, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("关闭") }
+                Button(onClick = switch, enabled = !isCurrent, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                    Text(if (isCurrent) "✓ 已是当前书源" else "切换到该书源")
                 }
             }
             Spacer(Modifier.height(12.dp))
