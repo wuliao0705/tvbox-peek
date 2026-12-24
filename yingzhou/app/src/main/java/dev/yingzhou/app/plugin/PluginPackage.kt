@@ -83,6 +83,7 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
                 hostApiMin = json.optInt("hostApiMin", 1),
                 hostApiMax = json.optInt("hostApiMax", 0),
                 hostCapabilities = strings("hostCapabilities").map { it.trim() },
+                dataKind = json.optString("dataKind").trim().lowercase(),
             )
         }
 
@@ -118,6 +119,7 @@ data class PluginPackage(val manifest: YzPluginManifest, val script: String) {
             .put("subscribes", JSONArray(m.subscribes))
             .put("hostApiMin", m.hostApiMin).put("hostApiMax", m.hostApiMax)
             .put("hostCapabilities", JSONArray(m.hostCapabilities))
+            .put("dataKind", m.dataKind)
             .put("signature", m.signature)
 
         /** 解析并校验；appVersion 用于 minAppVersion 检查。失败抛 IllegalArgumentException 中文说明。 */

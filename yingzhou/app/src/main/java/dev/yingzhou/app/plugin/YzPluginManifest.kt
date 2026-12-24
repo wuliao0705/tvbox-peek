@@ -74,6 +74,10 @@ data class YzPluginManifest(
     val hostApiMin: Int = 1,
     val hostApiMax: Int = 0,
     val hostCapabilities: List<String> = emptyList(),
+    // 数据型载荷插件（旧格式转换落盘，见 InstallCoordinator）：entry 是
+    // 数据原文（书源/海阔规则/主题 JSON）而非脚本，由对应引擎/同步桥
+    // 解释，不进脚本沙箱。空=普通脚本插件；非空须为 DATA_KINDS 之一。
+    val dataKind: String = "",
 )
 
 object YzPluginManifestRules {
@@ -92,6 +96,9 @@ object YzPluginManifestRules {
     val DANGEROUS_PERMISSIONS = setOf("network", "notify", "inter_plugin", "library", "download")
     val KNOWN_SLOTS = setOf("bottom_bar", "home_card", "home_shelf", "settings",
         "detail_action", "player_action", "search_source")
+    /** 数据型载荷种类：entry 为数据原文，启用后由同步桥落进对应仓。 */
+    val DATA_KINDS = setOf("book_source", "haikuo_rule", "theme")
+    fun isDataPayload(m: YzPluginManifest): Boolean = m.dataKind in DATA_KINDS
 
     fun permissionLabel(p: String): String = when (p) {
         "network" -> "访问网络（仅声明域名）"; "storage" -> "插件私有存储"
@@ -137,16 +144,23 @@ object YzPluginManifestRules {
             errors += "entry 须为单文件名"
         // ant-video 2.0.6 小程序加 Python：入口语言由扩展名定，.js 走 Rhino 沙箱、
         // .py 走 Chaquopy 桥；其它扩展名以前能装却必在试运行时炸，现装时明拒。
+        if (m.dataKind.isNotBlank() && m.dataKind !in DATA_KINDS)
+            errors += "dataKind 未知：${m.dataKind}"
         if (!m.entry.endsWith(".js") && !m.entry.endsWith(".py") &&
-            !(type == YzPluginType.INTERFACE && m.entry.endsWith(".json")))
-            errors += "entry 须为 .js 或 .py 脚本（接口包可用 .json 内嵌配置）"
+            !(type == YzPluginType.INTERFACE && m.entry.endsWith(".json")) &&
+            !(isDataPayload(m) && m.entry.endsWith(".json")))
+            errors += "entry 须为 .js 或 .py 脚本（接口包/数据型载荷可用 .json）"
+        if (isDataPayload(m) && !m.entry.endsWith(".json"))
+            errors += "数据型载荷 entry 须为 .json 数据原文"
         if (m.versionCode < 0) errors += "versionCode 须为非负整数"
         if (m.name.length > 40) errors += "name 太长（最多 40 字）"
         if (m.minAppVersion.isNotBlank() && !VERSION_RE.matches(m.minAppVersion))
             errors += "minAppVersion 须为 x.y.z"
         if (m.minAppVersion.isNotBlank() && compareVersion(appVersion, m.minAppVersion) < 0)
             errors += "需要映舟 ${m.minAppVersion} 以上"
-        if (type != null) {
+        // 数据型载荷由引擎解释原文，不调脚本能力，不套脚本最低能力
+        // （如有声书源 type=AUDIOBOOK 却没有 play，规则在阅读引擎里跑）。
+        if (type != null && !isDataPayload(m)) {
             val missing = requiredCapabilities(type) - m.capabilities
             if (missing.isNotEmpty()) errors += "缺最低能力: ${missing.joinToString()}"
         }

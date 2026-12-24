@@ -39,7 +39,8 @@ object PluginSignature {
         val detail: String,
     )
 
-    enum class UpdateMode { AUTO, CONFIRM }
+    /** REJECT=签名无效拒装（总案第 11 节），不进确认页、不可手动放行。 */
+    enum class UpdateMode { AUTO, CONFIRM, REJECT }
 
     data class UpdateDecision(val mode: UpdateMode, val reason: String)
 
@@ -72,6 +73,10 @@ object PluginSignature {
                         manifest.hostCapabilities.sorted().joinToString(",")
                             .ifBlank { "-" }
                 else "hostapi:",
+                // 数据型载荷种类进签名载荷，防把脚本包改标数据包绕沙箱；
+                // 普通脚本包不追加，旧签名载荷不变。
+                if (manifest.dataKind.isNotBlank()) "dataKind:" + manifest.dataKind
+                else "dataKind:",
             ).filter { !it.endsWith(":") }
             (lines + extra).joinToString("\n")
         }
@@ -118,7 +123,7 @@ object PluginSignature {
             Status.INVALID, print,
             PluginGuardRules.TrustTier.SIGNED_UNVERIFIED, false,
             "签名无效",
-            "签名与当前脚本/清单对不上，内容可能被改过；禁止自动更新，手动安装前请核对来源。",
+            "签名与当前脚本/清单对不上，内容可能被改过；已拒绝安装，不可手动放行。",
         )
         val official = print in pinned
         val tier = PluginGuardRules.trustTier(manifest, signatureVerified = official)
@@ -133,8 +138,8 @@ object PluginSignature {
 
     /**
      * 更新判定：只有官方验签 + 同签名者 + 版本递增才自动装；
-     * 其余一律走安装确认（权限/信任档明示），不静默覆盖。
-     * 签名者变更或新包签名无效时在确认文案里强提醒。
+     * 签名无效直接拒装（REJECT，不进确认页）；签名者变更走确认
+     * 强提醒；其余走安装确认，不静默覆盖。
      */
     fun updateDecision(
         old: InstalledPlugin,
@@ -146,7 +151,7 @@ object PluginSignature {
         val same = sameSigner(old.manifest, newManifest)
         return when {
             result.status == Status.INVALID -> UpdateDecision(
-                UpdateMode.CONFIRM, "新包签名无效，内容可能被改过，确认来源后再装。")
+                UpdateMode.REJECT, "新包签名无效，内容可能被改过，已拒绝更新。")
             signerFingerprint(old.manifest).isNotEmpty() && !same -> UpdateDecision(
                 UpdateMode.CONFIRM, "签名者与已装版本不同，可能不是同一作者发布，确认来源后再装。")
             result.autoUpdateAllowed && same &&

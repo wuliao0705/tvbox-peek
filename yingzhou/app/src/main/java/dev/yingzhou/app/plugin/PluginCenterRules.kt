@@ -10,9 +10,9 @@ package dev.yingzhou.app.plugin
 // 本文件只锁纯逻辑（页签定义/索引映射/总览计数/更新候选/权限摘要），
 // 渲染在 PluginManagerScreen，底栏唯一组件仍是 GlassBottomBar
 // （zoneTabs 通用模式，宿主补返回主页），不另画一套底栏。
-// 中心本身是宿主功能不进 ZoneModules 注册表：注册表 rootBarKeys 会把
-// 非插件区块喂给根底栏（路8 底栏统一并行施工中），等根底栏口径定版
-// 再评估是否给中心一个根底栏位；当前显眼入口走船舱菜单首位。
+// 中心本身是宿主功能不进 ZoneModules 注册表：空宿主根底栏动态化后，
+// 中心以最低导航第二键常驻根底栏（RootBarDynamic，EmptyHost 同源），
+// 船舱菜单首位与设置目录入口保留同一落点。
 
 /** 插件中心底栏页签（不含末位「返回主页」，宿主统一补）。 */
 enum class PluginCenterTab(val title: String, val icon: String) {

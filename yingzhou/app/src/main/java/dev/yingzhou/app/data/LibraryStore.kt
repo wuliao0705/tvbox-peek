@@ -38,6 +38,12 @@ class LibraryStore(context: Context) {
         val updatedAt: Long = 0,
         /** TVBox vod_tag 快照：folder 条目从历史点开仍进文件夹列表。末尾字段兼容旧数据。 */
         val vodTag: String = "",
+        /**
+         * 统一内容身份 entityId（线路D）：同作跨源同键的分组键，
+         * 由 IdentityWiring.entityIdFor 确定性计算；旧数据 parse 时补齐、
+         * upsert 时保留已有值不漂移。末尾字段兼容旧数据。
+         */
+        val entityId: String = "",
     ) {
         /**
          * 仅详情元数据、从未真正播放：打开详情时 recordHistory 写的就是这种
@@ -63,6 +69,8 @@ class LibraryStore(context: Context) {
         val createdAt: Long = 0,
         /** TVBox vod_tag 快照：收藏的主播/播单点开仍进文件夹列表。末尾字段兼容旧数据。 */
         val vodTag: String = "",
+        /** 统一内容身份 entityId（线路D），口径同 HistoryEntry.entityId。 */
+        val entityId: String = "",
     )
 
     /** 依据当前源配置计算 sourceId（Python 源优先，其次 CMS，否则 "none"）。 */
@@ -171,8 +179,17 @@ class LibraryStore(context: Context) {
         // 播放/详情路径 updatedAt=0，始终以当前时间为准。
         if (entry.updatedAt > 0 && existing != null && existing.updatedAt > entry.updatedAt) return
         list.removeAll { it.sourceId == entry.sourceId && it.vodId == entry.vodId }
-        val stamped = if (entry.updatedAt > 0) entry
-            else entry.copy(updatedAt = System.currentTimeMillis())
+        // entityId：调用方给了用调用方的，已有记录有则保留（防备注变化漂移），
+        // 都没有按条目字段确定性计算落库。
+        val preservedEntity = existing?.entityId?.takeIf { it.isNotBlank() }
+        val withEntity = when {
+            entry.entityId.isNotBlank() -> entry
+            preservedEntity != null -> entry.copy(entityId = preservedEntity)
+            else -> entry.copy(entityId = dev.yingzhou.app.data.identity.IdentityWiring
+                .entityIdFor(entry.vodName, entry.typeName, entry.vodRemarks))
+        }
+        val stamped = if (withEntity.updatedAt > 0) withEntity
+            else withEntity.copy(updatedAt = System.currentTimeMillis())
         list.add(0, stamped)
         list.sortByDescending { it.updatedAt }
         trimHistory(list)
@@ -248,6 +265,18 @@ class LibraryStore(context: Context) {
     fun findHistory(sourceId: String, vodId: String): HistoryEntry? =
         history().firstOrNull { it.sourceId == sourceId && it.vodId == vodId }
 
+    /** 同一统一身份的全部历史入口（跨源同作），按时间倒序（history 本序）。 */
+    @Synchronized
+    fun historyByEntity(entityId: String): List<HistoryEntry> =
+        if (entityId.isBlank()) emptyList()
+        else history().filter { it.entityId == entityId }
+
+    /** 同一统一身份的全部收藏入口（跨源同作）。 */
+    @Synchronized
+    fun favoritesByEntity(entityId: String): List<FavoriteEntry> =
+        if (entityId.isBlank()) emptyList()
+        else favorites().filter { it.entityId == entityId }
+
     @Synchronized
     fun removeHistory(sourceId: String, vodId: String) {
         val list = history().filterNot { it.sourceId == sourceId && it.vodId == vodId }
@@ -297,7 +326,13 @@ class LibraryStore(context: Context) {
         // 保留最早收藏时间：备份恢复不把收藏时间全刷成恢复时刻。
         val createdAt = listOf(existing?.createdAt ?: 0, entry.createdAt)
             .filter { it > 0 }.minOrNull() ?: System.currentTimeMillis()
-        list.add(0, entry.copy(createdAt = createdAt))
+        val entityId = when {
+            entry.entityId.isNotBlank() -> entry.entityId
+            !existing?.entityId.isNullOrBlank() -> existing!!.entityId
+            else -> dev.yingzhou.app.data.identity.IdentityWiring
+                .entityIdFor(entry.vodName, entry.typeName, entry.vodRemarks)
+        }
+        list.add(0, entry.copy(createdAt = createdAt, entityId = entityId))
         list.sortByDescending { it.createdAt }
         trimFavorites(list)
         writeList(KEY_FAVORITES, list, ::serializeFavorite)
@@ -404,6 +439,11 @@ class LibraryStore(context: Context) {
         durationMs = o.optLong("durationMs"),
         updatedAt = o.optLong("updatedAt"),
         vodTag = o.optString("vodTag"),
+        // 旧数据无 entityId：parse 时按字段补齐，下次写入即落盘。
+        entityId = o.optString("entityId").ifBlank {
+            dev.yingzhou.app.data.identity.IdentityWiring.entityIdFor(
+                o.optString("vodName"), o.optString("typeName"), o.optString("vodRemarks"))
+        },
     )
 
     private fun serializeHistory(e: HistoryEntry): JSONObject = JSONObject().apply {
@@ -421,6 +461,7 @@ class LibraryStore(context: Context) {
         put("durationMs", e.durationMs)
         put("updatedAt", e.updatedAt)
         put("vodTag", e.vodTag)
+        put("entityId", e.entityId)
     }
 
     private fun parseFavorite(o: JSONObject): FavoriteEntry = FavoriteEntry(
@@ -432,6 +473,10 @@ class LibraryStore(context: Context) {
         typeName = o.optString("typeName"),
         createdAt = o.optLong("createdAt"),
         vodTag = o.optString("vodTag"),
+        entityId = o.optString("entityId").ifBlank {
+            dev.yingzhou.app.data.identity.IdentityWiring.entityIdFor(
+                o.optString("vodName"), o.optString("typeName"), o.optString("vodRemarks"))
+        },
     )
 
     private fun serializeFavorite(e: FavoriteEntry): JSONObject = JSONObject().apply {
@@ -443,6 +488,7 @@ class LibraryStore(context: Context) {
         put("typeName", e.typeName)
         put("createdAt", e.createdAt)
         put("vodTag", e.vodTag)
+        put("entityId", e.entityId)
     }
 
     companion object {

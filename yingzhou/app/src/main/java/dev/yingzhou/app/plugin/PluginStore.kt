@@ -40,8 +40,14 @@ class PluginStore(context: Context) {
 
     fun get(id: String): InstalledPlugin? = list().firstOrNull { it.manifest.id == id }
 
-    /** 安装或升级：同 id 必须更高版本（或 force 重装），脚本哈希变化要用户在 UI 确认后才调用。 */
+    /**
+     * 安装或升级：同 id 必须更高版本（或 force 重装），脚本哈希变化要用户
+     * 在 UI 确认后才调用。签名无效在此层硬拒装（总案第 11 节）：不靠 UI
+     * 自觉，任何调用方（更新/种子/导入）都装不进签名无效的包。
+     */
     fun install(pkg: PluginPackage, force: Boolean = false): InstalledPlugin {
+        val trust = InstallPipeline.evaluateTrust(pkg)
+        require(trust.canProceed) { trust.message }
         val existing = get(pkg.manifest.id)
         if (existing != null && !force) {
             require(YzPluginManifestRules.isUpgrade(existing.manifest, pkg.manifest)) {
