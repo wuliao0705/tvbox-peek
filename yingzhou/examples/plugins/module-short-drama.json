@@ -1,0 +1,65 @@
+{
+  "_note": "v2 目标形态示例（schema=2）：宿主 v2 安装链路接线前不可直接安装，不得冒充已可用；字段与 plugin/modules 描述符同源。",
+  "manifest": {
+    "schema": 2,
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "映舟",
+    "minAppVersion": "0.17.0",
+    "entry": "main.js",
+    "hostApiMin": 3,
+    "id": "com.yingzhou.shortdrama",
+    "name": "短剧",
+    "type": "feature",
+    "mediaKinds": [
+      "shortdrama"
+    ],
+    "description": "完整业务插件：剧目/选集/一键导入 py 由插件负责，原生播放与预载策略接口归宿主；没装无短剧区块，装上多出独立短剧区块。",
+    "capabilities": [
+      "open",
+      "browse",
+      "search",
+      "detail",
+      "episodes",
+      "play"
+    ],
+    "permissions": [
+      "network",
+      "storage",
+      "playback"
+    ],
+    "networkDomains": [],
+    "zone": {
+      "id": "yz-short-drama",
+      "title": "短剧",
+      "icon": "film",
+      "order": 30
+    },
+    "navigation": {
+      "defaultRoute": "featured",
+      "tabs": [
+        {
+          "id": "featured",
+          "title": "精选",
+          "icon": "compass"
+        },
+        {
+          "id": "browse",
+          "title": "浏览",
+          "icon": "film"
+        },
+        {
+          "id": "following",
+          "title": "追剧",
+          "icon": "bookmark"
+        }
+      ]
+    },
+    "dataCollections": [
+      "drama.watch_history",
+      "drama.following",
+      "drama.episode_progress"
+    ]
+  },
+  "script": "// 示例占位：真实短剧插件在此实现 open/browse/search/detail/episodes/play。\nfunction open(argsJson){return JSON.stringify({title:'短剧',body:'示例清单占位脚本',items:[],actions:[]});}"
+}

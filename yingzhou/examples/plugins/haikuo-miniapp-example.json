@@ -1,0 +1,72 @@
+{
+  "_note": "v2 目标形态示例（schema=2）：宿主 v2 安装链路接线前不可直接安装，不得冒充已可用；字段与 plugin/modules 描述符同源。",
+  "manifest": {
+    "schema": 2,
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "示例作者",
+    "minAppVersion": "0.17.0",
+    "entry": "main.js",
+    "hostApiMin": 3,
+    "id": "com.example.haikuo.demo",
+    "name": "示例小程序",
+    "type": "haikuo",
+    "mediaKinds": [
+      "video"
+    ],
+    "description": "海阔小程序独立清单示例：独立入口独立启停，依赖海阔引擎（首次安装自动引导装引擎）；清单级权限+引擎内沙箱双隔离，域名双白名单。",
+    "capabilities": [
+      "open",
+      "browse",
+      "search",
+      "detail",
+      "play"
+    ],
+    "permissions": [
+      "network",
+      "storage",
+      "playback",
+      "library"
+    ],
+    "networkDomains": [
+      "*.example.com"
+    ],
+    "zone": {
+      "id": "yz-haikuo-demo",
+      "title": "示例小程序",
+      "icon": "plug",
+      "order": 60
+    },
+    "navigation": {
+      "defaultRoute": "home",
+      "tabs": [
+        {
+          "id": "home",
+          "title": "首页",
+          "icon": "home"
+        },
+        {
+          "id": "category",
+          "title": "分类",
+          "icon": "grid"
+        },
+        {
+          "id": "favorites",
+          "title": "收藏",
+          "icon": "heart"
+        }
+      ]
+    },
+    "dependencies": {
+      "haikuoEngine": {
+        "id": "com.yingzhou.haikuo.engine",
+        "versionCodeMin": 1,
+        "versionCodeMax": 0
+      }
+    },
+    "ruleEntry": "rule.json"
+  },
+  "rule": {
+    "_note": "海阔规则占位：真实小程序在此放 rule.json 规则代码；列表→宿主原生列表、详情→原生详情、搜索→search_source、播放→原生播放器、收藏→宿主收藏身份。"
+  }
+}

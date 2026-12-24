@@ -1,0 +1,70 @@
+{
+  "_note": "v2 目标形态示例（schema=2）：宿主 v2 安装链路接线前不可直接安装，不得冒充已可用；字段与 plugin/modules 描述符同源。",
+  "manifest": {
+    "schema": 2,
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "映舟",
+    "minAppVersion": "0.17.0",
+    "entry": "main.js",
+    "hostApiMin": 3,
+    "id": "com.yingzhou.live",
+    "name": "直播",
+    "type": "feature",
+    "mediaKinds": [
+      "live"
+    ],
+    "description": "完整业务插件：分组/频道/EPG/回看/线路切换由插件负责，原生播放与底栏框架归宿主；没装无直播区块，装上多出独立直播页。",
+    "capabilities": [
+      "open",
+      "browse",
+      "search",
+      "detail",
+      "play"
+    ],
+    "permissions": [
+      "network",
+      "storage",
+      "playback"
+    ],
+    "networkDomains": [],
+    "zone": {
+      "id": "yz-live",
+      "title": "直播",
+      "icon": "live",
+      "order": 20
+    },
+    "navigation": {
+      "defaultRoute": "channels",
+      "tabs": [
+        {
+          "id": "channels",
+          "title": "频道",
+          "icon": "live"
+        },
+        {
+          "id": "favorites",
+          "title": "收藏",
+          "icon": "heart"
+        },
+        {
+          "id": "recent",
+          "title": "最近",
+          "icon": "history"
+        },
+        {
+          "id": "sources",
+          "title": "源管理",
+          "icon": "source"
+        }
+      ]
+    },
+    "dataCollections": [
+      "live.favorite_channels",
+      "live.recent_channels",
+      "live.line_preferences",
+      "live.epg_bindings"
+    ]
+  },
+  "script": "// 示例占位：真实直播插件在此实现 open/browse/search/detail/play，播放走宿主原生内核。\nfunction open(argsJson){return JSON.stringify({title:'直播',body:'示例清单占位脚本',items:[],actions:[]});}"
+}

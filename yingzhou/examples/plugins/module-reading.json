@@ -1,0 +1,67 @@
+{
+  "_note": "v2 目标形态示例（schema=2）：宿主 v2 安装链路接线前不可直接安装，不得冒充已可用；字段与 plugin/modules 描述符同源。",
+  "manifest": {
+    "schema": 2,
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "映舟",
+    "minAppVersion": "0.17.0",
+    "entry": "main.js",
+    "hostApiMin": 3,
+    "id": "com.yingzhou.reader",
+    "name": "阅读",
+    "type": "feature",
+    "mediaKinds": [
+      "novel",
+      "comic"
+    ],
+    "description": "完整业务插件：书架/详情/目录/进度/书源选择/书签/统计由插件负责，文本布局/字体渲染/翻页/文件选择/受控存储归宿主；没装无阅读区块，装上多出独立界面，四键底栏书架/发现/书源管理/返回主页。",
+    "capabilities": [
+      "open",
+      "browse",
+      "search",
+      "detail",
+      "chapters",
+      "content"
+    ],
+    "permissions": [
+      "network",
+      "storage",
+      "reading"
+    ],
+    "networkDomains": [],
+    "zone": {
+      "id": "yz-reading",
+      "title": "阅读",
+      "icon": "book",
+      "order": 50
+    },
+    "navigation": {
+      "defaultRoute": "bookshelf",
+      "tabs": [
+        {
+          "id": "bookshelf",
+          "title": "书架",
+          "icon": "bookmark"
+        },
+        {
+          "id": "discover",
+          "title": "发现",
+          "icon": "compass"
+        },
+        {
+          "id": "sources",
+          "title": "书源管理",
+          "icon": "source"
+        }
+      ]
+    },
+    "dataCollections": [
+      "reading.bookshelf",
+      "reading.progress",
+      "reading.bookmarks",
+      "reading.book_sources"
+    ]
+  },
+  "script": "// 示例占位：真实阅读插件在此实现 open/browse/search/detail/chapters/content，正文渲染归宿主。\nfunction open(argsJson){return JSON.stringify({title:'阅读',body:'示例清单占位脚本',items:[],actions:[]});}"
+}

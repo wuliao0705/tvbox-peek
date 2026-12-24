@@ -1,0 +1,70 @@
+{
+  "_note": "v2 目标形态示例（schema=2）：宿主 v2 安装链路接线前不可直接安装，不得冒充已可用；字段与 plugin/modules 描述符同源。",
+  "manifest": {
+    "schema": 2,
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "映舟",
+    "minAppVersion": "0.17.0",
+    "entry": "main.js",
+    "hostApiMin": 3,
+    "id": "com.yingzhou.music",
+    "name": "音乐",
+    "type": "feature",
+    "mediaKinds": [
+      "music"
+    ],
+    "description": "完整业务插件：歌单/搜索/封面歌词/音质/播放队列业务由插件负责，音频内核/通知/锁屏归宿主；没装无音乐区块，装上多出独立音乐界面。",
+    "capabilities": [
+      "open",
+      "browse",
+      "search",
+      "detail",
+      "play"
+    ],
+    "permissions": [
+      "network",
+      "storage",
+      "playback"
+    ],
+    "networkDomains": [],
+    "zone": {
+      "id": "yz-music",
+      "title": "音乐",
+      "icon": "headphones",
+      "order": 40
+    },
+    "navigation": {
+      "defaultRoute": "discover",
+      "tabs": [
+        {
+          "id": "discover",
+          "title": "发现",
+          "icon": "compass"
+        },
+        {
+          "id": "charts",
+          "title": "榜单",
+          "icon": "chart"
+        },
+        {
+          "id": "playlists",
+          "title": "歌单",
+          "icon": "list"
+        },
+        {
+          "id": "mine",
+          "title": "我的",
+          "icon": "user"
+        }
+      ]
+    },
+    "dataCollections": [
+      "music.playlists",
+      "music.favorites",
+      "music.play_history",
+      "music.queue_state"
+    ]
+  },
+  "script": "// 示例占位：真实音乐插件在此实现 open/browse/search/detail/play，音频会话归宿主。\nfunction open(argsJson){return JSON.stringify({title:'音乐',body:'示例清单占位脚本',items:[],actions:[]});}"
+}

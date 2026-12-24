@@ -1,0 +1,28 @@
+{
+  "_note": "v2 目标形态示例（schema=2）：宿主 v2 安装链路接线前不可直接安装，不得冒充已可用；字段与 plugin/modules 描述符同源。",
+  "manifest": {
+    "schema": 2,
+    "version": "1.0.0",
+    "versionCode": 1,
+    "author": "映舟",
+    "minAppVersion": "0.17.0",
+    "entry": "main.js",
+    "hostApiMin": 3,
+    "id": "com.yingzhou.haikuo.engine",
+    "name": "海阔引擎",
+    "type": "haikuo_engine",
+    "mediaKinds": [],
+    "description": "海阔混合形态引擎插件：只承载小程序运行时，只装一次；不可见为业务区块（zone=null、无底栏入口），只在插件中心管理；小程序各自独立清单独立启停。",
+    "capabilities": [
+      "haikuo_runtime"
+    ],
+    "permissions": [
+      "network",
+      "storage"
+    ],
+    "networkDomains": [],
+    "zone": null,
+    "visibleAsZone": false
+  },
+  "script": "// 示例占位：引擎运行时在此承载海阔规则执行（沙箱隔离、无 Java 加密），列表/详情/搜索/播放/收藏映射宿主原生面。"
+}
