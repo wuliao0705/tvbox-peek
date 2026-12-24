@@ -1,0 +1,553 @@
+package dev.yingzhou.app.ui.detail
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.yingzhou.app.music.MusicCoverColor
+import dev.yingzhou.app.ui.appGlyph
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// 作者：无聊
+/**
+ * 优化58 路2：详情/播放合并沉浸头部。
+ *
+ * 一套头部两处用：详情页（hero 海报区下沿）与播放下半区（视频下方）
+ * 共用 [ImmersiveTitleHeader]，不再两套标题/元信息/评分/简介长相；
+ * 重复小海报（详情 54dp / 播放 76×108）删除，海报只作全屏背景出现一次。
+ * 背景由 [ImmersivePosterBackground] 铺满信息区：backdrop/海报 Crop +
+ * 压暗渐变 + 海报取色（复用 [MusicCoverColor.dominant]，与音乐页同算法）
+ * 染信息区；无图/取色失败用片名哈希受控色相兜底，不生成假海报。
+ * 徽章四色克制（中性/银/金/品牌），无数据整项消失、不写「暂无」；
+ * 标题与简介默认完整展开，长简介可由用户主动收起。
+ */
+
+/**
+ * 徽章色语义：中性=普通信息，银=次级规格，金=真实高规格，品牌=评分/选中；
+ * 施工59 详情徽章行另加实心金=豆瓣分、玻璃=TMDB 分/规格、状态蓝=连载状态
+ * （播放下半区仍走旧四色，新增三色只由 DetailBadgeRules 产出）。
+ */
+internal enum class HeaderBadgeKind {
+    NEUTRAL, SILVER, GOLD, BRAND, GOLD_FILLED, GLASS, STATUS_BLUE,
+}
+
+internal data class HeaderBadge(
+    val label: String,
+    val kind: HeaderBadgeKind,
+    /** 评分徽章单独走盲开遮罩，其余徽章不连带被遮。 */
+    val isRating: Boolean = false,
+)
+
+/** 沉浸头部纯逻辑（单测覆盖）：徽章组装、画质解析、取色钳制、哈希兜底。 */
+internal object ImmersiveHeaderRules {
+
+    /** 单行徽章上限，超出折叠为 +N（AI 设计裁决）。 */
+    const val MAX_BADGES = 4
+
+    /** 简介超过此长度才给「收起」入口；默认永远完整展开。 */
+    const val OVERVIEW_COLLAPSE_MIN_CHARS = 140
+
+    private val dolbyVision = Regex("""(?i)dolby\s*vision|杜比视界""")
+    private val hdr = Regex("""(?i)(?<![0-9a-z])hdr10\+?(?![0-9a-z])|(?<![0-9a-z])hdr(?![0-9a-z])""")
+    private val uhd = Regex("""(?i)(?<![0-9a-z])(4k|2160p|uhd)(?![0-9a-z])""")
+    private val fhd = Regex("""(?i)(?<![0-9a-z])(1080p|fhd)(?![0-9a-z])""")
+    private val hd = Regex("""(?i)(?<![0-9a-z])(720p|480p)(?![0-9a-z])""")
+
+    /**
+     * 画质徽章只认来源文本里明写的规格 token（备注/类型/集名/线路名），
+     * 没写就不猜、不摆；金只给确认的高规格（DV/HDR/4K），银给 1080P 以下。
+     */
+    fun qualityBadge(sources: List<String>): HeaderBadge? {
+        val text = sources.joinToString(" ") { it.trim() }
+        if (text.isBlank()) return null
+        return when {
+            dolbyVision.containsMatchIn(text) ->
+                HeaderBadge("Dolby Vision", HeaderBadgeKind.GOLD)
+            hdr.containsMatchIn(text) ->
+                HeaderBadge("HDR", HeaderBadgeKind.GOLD)
+            uhd.containsMatchIn(text) ->
+                HeaderBadge("4K", HeaderBadgeKind.GOLD)
+            fhd.containsMatchIn(text) ->
+                HeaderBadge("1080P", HeaderBadgeKind.SILVER)
+            hd.containsMatchIn(text) -> {
+                val label = hd.find(text)?.groupValues?.getOrNull(1)
+                    ?.uppercase() ?: "720P"
+                HeaderBadge(label, HeaderBadgeKind.SILVER)
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * 徽章行组装：年份/类型/集数/评分/画质（+短备注状态）。
+     * 无数据整项消失；单集电影不摆「共1集」；超过 [MAX_BADGES] 按
+     * 评分>画质>年份>集数>类型>备注 取舍，余项折叠 +N，展示序固定。
+     */
+    fun buildBadges(
+        year: String,
+        typeLabel: String,
+        episodeCount: Int,
+        ratingLabel: String?,
+        qualitySources: List<String>,
+        remarks: String = "",
+    ): List<HeaderBadge> {
+        // (展示序, 取舍优先级, 徽章)
+        val items = mutableListOf<Triple<Int, Int, HeaderBadge>>()
+        detailYearLabel(year).takeIf { it.isNotBlank() }?.let {
+            items += Triple(0, 2, HeaderBadge(it, HeaderBadgeKind.NEUTRAL))
+        }
+        cleanDetailMeta(typeLabel).takeIf { it.isNotBlank() && it.length <= 14 }?.let {
+            items += Triple(1, 4, HeaderBadge(it, HeaderBadgeKind.NEUTRAL))
+        }
+        val cleanRemarks = cleanDetailMeta(remarks)
+        when {
+            episodeCount > 1 -> items += Triple(
+                2, 3, HeaderBadge("共 $episodeCount 集", HeaderBadgeKind.NEUTRAL))
+            cleanRemarks.contains("完结") -> items += Triple(
+                2, 3, HeaderBadge("已完结", HeaderBadgeKind.NEUTRAL))
+            episodeCount <= 0 && cleanRemarks.length in 1..10 &&
+                qualityBadge(listOf(cleanRemarks)) == null ->
+                items += Triple(2, 3, HeaderBadge(cleanRemarks, HeaderBadgeKind.NEUTRAL))
+        }
+        ratingLabel?.trim()?.takeIf { it.isNotBlank() }?.let {
+            items += Triple(3, 0, HeaderBadge(it, HeaderBadgeKind.BRAND, isRating = true))
+        }
+        qualityBadge(qualitySources)?.let {
+            items += Triple(4, 1, it)
+        }
+        // 短备注状态（如「独家」）只在不与集数/画质重复时补一枚，优先级最低。
+        if (episodeCount > 1 && cleanRemarks.length in 1..6 &&
+            !cleanRemarks.contains("集") &&
+            qualityBadge(listOf(cleanRemarks)) == null
+        ) items += Triple(5, 5, HeaderBadge(cleanRemarks, HeaderBadgeKind.NEUTRAL))
+
+        if (items.size <= MAX_BADGES) {
+            return items.sortedBy { it.first }.map { it.third }
+        }
+        val kept = items.sortedBy { it.second }.take(MAX_BADGES)
+        val folded = items.size - kept.size
+        return kept.sortedBy { it.first }.map { it.third } +
+            HeaderBadge("+$folded", HeaderBadgeKind.NEUTRAL)
+    }
+
+    /**
+     * 取色钳制：主色先向灰收 45% 压色度，再把最亮通道钳进暗场区间
+     * （先压色度再压亮度，避免整页被海报色铺满或压成脏灰）。
+     * 输入/输出均为不透明 ARGB。
+     */
+    fun ambientArgb(dominant: Int): Int {
+        val r = (dominant ushr 16) and 0xFF
+        val g = (dominant ushr 8) and 0xFF
+        val b = dominant and 0xFF
+        val gray = (r + g + b) / 3f
+        fun desat(c: Int) = c * 0.55f + gray * 0.45f
+        val dr = desat(r); val dg = desat(g); val db = desat(b)
+        val max = maxOf(dr, dg, db)
+        if (max <= 0f) return 0xFF10141A.toInt()
+        val target = (max * 0.38f).coerceIn(42f, 78f)
+        val scale = target / max
+        fun channel(c: Float) = (c * scale).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (channel(dr) shl 16) or
+            (channel(dg) shl 8) or channel(db)
+    }
+
+    /** 无图兜底色相族（受控低饱和暗色，同片恒定，不随机）。 */
+    private val hashFamilies = intArrayOf(
+        0xFF16232B.toInt(), // 青蓝
+        0xFF1B2430.toInt(), // 石板蓝
+        0xFF221E2E.toInt(), // 灰紫
+        0xFF1C2822.toInt(), // 灰绿
+        0xFF2A2018.toInt(), // 暖铜
+        0xFF241C26.toInt(), // 雾紫
+    )
+
+    fun hashAmbientArgb(title: String): Int {
+        val key = title.trim()
+        if (key.isEmpty()) return 0xFF0B0E13.toInt()
+        var hash = 0
+        for (ch in key) hash = hash * 31 + ch.code
+        return hashFamilies[(hash and Int.MAX_VALUE) % hashFamilies.size]
+    }
+
+    fun overviewCollapseVisible(overview: String): Boolean =
+        overview.trim().length > OVERVIEW_COLLAPSE_MIN_CHARS
+}
+
+/**
+ * 海报取色：候选链逐条 Coil 取 64px 小图（走 CoverUrl 请求口径，
+ * 带源站请求头），像素喂 [MusicCoverColor.dominant] 后钳制为暗场氛围色；
+ * 全失败/无图退片名哈希色。异步不阻塞首帧/起播，换片 260ms 交叉淡化。
+ */
+@Composable
+internal fun rememberImmersiveAmbient(
+    candidates: List<String>,
+    title: String,
+): Color {
+    val context = LocalContext.current.applicationContext
+    val fallback = remember(title) {
+        Color(ImmersiveHeaderRules.hashAmbientArgb(title))
+    }
+    var ambient by remember(candidates, title) { mutableStateOf(fallback) }
+    LaunchedEffect(candidates, title) {
+        ambient = fallback
+        for (url in candidates) {
+            if (url.isBlank()) continue
+            val argb = runCatching {
+                val result = coil.Coil.imageLoader(context).execute(
+                    dev.yingzhou.app.ui.imaging.CoverUrl
+                        .request(context, url, targetPx = 64)
+                        .newBuilder().allowHardware(false).build())
+                val bitmap = (result.drawable as?
+                    android.graphics.drawable.BitmapDrawable)?.bitmap
+                    ?: return@runCatching null
+                withContext(Dispatchers.Default) {
+                    val pixels = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(pixels, 0, bitmap.width,
+                        0, 0, bitmap.width, bitmap.height)
+                    MusicCoverColor.dominant(pixels)
+                        ?.let { ImmersiveHeaderRules.ambientArgb(it) }
+                }
+            }.getOrNull()
+            if (argb != null) {
+                ambient = Color(argb)
+                break
+            }
+        }
+    }
+    val animated by animateColorAsState(
+        ambient, animationSpec = tween(260), label = "immersiveAmbient")
+    return animated
+}
+
+/**
+ * 全屏沉浸背景 + 暗场主题：海报铺满信息区、压暗渐变溶进取色氛围底，
+ * 内容区强制暗场配色（浅色主题进详情/播放信息区不闪白、文字对比
+ * 不靠取色运气）。只包信息区，不碰视频画面本身。
+ */
+@Composable
+internal fun ImmersivePosterBackground(
+    candidates: List<String>,
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val ambient = rememberImmersiveAmbient(candidates, title)
+    val brand = MaterialTheme.colorScheme.primary
+    val typography = MaterialTheme.typography
+    Box(modifier.background(ambient)) {
+        if (candidates.any { it.isNotBlank() }) {
+            DetailFallbackImage(
+                candidates, null, Modifier.fillMaxSize())
+            // 压暗 + 取色染色：顶部轻压（保返回钮可读）、中部透出海报、
+            // 下部溶进氛围色，信息区文字始终压在暗底上。
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = .40f),
+                        .30f to Color.Black.copy(alpha = .34f),
+                        .62f to ambient.copy(alpha = .78f),
+                        .85f to ambient.copy(alpha = .94f),
+                        1f to ambient,
+                    )))
+        } else {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(
+                        ambient.copy(alpha = .82f), ambient))))
+        }
+        MaterialTheme(
+            colorScheme = darkColorScheme(
+                primary = brand,
+                onPrimary = Color(0xFF0B0E13),
+                // 容器色用不透明色阶（不用半透明白）：下方组件常
+                // .copy(alpha=) 再调透明，半透明白会被抬成浅灰底。
+                primaryContainer = lerp(ambient, brand, .35f),
+                onPrimaryContainer = Color(0xFFF3F5F7),
+                background = ambient,
+                onBackground = Color(0xFFF3F5F7),
+                surface = ambient,
+                onSurface = Color(0xFFF3F5F7),
+                surfaceVariant = lerp(ambient, Color.White, .12f),
+                onSurfaceVariant = Color(0xFFA8B0BA),
+                surfaceContainer = lerp(ambient, Color.White, .07f),
+                surfaceContainerHigh = lerp(ambient, Color.White, .11f),
+                surfaceContainerHighest = lerp(ambient, Color.White, .15f),
+                outline = lerp(ambient, Color.White, .30f),
+                outlineVariant = lerp(ambient, Color.White, .20f),
+                inverseSurface = Color(0xFFF3F5F7),
+                inverseOnSurface = Color(0xFF10141A),
+            ),
+            typography = typography,
+        ) {
+            // 背景恒暗，头图悬浮钮恒走深玻璃+浅图标，不再随图亮暗翻色。
+            CompositionLocalProvider(LocalDetailHeaderOnLight provides false) {
+                content()
+            }
+        }
+    }
+}
+
+private val immersiveBadgeShape = RoundedCornerShape(6.dp)
+
+/** 单枚徽章：高 24dp、圆角 6dp、描边+低透明填充，四色语义见 [HeaderBadgeKind]。 */
+@Composable
+private fun ImmersiveBadge(badge: HeaderBadge) {
+    val brand = MaterialTheme.colorScheme.primary
+    val (fg, fill, stroke) = when (badge.kind) {
+        HeaderBadgeKind.NEUTRAL -> Triple(
+            Color(0xFFC7CED8), Color.White.copy(alpha = .08f),
+            Color.White.copy(alpha = .18f))
+        HeaderBadgeKind.SILVER -> Triple(
+            Color(0xFFB8C1CB), Color(0xFFB8C1CB).copy(alpha = .10f),
+            Color(0xFFB8C1CB).copy(alpha = .34f))
+        HeaderBadgeKind.GOLD -> Triple(
+            Color(0xFFD8B978), Color(0xFFC5A477).copy(alpha = .13f),
+            Color(0xFFC5A477).copy(alpha = .45f))
+        HeaderBadgeKind.BRAND -> Triple(
+            brand, brand.copy(alpha = .14f), brand.copy(alpha = .50f))
+        // 预览定版：豆瓣实心金（深字）、规格/TMDB 深玻璃白字、状态实心蓝。
+        HeaderBadgeKind.GOLD_FILLED -> Triple(
+            Color(0xFF3A2A00), Color(0xFFF5C451).copy(alpha = .92f),
+            Color(0xFFF5C451).copy(alpha = .92f))
+        HeaderBadgeKind.GLASS -> Triple(
+            Color.White, Color(0xFF0A1220).copy(alpha = .55f),
+            Color.White.copy(alpha = .25f))
+        HeaderBadgeKind.STATUS_BLUE -> Triple(
+            Color.White, Color(0xFF2E7CF6), Color(0xFF2E7CF6))
+    }
+    Box(
+        Modifier.height(24.dp).clip(immersiveBadgeShape)
+            .background(fill)
+            .border(1.dp, stroke, immersiveBadgeShape)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            badge.label, fontSize = 11.5.sp, lineHeight = 14.sp,
+            fontWeight = if (badge.kind == HeaderBadgeKind.GOLD_FILLED ||
+                badge.kind == HeaderBadgeKind.STATUS_BLUE
+            ) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1, softWrap = false,
+        )
+    }
+}
+
+/**
+ * 合并头部本体：标题（完整）→ 徽章行 → 副信息行 → 完整简介。
+ * [heroHeightDp] > 0 时标题压在 hero 区下沿（详情页），= 0 时紧凑
+ * 顶置（内联播放/播放下半区）。[overlay] 放返回等悬浮钮（hero 顶部）。
+ * [actions] 放行动钮行（播放页收藏/找片源等），在简介之前。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ImmersiveTitleHeader(
+    title: String,
+    originalTitle: String = "",
+    tagline: String = "",
+    badges: List<HeaderBadge> = emptyList(),
+    /** 地区/时长/语言/导演等副信息纯文本行（不徽章化），空则消失。 */
+    subLine: String = "",
+    nowPlaying: String = "",
+    overview: String = "",
+    /** 盲开遮罩身份：评分徽章与简介分别遮，互不连带。 */
+    ratingBlindIdentity: String = "",
+    overviewBlindIdentity: String = "",
+    onOpenDetail: (() -> Unit)? = null,
+    heroHeightDp: Int = 0,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    overlay: @Composable () -> Unit = {},
+    actions: (@Composable () -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        if (heroHeightDp > 0) {
+            Box(Modifier.fillMaxWidth().height(heroHeightDp.dp)) {
+                overlay()
+                Column(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .padding(horizontal = horizontalPadding, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ImmersiveTitleText(title, originalTitle, hero = true)
+                }
+            }
+        } else {
+            overlay()
+            Column(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = horizontalPadding)
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ImmersiveTitleText(title, originalTitle, hero = false)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (badges.isNotEmpty()) FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                badges.forEach { badge ->
+                    if (badge.isRating && ratingBlindIdentity.isNotBlank()) {
+                        BlindVeil(BlindSection.RATING, identity = ratingBlindIdentity) {
+                            ImmersiveBadge(badge)
+                        }
+                    } else {
+                        ImmersiveBadge(badge)
+                    }
+                }
+            }
+            if (subLine.isNotBlank()) Text(
+                subLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (nowPlaying.isNotBlank()) Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    Modifier.size(7.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary))
+                Text(
+                    nowPlaying,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (tagline.isNotBlank()) Text(
+                tagline.trim(),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            actions?.invoke()
+            val cleanOverview = remember(overview) { plainOverview(overview) }
+            if (cleanOverview.isNotBlank()) {
+                // 完整简介默认全展开（哥哥定版），长简介可主动收起，
+                // 不再默认 3 行截断；无简介整段消失不占位。
+                var expanded by remember(cleanOverview) { mutableStateOf(true) }
+                val veil: @Composable () -> Unit = {
+                    Column {
+                        Text(
+                            cleanOverview.trim(),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                lineHeight = 21.sp),
+                            color = MaterialTheme.colorScheme.onSurface
+                                .copy(alpha = .88f),
+                            maxLines = if (expanded) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (ImmersiveHeaderRules
+                                    .overviewCollapseVisible(cleanOverview)
+                            ) TextButton(
+                                onClick = { expanded = !expanded },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) {
+                                Text(if (expanded) "收起简介" else "展开简介")
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    appGlyph("expand"), contentDescription = null,
+                                    Modifier.size(16.dp)
+                                        .rotate(if (expanded) 180f else 0f),
+                                )
+                            }
+                            if (onOpenDetail != null) {
+                                Spacer(Modifier.weight(1f))
+                                TextButton(
+                                    onClick = onOpenDetail,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Icon(
+                                        appGlyph("info"), contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("全部资料")
+                                }
+                            }
+                        }
+                    }
+                }
+                if (overviewBlindIdentity.isNotBlank()) {
+                    BlindVeil(
+                        BlindSection.OVERVIEW,
+                        identity = overviewBlindIdentity,
+                    ) { veil() }
+                } else {
+                    veil()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImmersiveTitleText(title: String, originalTitle: String, hero: Boolean) {
+    // 标题完整显示不截断：长标题自然换行，不再 2 行省略号吃掉片名。
+    Text(
+        title,
+        fontSize = if (hero) 30.sp else 24.sp,
+        lineHeight = if (hero) 36.sp else 30.sp,
+        letterSpacing = (-.4).sp,
+        fontWeight = FontWeight.Bold,
+        color = Color(0xFFF3F5F7),
+    )
+    if (originalTitle.isNotBlank() && originalTitle != title) Text(
+        originalTitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}

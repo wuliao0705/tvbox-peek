@@ -1,0 +1,352 @@
+package dev.yingzhou.app.ui.home
+
+// 作者：无聊
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import dev.yingzhou.app.data.VodClass
+import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.yzPressable
+import kotlinx.coroutines.delay
+
+/**
+ * 主界面分类区（分类小显示 + 整页沉浸 + 点分类动态进入 + 筛选按键）：
+ * - 小显示：精选首页大图下方的分类小图块/小胶囊横滑条，带真实
+ *   分类图与货架计数，点按动态进入该分类；吸顶分类轨保留深滑
+ *   切换，两者同走 openCategory，不丢入口。
+ * - 沉浸背景：氛围图/光晕铺满整个主界面（货架、分类、网格之下），
+ *   随当前片目/分类交叉淡入，不只轮播大图一处沉浸。
+ * - 进入动效：分类/筛选切换后卡片错峰升起（档位见设置，系统
+ *   减少动画恒停）；只动画首屏批次，滚动复用不重播由调用方
+ *   以 enterKey 变化为界。
+ * 全部文案只用真实字段：无图走主题渐变、无计数不编数。
+ */
+
+/**
+ * 分类小显示条。样式/高度/字号走主题 detail（tagMini*），
+ * 底色/字色复用一级标签配色（tagFill/tagInk/activeFill），
+ * 主题改一处两处同变。tiles=图块（图+名+计数），chips=小胶囊。
+ */
+@Composable
+fun HomeMiniCategories(
+    classes: List<VodClass>,
+    artByTypeId: Map<String, String>,
+    countByTypeId: Map<String, Int>,
+    activeTypeId: String,
+    onPick: (VodClass) -> Unit,
+) {
+    if (classes.isEmpty()) return
+    val spec = LocalHomeLayout.current
+    val d = spec.detail
+    val c = MaterialTheme.colorScheme
+    val style = d.s("tagMiniStyle")
+    if (style == "none") return
+    val height = d.n("tagMiniHeightDp").dp
+    val fontSp = d.n("tagMiniSp")
+    val shape = RoundedCornerShape(d.n("tagRadiusDp").dp)
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("分类", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
+            Text("点分类动态进入", fontSize = 11.sp, color = c.onSurfaceVariant,
+                modifier = Modifier.padding(start = 7.dp))
+            Spacer(Modifier.weight(1f))
+            Text("共 ${classes.size} 类", fontSize = 11.sp, color = c.onSurfaceVariant)
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(d.n("tagGapDp").dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
+        ) {
+            items(classes, key = { "mini:" + it.typeId }) { category ->
+                val selected = category.typeId == activeTypeId && activeTypeId.isNotBlank()
+                val art = artByTypeId[category.typeId].orEmpty()
+                val name = category.typeName.ifBlank { "分类" }
+                if (style == "chips") {
+                    val fill = if (selected) d.tint("activeFill", c.primary)
+                        else d.tint("tagFill", c.surfaceVariant.copy(alpha = .55f))
+                    val ink = (if (selected) d.tint("activeInk", c.onPrimary)
+                        else d.tint("tagInk", c.onSurfaceVariant))
+                        .legibleOn(fill)
+                    Box(
+                        Modifier.heightIn(min = 48.dp)
+                            .clip(shape).background(fill)
+                            .border(1.dp, d.tint("tagStroke", c.outlineVariant.copy(alpha = .55f)), shape)
+                            .semantics {
+                                this.selected = selected
+                                contentDescription = "分类：$name"
+                            }
+                            .yzPressable(onClick = { onPick(category) }, pressedScale = .94f)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(name, fontSize = fontSp.sp, color = ink,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    val tileWidth = (height * 1.9f).coerceIn(96.dp, 168.dp)
+                    Box(
+                        Modifier.width(tileWidth).height(height)
+                            .clip(shape)
+                            .background(Brush.linearGradient(
+                                listOf(c.primaryContainer, c.surfaceVariant)))
+                            .border(
+                                if (selected) 2.dp else 1.dp,
+                                if (selected) c.primary
+                                else d.tint("tagStroke", c.outlineVariant.copy(alpha = .5f)),
+                                shape)
+                            .semantics {
+                                this.selected = selected
+                                contentDescription = "分类：$name"
+                            }
+                            .yzPressable(onClick = { onPick(category) }, pressedScale = .95f),
+                    ) {
+                        if (art.isNotBlank()) {
+                            val context = LocalContext.current
+                            AsyncImage(
+                                model = remember(context, art) {
+                                    dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                                        context, art, targetPx = 320,
+                                    )
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                            Box(Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = .10f),
+                                    1f to Color.Black.copy(alpha = .68f),
+                                )))
+                        }
+                        Column(
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(start = 10.dp, bottom = 7.dp, end = 8.dp),
+                        ) {
+                            val count = countByTypeId[category.typeId]
+                            if (count != null && count > 0) Text(
+                                "$count 部", fontSize = 10.sp, maxLines = 1,
+                                color = if (art.isNotBlank()) Color.White.copy(alpha = .85f)
+                                    else c.onSurfaceVariant,
+                            )
+                            Text(
+                                name, fontSize = fontSp.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (art.isNotBlank()) Color.White else c.onSurface,
+                            )
+                        }
+                        if (selected) Box(
+                            Modifier.align(Alignment.TopEnd).padding(7.dp)
+                                .size(18.dp).clip(CircleShape).background(c.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("✓", fontSize = 11.sp, color = c.onPrimary,
+                                fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 整页沉浸背景层：铺在主界面网格之下。ambient 用当前片目氛围图
+ * （小图解码+低不透明+上下渐隐入页面底色，滚动时静止不重绘大图）；
+ * glow 用主题主色/三级色光晕。切分类/换片目交叉淡入（动效档位
+ * 关闭或系统减少动画时直接切换）。强度走主题 backdropOpacity。
+ */
+@Composable
+fun HomeAmbientBackdrop(
+    style: String,
+    artUrl: String,
+    opacity: Float,
+    motionEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (style == "none") return
+    val c = MaterialTheme.colorScheme
+    val strength = opacity.coerceIn(0f, .6f)
+    if (strength <= 0f) return
+    Box(modifier.fillMaxSize()) {
+        if (style == "glow") {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to c.primary.copy(alpha = strength * .55f),
+                .38f to c.tertiary.copy(alpha = strength * .28f),
+                .72f to Color.Transparent,
+            )))
+        } else if (artUrl.isNotBlank()) {
+            val context = LocalContext.current
+            Crossfade(
+                targetState = artUrl,
+                animationSpec = if (motionEnabled) tween(YzMotion.long2)
+                    else tween(0),
+                label = "homeAmbientBackdrop",
+            ) { art ->
+                AsyncImage(
+                    model = remember(context, art) {
+                        dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                            context, art, targetPx = 360,
+                        )
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = strength },
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            // 渐隐入页面底色：上托站源/分类轨，下托货架与网格文字可读。
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to c.background.copy(alpha = .18f),
+                .30f to c.background.copy(alpha = .42f),
+                .62f to c.background.copy(alpha = .78f),
+                1f to c.background.copy(alpha = .94f),
+            )))
+        }
+    }
+}
+
+/**
+ * 分类进入动效：enterKey（模式+分类+筛选签名）变化后，首屏卡片
+ * 按 index 错峰淡入升起+微缩放；plan 关闭时零修饰。动画只在
+ * graphicsLayer 层，不触发布局；已播完的卡滚动回来不重播
+ * （Animatable 随组合保留，enterKey 不变不重启）。
+ */
+@Composable
+fun Modifier.categoryEnter(
+    enterKey: String,
+    index: Int,
+    plan: CategoryMotionPlan,
+): Modifier {
+    // 只播首屏批次：深滑新卡直接落位，不逐张淡入拖慢滚动；
+    // 同批次窗口外（详情返回等）不重播。
+    if (!plan.enabled || index > plan.maxStaggerItems + 8) return this
+    val animateBatch = remember(enterKey) {
+        CategoryDisplayRules.shouldAnimateEnter(
+            enterKey, System.currentTimeMillis())
+    }
+    if (!animateBatch) return this
+    val progress = remember(enterKey, index) { Animatable(0f) }
+    LaunchedEffect(enterKey, index, plan) {
+        if (progress.value >= 1f) return@LaunchedEffect
+        val wait = plan.delayMs(index)
+        if (wait > 0) delay(wait.toLong())
+        progress.animateTo(
+            1f,
+            animationSpec = tween(plan.enterMs, easing = YzMotion.enterEasing),
+        )
+    }
+    val density = LocalDensity.current
+    val slidePx = with(density) { plan.slideDp.dp.toPx() }
+    return this.graphicsLayer {
+        val p = progress.value
+        alpha = p
+        translationY = (1f - p) * slidePx
+        val scale = plan.scaleFrom + (1f - plan.scaleFrom) * p
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * 二级筛选按键（filterPlacement=button）：一颗按键收起全部二级
+ * 维度，带已选数徽章与已选摘要，点按展开/收起下方面板。按键
+ * 配色/字号/圆角走主题二级字段，与展开面板同语言。
+ */
+@Composable
+fun HomeFilterButton(
+    activeCount: Int,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val d = LocalHomeLayout.current.detail
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(d.n("filterRadiusDp").dp)
+    val fill = if (activeCount > 0) d.tint("filterActiveFill", c.onSurface)
+        else d.tint("filterFill", c.surfaceVariant.copy(alpha = .55f))
+    val ink = (if (activeCount > 0) d.tint("filterActiveInk", c.surface)
+        else d.tint("filterInk", c.onSurface)).legibleOn(fill)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clip(shape).background(fill)
+            .border(1.dp, d.tint("filterStroke", c.outlineVariant.copy(alpha = .55f)), shape)
+            .semantics {
+                contentDescription = "二级筛选" +
+                    if (activeCount > 0) "，已选 $activeCount 项" else "，未选择"
+            }
+            .clickable(role = Role.Button) { onToggle() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        dev.yingzhou.app.ui.SvgIcon("filter", null, tint = ink, size = 18.dp)
+        Text(
+            "筛选", fontSize = d.n("filterSp").sp, fontWeight = FontWeight.SemiBold,
+            color = ink, maxLines = 1,
+        )
+        if (activeCount > 0) Box(
+            Modifier.clip(CircleShape).background(c.primary)
+                .padding(horizontal = 7.dp, vertical = 1.dp),
+        ) {
+            Text("$activeCount", fontSize = 11.sp, color = c.onPrimary,
+                fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text(
+            summary.ifBlank { "地区 · 年代 · 类型等二级分类" },
+            fontSize = d.n("filterLabelSp").sp, color = ink.copy(alpha = .78f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (expanded) "收起 ⌃" else "展开 ⌄",
+            fontSize = d.n("filterLabelSp").sp, color = ink, maxLines = 1,
+        )
+    }
+}
