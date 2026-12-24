@@ -74,6 +74,8 @@ object CardSynopsisRules {
     fun synopsisLines(choice: String): Int = when (choice) {
         "none" -> 0
         "one" -> 1
-        else -> 2
+        // 默认行数认首页规格（定稿简介两行），不在此另写一份数字。
+        else -> dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
+            .homeSynopsisMaxLines()
     }
 }

@@ -294,7 +294,8 @@ fun DetailScreen(
                     }
                 }
 
-                // 优化54：点视频先进详情预览，点播放/选集才起播（不自动起播）；
+                // 拍板口径：点视频直达播放起播，本页是详情预览保留入口，
+                // 进预览不自动起播，点播放/选集才播；
                 // 优化09：找源结果先选线路/集，点播放同样内联展开，下方延续
                 // 本页同一套详情（夜航/沉浸），不再跳独立播放页换一套呈现。
                 LaunchedEffect(vodId, searchTarget?.key, playIndex, selected) {
@@ -394,10 +395,16 @@ fun DetailScreen(
                 // 骨架恒为沉浸版；showExternalDetail 只管外部数据区
                 // （评分/演职/TMDB 集卡）显隐，未匹配/短剧同骨架、
                 // 数据缺位留空，不换版式、不硬凑评分。
-                val showExternalDetail = detail.tmdbId > 0 &&
-                    !TitleDetailRules.shouldSkipTmdbMatch(
-                        vod.typeName, vod.vodClass,
-                        vod.contentType, vod.vodRemarks)
+                // 五形态骨架：短剧/直播/音乐不走外部增强，丰富版才露外部区。
+                val detailForm = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.formFor(
+                    vod.typeName, vod.vodClass, vod.contentType, vod.vodRemarks,
+                    metadataTrusted = detail.tmdbId > 0 &&
+                        !TitleDetailRules.shouldSkipTmdbMatch(
+                            vod.typeName, vod.vodClass,
+                            vod.contentType, vod.vodRemarks))
+                val showExternalDetail =
+                    dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
+                        .showsExternalMetadata(detailForm)
                 key(vodId, searchTarget?.key) {
                   Column(Modifier.fillMaxSize()) {
                     inlinePlay?.let { (group, episode) ->

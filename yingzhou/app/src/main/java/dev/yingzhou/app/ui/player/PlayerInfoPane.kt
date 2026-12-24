@@ -43,6 +43,7 @@ fun PlayerInfoPane(
     onCancelSearch: () -> Unit = {},
     onOpenSearchResult: (SourceSearchResult) -> Unit = {},
     onRefreshSearchSources: () -> Unit = {},
+    onOpenDetail: (() -> Unit)? = null,
 ) {
     // 详情补齐（豆瓣/TMDB）与播放并行加载，失败静默降级为站点数据，不挡选集播放。
     val detail = dev.yingzhou.app.ui.detail.rememberTitleDetail(item.vod, "${item.sourceId}\u0000${item.vodId}")
@@ -67,7 +68,10 @@ fun PlayerInfoPane(
         } else when (pane) {
             "episodes" -> PlayerEpisodePanel(item.groups, selectedGroup, selectedEpisode,
                 onSelect = { group, episode -> onSelect(group, episode) },
-                onClose = { pane = "info" }, modifier = Modifier.fillMaxSize())
+                onClose = { pane = "info" }, modifier = Modifier.fillMaxSize(),
+                form = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.formFor(
+                    item.vod.typeName, item.vod.vodClass, item.vod.contentType,
+                    item.vod.vodRemarks, item.sourceKind))
             "search" -> Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth()
                     .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),
@@ -99,6 +103,7 @@ fun PlayerInfoPane(
                 isFavorite = isFavorite,
                 onToggleFavorite = onToggleFavorite,
                 onSearchClick = { pane = "search" },
+                onOpenDetail = onOpenDetail,
                 modifier = Modifier.fillMaxSize())
         }
     }

@@ -48,11 +48,13 @@ private enum class RootTab(val key: String) {
     val hasRootBar get() = this == HOME || this == SETTINGS
 }
 private sealed interface UiRoute {
-    /** 影片详情（豆瓣式介绍+选集）：点影片先进这里，点选集才进 Player。 */
+    /** 影片详情预览（介绍+选集）：次入口（播放页钮/收藏历史/深链），点卡不再先经这里。 */
     data class Detail(val id: String, val target: SourceSearchResult? = null) : UiRoute
     /** 文件夹型条目（vod_tag=folder）：带条目快照开列表页，跨源时带 origin。 */
     data class Folder(val vod: Vod, val target: SourceSearchResult? = null) : UiRoute
-    data class Player(val id: String, val group: Int = -1, val episode: Int = -1) : UiRoute
+    /** 播放页：进页即起播。target 为跨源快照，供「详情预览」入口带原源进详情。 */
+    data class Player(val id: String, val group: Int = -1, val episode: Int = -1,
+        val target: SourceSearchResult? = null) : UiRoute
     data class Interfaces(val urlDraft: String? = null) : UiRoute
     data object Custom : UiRoute
     data object Search : UiRoute
@@ -129,16 +131,26 @@ fun RefinedNavHost() {
     val hiddenNav by remember(appearanceStore) {
         appearanceStore.state.map { it.hiddenNav }.distinctUntilChanged()
     }.collectAsState(initial = appearanceStore.state.value.hiddenNav)
-    // 优化37 同一注册表同一底栏渲染：内置区块（停用集=hiddenNav）与
-    // 外来插件区块同表，根底栏 key 与插件附加项都从注册表出，
-    // 停用任一区块入口即消失、数据保留、再启用装回。
+    // 空宿主根底栏动态化：同一注册表同一底栏渲染，根栏清单由
+    // RootBarDynamic 推导——主页/插件中心/[启用区块]/设置，装插件
+    // 才出区块、停用消失，无启用区块时只剩最低三键。注册表异步
+    // 加载未回时先用内置注册表兜底（插件区块回来再补位，与旧
+    // 附加项同节奏），不闪空栏、不误踢当前页签。
     val zoneModules = dev.yingzhou.app.ui.plugin.rememberZoneModules(hiddenNav)
-    val pluginBarModules = dev.yingzhou.app.plugin.ZoneModules.pluginBarModules(zoneModules)
-    // 正在看的根页被隐藏时回到首页，避免无入口的孤岛页面。
-    // route 一并作 key：在子页里隐藏当前根页后返回，pop 回根页也要触发，
-    // 否则停在已隐藏页签上、底栏选中位与实际页面不一致。
-    LaunchedEffect(hiddenNav, route) {
-        if (route == null && tab.key !in NavTabs.visible(hiddenNav)) tab = RootTab.HOME
+    val rootBar = dev.yingzhou.app.plugin.RootBarDynamic.compose(
+        zoneModules.ifEmpty {
+            dev.yingzhou.app.plugin.ZoneModules.registry(
+                dev.yingzhou.app.BuildConfig.VERSION_NAME, hiddenNav, emptyList())
+        })
+    // 正在看的根页被停用/挤出底栏时回到主页，避免无入口的孤岛页面。
+    // route 一并作 key：在子页里停用当前根页后返回，pop 回根页也要触发，
+    // 否则停在已消失页签上、底栏选中位与实际页面不一致。
+    LaunchedEffect(rootBar, hiddenNav, route) {
+        // 只对真停用（hiddenNav）踢回主页；被插件区块挤到溢出位的
+        // 内置区块仍启用、区块内有返回主页，不把正在看的人踢走。
+        if (route == null && tab.key in NavTabs.normalizeHidden(hiddenNav) &&
+            dev.yingzhou.app.plugin.RootBarDynamic
+                .resolveSelected(tab.key, rootBar) != tab.key) tab = RootTab.HOME
     }
     // 15 打点：切底栏→新页首帧（组合完成近似）。保活评估：各根页
     // SaveableStateProvider 保状态，整页保活会让音乐/短剧/阅读多播放器
@@ -170,13 +182,25 @@ fun RefinedNavHost() {
         if (AppGraph.settings.sourceFingerprint() != beforeManage && (route is UiRoute.Interfaces || route is UiRoute.Custom)) reload++
         route = stack.lastOrNull(); stack = stack.dropLast(if (stack.isEmpty()) 0 else 1)
     }
-    // 卡片点击统一分发（全部入口共用）：folder 进文件夹列表页，普通条目进详情。
-    // 判断只认协议 vod_tag（FolderRules），各入口不许各写一份。
+    // 卡片点击统一分发（全部入口共用）：哥哥拍板点视频直接进入播放起播，
+    // 取代优化54先预览；folder 仍进文件夹列表。详情预览保留次入口
+    // （播放页「详情预览」钮、收藏/历史点开、深链）。判定走
+    // SkeletonWiring.decideTap，文件夹只认协议 vod_tag（FolderRules）。
     val openVod: (Vod, SourceSearchResult?) -> Unit = { vod, target ->
-        if (FolderRules.openTarget(vod) == FolderRules.OpenTarget.FOLDER) {
-            push(UiRoute.Folder(vod, target))
-        } else {
-            push(UiRoute.Detail(vod.vodId, target))
+        val decision = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.decideTap(
+            dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.TapIntent.CARD,
+            isFolder = FolderRules.openTarget(vod) == FolderRules.OpenTarget.FOLDER)
+        when (decision.destination) {
+            dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.TapDestination.FOLDER ->
+                push(UiRoute.Folder(vod, target))
+            dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.TapDestination.DETAIL ->
+                push(UiRoute.Detail(vod.vodId, target))
+            dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.TapDestination.PLAYER -> {
+                // 跨源条目先交接原源快照，播放器认原站源不起播错站；
+                // group/episode=-1 由播放器按续播/首个可播集决策。
+                target?.let { SearchPlaybackTarget.offer(it) }
+                push(UiRoute.Player(vod.vodId, target = target))
+            }
         }
     }
     // 从设置/首页打开被隐藏的区块：先恢复显示（双写旧存储）再切过去，不留孤岛。
@@ -247,7 +271,7 @@ fun RefinedNavHost() {
                     if (recorded != null) {
                         push(UiRoute.Folder(recorded))
                     } else {
-                        // 收藏/历史点开先进详情选集；「继续播放」才直达播放器续播。
+                        // 收藏/历史点开是详情预览保留入口；「继续播放」直达播放器续播。
                         push(if (resume) UiRoute.Player(vodId) else UiRoute.Detail(vodId))
                     }
                 }
@@ -395,7 +419,7 @@ fun RefinedNavHost() {
                                     onPlay = { vodId, group, episode ->
                                         // 跨源条目把原源快照交给播放器，保证点集播的是详情里这条线。
                                         current.target?.let { SearchPlaybackTarget.offer(it) }
-                                        push(UiRoute.Player(vodId, group, episode))
+                                        push(UiRoute.Player(vodId, group, episode, current.target))
                                     },
                                     searchTarget = current.target,
                                     onSearchTitle = { title ->
@@ -412,11 +436,13 @@ fun RefinedNavHost() {
                                     onBack = pop,
                                     onOpen = { child ->
                                         // 子条目同源：跨源文件夹的孩子继续带 origin 快照，
-                                        // 文件夹套文件夹递归开层，普通片进详情。
+                                        // 文件夹套文件夹递归开层，普通片直达播放起播。
                                         openVod(child, current.target?.copy(vod = child))
                                     },
                                 )
-                                is UiRoute.Player -> PlayerScreen(current.id, current.group, current.episode, pop)
+                                is UiRoute.Player -> PlayerScreen(current.id, current.group, current.episode, pop,
+                                    // 详情预览保留入口：带跨源快照进详情，返回回本播放页续播。
+                                    onOpenDetail = { push(UiRoute.Detail(current.id, current.target)) })
                                 is UiRoute.Interfaces -> SettingsScreen(onBack = pop, isRoot = true,
                                     onSelectSites = selectSites, onLocalManage = { push(UiRoute.Custom) },
                                     customSourceCount = customSourceCount, initialSubscriptionUrl = current.urlDraft)
@@ -493,30 +519,46 @@ fun RefinedNavHost() {
         // 听歌/听书退出专区后的悬浮小圆框宿主在底栏之后绘制（见下方），
         // 专区内仍用各自的迷你条/听书面板，不重复出现。
         if (route == null && tab.hasRootBar) {
-            val visibleKeys = NavTabs.visible(hiddenNav)
-            GlassBottomBar(visibleKeys.indexOf(tab.key).coerceAtLeast(0), { index ->
-                val next = RootTab.entries.first { it.key == visibleKeys[index] }
-                if (next == RootTab.READING) {
-                    // 阅读入口切到 Archive 本体，不切旧阅读页签。
-                    openArchiveReading()
-                } else {
-                    if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
-                    if (next != tab) {
-                        perfTabToken = dev.yingzhou.app.diagnostics.PerfTrace.begin("tab-switch")
-                        navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
+            // 动态根栏点按分发：主页/设置/内置区块切根页签（阅读走
+            // Archive 本体），插件中心/插件区块是动作键进独立界面、
+            // 根页签不变。清单来自注册表，停用区块不在清单里点不到。
+            GlassBottomBar(
+                rootBar.items.indexOfFirst { it.id == tab.key }.coerceAtLeast(0),
+                { index ->
+                    val item = rootBar.items.getOrNull(index)
+                    when (item?.kind) {
+                        dev.yingzhou.app.plugin.RootBarDynamic.Kind.HOST_PLUGIN_CENTER ->
+                            push(UiRoute.Plugins)
+                        dev.yingzhou.app.plugin.RootBarDynamic.Kind.PLUGIN_ZONE ->
+                            item?.let {
+                                push(UiRoute.PluginPage(
+                                    it.ownerId, "bottom_bar", it.pageTitle))
+                            }
+                        else -> {
+                            val next = RootTab.entries
+                                .firstOrNull { it.key == item?.id } ?: RootTab.HOME
+                            if (next == RootTab.READING) {
+                                // 阅读入口切到 Archive 本体，不切旧阅读页签。
+                                openArchiveReading()
+                            } else {
+                                if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
+                                if (next != tab) {
+                                    perfTabToken = dev.yingzhou.app.diagnostics.PerfTrace
+                                        .begin("tab-switch")
+                                    navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
+                                }
+                                tab = next
+                            }
+                        }
                     }
-                    tab = next
-                }
-            }, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding(),
+                },
+                Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                    .navigationBarsPadding(),
                 navigationStyle, rootFive = true, hiddenRoot = hiddenNav,
-                rootKeys = dev.yingzhou.app.plugin.ZoneModules.rootBarKeys(zoneModules)
-                    .ifEmpty { NavTabs.visible(hiddenNav) },
-                extraItems = pluginBarModules.map { it.decl.title to it.decl.icon },
-                onExtraSelect = { i ->
-                    pluginBarModules.getOrNull(i)?.let { module ->
-                        push(UiRoute.PluginPage(module.decl.ownerId, "bottom_bar", module.decl.title))
-                    }
-                })
+                dynamicRootItems = rootBar.items.map {
+                    Triple(it.id, it.title, it.icon) },
+                dynamicActionIds = rootBar.items
+                    .filter { it.isAction }.map { it.id }.toSet())
         }
         // 优化17：悬浮圆框隔离为子组合（见 FloatingOrbs）。音乐进度每
         // 250ms 发射全量状态，此前在导航根 collect，当前页（首页网格/

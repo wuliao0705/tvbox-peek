@@ -32,7 +32,9 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
     onFullscreenChange: (Boolean) -> Unit = {},
     // 优化04：内联播放时把正在播放的线路/集回传详情页，
     // 选集高亮/续播行/播放键跟随当前集，不再停在历史续播集。
-    onPlayingEpisodeChange: (groupIndex: Int, episodeIndex: Int, status: InlinePlaybackStatus) -> Unit = { _, _, _ -> }) {
+    onPlayingEpisodeChange: (groupIndex: Int, episodeIndex: Int, status: InlinePlaybackStatus) -> Unit = { _, _, _ -> },
+    // 详情预览保留入口：独立播放页下半区「详情预览」钮；内联（已在详情）传空隐藏。
+    onOpenDetail: (() -> Unit)? = null) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
@@ -220,7 +222,7 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
     val liveService = playback?.takeUnless { it.isStopped }
     if (visibleItem != null && liveService != null) {
         VideoPlayerPage(visibleItem, liveService, vm, onBack = exit, inline = inline,
-            onFullscreenChange = onFullscreenChange)
+            onFullscreenChange = onFullscreenChange, onOpenDetail = onOpenDetail)
         return
     }
     BackHandler(onBack = exit)

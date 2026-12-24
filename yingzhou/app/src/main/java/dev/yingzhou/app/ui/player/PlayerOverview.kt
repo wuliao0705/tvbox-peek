@@ -39,6 +39,11 @@ import dev.yingzhou.app.ui.detail.detailRatingBadges
 import dev.yingzhou.app.ui.detail.detailRatingCountLabel
 import dev.yingzhou.app.ui.detail.detailRatingText
 import dev.yingzhou.app.ui.detail.ratingAccent
+import dev.yingzhou.app.ui.upgrade20261224.MetadataFallback
+import dev.yingzhou.app.ui.upgrade20261224.PlayerSkeleton
+import dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
+import dev.yingzhou.app.ui.upgrade20261224.TitleCoverCard
+import dev.yingzhou.app.ui.upgrade20261224.UiTokens20261224
 
 internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
@@ -66,6 +71,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
     onSearchClick: () -> Unit = {},
+    onOpenDetail: (() -> Unit)? = null,
     modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val rawSource = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
@@ -75,10 +81,16 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
         .takeIf { rawSource.isNotBlank() && it != "自定义源" }.orEmpty()
     // 外部数据门只管外部评分/剧照/预告/评论/相关显隐；站点自带
     // 元信息、简介、演职、站点分恒显（真实数据不因类目被藏）。
-    val showExternal = detail.tmdbId > 0 &&
-        !dev.yingzhou.app.recommendation.TitleDetailRules.shouldSkipTmdbMatch(
-            item.vod.typeName, item.vod.vodClass,
-            item.vod.contentType, item.vod.vodRemarks)
+    // 五形态骨架：元数据可信（已匹配 TMDB 且非跳过类目）才进丰富版，
+    // 短剧/直播/音乐形态不走外部增强；外部区显隐认形态规格。
+    val form = SkeletonWiring.formFor(
+        item.vod.typeName, item.vod.vodClass, item.vod.contentType,
+        item.vod.vodRemarks, item.sourceKind,
+        metadataTrusted = detail.tmdbId > 0 &&
+            !dev.yingzhou.app.recommendation.TitleDetailRules.shouldSkipTmdbMatch(
+                item.vod.typeName, item.vod.vodClass,
+                item.vod.contentType, item.vod.vodRemarks))
+    val showExternal = SkeletonWiring.showsExternalMetadata(form)
     val badges = detailRatingBadges(detail.ratings)
         .filter { PlayerLowerPaneRules.ratingVisible(it.source, showExternal) }
     val page = dev.yingzhou.app.ui.YzSpace.page
@@ -96,10 +108,10 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                         if (poster.isNotBlank()) AsyncImage(poster, "${item.vod.vodName}海报",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize())
-                        else Text(item.vod.vodName.take(1).ifBlank { "映" },
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // 无封面兜底：标题版卡（标题排版+来源标识），不摆单字占位。
+                        else TitleCoverCard(
+                            MetadataFallback.titleCard(item.vod.vodName, sourceName),
+                            modifier = Modifier.fillMaxSize())
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f),
@@ -174,6 +186,11 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                         label = "找片源", glyph = "search", filled = false,
                         onClick = onSearchClick,
                         modifier = Modifier.weight(1f))
+                    // 详情预览保留入口：点卡直达起播后，预览从这里进。
+                    if (onOpenDetail != null) PlayerActionPill(
+                        label = "详情预览", glyph = "info", filled = false,
+                        onClick = onOpenDetail,
+                        modifier = Modifier.weight(1f))
                 }
                 val overview = remember(detail.overview) {
                     descriptionText(detail.overview) }
@@ -187,7 +204,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * 1.3f),
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = .86f),
-                                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                                maxLines = if (expanded) Int.MAX_VALUE else UiTokens20261224.SYNOPSIS_MAX_LINES,
                                 overflow = TextOverflow.Ellipsis,
                                 onTextLayout = { result ->
                                     if (!expanded && overflowed != result.hasVisualOverflow)
@@ -211,8 +228,13 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
         }
         item(key = "episodes") {
             val useRows = EpisodeLayoutRules.useRows(episodes.map { it.name })
-            val window = PlayerLowerPaneRules.previewSize(useRows)
-            val range = PlayerLowerPaneRules.previewRange(episodes.size, episode, window)
+            val windowSize = PlayerLowerPaneRules.previewSize(useRows)
+            // 选集一行骨架窗：当前集居中钳制，超容才露全部选集入口。
+            val episodeWindow = SkeletonWiring.episodeWindow(
+                episodes.size, episode, windowSize)
+            val range = if (episodeWindow.endIndexExclusive > episodeWindow.startIndex)
+                episodeWindow.startIndex until episodeWindow.endIndexExclusive
+                else IntRange.EMPTY
             Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = page, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -225,8 +247,8 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (episodes.size > 1) TextButton(onClick = onAllEpisodes,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
+                    if (episodeWindow.showMoreEntry) TextButton(onClick = onAllEpisodes,
+                        modifier = Modifier.heightIn(min = UiTokens20261224.MIN_TOUCH_DP.dp)) {
                         Text("全部选集")
                     }
                 }
@@ -236,6 +258,14 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                     val urls = item.groups.getOrNull(target)?.episodes?.map { it.url }.orEmpty()
                     dev.yingzhou.app.player.PlaybackChainRules.nearestPlayable(urls, episode)
                         ?.let { onSelect(target, it) }
+                }
+                // 源横滑超容：全部线路面板入口（面板内线路行+选集同看）。
+                if (SkeletonWiring.sourcePanelEntryVisible(item.groups.size)) {
+                    TextButton(onClick = onAllEpisodes,
+                        modifier = Modifier.padding(horizontal = page)
+                            .heightIn(min = UiTokens20261224.MIN_TOUCH_DP.dp)) {
+                        Text("全部线路 · 共 ${item.groups.size} 条")
+                    }
                 }
                 when {
                     episodes.isEmpty() -> Text(
@@ -250,7 +280,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                             val ep = episodes[index]
                             EpisodeRow(
                                 index = index, name = ep.name,
-                                selected = index == episode,
+                                selected = PlayerSkeleton.isCurrentEpisode(index, episode),
                                 enabled = ep.url.isNotBlank(),
                                 onClick = { onSelect(group, index) })
                             if (index != range.last) HorizontalDivider(
@@ -276,7 +306,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                                         val ep = episodes[index]
                                         EpisodeCell(
                                             name = ep.name, index = index,
-                                            selected = index == episode,
+                                            selected = PlayerSkeleton.isCurrentEpisode(index, episode),
                                             enabled = ep.url.isNotBlank(),
                                             onClick = { onSelect(group, index) },
                                             modifier = Modifier.weight(1f))
@@ -288,6 +318,34 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                             }
                         }
                     }
+                }
+            }
+        }
+        item(key = "prev-next") {
+            // 主操作槽：上下集大按钮（拇指区、边界禁用不消失、标签带集号）。
+            val urls = episodes.map { it.url }
+            val prevIndex = dev.yingzhou.app.player.PlaybackChainRules
+                .stepPlayable(urls, episode, -1)
+            val nextIndex = dev.yingzhou.app.player.PlaybackChainRules
+                .stepPlayable(urls, episode, 1)
+            val buttons = SkeletonWiring.prevNextButtons(prevIndex, nextIndex)
+            if (episodes.size > 1) Row(
+                Modifier.fillMaxWidth().padding(horizontal = page)
+                    .padding(top = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { prevIndex?.let { onSelect(group, it) } },
+                    enabled = buttons.prevEnabled,
+                    modifier = Modifier.weight(1f)
+                        .heightIn(min = buttons.heightDp.dp)) {
+                    Text(buttons.prevLabel, maxLines = 1)
+                }
+                Button(
+                    onClick = { nextIndex?.let { onSelect(group, it) } },
+                    enabled = buttons.nextEnabled,
+                    modifier = Modifier.weight(1f)
+                        .heightIn(min = buttons.heightDp.dp)) {
+                    Text(buttons.nextLabel, maxLines = 1)
                 }
             }
         }

@@ -131,9 +131,10 @@ internal fun PlayerSearchForm(
             val keyword = boundedSearchKeyword(value)
             if (keyword != form.keyword) onChange(form.copy(keyword = keyword))
         }, "片名 / 演员 / 导演",
-            // 大搜索框：加高到 64dp，提交键在框内右端拇指区（共享件既有布局）。
+            // 大搜索框：高度认搜索规格 searchZoneDp，提交键在框内右端拇指区。
             Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)
-                .heightIn(min = 64.dp),
+                .heightIn(min = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
+                    .searchZoneDp().dp),
             onSubmit = {
                 if (canSubmit) {
                     dismissInput()

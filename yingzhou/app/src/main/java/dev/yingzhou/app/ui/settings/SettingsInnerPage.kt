@@ -38,8 +38,9 @@ internal object SettingsInnerPageRules {
     const val MAX_WIDTH_DP = 840
     /** 达到此宽（横屏/平板）分组改双列，单列不再横贯拉长。 */
     const val TWO_COLUMN_MIN_DP = 720
-    /** 列表流主行高：导航/开关/单选三行同高。 */
-    const val ROW_MIN_DP = 70
+    /** 列表流主行高：导航/开关/单选三行同高；不低于设置规格下限。 */
+    val ROW_MIN_DP: Int = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
+        .settingsRowMinDp(70)
     /** 次级行（区块开关/主题行）下限，不低于触摸目标。 */
     const val SECONDARY_ROW_MIN_DP = 56
     const val SELECTED_BADGE = "✓ 使用中"

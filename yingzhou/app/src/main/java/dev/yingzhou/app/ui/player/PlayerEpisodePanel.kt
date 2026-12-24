@@ -155,6 +155,10 @@ object EpisodeLayoutRules {
 fun PlayerEpisodePanel(
     groups: List<PlayGroup>, selectedGroup: Int, selectedEpisode: Int,
     onSelect: (Int, Int) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier,
+    // 五形态骨架：选集单元高按形态（短剧 52 / 其余 56）；列数保留既有
+    // 紧凑口径（EpisodeLayoutRules.gridColumns 封顶 8 列），不缩水。
+    form: dev.yingzhou.app.ui.upgrade20261224.PlaybackForm =
+        dev.yingzhou.app.ui.upgrade20261224.PlaybackForm.LONG_VIDEO_NATIVE,
 ) {
     val colors = MaterialTheme.colorScheme
     var browseGroup by rememberSaveable(selectedGroup) { mutableIntStateOf(selectedGroup) }
@@ -236,6 +240,8 @@ fun PlayerEpisodePanel(
                     enabled = episode.url.isNotBlank(),
                     onClick = { onSelect(safeGroup, 0) },
                     modifier = Modifier.width(120.dp),
+                    minHeightDp = dev.yingzhou.app.ui.upgrade20261224.PlayerSkeleton
+                        .episodeCellHeightDp(form),
                 )
             }
         } else if (rows) {
@@ -300,6 +306,8 @@ fun PlayerEpisodePanel(
                                     enabled = episode.url.isNotBlank(),
                                     onClick = { onSelect(safeGroup, index) },
                                     modifier = Modifier.weight(1f),
+                                    minHeightDp = dev.yingzhou.app.ui.upgrade20261224
+                                        .PlayerSkeleton.episodeCellHeightDp(form),
                                 )
                             }
                             repeat(columns - chunked[rowIndex].size) {
@@ -447,6 +455,9 @@ internal fun EpisodeCell(
     // 选中/不可播标记文案：播放页默认「正在播放/暂无地址」；详情页传「续播/不可播」，
     // 详情页不显示播放地址信息、也不冒充正在播放。
     selectedTag: String? = "正在播放", disabledTag: String = "不可播",
+    minHeightDp: Int = dev.yingzhou.app.ui.upgrade20261224.PlayerSkeleton
+        .episodeCellHeightDp(
+            dev.yingzhou.app.ui.upgrade20261224.PlaybackForm.LONG_VIDEO_NATIVE),
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -461,8 +472,8 @@ internal fun EpisodeCell(
             !enabled -> colors.outline
             else -> colors.onSurface
         },
-        modifier = modifier.heightIn(min = PlayerFunctionLayoutRules
-            .EPISODE_CELL_MIN_HEIGHT.dp).yzPressScale(interaction, .92f).semantics {
+        modifier = modifier.heightIn(min = minHeightDp.dp)
+            .yzPressScale(interaction, .92f).semantics {
             this.selected = selected
             contentDescription = name.ifBlank { "第 ${index + 1} 集" } +
                 if (selected) selectedTag?.let { "，$it" }.orEmpty()

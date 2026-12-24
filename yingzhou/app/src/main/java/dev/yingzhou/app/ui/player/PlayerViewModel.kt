@@ -20,6 +20,21 @@ import kotlinx.coroutines.launch
 class PlayerViewModel : ViewModel() {
     private val repo = AppGraph.content
     private val library = AppGraph.library
+    // 线路D：取址健康落库，起播择优/自愈换线读它（首帧成败未接此表）。
+    private val lineHealth by lazy {
+        dev.yingzhou.app.data.LineHealthStore(AppGraph.settings.applicationContext)
+    }
+
+    private fun healthMap(sourceId: String, groups: List<PlayGroup>) =
+        runCatching { lineHealth.healthFor(sourceId, groups) }.getOrDefault(emptyMap())
+
+    private fun recordLine(sourceId: String, groups: List<PlayGroup>, groupIndex: Int, success: Boolean) {
+        val name = groups.getOrNull(groupIndex)?.name ?: return
+        runCatching {
+            if (success) lineHealth.recordSuccess(sourceId, name)
+            else lineHealth.recordFailure(sourceId, name)
+        }
+    }
     private val _state = MutableStateFlow<LoadState<Resolved>>(LoadState.Idle)
     val state: StateFlow<LoadState<Resolved>> = _state.asStateFlow()
     private val _vod = MutableStateFlow<Vod?>(null)
@@ -303,8 +318,9 @@ class PlayerViewModel : ViewModel() {
                 val detail = resolver.detail(vod.vodId)
                 if (gen != generation) return@launch
                 val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
-                val group = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
-                    groups.map { it.name to it.episodes.map { ep -> ep.url } })
+                val group = dev.yingzhou.app.data.identity.IdentityWiring.pickStartupGroup(
+                    groups, healthByGroup = healthMap(anchor.sourceId, groups),
+                    nowMs = System.currentTimeMillis())
                 if (group < 0) throw YingzhouException("该推荐没有可用选集")
                 val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
                 resolveWithAutoSwitch(gen, detail, groups, group, episode, anchor.sourceId, RecommendationSnapshot.from(anchor))
@@ -332,8 +348,9 @@ class PlayerViewModel : ViewModel() {
                 val detail = searchResolver.detail(result)
                 if (gen != generation) return@launch
                 val groups = PlayUrlParser.parse(detail.vodPlayFrom, detail.vodPlayUrl)
-                val group = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
-                    groups.map { it.name to it.episodes.map { ep -> ep.url } })
+                val group = dev.yingzhou.app.data.identity.IdentityWiring.pickStartupGroup(
+                    groups, healthByGroup = healthMap(result.origin.sourceId, groups),
+                    nowMs = System.currentTimeMillis())
                 if (group < 0) throw YingzhouException("该结果没有可用选集")
                 val episode = groups[group].episodes.indexOfFirst { it.url.isNotBlank() }
                 resolveWithAutoSwitch(gen, detail, groups, group, episode, result.origin.sourceId, result.origin)
@@ -353,9 +370,18 @@ class PlayerViewModel : ViewModel() {
         // CMS 线路更新后集地址常变：同线路同集号仍可播就回该集，不从第一集重播。
         if (history != null && saved != null && saved.url.isNotBlank())
             return history.groupIndex to history.episodeIndex
-        // 默认最优线路（直链优先），第一条常是网盘/解析线。
-        val first = dev.yingzhou.app.player.PlaybackChainRules.bestGroupIndex(
-            groups.map { it.name to it.episodes.map { ep -> ep.url } })
+        // 线路D跨源续播：同源无真播放历史时，按统一身份找其他源同作
+        // 进度，同集/下一集接续（最近集降级无明示通道，不接，见 IdentityWiring）。
+        val health = healthMap(sourceId, groups)
+        val now = System.currentTimeMillis()
+        val cross = dev.yingzhou.app.data.identity.IdentityWiring.crossResumeTarget(
+            library.history(), vod, sourceId, groups,
+            dev.yingzhou.app.data.identity.IdentityWiring.rankedGroupOrder(
+                groups, healthByGroup = health, nowMs = now))
+        if (cross != null) return cross.groupIndex to cross.episodeIndex
+        // 默认择优线路（直链优先+健康/清晰度/冷却），第一条常是网盘/解析线。
+        val first = dev.yingzhou.app.data.identity.IdentityWiring.pickStartupGroup(
+            groups, healthByGroup = health, nowMs = now)
         if (first < 0) throw YingzhouException("没有可用的播放选集",
             "详情未返回任何播放地址（vod_play_url 为空或全空），可换站源搜同名。")
         return first to groups[first].episodes.indexOfFirst { it.url.isNotBlank() }
@@ -523,7 +549,7 @@ class PlayerViewModel : ViewModel() {
             // Refresh metadata without re-resolving or releasing its pending source slot.
             if (pendingKey.isNotBlank() && pendingKey == current.item.sourceKey)
                 _state.value = LoadState.Success(current.copy(item = current.item.copy(resumeMs = resumeFor(current.item.sourceId,
-                    current.item.vodId, groupIndex, episodeIndex, current.episodeToken))))
+                    current.item.vod, current.item.groups, groupIndex, episodeIndex, current.episodeToken))))
             return
         }
         dev.yingzhou.app.player.StartupTimer.start()
@@ -612,6 +638,7 @@ class PlayerViewModel : ViewModel() {
         force: Boolean = false) {
         try {
             resolve(gen, vod, groups, groupIndex, episodeIndex, sourceId, origin, force)
+            recordLine(sourceId, groups, groupIndex, success = true)
             return
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             // 业务超时不是用户取消：走下面的换线逻辑（以普通异常形态继续）。
@@ -622,35 +649,93 @@ class PlayerViewModel : ViewModel() {
         }
     }
 
+    /**
+     * 线路D起播自愈：失败类经 IdentityWiring.failureKindOf 映射后由
+     * PlaybackSelfHealRules.decide 决定重试同线/换线/放弃（次数封顶、
+     * 试过的线不再试）；换线目标按 IdentityWiring 有效分序取
+     * （decide 内置 ranker 不知 lineRank，直链优先口径在此层守住）。
+     * 网盘线只在无非网盘备选时进候选池、最多换 3 条备选——与旧
+     * autoSwitchOrder 口径一致。每条线取址成败回写 LineHealthStore。
+     * 换线不等退避（换线本身已耗时），重试同线按决策退避等待。
+     */
     private suspend fun resolveWithAutoSwitchAfterFailure(gen: Long, vod: Vod, groups: List<PlayGroup>,
         groupIndex: Int, episodeIndex: Int, sourceId: String,
         origin: RecommendationSnapshot, force: Boolean, e: Exception) {
-        run {
-            if (!dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource ||
-                origin.kind in setOf("LEGADO", "LOCAL", "PUSH", "TG", "HTML")) throw e
-            val order = dev.yingzhou.app.player.LineFailureDiagnosis.autoSwitchOrder(
-                groups.map { it.name to it.episodes.map { ep -> ep.url } }, groupIndex, episodeIndex)
-            if (order.isEmpty()) throw e
-            fun diagnose(error: Exception) = dev.yingzhou.app.player.LineFailureDiagnosis.classify(
-                (error.message.orEmpty() + " " + ((error as? YingzhouException)?.detail.orEmpty())))
-            val tried = mutableListOf(
-                (groups.getOrNull(groupIndex)?.name.orEmpty()) to diagnose(e))
-            for (alt in order) {
-                if (gen != generation) return
-                _loadStage.value = PlaybackLoadStage.SWITCH_LINE
-                _groupIndex.value = alt
-                try {
-                    resolve(gen, vod, groups, alt, episodeIndex, sourceId, origin, force)
-                    return
-                } catch (te: kotlinx.coroutines.TimeoutCancellationException) {
-                    tried += groups[alt].name to
-                        dev.yingzhou.app.player.LineFailureDiagnosis.classify("解析超时")
-                } catch (ce: CancellationException) { throw ce }
-                catch (ae: Exception) { tried += groups[alt].name to diagnose(ae) }
-            }
-            throw YingzhouException(
+        if (!dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource ||
+            origin.kind in setOf("LEGADO", "LOCAL", "PUSH", "TG", "HTML")) throw e
+        fun diagnose(error: Exception) = dev.yingzhou.app.player.LineFailureDiagnosis.classify(
+            (error.message.orEmpty() + " " + ((error as? YingzhouException)?.detail.orEmpty())))
+        val wiring = dev.yingzhou.app.data.identity.IdentityWiring
+        val heal = dev.yingzhou.app.data.identity.PlaybackSelfHealRules
+        // 候选池：目标集可播；有非网盘线时网盘线不进池（没登录试了也白试）。
+        val playable = groups.indices.filter {
+            groups[it].episodes.getOrNull(episodeIndex)?.url?.isNotBlank() == true
+        }
+        val nonPan = playable.filter {
+            dev.yingzhou.app.player.PlaybackChainRules.lineRank(
+                groups[it].name, groups[it].episodes[episodeIndex].url) < 60
+        }
+        val pool = nonPan.ifEmpty { playable }.toSet()
+        val tried = mutableListOf(groups.getOrNull(groupIndex)?.name.orEmpty() to diagnose(e))
+        recordLine(sourceId, groups, groupIndex, success = false)
+        var current = groupIndex
+        var lastError: Exception = e
+        var attempt = 0
+        var switches = 0
+        val abandoned = mutableSetOf<Int>()
+        while (true) {
+            if (gen != generation) return
+            val health = healthMap(sourceId, groups)
+            val candidates = wiring.candidatesOf(groups, episodeIndex, sourceId, health, current)
+                .filter { it.lineId.toInt() in pool }
+            val decision = heal.decide(
+                failure = wiring.failureKindOf(diagnose(lastError).kind),
+                attempt = attempt,
+                currentLineId = current.toString(),
+                triedLineIds = abandoned.map { it.toString() }.toSet(),
+                candidates = candidates,
+                nowMs = System.currentTimeMillis(),
+            )
+            val target = when (decision.action) {
+                dev.yingzhou.app.data.identity.RecoveryAction.RETRY_SAME -> current
+                dev.yingzhou.app.data.identity.RecoveryAction.SWITCH_LINE -> {
+                    if (switches >= 3) null
+                    else wiring.rankedGroupOrder(groups, episodeIndex, health, System.currentTimeMillis())
+                        .firstOrNull { it in pool && it != current && it !in abandoned }
+                }
+                else -> null
+            } ?: throw YingzhouException(
                 "已自动换线 ${tried.size} 条仍播不了",
                 dev.yingzhou.app.player.LineFailureDiagnosis.summary(tried))
+            if (target != current) {
+                abandoned += current
+                switches++
+                current = target
+                _loadStage.value = PlaybackLoadStage.SWITCH_LINE
+                _groupIndex.value = target
+            } else if (decision.delayMs > 0) {
+                kotlinx.coroutines.delay(decision.delayMs)
+                if (gen != generation) return
+            }
+            try {
+                resolve(gen, vod, groups, current, episodeIndex, sourceId, origin, force)
+                recordLine(sourceId, groups, current, success = true)
+                return
+            } catch (te: kotlinx.coroutines.TimeoutCancellationException) {
+                lastError = te
+                tried += groups[current].name to
+                    dev.yingzhou.app.player.LineFailureDiagnosis.classify("解析超时")
+            } catch (ce: CancellationException) { throw ce }
+            catch (ae: Exception) {
+                lastError = ae
+                tried += groups[current].name to diagnose(ae)
+            }
+            recordLine(sourceId, groups, current, success = false)
+            // 重试同线再失败：该线进已试集，下轮决策只能换线/放弃。
+            if (decision.action == dev.yingzhou.app.data.identity.RecoveryAction.RETRY_SAME) {
+                abandoned += current
+            }
+            attempt++
         }
     }
 
@@ -696,7 +781,7 @@ class PlayerViewModel : ViewModel() {
         } catch (e: CancellationException) { stage("手动选集已取消"); throw e }
         catch (e: Throwable) { stage("手动选集解析失败", e.javaClass.simpleName, "ERROR"); throw e }
         finally { if (!delivered) PlaybackSource.release(key) }
-        val resume = resumeFor(sourceId, vod.vodId, groupIndex, episodeIndex, episode.url)
+        val resume = resumeFor(sourceId, vod, groups, groupIndex, episodeIndex, episode.url)
         _vod.value = vod
         _groups.value = groups
         _groupIndex.value = groupIndex
@@ -749,14 +834,23 @@ class PlayerViewModel : ViewModel() {
         }
     }
 
-    private fun resumeFor(sourceId: String, vodId: String, group: Int, episode: Int, token: String): Long {
-        val existing = library.findHistory(sourceId, vodId) ?: return 0L
-        // 同集换线（手动/自动/失败一键换线）也要续播：线路与 token 不同但集号相同，
-        // 此前要求同线路同 token，换线恒从头播。
-        val sameEpisode = existing.episodeIndex == episode &&
-            (existing.episodeUrl == token || existing.groupIndex != group)
-        return if (sameEpisode &&
-            (existing.durationMs <= 0 || existing.positionMs < existing.durationMs - 1500)) existing.positionMs else 0L
+    private fun resumeFor(sourceId: String, vod: Vod, groups: List<PlayGroup>,
+                          group: Int, episode: Int, token: String): Long {
+        val existing = library.findHistory(sourceId, vod.vodId)
+        if (existing != null && !existing.isMetadataOnly) {
+            // 同集换线（手动/自动/失败一键换线）也要续播：线路与 token 不同但集号相同，
+            // 此前要求同线路同 token，换线恒从头播。
+            val sameEpisode = existing.episodeIndex == episode &&
+                (existing.episodeUrl == token || existing.groupIndex != group)
+            if (sameEpisode) {
+                // 同源同集已看完不让跨源旧进度复活；未看完带同源进度。
+                return if (existing.durationMs <= 0 ||
+                    existing.positionMs < existing.durationMs - 1500) existing.positionMs else 0L
+            }
+        }
+        // 线路D跨源续播：同源无同集进度时，按统一身份找其他源同作同集进度。
+        return dev.yingzhou.app.data.identity.IdentityWiring.crossResumePositionMs(
+            library.history(), vod, sourceId, groups, group, episode)
     }
 
     /** Only service acceptance transfers source-slot ownership away from this ViewModel. */

@@ -22,10 +22,10 @@ internal object DetailPlaybackRouteRules {
         if (inlinePlayEnabled) Route.INLINE else Route.STANDALONE
 
     /**
-     * 优化54 导航顺序：点视频一律先进详情预览（介绍/选集），
-     * 用户点播放键或选集才起播；进页绝不自动内联起播。
-     * 旧口径站源直达进页自动起播、返回才见预览，顺序反了。
-     * 内联开关只决定点播后在详情顶部展开还是进独立播放页。
+     * 拍板口径：点视频直达播放起播（AppNavigation.openVod），
+     * 本页是详情预览保留入口——进预览绝不自动内联起播，
+     * 用户点播放键或选集才起播。内联开关只决定点播后在
+     * 详情顶部展开还是进独立播放页。
      */
     fun autoInlineOnEnter(inlinePlayEnabled: Boolean, crossSource: Boolean): Boolean =
         false

@@ -45,7 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** The single visible video page. Advanced controls live in the function panel, not duplicate rows. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit, inline: Boolean = false, onFullscreenChange: (Boolean) -> Unit = {}) {
+internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit, inline: Boolean = false, onFullscreenChange: (Boolean) -> Unit = {}, onOpenDetail: (() -> Unit)? = null) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     // 优化23：本页不读 session 进度，订抹进度去重流，不被 500ms 节拍整页重组。
@@ -495,7 +495,10 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 tonalElevation = 2.dp, shadowElevation = 12.dp) {
                 PlayerEpisodePanel(item.groups, item.groupIndex, item.episodeIndex,
                     onSelect = { group, episode -> select(group, episode); showEpisodes = false },
-                    onClose = { showEpisodes = false }, modifier = Modifier.fillMaxSize())
+                    onClose = { showEpisodes = false }, modifier = Modifier.fillMaxSize(),
+                    form = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.formFor(
+                        item.vod.typeName, item.vod.vodClass, item.vod.contentType,
+                        item.vod.vodRemarks, item.sourceKind))
             }
         }
     }
@@ -764,7 +767,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onSearch = { word, scope, selected, quick -> vm.searchSources(word, scope, selected, quick) },
                 onSearchMore = vm::searchMore,
                 onSearchSourceMore = vm::searchSourcesMore, onCancelSearch = vm::cancelSearch,
-                onOpenSearchResult = openResult, onRefreshSearchSources = vm::refreshSearchSources)
+                onOpenSearchResult = openResult, onRefreshSearchSources = vm::refreshSearchSources,
+                onOpenDetail = onOpenDetail)
         }
     }
 }

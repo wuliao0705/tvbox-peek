@@ -44,7 +44,8 @@ import dev.yingzhou.app.ui.appearance.bottomBarSpec
  * 逻辑顺序与索引不变（肌肉记忆 + 调用方 index 映射），只重排格宽与落位。
  */
 private val NAV_FREQUENCY_WEIGHT = mapOf(
-    "home" to 1.22f, "drama" to 1.14f, "reading" to 1.14f,
+    "home" to 1.22f, "plugin-center" to 1.10f,
+    "drama" to 1.14f, "reading" to 1.14f,
     "music" to 1.04f, "live" to .98f,
     "settings" to .94f,
     "书架" to 1.18f, "发现" to 1.10f, "书源" to .98f,
@@ -74,7 +75,15 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     // （null=旧口径 NavTabs.visible）；zoneTabs 为插件区块通用底栏页签
     // （标题 to 图标，不含末位「返回主页」，宿主统一补，与内置同 dock）。
     rootKeys: List<String>? = null,
-    zoneTabs: List<Pair<String, String>>? = null) {
+    zoneTabs: List<Pair<String, String>>? = null,
+    // 空宿主根底栏动态化：RootBarDynamic 推导的完整根栏清单
+    // （id/标签/图标三元组，主页/插件中心/[启用区块]/设置），
+    // 非 null 时优先于 rootKeys+extraItems 旧拼装；dynamicActionIds
+    // 为动作键 id（插件中心/插件区块，点按进独立界面、不作选中位，
+    // 与返回主页同语义）。清单增减由注册表驱动：装插件出区块、
+    // 停用消失，本组件只渲染不推导。
+    dynamicRootItems: List<Triple<String, String, String>>? = null,
+    dynamicActionIds: Set<String> = emptySet()) {
     val rootItems = listOf(
         "home" to ("首页" to "home"), "drama" to ("导入源" to "film"), "live" to ("直播" to "live"),
         "reading" to ("阅读" to "book"),
@@ -82,7 +91,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         "settings" to ("设置" to "settings"))
     // 优化36：根底栏插件附加项套总键封顶（ZoneDockRules.ROOT_MAX_KEYS），
     // 格宽不被附加项压到与区块底栏明显不一致；标签截 4 字同区块口径。
-    val cappedExtras = if (rootFive) extraItems.take(
+    val cappedExtras = if (rootFive && dynamicRootItems == null) extraItems.take(
         ZoneDockRules.rootExtraCap(
             (rootKeys ?: NavTabs.visible(hiddenRoot)).size, extraItems.size))
         .map { (title, icon) -> title.trim().take(ZoneDockRules.MAX_LABEL_CHARS)
@@ -90,6 +99,12 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     else emptyList()
     // 三元组：频率权重 key / 标签 / 图标。专区项以标签为 key 查权重。
     val items: List<Triple<String, String, String>> = when {
+        // 动态根栏：清单已由 RootBarDynamic 清洗/封顶，原样渲染；
+        // 兜底空清单时只剩主页/设置两宿主键，永不渲染空 dock。
+        dynamicRootItems != null -> dynamicRootItems.ifEmpty {
+            listOf(Triple("home", "主页", "home"),
+                Triple("settings", "设置", "settings"))
+        }
         // 插件区块页签宿主清洗（封顶 4 页签/丢冒名返回主页/截 4 字），
         // 末位返回主页恒由宿主补；清洗后为空时留「区块」一键不摆假页签。
         zoneTabs != null -> ZoneDockRules.sanitizeZoneTabs(zoneTabs)
@@ -171,7 +186,12 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         // 永不作选中位，调用方误传末位索引时指示器钳到最后一个真页签。
         val selectableLast = items.lastIndex -
             (if (drama || reading || music || live || zoneTabs != null) 1 else 0) - extraCount
-        val index = selectedIndex.coerceIn(0, selectableLast)
+        // 动态根栏动作键在清单中段：选中索引是清单位置本身，
+        // 钳到清单内即可；误传动作键位置时回主页位（首位）。
+        val index = if (dynamicRootItems != null) {
+            val wanted = selectedIndex.coerceIn(0, items.lastIndex)
+            if (items[wanted].first in dynamicActionIds) 0 else wanted
+        } else selectedIndex.coerceIn(0, selectableLast)
         val targetX = cellWidths.take(index).fold(0.dp) { acc, w -> acc + w }
         // 优化17：选中指示器动画值只在布局阶段读（offset/layout lambda）。
         // 此前 `by` 在组合阶段读，切页弹簧逐帧重组整个底栏，与新页入场抢帧。
@@ -248,7 +268,9 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                 items.forEachIndexed { itemIndex, (_, title, name) ->
                     val returnHome = itemIndex == items.lastIndex &&
                         (drama || reading || music || live || zoneTabs != null)
-                    val pluginAction = extraCount > 0 && itemIndex > selectableLast
+                    val pluginAction = (extraCount > 0 && itemIndex > selectableLast) ||
+                        (dynamicRootItems != null &&
+                            items[itemIndex].first in dynamicActionIds)
                     val selected = !returnHome && !pluginAction && itemIndex == index
                     // 「返回主页」是退出动作不是页签：斜切水痕分隔与前键分开，
                     // 贴右缘拇指落点，避免误触当页签又方便逃生。
@@ -278,7 +300,10 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                         reducedMotion = reducedMotion,
                         unselectedAlpha = treat.unselectedAlpha,
                         onClick = {
-                            if (pluginAction) onExtraSelect(itemIndex - selectableLast - 1)
+                            // 动态根栏统一走 onSelect(清单索引)，调用方按
+                            // RootBarDynamic.Item.kind 分发；旧附加项走 onExtraSelect。
+                            if (dynamicRootItems != null) onSelect(itemIndex)
+                            else if (pluginAction) onExtraSelect(itemIndex - selectableLast - 1)
                             else onSelect(itemIndex)
                         },
                     )
