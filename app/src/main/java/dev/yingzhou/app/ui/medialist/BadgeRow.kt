@@ -22,6 +22,10 @@ import dev.yingzhou.app.data.BadgeLayout
 import dev.yingzhou.app.data.BadgeSettingsState
 import dev.yingzhou.app.data.BadgeStyle
 import dev.yingzhou.app.ui.YzShape
+import dev.yingzhou.app.ui.yzLiquidEdgeBrush
+import dev.yingzhou.app.ui.yzLiquidGoldBrush
+import dev.yingzhou.app.ui.yzLiquidQuietBrush
+import dev.yingzhou.app.ui.yzLiquidSheenBrush
 
 /**
  * 共享徽章行（2026-12-25 徽章全显示）：首页/搜索/推荐/卡片共用，
@@ -78,30 +82,33 @@ internal fun BadgeChip(label: String, accent: Boolean = false) {
     val settings = BadgeSettingsState.current.normalized()
     val c = MaterialTheme.colorScheme
     val shape = YzShape.prowBadge
-    val (bg, ink, edge) = when {
-        accent -> Triple(c.primary.copy(alpha = .16f), c.primary,
-            c.primary.copy(alpha = .45f))
-        settings.style == BadgeStyle.SOLID -> Triple(
-            c.surfaceContainerHighest, c.onSurface,
-            c.outlineVariant.copy(alpha = .6f))
-        settings.style == BadgeStyle.OUTLINE -> Triple(
-            Color.Transparent, c.onSurfaceVariant,
-            c.outline.copy(alpha = .7f))
-        else -> Triple( // 液态玻璃
-            c.surfaceContainerHigh.copy(alpha = .72f), c.onSurfaceVariant,
-            c.outlineVariant.copy(alpha = .45f))
+    // 液态玻璃：渐变基底+斜向受光+渐变高光描边，不再平涂半透明。
+    val ink = when {
+        accent -> c.onPrimary
+        settings.style == BadgeStyle.OUTLINE -> c.onSurfaceVariant
+        settings.style == BadgeStyle.SOLID -> c.onSurface
+        else -> c.onSurface
     }
     Text(
         label,
         fontSize = settings.sizePx.sp,
         lineHeight = (settings.sizePx + 4).sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         color = ink,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.clip(shape)
-            .background(bg)
-            .border(1.dp, edge, shape)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .background(when {
+                accent -> yzLiquidGoldBrush(c)
+                settings.style == BadgeStyle.SOLID ->
+                    yzLiquidQuietBrush(c)
+                settings.style == BadgeStyle.OUTLINE ->
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Transparent))
+                else -> yzLiquidQuietBrush(c)
+            })
+            .background(yzLiquidSheenBrush())
+            .border(1.dp, yzLiquidEdgeBrush(c, selected = accent), shape)
+            .padding(horizontal = 5.dp, vertical = 2.dp),
     )
 }

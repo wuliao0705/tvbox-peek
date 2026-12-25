@@ -31,6 +31,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.medialist.BadgeRow
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -46,7 +47,8 @@ internal fun HomeDetail.align(key: String) = when (s(key)) {
 }
 
 @Composable
-internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit) {
+internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit,
+    onCurrentArt: (String) -> Unit = {}) {
     val d = spec.detail
     val mode = spec.heroStyle
     val count = items.size
@@ -59,6 +61,9 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
         }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
+    val activeArt = items[CarouselWindow.index(pager.currentPage, count)]
+        .let { it.vodBackdrop.ifBlank { it.vodPic } }
+    LaunchedEffect(activeArt) { onCurrentArt(activeArt) }
     val currentInteraction = remember(pager) { MutableInteractionSource() }
     val pressed by currentInteraction.collectIsPressedAsState()
     val focused by currentInteraction.collectIsFocusedAsState()
@@ -114,6 +119,8 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
     }
     val layered = mode == "portrait" || mode == "stacked" || mode == "deck"
     val ink = d.tint("heroInk", Color.White)
+    // 背景沉浸只跟轮播图（哥哥纠正）：压暗中性黑/白托标题，
+    // 氛围色由当前片取色溶接，主题只影响功能按键等控件色。
     val shade = if (ink.luminance() > .23f) Color.Black else Color.White
     val dim = d.n("heroDim")
     val titleSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(d.n("heroTitleSp") * spec.fontScale)
@@ -216,14 +223,20 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                     Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(textPadding),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         HeroText(copy.title,titleSize,ink,d,2)
-                        val label = copy.heroMeta
-                        if (label.isNotBlank()) HeroText(label,metaSize,ink,d,1)
-                        if (split && height >= 185.dp && vod.vodContent.isNotBlank()) {
+                        // 文字/徽章显示升级：状态集数行 → 徽章全显行 →
+                        // 简介两行，真实有才显（参考图感觉，不照抄布局）。
+                        val status = HomeRules.heroStatusLine(vod)
+                            .ifBlank { copy.heroMeta }
+                        if (status.isNotBlank()) HeroText(status,metaSize,ink,d,1)
+                        val badges = remember(vod) { HomeRules.heroBadges(vod) }
+                        if (badges.isNotEmpty()) BadgeRow(badges)
+                        if (height >= 210.dp) {
                             val synopsis = remember(vod.vodContent, vod.vodName) {
-                                CardSynopsisRules.overviewSynopsis(vod.vodContent, vod.vodName)
+                                HomeRules.heroSynopsis(vod)
                             }
                             if (synopsis.isNotBlank()) {
-                                HeroText(synopsis,metaSize,ink,d,3)
+                                HeroText(synopsis,metaSize,ink,d,2,
+                                    weight = FontWeight.Normal)
                             }
                         }
                     }
@@ -314,9 +327,10 @@ private fun StudioHeroDots(active: Int, count: Int) {
 }
 
 @Composable
-private fun HeroText(value: String, size: Float, ink: Color, d: HomeDetail, lines: Int) {
+private fun HeroText(value: String, size: Float, ink: Color, d: HomeDetail, lines: Int,
+    weight: FontWeight = if (lines == 2) FontWeight.Bold else FontWeight.Medium) {
     Text(value,Modifier.fillMaxWidth(),fontSize=size.sp,lineHeight=(size*1.28f).sp,
-        fontWeight=if(lines==2) FontWeight.Bold else FontWeight.Medium,textAlign=d.align("heroAlign"),
+        fontWeight=weight,textAlign=d.align("heroAlign"),
         color=ink, maxLines=lines,overflow=TextOverflow.Ellipsis,
         style=MaterialTheme.typography.bodyMedium.copy(shadow=Shadow(if(ink.luminance()>.23f) Color.Black else Color.White,blurRadius=5f)))
 }

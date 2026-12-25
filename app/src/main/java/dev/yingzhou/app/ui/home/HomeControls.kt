@@ -7,6 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -25,7 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.yingzhou.app.data.VodClass
 import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.YzBottomSheet
 import dev.yingzhou.app.ui.yzEnterStagger
 
 /** Compact category pill with a quiet selected fill; visual size stays independent of M3 defaults. */
@@ -93,11 +98,11 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
 /**
  * 首页功能区右靠横滑条（2026-12-25 哥哥定：大部分往右边
  * 靠，左右滑动后使用更里面的功能，按使用频率排）：条子贴右
- * 占宽八成，高频键先露——搜索/筛选/历史/收藏/刷新，
- * 左滑露出接口/推送/py书架，边缘渐隐提示还能滑、滑到头
- * 消失，吸附惯性自然。点哪个进哪个功能页面；筛选展开/收起
- * 下方二级分类，展开时选中态（主题 primary 填充，粉色主题
- * 下即截图的红底白图标）。py 书架独立键，不放历史里。
+ * 占宽八成，2026-12-26 哥哥重排——筛选（有二级分类才
+ * 显示）/搜索/接口/书阁先露，左滑露出历史/收藏/刷新/
+ * 推送，边缘渐隐提示还能滑、滑到头消失，吸附惯性自然。
+ * 点哪个进哪个功能页面；筛选展开/收起下方二级分类，展开
+ * 时选中态（主题 primary 填充）。书阁独立键，不放历史里。
  * 图标适配（2026-12-25 哥哥定）：每键彩色渐变圆角图标块+白色
  * 图形（YzFunctionKey/YzIconKind 固定配色），全行同一键框
  * （[HomeFunctionSheetRules.KEY_TILE_DP]），图形等比不拉伸；
@@ -176,7 +181,7 @@ fun HomeFunctionRow(
                 horizontalArrangement = Arrangement.spacedBy(1.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                itemsIndexed(HomeFunctionSheetRules.rowActions(),
+                itemsIndexed(HomeFunctionSheetRules.rowActions(hasFilters),
                     key = { _, action -> action.name }) { index, action ->
                     val selected = action == HomeFunctionSheetRules.Action.FILTER &&
                         HomeFunctionSheetRules.filterSelected(hasFilters, filterVisible)
@@ -279,140 +284,120 @@ private fun FunctionRowSourceCapsule(
     }
 }
 
-/**
- * 三点（···）溢出键：首页已有功能行，三点不再重复弹功能区，
- * 只留真正溢出项——分类显示调节（几卡一行/动态效果/
- * 分类小显示），与设置页同一真源即时生效。
- */
-@Composable
-fun HomeCategoryDisplayButton(
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val c = MaterialTheme.colorScheme
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                .background(c.surfaceContainerHigh.copy(alpha = .92f))
-                .border(1.dp, c.outlineVariant.copy(alpha = .45f), RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, enabled = enabled) { expanded = true }
-                .semantics { contentDescription = "分类显示：几卡一行、动态效果、分类小显示" },
-            contentAlignment = Alignment.Center,
-        ) {
-            dev.yingzhou.app.ui.YzGlassIconTile(
-                kind = dev.yingzhou.app.ui.YzIconKind.MORE,
-                size = dev.yingzhou.app.ui.YzIconTileSize.standard)
-        }
-        if (expanded) HomeCategoryDisplaySheet { expanded = false }
-    }
+
+/** 全部大分类网格规格：紧凑不高，格子等高。 */
+object HomeAllCategoriesRules {
+    const val CELL_HEIGHT_DP = 48
+    const val GRID_MAX_HEIGHT_DP = 336
+    fun columns(widthDp: Int): Int = if (widthDp >= 560) 6 else 4
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** 分类轨右端三点键：点开全部大分类，不用左右一直滑动。 */
 @Composable
-private fun HomeCategoryDisplaySheet(onDismiss: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val store = remember(context) { CategoryDisplayStore.get(context) }
-    val prefs by store.state.collectAsState()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = dev.yingzhou.app.ui.YzShape.prowSheet,
-        containerColor = c.surfaceContainerHigh,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("分类显示", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                    color = c.onSurface)
-                Spacer(Modifier.weight(1f))
-                Text(prefs.statusLabel(), fontSize = 11.sp,
-                    color = c.onSurfaceVariant, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
-            FunctionSegmentRow("几卡一行") {
-                HomeFunctionSheetRules.columnOptions.forEach { (value, label) ->
-                    FunctionSegment(label, prefs.columnsPerRow == value,
-                        Modifier.weight(1f)) {
-                        store.update { it.copy(columnsPerRow = value) }
-                    }
-                }
-            }
-            FunctionSegmentRow("动态效果") {
-                HomeFunctionSheetRules.motionOptions.forEach { (tier, label) ->
-                    FunctionSegment(label, prefs.motionTier == tier,
-                        Modifier.weight(1f)) {
-                        store.update { it.copy(motionTier = tier) }
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("分类小显示", fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium, color = c.onSurface)
-                Spacer(Modifier.width(8.dp))
-                Text("首页大图下方小图块", fontSize = 11.sp,
-                    color = c.onSurfaceVariant, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
-                dev.yingzhou.app.ui.YzSwitch(
-                    checked = HomeFunctionSheetRules
-                        .miniCategoriesDefaultOn(prefs),
-                    onCheckedChange = { on ->
-                        store.update { it.copy(showMiniCategories = on) }
-                    })
-            }
-        }
-    }
-}
-
-/** 分类显示一行：左侧行名固定宽，右侧分段控件占满。 */
-@Composable
-private fun FunctionSegmentRow(
-    label: String,
-    content: @Composable RowScope.() -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-            color = c.onSurface, modifier = Modifier.width(58.dp), maxLines = 1)
-        Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                .background(c.surfaceVariant.copy(alpha = .45f))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            content = content,
-        )
-    }
-}
-
-/** 分段控件的一段：选中主色填充，未选透明，小高紧凑。 */
-@Composable
-private fun FunctionSegment(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
+fun HomeAllCategoriesButton(onClick: () -> Unit, enabled: Boolean = true) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     Box(
-        modifier.heightIn(min = 40.dp).clip(shape)
-            .background(if (selected) c.primary else c.surface.copy(alpha = 0f))
-            .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton) { onClick() }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+        Modifier.size(48.dp).clip(shape)
+            .background(c.surfaceContainerHigh.copy(alpha = .72f))
+            .border(1.dp, c.outlineVariant.copy(alpha = .45f), shape)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = "全部大分类" },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 12.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        SvgIcon("more", null, Modifier.size(22.dp), tint = c.onSurface)
+    }
+}
+
+/**
+ * 全部大分类界面（2026-12-26 哥哥纠正）：三点点开网格看全，
+ * 不用左右一直滑动；不是分类显示设置。高度收紧、格子等高，
+ * 当前选中金框带勾，点分类进对应分类并关闭。
+ */
+@Composable
+fun HomeAllCategoriesSheet(
+    categories: List<VodClass>,
+    homeSelected: Boolean,
+    activeTypeId: String,
+    onSelectHome: () -> Unit,
+    onSelect: (VodClass) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    YzBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("全部大分类", fontSize = 16.sp, lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold, color = c.onSurface)
+                    Text("共 ${categories.size + 1} 个 · 点一个直接进入",
+                        fontSize = 11.5.sp, lineHeight = 14.sp,
+                        color = c.onSurfaceVariant)
+                }
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(
+                        HomeAllCategoriesRules.columns(maxWidth.value.toInt())),
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(max = HomeAllCategoriesRules.GRID_MAX_HEIGHT_DP.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "all-category-home") {
+                        HomeAllCategoryCell("精选", homeSelected, onSelectHome)
+                    }
+                    items(categories, key = { it.typeId }) { category ->
+                        HomeAllCategoryCell(
+                            label = category.typeName.ifBlank { "未命名分类" },
+                            selected = !homeSelected && activeTypeId == category.typeId,
+                            onClick = { onSelect(category) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeAllCategoryCell(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.fillMaxWidth()
+            .height(HomeAllCategoriesRules.CELL_HEIGHT_DP.dp)
+            .clip(shape)
+            .background(
+                if (selected) c.primary.copy(alpha = .18f)
+                else c.surfaceContainerHigh.copy(alpha = .72f))
+            .border(
+                if (selected) 1.5.dp else 1.dp,
+                if (selected) c.primary else c.outlineVariant.copy(alpha = .4f),
+                shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                contentDescription = label
+            }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (selected) "✓ $label" else label,
+            fontSize = 13.sp, lineHeight = 16.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) c.onPrimary else c.onSurfaceVariant)
+            color = if (selected) c.primary else c.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }

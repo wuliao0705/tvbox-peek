@@ -326,11 +326,12 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
 
 @Composable
 private fun StudioBadge(value: String,d: HomeDetail) {
-    val fill = d.tint("badgeFill",Color.Black)
+    val scheme = MaterialTheme.colorScheme
+    val fill = d.tint("badgeFill", scheme.surfaceContainerHigh)
     val size=d.n("badgeSp").coerceIn(10f, 11.5f)
     val opacity = d.n("badgeOpacity")
     val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("badgeRadiusDp"), dev.yingzhou.app.ui.medialist.PageDesignRules.RADIUS_BADGE_DP).dp)
-    val ink = d.tint("badgeInk",Color.White).legibleOn(fill)
+    val ink = d.tint("badgeInk", scheme.onSurface).legibleOn(fill)
     val shadowColor = if (ink.luminance() > .23f) {
         Color.Black.copy(alpha = .62f)
     } else {

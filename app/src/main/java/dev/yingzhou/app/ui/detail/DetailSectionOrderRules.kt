@@ -40,6 +40,7 @@ internal object DetailSectionOrderRules {
         trailerCount: Int,
         relatedCount: Int,
         commentCount: Int,
+        commentsResolved: Boolean = false,
     ): List<DetailSection> = CANONICAL_ORDER.filter { section ->
         when (section) {
             // 无线路也保留首位：UI 在此位渲染「暂无可播集」空态，
@@ -49,7 +50,10 @@ internal object DetailSectionOrderRules {
             DetailSection.STILLS -> externalAllowed && stillCount > 0
             DetailSection.TRAILERS -> externalAllowed && trailerCount > 0
             DetailSection.RELATED -> externalAllowed && relatedCount > 0
-            DetailSection.COMMENTS -> externalAllowed && commentCount > 0
+            // 豆瓣评论：有评论照显；补齐已完成仍无评论也保留末段
+            // 明说未匹配/暂无（哥哥 2026-12-26），不整段消失。
+            DetailSection.COMMENTS -> externalAllowed &&
+                (commentCount > 0 || commentsResolved)
         }
     }
 }
@@ -141,5 +145,15 @@ internal object DetailBadgeRules {
             badges += HeaderBadge(it, HeaderBadgeKind.STATUS_BLUE)
         }
         return badges.distinctBy { it.label }
+    }
+}
+
+/** 豆瓣评论空态文案：加载中 / 已匹配暂无 / 未匹配，三态分清不编造。 */
+internal object DoubanCommentRules {
+    fun emptyHint(doubanId: String, enriching: Boolean): String = when {
+        enriching -> "豆瓣评论加载中，匹配后显示热门短评、长评与评分。"
+        doubanId.isNotBlank() ->
+            "已匹配豆瓣条目，但暂无短评/长评。"
+        else -> "未匹配到豆瓣条目，暂无豆瓣短评/长评与评分。"
     }
 }

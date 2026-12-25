@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -114,10 +115,12 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                 }
             }
             if (layout == "wrap" || layout == "grid") {
-                // 展开布局全部选项上屏，不再需要 v 弹层；高度封顶内滚，
-                // 不把片目网格整屏推走（与行式两行封顶同一口径放大一档）。
+                // 展开布局全部选项上屏，不再需要 v 弹层；与行式同一
+                // 口径封顶三行高、区内下滑，展开区小而清晰，不把片目
+                // 网格整屏推走（2026-12-26 哥哥定最多三个二级分类）。
                 Column(Modifier.fillMaxWidth()
-                    .heightIn(max = (visibleHeight * 2.2f).dp)
+                    .heightIn(max = visibleHeight)
+                    .filterViewportEdgeFade(rowScroll)
                     .nestedScroll(scrollBoundary).verticalScroll(rowScroll),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     dimensions.forEach { dimension ->
@@ -135,6 +138,9 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                     }
                 }
             } else Column(Modifier.fillMaxWidth().heightIn(max = visibleHeight)
+                // 最多同时露三个维度行，更多维度在本区内下滑；底部
+                // 渐隐提示下面还有，不额外占高把展开区撑大。
+                .filterViewportEdgeFade(rowScroll)
                 .nestedScroll(scrollBoundary).verticalScroll(rowScroll)) {
                 dimensions.forEach { dimension ->
                     key(dimension.key) {
@@ -501,6 +507,32 @@ private fun Modifier.filterRowEdgeFade(state: LazyListState): Modifier =
                     edge to Color.Black,
                     (1f - edge) to Color.Black,
                     1f to Color.Black.copy(alpha = rightAlpha),
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
+/**
+ * Alpha-fade the bottom edge while more filter dimensions sit below the
+ * three-row viewport (and the top edge once scrolled), hinting the area
+ * scrolls internally. Scroll state is read in the draw phase only.
+ */
+private fun Modifier.filterViewportEdgeFade(state: ScrollState): Modifier =
+    this.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val band = 18.dp.toPx().coerceAtMost(size.height / 4f)
+            if (band <= 0f || size.height <= 0f) return@drawWithContent
+            val topAlpha = if (state.canScrollBackward) 0f else 1f
+            val bottomAlpha = if (state.canScrollForward) 0f else 1f
+            if (topAlpha == 1f && bottomAlpha == 1f) return@drawWithContent
+            val edge = (band / size.height).coerceIn(0f, 0.5f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = topAlpha),
+                    edge to Color.Black,
+                    (1f - edge) to Color.Black,
+                    1f to Color.Black.copy(alpha = bottomAlpha),
                 ),
                 blendMode = BlendMode.DstIn,
             )

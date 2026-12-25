@@ -38,15 +38,17 @@ fun HomeThemeScope(spec: HomeLayoutSpec, content: @Composable () -> Unit) {
  */
 @Composable
 internal fun FolderBadge(modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier.clip(RoundedCornerShape(999.dp))
-            .background(Color.Black.copy(alpha = .58f))
+            .background(scheme.surfaceContainerHigh.copy(alpha = .82f))
+            .border(1.dp, scheme.outline.copy(alpha = .35f), RoundedCornerShape(999.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        dev.yingzhou.app.ui.SvgIcon("folder", null, tint = Color.White, size = 12.dp)
-        Text("文件夹", color = Color.White,
+        dev.yingzhou.app.ui.SvgIcon("folder", null, tint = scheme.onSurface, size = 12.dp)
+        Text("文件夹", color = scheme.onSurface,
             style = MaterialTheme.typography.labelSmall.copy(
                 shadow = androidx.compose.ui.graphics.Shadow.None),
             fontWeight = FontWeight.Medium, maxLines = 1)

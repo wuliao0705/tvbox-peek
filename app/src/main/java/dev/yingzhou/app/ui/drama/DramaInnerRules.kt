@@ -55,10 +55,10 @@ internal fun dramaTabDestination(index: Int, hasSite: Boolean): DramaTabDestinat
         else -> DramaTabDestination.SWITCH_TAB
     }
 
-/** 紧凑令牌（与宿主一种主题同值）：底070B12/面101826/暖金F2C572，
+/** 紧凑令牌（与宿主一种主题同值）：底121110/面1D1B18/暖金F2C572，
  *  页边距16/卡内距12/卡距8，圆角阶梯 8/12/14/18 对称，页题≤17、舞台题≤20。 */
-internal const val DRAMA_STAGE_ARGB = 0xFF070B12L
-internal const val DRAMA_SURFACE_ARGB = 0xFF101826L
+internal const val DRAMA_STAGE_ARGB = 0xFF121110L
+internal const val DRAMA_SURFACE_ARGB = 0xFF1D1B18L
 internal const val DRAMA_SPARK_ARGB = 0xFFF2C572L
 internal const val DRAMA_PAGE_MARGIN_DP = 16
 internal const val DRAMA_CARD_PADDING_DP = 12

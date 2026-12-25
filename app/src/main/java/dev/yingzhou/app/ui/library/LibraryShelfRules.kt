@@ -5,6 +5,14 @@ package dev.yingzhou.app.ui.library
  * 全部只用本机真实字段（进度/类型名），缺失不编造。
  */
 internal object LibraryShelfRules {
+    /** 功能页（历史/收藏/书阁/追剧）统一默认三卡一行；列表/双列可切但不是默认。 */
+    const val DEFAULT_COLUMNS = 3
+    /** 网格卡固定信息区（dp）：标题两行、说明两行、进度区恒占位，卡片等高。 */
+    const val CARD_TITLE_HEIGHT_DP = 40
+    const val CARD_CAPTION_HEIGHT_DP = 32
+    const val CARD_PROGRESS_ZONE_DP = 24
+    const val CARD_ACTION_ZONE_DP = 44
+
     /**
      * 继续观看主角下标：优先最近一条可续播（有进度未看完），
      * 没有可续播则最近一条；空列表 -1。主角从下方列表剔除不重复出现。

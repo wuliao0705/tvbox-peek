@@ -162,6 +162,7 @@ fun ImmersiveHomeHero(
     onOpen: (Vod) -> Unit,
     heightDp: Int,
     interactive: Boolean = true,
+    onCurrentArt: (String) -> Unit = {},
 ) {
     val posters = remember(items) { HomeRules.heroItems(items) }
     if (posters.isEmpty()) return
@@ -192,6 +193,8 @@ fun ImmersiveHomeHero(
         }
     }
     val active = CarouselWindow.index(pager.currentPage, count)
+    val activeArt = posters[active].let { it.vodBackdrop.ifBlank { it.vodPic } }
+    LaunchedEffect(activeArt) { onCurrentArt(activeArt) }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxWidth().height(heightDp.dp)
         .semantics { contentDescription = "沉浸推荐大图，共${count}部影片" }) {
@@ -234,7 +237,7 @@ fun ImmersiveHomeHero(
                 // 预览同款渐隐：顶部轻压暗托站源胶囊，下部渐隐入页面
                 // 底色，标题区落在渐隐带上，深浅主题都可读。
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .42f),
+                    0f to c.background.copy(alpha = .48f),
                     .26f to Color.Transparent,
                     .46f to Color.Transparent,
                     .72f to c.background.copy(alpha = .55f),
@@ -258,17 +261,18 @@ fun ImmersiveHomeHero(
                         color = c.onBackground, textAlign = TextAlign.Center,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                    val meta = HomeRules.heroMeta(vod)
-                    if (meta.isNotEmpty()) Text(
-                        meta.joinToString("  ·  "),
+                    val status = HomeRules.heroStatusLine(vod)
+                    if (status.isNotBlank()) Text(
+                        status,
                         fontSize = 11.sp, letterSpacing = 1.5.sp,
                         color = c.onSurfaceVariant, textAlign = TextAlign.Center,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    // 徽章全显：共享 BadgeRow 消费样式/大小/排列设置。
-                    BadgeRow(ImmersiveHomeRules.badges(vod),
-                        showEmptyPlaceholder = true)
-                    val overview = HomeRules.overview(vod)
+                    // 徽章全显：分级/评分/规格/产地/集数真实全显，
+                    // 共享 BadgeRow 消费样式/大小/排列设置，无识别不占位。
+                    val badges = ImmersiveHomeRules.badges(vod)
+                    if (badges.isNotEmpty()) BadgeRow(badges)
+                    val overview = HomeRules.heroSynopsis(vod)
                     if (overview.isNotBlank()) Text(
                         overview, fontSize = 13.sp, lineHeight = 19.sp,
                         color = c.onSurfaceVariant, textAlign = TextAlign.Center,

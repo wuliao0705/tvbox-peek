@@ -244,12 +244,74 @@ private fun DetailWaterlines(color: Color, modifier: Modifier = Modifier) {
 internal fun rememberTitleDetail(vod: Vod, key: String): EnrichedTitleDetail {
     val context = LocalContext.current.applicationContext
     val repository = remember(context) { TitleDetailRepository(context) }
-    var detail by remember(key) { mutableStateOf(TitleDetailRules.merge(vod, null, null)) }
+    var detail by remember(key) { mutableStateOf(
+        TitleDetailRules.merge(vod, null, null).copy(enriching = true)) }
     LaunchedEffect(key) {
-        // enrich 内部已吞掉全部网络/解析失败并降级为站点数据，不会打断播放。
-        detail = repository.enrich(vod)
+        // enrich 内部已吞掉全部网络/解析失败并降级为站点数据，不会打断播放；
+        // 外层再兜一层：解析强转等意外只降级站点数据，绝不崩播放页。
+        detail = try { repository.enrich(vod) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            runCatching { dev.yingzhou.app.diagnostics.AppLog.record(
+                "播放", "详情补齐失败已降级", "WARN",
+                detail = "${e.javaClass.name}: ${e.message.orEmpty()}") }
+            TitleDetailRules.merge(vod, null, null)
+        }
     }
     return detail
+}
+
+/** TMDB 单集信息接线：选集集名/简介/剧照真拉取，空时明说原因不留空。 */
+internal data class TmdbEpisodeInfos(
+    val infos: Map<Int, dev.yingzhou.app.ui.selection.AllEpisodeInfo> = emptyMap(),
+    val note: String = "",
+)
+
+@Composable
+internal fun rememberTmdbEpisodeInfos(
+    detail: EnrichedTitleDetail, title: String,
+): TmdbEpisodeInfos {
+    val context = LocalContext.current.applicationContext
+    val repository = remember(context) { TitleDetailRepository(context) }
+    var state by remember(detail.tmdbId, detail.tmdbMediaType, title) {
+        mutableStateOf(
+            TmdbEpisodeInfos(note = when {
+                detail.tmdbId <= 0 -> "TMDB 尚未匹配到该剧，单集简介与剧照暂缺"
+                detail.tmdbMediaType != "tv" -> "TMDB 该条目不是剧集，无单集信息"
+                else -> "正在加载 TMDB 单集信息…"
+            }))
+    }
+    LaunchedEffect(detail.tmdbId, detail.tmdbMediaType, title) {
+        if (detail.tmdbId <= 0 || detail.tmdbMediaType != "tv") return@LaunchedEffect
+        val season = TitleDetailRules.seasonOf(title)
+            ?.takeIf { n -> detail.tmdbSeasons.any { it.seasonNumber == n } }
+            ?: detail.tmdbSeasons.firstOrNull { it.seasonNumber >= 1 }?.seasonNumber
+            ?: 1
+        val loaded = try {
+            repository.tmdbSeasonEpisodes(detail.tmdbMediaType, detail.tmdbId, season)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { null }
+        state = when {
+            loaded == null -> TmdbEpisodeInfos(
+                note = "TMDB 单集信息加载失败（未配置/已关闭或网络失败），可到设置检查 TMDB")
+            loaded.isEmpty() -> TmdbEpisodeInfos(
+                note = "TMDB 第 $season 季暂无单集信息")
+            else -> TmdbEpisodeInfos(
+                infos = loaded.associate { ep ->
+                    (ep.episodeNumber - 1).coerceAtLeast(0) to
+                        dev.yingzhou.app.ui.selection.AllEpisodeInfo(
+                            title = ep.name, overview = ep.overview,
+                            stillUrl = ep.still,
+                            runtimeLabel = if (ep.runtime > 0) "${ep.runtime} 分钟" else "",
+                            airDateLabel = if (ep.airDate.isNotBlank()) "${ep.airDate} 播出" else "",
+                        )
+                },
+                note = if (loaded.none { it.overview.isNotBlank() || it.still.isNotBlank() })
+                    "TMDB 已匹配，但该季暂无单集简介与剧照" else "",
+            )
+        }
+    }
+    return state
 }
 
 /**
@@ -538,6 +600,9 @@ internal fun DetailEmptySection(title: String, hint: String, glyph: String? = nu
 internal fun plainOverview(raw: String): String = raw
     // 站点简介偶有整页 HTML，清洗正则在主线程 remember 里跑，先封顶防卡帧。
     .take(20_000)
+    // 站点简介常带字面量 \n/\r\n/\t（截图哈利波特简介），解码为真换行段落。
+    .replace("\\r\\n", "\n").replace("\\n", "\n")
+    .replace("\\r", "\n").replace("\\t", " ")
     .replace(Regex("(?i)<br\\s*/?>"), "\n")
     .replace(Regex("(?i)</p\\s*>"), "\n")
     .replace(Regex("<[^>]+>"), "")
@@ -614,11 +679,7 @@ internal fun DetailCastSection(
     ) {
         itemsIndexed(people, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { personIndex, person ->
             Column(
-                Modifier.width(76.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    // 底衬：名字/角色不压背景人脸。
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh
-                        .copy(alpha = .72f))
+                Modifier.width(96.dp)
                     // 全员可点（含无 personId 的豆瓣/站点演员）：进人物页，
                     // 有 TMDB id 显示介绍+相关作品，无 id 诚实说明并给站源搜作品入口。
                     .then(if (onPerson != null) Modifier.clickable(
@@ -630,11 +691,11 @@ internal fun DetailCastSection(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(
-                    Modifier.size(width = 64.dp, height = 72.dp)
-                        .shadow(9.dp, detailBowPoster, clip = false).clip(detailBowPoster)
+                    Modifier.size(84.dp)
+                        .shadow(9.dp, androidx.compose.foundation.shape.CircleShape, clip = false).clip(androidx.compose.foundation.shape.CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .4f), MaterialTheme.colorScheme.primary.copy(alpha = .5f))),
-                            detailBowPoster),
+                            androidx.compose.foundation.shape.CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -642,12 +703,6 @@ internal fun DetailCastSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     DetailFallbackImage(listOf(person.photo), person.name, Modifier.fillMaxSize())
-                    Text(String.format(Locale.ROOT, "%02d", personIndex + 1),
-                        fontFamily = FontFamily.Monospace, fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold, color = Color.White,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
-                            .clip(detailBowChip).background(Color.Black.copy(alpha = .55f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp))
                 }
                 Text(
                     person.name, style = MaterialTheme.typography.bodySmall,
@@ -656,7 +711,9 @@ internal fun DetailCastSection(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 if (person.role.isNotBlank()) Text(
-                    person.role, style = MaterialTheme.typography.labelSmall,
+                    if (person.role.startsWith("饰演") || person.role.contains("导演") ||
+                        person.role.contains("编剧")) person.role else "饰演 ${person.role}",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -756,8 +813,13 @@ internal fun DetailTrailersSection(
         if (showEmpty) DetailEmptySection(title, emptyHint.ifBlank { "暂无预告片。" }, "play-circle")
         return
     }
-    // 预告片一律 App 内播（用户口径）：豆瓣 mp4 走内置 ExoPlayer，
-    // YouTube 走内嵌页，不再 ACTION_VIEW 跳外部应用。
+    // 预告内联开关真生效（此前只落盘）：开=App 内播（豆瓣 mp4 内置
+    // ExoPlayer、YouTube 内嵌页）；关=交给外部应用打开。
+    val trailerContext = androidx.compose.ui.platform.LocalContext.current
+    val inlineTrailer = remember(trailerContext) {
+        dev.yingzhou.app.recommendation.DiscoverPreferences(
+            trailerContext.applicationContext).read().inlinePlayer
+    }
     var playing by remember(trailers) { mutableStateOf<TrailerInfo?>(null) }
     DetailSectionTitle(title, "play-circle", sidePadding = sidePadding)
     LazyRow(
@@ -767,7 +829,13 @@ internal fun DetailTrailersSection(
     ) {
         itemsIndexed(trailers, key = { index, it -> "$index:${it.url}" }) { _, trailer ->
             Column(
-                Modifier.width(184.dp).clickable { playing = trailer },
+                Modifier.width(184.dp).clickable {
+                    if (inlineTrailer) playing = trailer else runCatching {
+                        trailerContext.startActivity(android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(trailer.url)))
+                    }.onFailure { playing = trailer }
+                },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
@@ -993,8 +1061,10 @@ internal fun DetailCommentsSection(
     if (comments.isEmpty() && detail.reviews.isEmpty()) {
         // 评论空态：点开不能白屏，说明来源与下一步（调用方可按四态给文案）。
         if (showEmpty) DetailEmptySection(
-            "评论",
-            emptyHint.ifBlank { "暂无短评/长评。匹配到豆瓣条目后，这里会显示热门短评与长评。" },
+            heading.ifBlank { "豆瓣评论" },
+            emptyHint.ifBlank {
+                DoubanCommentRules.emptyHint(detail.doubanId, detail.enriching)
+            },
             "danmaku")
         return
     }

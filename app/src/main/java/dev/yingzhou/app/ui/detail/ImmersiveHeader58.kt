@@ -417,6 +417,8 @@ internal fun ImmersiveTitleHeader(
     overviewBlindIdentity: String = "",
     onOpenDetail: (() -> Unit)? = null,
     heroHeightDp: Int = 0,
+    /** 选择界面口径：剧名/副信息/徽章居中（参考 App 沉浸详情）。 */
+    centered: Boolean = false,
     horizontalPadding: androidx.compose.ui.unit.Dp,
     overlay: @Composable () -> Unit = {},
     actions: (@Composable () -> Unit)? = null,
@@ -429,8 +431,11 @@ internal fun ImmersiveTitleHeader(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .padding(horizontal = horizontalPadding, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = if (centered)
+                        Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    ImmersiveTitleText(title, originalTitle, hero = true)
+                    ImmersiveTitleText(title, originalTitle, hero = true,
+                        centered = centered)
                 }
             }
         } else {
@@ -440,8 +445,11 @@ internal fun ImmersiveTitleHeader(
                     .padding(horizontal = horizontalPadding)
                     .padding(top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = if (centered)
+                    Alignment.CenterHorizontally else Alignment.Start,
             ) {
-                ImmersiveTitleText(title, originalTitle, hero = false)
+                ImmersiveTitleText(title, originalTitle, hero = false,
+                    centered = centered)
             }
         }
         Column(
@@ -451,7 +459,10 @@ internal fun ImmersiveTitleHeader(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (badges.isNotEmpty()) FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp,
+                    if (centered) Alignment.CenterHorizontally
+                    else Alignment.Start),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 badges.forEach { badge ->
@@ -466,9 +477,12 @@ internal fun ImmersiveTitleHeader(
             }
             if (subLine.isNotBlank()) Text(
                 subLine,
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = if (centered)
+                    androidx.compose.ui.text.style.TextAlign.Center else null,
             )
             if (nowPlaying.isNotBlank()) Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -555,7 +569,7 @@ internal fun ImmersiveTitleHeader(
 }
 
 @Composable
-private fun ImmersiveTitleText(title: String, originalTitle: String, hero: Boolean) {
+private fun ImmersiveTitleText(title: String, originalTitle: String, hero: Boolean, centered: Boolean = false) {
     // 标题完整显示不截断：长标题自然换行，不再 2 行省略号吃掉片名。
     Text(
         title,
@@ -564,10 +578,14 @@ private fun ImmersiveTitleText(title: String, originalTitle: String, hero: Boole
         letterSpacing = (-.4).sp,
         fontWeight = FontWeight.Bold,
         color = Color(0xFFF3F5F7),
+        textAlign = if (centered)
+            androidx.compose.ui.text.style.TextAlign.Center else null,
     )
     if (originalTitle.isNotBlank() && originalTitle != title) Text(
         originalTitle,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = if (centered)
+            androidx.compose.ui.text.style.TextAlign.Center else null,
     )
 }

@@ -2,6 +2,10 @@ package dev.yingzhou.app.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import dev.yingzhou.app.ui.search.SearchResultsBody
 import dev.yingzhou.app.ui.medialist.*
 import androidx.compose.material3.*
@@ -27,7 +31,9 @@ fun SearchResultsScreen(
     BackHandler(onBack = back)
     // 顶栏只留返回：关键词在正文搜索框、计数在正文状态行，各出现一次，
     // 顶栏不再叠「搜索结果」标题与正文重复抢层级。
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         MediaTopBar("", back)
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -37,6 +43,7 @@ fun SearchResultsScreen(
                 }, onRetry = vm::retrySearch, modifier = Modifier.weight(1f),
                 wallpaperThrough = true,
                 rewriteNotice = rewriteNotice,
+                alwaysShowSourceRail = true,
                 onResubmit = { word -> vm.submitSearch(word) })
         }
     }

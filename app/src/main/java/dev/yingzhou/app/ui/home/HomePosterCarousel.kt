@@ -45,23 +45,35 @@ import androidx.compose.ui.platform.LocalContext
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
 import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.medialist.BadgeRow
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /** Content comes from the current source; swiping never starts a video by itself. */
 @Composable
-fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayoutSpec = HomeLayoutSpec()) {
+fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayoutSpec = HomeLayoutSpec(),
+    onCurrentArt: (String) -> Unit = {}) {
     if (items.isEmpty() || spec.heroStyle == "none") return
     val posters = items.take(10)
     if (spec.detail.active || spec.heroStyle in setOf("deck", "split", "immersive")) {
-        key(spec.heroStyle, posters.map { it.vodId }) { StudioHero(posters, spec, onOpen) }
+        key(spec.heroStyle, posters.map { it.vodId }) { StudioHero(posters, spec, onOpen, onCurrentArt) }
         return
     }
     key(spec.heroStyle, posters.map { it.vodId }) {
         val initial = remember(posters.size) { CarouselWindow.initial(posters.size) }
         val pager = rememberPagerState(initialPage = initial, pageCount = { CarouselWindow.pages(posters.size) })
         CarouselAutoPlayEffect(pager, posters.size)
+        // 整页背景跟随轮播：当前页变化（手滑/自动）上报当前片图，
+        // 首页背景交叉淡入切换，不再固定第一部。
+        val activeArt = posters[CarouselWindow.index(pager.currentPage, posters.size)]
+            .let { it.vodBackdrop.ifBlank { it.vodPic } }
+        LaunchedEffect(activeArt) { onCurrentArt(activeArt) }
+        val scheme = MaterialTheme.colorScheme
+        // 背景沉浸只跟轮播图（哥哥纠正）：压暗中性黑托标题，整页
+        // 氛围色由当前片取色（HomeAmbientBackdrop），主题只影响
+        // 功能按键/指示等控件色，不给背景染色。
+        val heroShade = Color.Black
         BoxWithConstraints(Modifier.fillMaxWidth().clip(nightSailShape(spec.radiusDp.dp))) {
             val portrait = spec.heroStyle == "portrait" || spec.heroStyle == "coverflow"
             val layered = portrait || spec.heroStyle == "stacked"
@@ -93,7 +105,7 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                             scaleY = if (layered) 1f - distance * .18f else 1f
                             transformOrigin = TransformOrigin(.5f, 1f)
                         }.shadow(3.dp, shape).clip(shape)
-                        .then(if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, Color.White.copy(alpha = .4f), shape) else Modifier)
+                        .then(if (spec.borderWidthDp > 0f) Modifier.border(spec.borderWidthDp.dp, scheme.outline.copy(alpha = .55f), shape) else Modifier)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .semantics { contentDescription = "查看影片：$displayName" }
                         .clickable(role = Role.Button) { onOpen(vod) }) {
@@ -102,9 +114,9 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         // 电影式渐变：顶压暗保氛围、底多段加深托标题。
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = .22f), .30f to Color.Transparent,
-                            .58f to Color.Transparent, .82f to Color(0xFF080E10).copy(alpha = .52f),
-                            1f to Color(0xFF080E10).copy(alpha = .86f))))
+                            0f to heroShade.copy(alpha = .20f), .30f to Color.Transparent,
+                            .56f to Color.Transparent, .80f to heroShade.copy(alpha = .58f),
+                            1f to heroShade.copy(alpha = .90f))))
                         // 编号索引压左上，与 Cinema Hero 同口径。
                         Column(Modifier.align(Alignment.TopStart).padding(top = 12.dp, start = 16.dp)) {
                             Text(nightIndexText(CarouselWindow.index(index, posters.size)),
@@ -116,8 +128,13 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(22f * spec.fontScale).sp, lineHeight = (26f * spec.fontScale).sp),
                                 fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (vod.vodRemarks.isNotBlank()) Text(vod.vodRemarks, color = Color.White.copy(alpha = .88f),
+                            val status = HomeRules.heroStatusLine(vod)
+                            if (status.isNotBlank()) Text(status, color = Color.White.copy(alpha = .90f),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = (11f * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            else if (vod.vodRemarks.isNotBlank()) Text(vod.vodRemarks, color = Color.White.copy(alpha = .88f),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = (11f * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val badges = remember(vod) { HomeRules.heroBadges(vod) }
+                            if (badges.isNotEmpty()) BadgeRow(badges)
                         }
                     }
                 }
@@ -172,9 +189,10 @@ internal fun Modifier.carouselPageZIndex(
 @Composable
 private fun CarouselBackdrop(pager: PagerState, posters: List<Vod>) {
     CarouselBackdropCrossfade(pager, posters.map { it.vodBackdrop.ifBlank { it.vodPic } })
+    val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-        Color(0xFF15181B).copy(alpha = .04f), Color(0xFF15181B).copy(alpha = .28f),
-        Color(0xFF15181B).copy(alpha = .62f)))))
+        scheme.background.copy(alpha = .04f), scheme.background.copy(alpha = .30f),
+        scheme.background.copy(alpha = .68f)))))
 }
 
 /** 轮播页码指示（优化17 隔离）：currentPage 只在这里读。 */
@@ -184,9 +202,11 @@ private fun CarouselIndicator(pager: PagerState, count: Int, modifier: Modifier 
     Text("${current + 1} / $count",
         modifier.padding(end = 8.dp, bottom = 1.dp)
             .semantics { contentDescription = "第${current + 1}张，共${count}张" }
-            .clip(NightSailKeyShape).background(Color.Black.copy(alpha = .55f))
+            .clip(NightSailKeyShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .78f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f), NightSailKeyShape)
             .padding(horizontal = 10.dp, vertical = 3.dp),
-        color = Color.White.copy(alpha = .9f), style = MaterialTheme.typography.labelSmall)
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .92f), style = MaterialTheme.typography.labelSmall)
 }
 
 /**

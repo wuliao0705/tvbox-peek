@@ -40,9 +40,9 @@ internal fun wallpaperStatusLabel(state: AppearanceState): String = when {
 
 /**
  * 壁纸页（2026-12-25 接真线）：本地选图导入 AppearanceStore（导入即启用）、
- * 启用开关、移除、不透明/模糊/深色遮罩三滑杆（拖动 preview 实时看、
- * 松手经 AppearanceSaver 落盘）。没有在线壁纸库底座，不摆假入口，
- * 只做本机相册选图并在页内明说。渲染由根层按 activeWallpaperPath 决定。
+ * 启用开关、移除、不透明/模糊/背景遮罩三滑杆（拖动 preview 实时看、
+ * 松手经 AppearanceSaver 落盘）+ 网络壁纸库（OnlineWallpaperSection）。
+ * 渲染由根层按 activeWallpaperPath 决定。
  */
 @Composable
 internal fun AppearanceWallpaperSection(snack: SnackbarHostState) {
@@ -93,9 +93,11 @@ internal fun AppearanceWallpaperSection(snack: SnackbarHostState) {
                 else -> "已关闭 · 图片还在，随时可再开"
             }, dev.yingzhou.app.ui.appGlyph("image")) {
             if (state.wallpaperPath != null) {
-                // 预览小窗按当前效果参数实时呈现：不透明/模糊/深色遮罩都套上，
+                // 预览小窗按当前效果参数实时呈现：不透明/模糊/背景遮罩都套上，
                 // 拖滑杆先在这里看清，再决定松手保存。
                 val colors = MaterialTheme.colorScheme
+                val dark = dev.yingzhou.app.ui.LocalThemeDark.current
+                val treatment = wallpaperTreatment(dark, opacityDraft, scrimDraft, blurDraft)
                 Box(Modifier.fillMaxWidth().height(148.dp)
                     .clip(dev.yingzhou.app.ui.YzShape.prowControl)
                     .background(colors.surfaceContainerHigh)
@@ -107,12 +109,12 @@ internal fun AppearanceWallpaperSection(snack: SnackbarHostState) {
                         model = File(state.wallpaperPath),
                         contentDescription = "当前壁纸预览",
                         modifier = Modifier.fillMaxSize()
-                            .alpha(opacityDraft)
-                            .then(if (blurDraft > 0f) Modifier.blur(blurDraft.dp)
+                            .alpha(treatment.opacity)
+                            .then(if (treatment.blur > 0f) Modifier.blur(treatment.blur.dp)
                                 else Modifier),
                         contentScale = ContentScale.Crop)
                     Box(Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = scrimDraft)))
+                        .background((if (dark) Color.Black else Color.White).copy(alpha = treatment.scrim)))
                     if (!state.wallpaperEnabled) {
                         Box(Modifier.align(Alignment.BottomStart)
                             .padding(10.dp)
@@ -188,13 +190,14 @@ internal fun AppearanceWallpaperSection(snack: SnackbarHostState) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 StudioNote("正在导入图片…")
             }
-            StudioNote("只支持从本机相册选图，没有在线壁纸库；" +
-                "选好的图会复制进 App，之后删掉相册原图不影响壁纸。")
+            StudioNote("相册选图或下方网络壁纸库点选；" +
+                "选好的图会复制进 App，之后删掉相册原图不影响壁纸。" +
+                "主界面背景跟随轮播图、播放界面与阅读正文不受壁纸影响。")
         }
         DisplayRow(1, "壁纸效果",
             "不透明 ${(opacityDraft * 100).roundToInt()}% · " +
                 "模糊 ${blurDraft.roundToInt()} · " +
-                "深色遮罩 ${(scrimDraft * 100).roundToInt()}%",
+                "背景遮罩 ${(scrimDraft * 100).roundToInt()}%",
             dev.yingzhou.app.ui.appGlyph("layers")) {
             StudioSlider("不透明度", opacityDraft, 0f..1f,
                 "${(opacityDraft * 100).roundToInt()}%",
@@ -208,7 +211,7 @@ internal fun AppearanceWallpaperSection(snack: SnackbarHostState) {
                 blurDraft = it
                 store.preview { s -> s.copy(wallpaperBlur = it) }
             }
-            StudioSlider("深色遮罩", scrimDraft, 0f..0.85f,
+            StudioSlider("背景遮罩", scrimDraft, 0f..0.85f,
                 "${(scrimDraft * 100).roundToInt()}%",
                 { save { it.copy(wallpaperScrim = scrimDraft) } }) {
                 scrimDraft = it
@@ -216,9 +219,10 @@ internal fun AppearanceWallpaperSection(snack: SnackbarHostState) {
             }
             StudioNote(if (hasImage)
                 "拖动时实时预览，松手后保存。模糊越大背景越柔和，" +
-                    "深色遮罩压暗背景让文字更清楚。"
+                    "背景遮罩日间提亮、夜间压暗让文字更清楚，夜间亮图还会自动压暗。"
                 else "先选图再调效果，参数会保留，选好图立即按这些效果显示。")
         }
+        OnlineWallpaperSection(snack)
     }
 
     if (confirmRemove) {

@@ -63,15 +63,10 @@ import dev.yingzhou.app.ui.YzSpace
 fun Modifier.yzGlassCard(radius: Dp = YzRadius.card): Modifier {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(radius)
-    // 与 YzGlassCard 同一配方：yzCardBrush 卡面 + YzAlpha 描边 + 主色微阴影，
-    // 只是这里是 Modifier 形态（给已有 Row/Column 套面）且圆角可换 dock/chip。
-    return this.shadow(YzElevation.card, shape, clip = false,
-            ambientColor = colors.primary.copy(alpha = .18f),
-            spotColor = colors.primary.copy(alpha = .14f))
-        .clip(shape)
-        .background(dev.yingzhou.app.ui.yzCardBrush(
-            colors.surfaceContainerHigh, colors.surfaceContainer))
-        .border(1.dp, colors.outlineVariant.copy(alpha = YzAlpha.border), shape)
+    // 哥哥 2026-12-26 主题个性化液态玻璃升级：统一走液态玻璃面板
+    // （深蓝渐变+斜向受光+底缘暖金微光+渐变高光描边+色影），
+    // 外观子页与全设置同一高级感，不再旧平玻璃。
+    return this.dev.yingzhou.app.ui.yzLiquidGlassPanel(colors, shape)
 }
 
 /** 玻璃卡容器：可选整卡点击（48dp 以上触摸面由内容高度保证）。 */

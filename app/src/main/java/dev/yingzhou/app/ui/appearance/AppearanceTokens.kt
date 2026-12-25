@@ -67,8 +67,9 @@ internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalett
             0xFF293F3A, 0xFFB2C6BE, 0xFF5C7A70, 0xFF3A5049)
             else listOf(0xFFEEF4F0, 0xFF1D2B26, 0xFFFCFEFC, 0xFF1D2B26,
                 0xFFDDEAE1, 0xFF445A4F, 0xFF92AB9B, 0xFFC2D6C8)
-        "slate" -> if (dark) listOf(0xFF121A24, 0xFFEAF0F8, 0xFF1C2836, 0xFFEAF0F8,
-            0xFF2A3A4E, 0xFFB4C2D4, 0xFF5F738C, 0xFF3C4E63)
+        // 石墨档去蓝：中性炭灰，不再整片蓝灰（哥哥 2026-12-26）。
+        "slate" -> if (dark) listOf(0xFF141518, 0xFFF2F0EC, 0xFF1F2126, 0xFFF2F0EC,
+            0xFF2D3037, 0xFFC4C2BC, 0xFF7D7F85, 0xFF45484F)
             else listOf(0xFFEDF1F5, 0xFF202B3A, 0xFFFCFDFE, 0xFF202B3A,
                 0xFFDEE7EF, 0xFF47596B, 0xFF95A9BC, 0xFFC5D2DF)
         "rose" -> if (dark) listOf(0xFF1C1219, 0xFFF7EBF1, 0xFF2A1B26, 0xFFF7EBF1,
@@ -87,12 +88,14 @@ internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalett
             0xFF294035, 0xFFB0C8B8, 0xFF5C7D6A, 0xFF3A5244)
             else listOf(0xFFEDF5EF, 0xFF1C2B22, 0xFFFCFEFB, 0xFF1C2B22,
                 0xFFDCEBE0, 0xFF43594C, 0xFF8FAE9B, 0xFFC0D8C7)
-        // 海蓝夜底原 070B12 离纯黑对比仅 1.07，夜间与纯黑无异、台阶
-        // 挤在一起；同色相抬到 0D1526（1.15），surface/variant 同步抬。
-        else -> if (dark) listOf(0xFF0D1526, 0xFFF0F3F8, 0xFF162235, 0xFFF0F3F8,
-            0xFF22334A, 0xFFB8C4D4, 0xFF5E6F84, 0xFF2E3D52)
-            else listOf(0xFFEDF1F6, 0xFF1B2634, 0xFFFCFDFE, 0xFF1B2634,
-                0xFFDFE7F0, 0xFF46586C, 0xFF94A7BC, 0xFFC6D3E0)
+        // 默认档夜间去蓝（哥哥 2026-12-26：整个 App 夜间都是蓝色很难看）：
+        // 旧海蓝夜底 070B12→0D1526 整片蓝黑，现改暖石墨——底 121110、
+        // 面 1D1B18、变体 2B2722，与暖金主色同温，台阶仍逐级分开；
+        // 日间同步改奶油纸面，不再蓝白。palette id 仍叫 ocean 只为兼容存量。
+        else -> if (dark) listOf(0xFF121110, 0xFFF5EFE6, 0xFF1D1B18, 0xFFF5EFE6,
+            0xFF2B2722, 0xFFC9BBA8, 0xFF8A7A66, 0xFF4A4238)
+            else listOf(0xFFF6F1E8, 0xFF2A241C, 0xFFFFFCF6, 0xFF2A241C,
+                0xFFEADFCB, 0xFF62543F, 0xFFA08A68, 0xFFD8C6A4)
     }
     return AppearancePalette(accent[0], accent[1], accent[2], accent[3],
         neutrals[0], neutrals[1], neutrals[2], neutrals[3],

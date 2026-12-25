@@ -59,6 +59,25 @@ object HomeRules {
         return MediaBadges.forVod(vod).map { it.label }.take(limit)
     }
 
+    /**
+     * 主视觉徽章全显（哥哥 2026-12-26 参考图口径）：分级/豆瓣·站内
+     * 评分/画质/编码/音频/语言/产地/集数状态，真实识别到多少显多少，
+     * 不截断、不编造；TMDB 分不在 Vod 字段里，有真实来源才由调用方并入。
+     */
+    fun heroBadges(vod: Vod): List<String> = posterBadges(vod)
+
+    /** 主视觉状态行：集数状态 + 年份 + 类型，真实有才显，去重保序。 */
+    fun heroStatusLine(vod: Vod): String {
+        val genre = vod.vodClass.ifBlank { vod.typeName }
+        return listOf(episodeLabel(vod), vod.vodYear, genre)
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            .joinToString("  ·  ")
+    }
+
+    /** 主视觉简介：只用清洗后的真实 vod_content，占位词/灌水标题隐藏。 */
+    fun heroSynopsis(vod: Vod): String =
+        CardSynopsisRules.overviewSynopsis(vod.vodContent, vod.vodName)
+
     /** 站点胶囊副标：从站点名/分组文本识别明确画质（如 4K），没有则用分组名。 */
     fun siteCapsuleMeta(siteName: String, group: String): String {
         val quality = MediaBadges.of(siteName, group, limit = 1)

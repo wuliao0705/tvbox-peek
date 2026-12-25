@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -85,6 +86,8 @@ private object WallpaperBitmapCache {
  */
 @Composable
 fun PageAppearanceSurface(modifier: Modifier = Modifier, dense: Boolean = false,
+    // 主界面/播放界面等不受壁纸影响的区域传 false：不铺图，只留主题氛围底。
+    wallpaperEnabled: Boolean = true,
     pageSurface: Color = MaterialTheme.colorScheme.background,
     contentColor: Color = MaterialTheme.colorScheme.onBackground,
     content: @Composable BoxScope.() -> Unit) {
@@ -97,7 +100,7 @@ fun PageAppearanceSurface(modifier: Modifier = Modifier, dense: Boolean = false,
     val wallpaper by remember(store) {
         store.state.map { it.toWallpaperInputs() }.distinctUntilChanged()
     }.collectAsState(initial = store.state.value.toWallpaperInputs())
-    val wallpaperPath = if (!dense && LocalWallpaperActive.current) wallpaper.path else null
+    val wallpaperPath = if (wallpaperEnabled && !dense && LocalWallpaperActive.current) wallpaper.path else null
     val bitmap by produceState<ImageBitmap?>(null, wallpaperPath) {
         val path = wallpaperPath
         if (path == null) {
@@ -125,21 +128,35 @@ fun PageAppearanceSurface(modifier: Modifier = Modifier, dense: Boolean = false,
                 modifier = Modifier.fillMaxSize(),
                 intensity = if (dense) .55f else 1f,
             )
-            if (wallpaperPath != null && bitmap != null) {
+            // 日夜处理真接线（此前 wallpaperTreatment 只在单测里、从未消费）：
+            // 夜间亮图自动压暗+黑遮罩+加模糊防刺眼；日间遮罩改白色提亮，
+            // 黑遮罩压在浅色壁纸上只会把页眉文字区弄脏、对比更差。
+            val treatment = wallpaperTreatment(dark, wallpaper.opacity,
+                wallpaper.scrim, wallpaper.blur)
+            val showing = wallpaperPath != null && bitmap != null
+            if (showing) {
                 Image(
                     bitmap = bitmap!!,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().then(
-                        if (wallpaper.blur > 0f) Modifier.blur(wallpaper.blur.dp) else Modifier),
+                        if (treatment.blur > 0f) Modifier.blur(treatment.blur.dp) else Modifier),
                     contentScale = ContentScale.Crop,
-                    alpha = wallpaper.opacity,
+                    alpha = treatment.opacity,
                 )
-                if (wallpaper.scrim > 0f) {
-                    Box(Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = wallpaper.scrim)))
+                if (treatment.scrim > 0f) {
+                    Box(Modifier.fillMaxSize().background(
+                        (if (dark) Color.Black else Color.White)
+                            .copy(alpha = treatment.scrim)))
                 }
             }
-            Box(Modifier.fillMaxSize(), content = content)
+            // 玻璃面板透明度跟随真壁纸状态：透出壁纸但保文字对比
+            // （日 .80/夜 .86）；无壁纸/禁区/dense 恒不透明。
+            CompositionLocalProvider(
+                // 禁区/无图时下游（底栏等）也按无壁纸档，不透、不压暗。
+                LocalWallpaperActive provides showing,
+                LocalPanelAlpha provides if (showing) treatment.panelAlpha else 1f) {
+                Box(Modifier.fillMaxSize(), content = content)
+            }
         }
     }
 }

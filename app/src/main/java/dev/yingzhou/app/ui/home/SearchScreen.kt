@@ -13,6 +13,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.yingzhou.app.ui.medialist.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -56,31 +60,6 @@ fun SearchScreen(
     LaunchedEffect(onOpenDiscover != null) {
         if (onOpenDiscover != null) discoverVm.load()
     }
-    // 详情归属隔离：只有本页点海报打开的详情才接管搜索页，榜单墙残留状态不串页。
-    var discoverOpenedHere by rememberSaveable { mutableStateOf(false) }
-    val discoverDetail = discoverState.selected
-    if (onOpenDiscover != null && discoverOpenedHere && discoverDetail != null) {
-        BackHandler { discoverOpenedHere = false; discoverVm.closeDetail() }
-        dev.yingzhou.app.ui.recommend.RecommendDetailScreen(
-            discoverDetail, discoverState.detail, discoverState.detailLoading,
-            discoverState.playback, discoverState.playbackLoading, discoverState.playbackError,
-            discoverState.selectedSeason, discoverState.seasonLoading,
-            discoverVm::loadSeason,
-            onCancel = discoverVm::cancelPlaybackSearch,
-            onBack = { discoverOpenedHere = false; discoverVm.closeDetail() },
-            onFind = { discoverVm.findPlayback(discoverDetail) },
-            onPlay = { result ->
-                discoverVm.play(result)
-                discoverVm.takePlayback()?.let { hit ->
-                    if (onOpenSourceResult != null) onOpenSourceResult(hit)
-                    else onOpenDetail(hit.vod)
-                }
-            },
-            state = discoverState, vm = discoverVm,
-        )
-        return
-    }
-
     // Old call sites still get two mutually exclusive pages; navigation hosts use two routes.
     if (onStartResults == null && showResults) {
         SearchResultsScreen(vm, onBack = {}, onOpenDetail = onOpenDetail, onOpenSourceResult = onOpenSourceResult)
@@ -170,7 +149,9 @@ fun SearchScreen(
             .distinctBy { it.key.ifBlank { it.title } }
             .take(8)
     }
-    Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("搜索", back) }) { padding ->
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("搜索", back) }) { padding ->
         LazyColumn(Modifier.fillMaxSize()
             .padding(padding)
             .consumeWindowInsets(padding)
@@ -350,7 +331,9 @@ fun SearchScreen(
 
             // 05：删榜单墙入口卡，榜单数据在搜索页直接显示（多货架横滑海报）。
             // 数据来自发现页同一数据层（豆瓣/TMDB 等真实榜单），失败货架隐藏不编数据；
-            // 点海报进发现详情（可找源播放），点货架标题进榜单墙本体看全部。
+            // 哥哥 2026-12-26：货架卡与正常搜索一致，点卡直接按片名提交搜索进结果页
+            // （结果卡单源直达播放、多源选源），不进单独影视详情再找源；
+            // 点货架标题仍进榜单墙本体看全部。
             if (onOpenDiscover != null) {
                 val shelves = discoverShelves
                 if (discoverState.loading && shelves.isEmpty()) {
@@ -430,9 +413,10 @@ fun SearchScreen(
                                         .border(1.dp, Brush.linearGradient(listOf(
                                             MaterialTheme.colorScheme.primary.copy(alpha = .30f),
                                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = .16f))), NightSailCardShape)
-                                        .clickable(role = Role.Button,
-                                            onClickLabel = "打开${title.title}详情") {
-                                            dismissInput(); discoverOpenedHere = true; discoverVm.open(title)
+                                        .clickable(enabled = historyEnabled && title.title.isNotBlank(),
+                                            role = Role.Button,
+                                            onClickLabel = "搜索${title.title}") {
+                                            submit(title.title)
                                         }
                                         .padding(6.dp)) {
                                         MediaPoster(title.poster, title.title,

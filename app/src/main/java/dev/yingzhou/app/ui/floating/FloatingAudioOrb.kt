@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +63,7 @@ data class AudioOrbContent(
     val progress: Float = 0f,
     val progressLabel: String = "",
     val error: String = "",
+    val shuffle: Boolean = false,
 )
 
 private const val ORB_DP = AudioOrbRules.ORB_DP
@@ -82,6 +84,7 @@ fun FloatingAudioOrb(
     onReturnZone: () -> Unit,
     onNext: (() -> Unit)? = null,
     onPrevious: (() -> Unit)? = null,
+    onToggleShuffle: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -140,7 +143,7 @@ fun FloatingAudioOrb(
                 )
             },
         ) {
-            OrbPanel(content, onToggle, onClose, onReturnZone, onNext, onPrevious) {
+            OrbPanel(content, onToggle, onClose, onReturnZone, onNext, onPrevious, onToggleShuffle) {
                 expanded = false
             }
         }
@@ -287,6 +290,7 @@ private fun OrbPanel(
     onReturnZone: () -> Unit,
     onNext: (() -> Unit)?,
     onPrevious: (() -> Unit)?,
+    onToggleShuffle: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     Card(
@@ -353,8 +357,22 @@ private fun OrbPanel(
                         SvgIcon("next", "下一首", Modifier.size(dev.yingzhou.app.ui.YzIcon.standard))
                     }
                 }
+                if (onToggleShuffle != null) {
+                    IconButton(onClick = onToggleShuffle,
+                        modifier = Modifier.size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (content.shuffle)
+                                MaterialTheme.colorScheme.primary.copy(alpha = .16f)
+                            else Color.Transparent)) {
+                        SvgIcon("repeat", AudioOrbRules.shuffleLabel(content.shuffle),
+                            Modifier.size(dev.yingzhou.app.ui.YzIcon.standard),
+                            tint = if (content.shuffle)
+                                MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
-            Text("单击圆框直接暂停/继续 · 长按圆框开关本面板",
+            Text("单击圆框暂停/继续 · 长按切歌与随机",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),

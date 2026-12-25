@@ -27,14 +27,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -219,18 +224,22 @@ fun HomeAmbientBackdrop(
     val c = MaterialTheme.colorScheme
     val strength = opacity.coerceIn(0f, .6f)
     if (strength <= 0f) return
+    // 主界面颜色受轮播图影响（哥哥定）：当前轮播片取主色，整页
+    // 氛围底随换片染色溶接；取不到退主题主色，不编色。
+    val artAmbient = rememberHomeArtAmbient(artUrl, c.primary, motionEnabled)
+    val dark = c.background.luminance() < .5f
     Box(modifier.fillMaxSize()) {
         if (style == "glow") {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to c.primary.copy(alpha = strength * .55f),
-                .38f to c.tertiary.copy(alpha = strength * .28f),
+                0f to artAmbient.copy(alpha = strength * .55f),
+                .38f to artAmbient.copy(alpha = strength * .28f),
                 .72f to Color.Transparent,
             )))
         } else if (artUrl.isNotBlank()) {
             val context = LocalContext.current
             Crossfade(
                 targetState = artUrl,
-                animationSpec = if (motionEnabled) tween(YzMotion.long2)
+                animationSpec = if (motionEnabled) tween(700) // 背景氛围溶接：比内容淡入慢一档，换片不硬切
                     else tween(0),
                 label = "homeAmbientBackdrop",
             ) { art ->
@@ -253,8 +262,64 @@ fun HomeAmbientBackdrop(
                 .62f to c.background.copy(alpha = .78f),
                 1f to c.background.copy(alpha = .94f),
             )))
+            // 轮播取色染色：上部最浓向下溶进页面底色，左右边缘同色
+            // 光晕；换片时取色 700ms 交叉淡化与氛围图同步。日间
+            // 染色减半，浅底不发脏、文字对比不靠取色运气。
+            val wash = if (dark) strength * .85f else strength * .42f
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to artAmbient.copy(alpha = wash),
+                .42f to artAmbient.copy(alpha = wash * .45f),
+                .78f to Color.Transparent,
+            )))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
+                artAmbient.copy(alpha = wash * .55f),
+                Color.Transparent,
+                artAmbient.copy(alpha = wash * .4f),
+            ))))
         }
     }
+}
+
+/**
+ * 轮播图取色：当前片氛围图 64px 小图（CoverUrl 请求口径带源站头）
+ * 像素喂 MusicCoverColor.dominant，钳制为暗场氛围色（同详情沉浸
+ * 口径 ImmersiveHeaderRules.ambientArgb）；异步不阻塞首帧，换片
+ * 700ms 交叉淡化（关动效直接切换），失败/无图退主题主色。
+ */
+@Composable
+private fun rememberHomeArtAmbient(
+    artUrl: String,
+    fallback: Color,
+    motionEnabled: Boolean,
+): Color {
+    val context = LocalContext.current.applicationContext
+    var ambient by remember(artUrl) { mutableStateOf(fallback) }
+    LaunchedEffect(artUrl) {
+        if (artUrl.isBlank()) { ambient = fallback; return@LaunchedEffect }
+        val argb = runCatching {
+            val result = coil.Coil.imageLoader(context).execute(
+                dev.yingzhou.app.ui.imaging.CoverUrl
+                    .request(context, artUrl, targetPx = 64)
+                    .newBuilder().allowHardware(false).build())
+            val bitmap = (result.drawable as?
+                android.graphics.drawable.BitmapDrawable)?.bitmap
+                ?: return@runCatching null
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(pixels, 0, bitmap.width,
+                    0, 0, bitmap.width, bitmap.height)
+                dev.yingzhou.app.music.MusicCoverColor.dominant(pixels)
+                    ?.let { dev.yingzhou.app.ui.detail.ImmersiveHeaderRules.ambientArgb(it) }
+            }
+        }.getOrNull()
+        ambient = argb?.let { Color(it) } ?: fallback
+    }
+    val animated by animateColorAsState(
+        ambient,
+        animationSpec = tween(if (motionEnabled) 700 else 0),
+        label = "homeArtAmbient",
+    )
+    return animated
 }
 
 /**

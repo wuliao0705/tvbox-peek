@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 导入源区逐页升级规则（2026-12-25）：源列表/导入入口/浏览舞台/源状态
- * 分布的纯逻辑，与一种主题令牌同值（底070B12/面101826/暖金F2C572、
+ * 分布的纯逻辑，与一种主题令牌同值（底121110/面1D1B18/暖金F2C572、
  * 页边16/卡距9、圆角12–14 对称、图标20线性）。不编源状态/集数。
  */
 internal object ImportZoneUpgrade {
@@ -126,26 +126,11 @@ internal object ImportZoneUpgrade {
 @androidx.compose.runtime.Composable
 internal fun ImportIconTile(icon: String, description: String? = null,
     sizeDp: Int = 36, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
-    val (start, end) = ImportZoneUpgrade.iconPalette(icon)
-    androidx.compose.foundation.layout.Box(
-        modifier.size(sizeDp.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(
-                listOf(androidx.compose.ui.graphics.Color(start),
-                    androidx.compose.ui.graphics.Color(end))))
-            .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = .28f),
-                androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
-        contentAlignment = androidx.compose.ui.Alignment.Center) {
-        // 顶部高光：液态玻璃感，不靠阴影堆层级。
-        androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.matchParentSize()
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
-                    androidx.compose.ui.graphics.Color.White.copy(alpha = .22f),
-                    androidx.compose.ui.graphics.Color.Transparent))))
-        androidx.compose.material3.Icon(dev.yingzhou.app.ui.appGlyph(icon), description,
-            androidx.compose.ui.Modifier.size(20.dp),
-            tint = androidx.compose.ui.graphics.Color.White)
-    }
+    // 全 App 同口径：统一走 YzGlassIconTile 液态玻璃块（哥哥 2026-12-26
+    // 图标难看一并升级），不再各区一套平渐变+灰兜底。
+    dev.yingzhou.app.ui.YzGlassIconTile(
+        glyph = icon, seed = icon, size = sizeDp.dp,
+        modifier = modifier, contentDescription = description)
 }
 
 /** 入场错峰：淡入+上移8dp，系统关动效（rememberYzReducedMotion）直接落位。 */

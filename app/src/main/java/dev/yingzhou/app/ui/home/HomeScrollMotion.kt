@@ -38,9 +38,15 @@ object HomeScrollMotionRules {
         return (scrollPx.toFloat() / (heroPx * .85f)).coerceIn(0f, 1f)
     }
 
+    /** 平滑曲线：起步/收尾都慢，中段跟手（参考录屏的溶接感）。 */
+    fun eased(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return p * p * (3f - 2f * p)
+    }
+
     /** 主视觉缩放：灵动 1→.92、轻柔 1→.96，关档恒 1。 */
     fun heroScale(progress: Float, tier: CategoryMotionTier): Float {
-        val p = progress.coerceIn(0f, 1f)
+        val p = eased(progress)
         return when (tier) {
             CategoryMotionTier.OFF -> 1f
             CategoryMotionTier.SUBTLE -> 1f - .04f * p
@@ -48,28 +54,32 @@ object HomeScrollMotionRules {
         }
     }
 
-    /** 主视觉渐隐：标题评分简介随大图一起淡到 .25，不硬消失。 */
+    /**
+     * 主视觉渐隐：图先退、文字后淡——前 30% 进度保持全显让片名
+     * 徽章简介可读，之后平滑淡到 .25，不硬消失（参考录屏：
+     * 上滑时大图先模糊退场，文字层停留更久）。
+     */
     fun heroAlpha(progress: Float, tier: CategoryMotionTier): Float {
-        val p = progress.coerceIn(0f, 1f)
+        val delayed = eased((progress.coerceIn(0f, 1f) - .30f) / .70f)
         return when (tier) {
             CategoryMotionTier.OFF -> 1f
-            CategoryMotionTier.SUBTLE -> 1f - .45f * p
-            CategoryMotionTier.EXPRESSIVE -> 1f - .75f * p
+            CategoryMotionTier.SUBTLE -> 1f - .45f * delayed
+            CategoryMotionTier.EXPRESSIVE -> 1f - .75f * delayed
         }
     }
 
     /**
      * 视差位移 px：大图比内容慢半拍（正值向下抵消一部分上滚），
-     * 灵动抵消 35%、轻柔 20%，封顶主视觉高 40% 防露底。
+     * 灵动抵消 45%、轻柔 25%，封顶主视觉高 45% 防露底。
      */
     fun heroParallaxPx(scrollPx: Int, heroPx: Int, tier: CategoryMotionTier): Float {
         if (scrollPx <= 0 || heroPx <= 0) return 0f
         val factor = when (tier) {
             CategoryMotionTier.OFF -> 0f
-            CategoryMotionTier.SUBTLE -> .20f
-            CategoryMotionTier.EXPRESSIVE -> .35f
+            CategoryMotionTier.SUBTLE -> .25f
+            CategoryMotionTier.EXPRESSIVE -> .45f
         }
-        return (scrollPx * factor).coerceAtMost(heroPx * .40f)
+        return (scrollPx * factor).coerceAtMost(heroPx * .45f)
     }
 
     /** 是否启用纵向联动：关档或系统减少动画恒停。 */

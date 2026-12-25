@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,22 +105,27 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
     val appearanceState by androidx.compose.runtime.remember(context) {
         dev.yingzhou.app.ui.appearance.AppearanceStore.get(context)
     }.state.collectAsState()
-    // 短剧舞台保留暗底，但强调色覆盖主色系（开关/选中/底栏高亮跟随）。
-    val scheme = remember(appearanceState.accent) { dev.yingzhou.app.ui.applyAccentColorScheme(
+    // 四专区统一基调（哥哥 2026-12-26 大改造）：浏览/收藏/源列表跟随
+    // 全 App 主题日夜与内置主题，不再强制暗色舞台；只有真播放舞台
+    // 保留暗底托视频（与播放界面不受壁纸/主题染色同口径）。
+    val outerScheme = MaterialTheme.colorScheme
+    val stageScheme = remember(appearanceState.accent) { dev.yingzhou.app.ui.applyAccentColorScheme(
         darkColorScheme(primary = Spark, onPrimary = Color(0xff2a1c05),
         primaryContainer = Color(0xff4a3410), onPrimaryContainer = Color(0xffffe3b3), background = Stage,
         surface = Stage, surfaceContainer = Slate, surfaceContainerHigh = Slate, surfaceVariant = Slate,
         onSurface = Color(0xfff0f3f8), onBackground = Color(0xfff0f3f8), onSurfaceVariant = Pearl, outlineVariant = Color(0xff2e3d52)),
         appearanceState.accent, dark = true) }
+    val scheme = if (playing) stageScheme else outerScheme
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(dev.yingzhou.app.ui.appearance.LocalWallpaperActive provides false) {
-            Surface(Modifier.fillMaxSize(), color = Stage, contentColor = Color.White) {
+            Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) {
                 // 全屏氛围底：与全 App 同一沉浸层（主题渐变+双光晕+底部暗角），
                 // 只是底色/光色换短剧舞台的 Stage/Spark，播放/剧场/追剧共用。
                 Box(Modifier.fillMaxSize()) {
                     dev.yingzhou.app.ui.YzImmersiveBackdrop(
-                        base = Stage, glow = Spark,
-                        secondaryGlow = Color(0xffe59b4a), dark = true,
+                        base = scheme.background, glow = scheme.primary,
+                        secondaryGlow = scheme.tertiary,
+                        dark = scheme.background.luminance() < .5f,
                         modifier = Modifier.fillMaxSize())
                     val contentInset = if (playing) 0.dp else dev.yingzhou.app.ui.bottomBarClearance()
                     Box(Modifier.fillMaxSize().padding(bottom = contentInset)
@@ -162,13 +168,13 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                         style = dev.yingzhou.app.ui.LocalThemeNavigation.current, drama = true)
                 }
             }
-            if (sources) ModalBottomSheet(onDismissRequest = { sources = false }, containerColor = Slate, shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
+            if (sources) ModalBottomSheet(onDismissRequest = { sources = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding(),
                     contentPadding = PaddingValues(start = DRAMA_PAGE_MARGIN_DP.dp, end = DRAMA_PAGE_MARGIN_DP.dp, bottom = 16.dp)) {
                     item {
                         Text("我的片库 · 导入源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Text("专区不内置源，一键导入自备 py 一次常驻、覆盖升级不丢，只导入你信任的脚本。导入内容不限短剧，专区按源名与分类自适应命名；首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
-                            color = Pearl, style = MaterialTheme.typography.bodySmall)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     // 我的片库骨架：当前源置顶，其余按内容类型分组（真实分类判定）。
                     val groupedSites = groupSourcesByKind(catalog.sites,
@@ -182,9 +188,11 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) {
                                 dev.yingzhou.app.ui.YzWakeMark(height = 14.dp)
                                 Text(groupTitle, style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold, color = Spark)
-                                Text("${groupSites.size} 个源",
-                                    style = MaterialTheme.typography.bodySmall, color = Pearl)
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary)
+                                Text(dev.yingzhou.app.ui.yzZoneCountLabel(groupSites.size, "个源"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         items(groupSites, key = { it.key }) { candidate ->

@@ -318,3 +318,46 @@ private fun AccentSwatch(key: String, label: String, selected: Boolean, onClick:
             maxLines = 1)
     }
 }
+
+/** 底部导航栏设计（哥哥 2026-12-26）：样式/显示/图标/选中效果全真生效。 */
+@Composable
+internal fun AppearanceBottomBarSection(snack: SnackbarHostState) {
+    val saver = rememberAppearanceSaver(snack)
+    val state = saver.state
+    val save = saver.save
+    val styles = listOf("liquid" to "液态玻璃", "frosted" to "磨砂玻璃", "minimal" to "实色极简")
+    val labels = listOf("icon-text" to "图标+文字", "icon" to "仅图标", "text" to "仅文字")
+    val sizes = listOf("small" to "小", "normal" to "中", "large" to "大")
+    Column(verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
+        DisplayRow(0, "底栏样式", styles.firstOrNull { it.first == state.bottomBarStyle }?.second ?: "液态玻璃",
+            dev.yingzhou.app.ui.appGlyph("layers")) {
+            StudioSwitch(styles.map { it.second },
+                styles.indexOfFirst { it.first == state.bottomBarStyle }.coerceAtLeast(0)) { i ->
+                save { it.copy(bottomBarStyle = styles[i].first, glassEnabled = styles[i].first != "minimal") }
+            }
+            StudioNote("液态/磨砂为玻璃底栏，实色极简更流畅；选完下方底栏当场变。")
+        }
+        DisplayRow(1, "显示方式", labels.firstOrNull { it.first == state.bottomBarLabelMode }?.second ?: "图标+文字",
+            dev.yingzhou.app.ui.appGlyph("grid")) {
+            StudioSwitch(labels.map { it.second },
+                labels.indexOfFirst { it.first == state.bottomBarLabelMode }.coerceAtLeast(0)) { i ->
+                save { it.copy(bottomBarLabelMode = labels[i].first) }
+            }
+        }
+        DisplayRow(2, "图标大小", sizes.firstOrNull { it.first == state.bottomBarIconSize }?.second ?: "中",
+            dev.yingzhou.app.ui.appGlyph("font-size")) {
+            StudioSwitch(sizes.map { it.second },
+                sizes.indexOfFirst { it.first == state.bottomBarIconSize }.coerceAtLeast(0)) { i ->
+                save { it.copy(bottomBarIconSize = sizes[i].first) }
+            }
+        }
+        DisplayRow(3, "选中效果", if (state.bottomBarSelectedTile) "彩色图标块" else "主色图标",
+            dev.yingzhou.app.ui.appGlyph("palette")) {
+            StudioSwitch(listOf("彩色图标块", "主色图标"),
+                if (state.bottomBarSelectedTile) 0 else 1) { i ->
+                save { it.copy(bottomBarSelectedTile = i == 0) }
+            }
+            StudioNote("主页、阅读、直播、音乐、导入源、设置六键同口径，专区底栏一起生效。")
+        }
+    }
+}

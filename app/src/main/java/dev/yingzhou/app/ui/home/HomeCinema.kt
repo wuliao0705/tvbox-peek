@@ -50,48 +50,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * 映舟首页新结构组件：站点胶囊 / 搜索圆钮 / Cinema Hero / 板块横滑。
+ * 映舟首页新结构组件：搜索圆钮 / Cinema Hero / 板块横滑。
  * 只借鉴参考图的优点（胶囊切换、大图渐变、板块横滑），布局按映舟自身结构重做：
  * 分类胶囊、筛选与工具条保留，主题规格（高度/圆角/字号/强调色）继续生效。
  */
-
-@Composable
-fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = MaterialTheme.colorScheme
-    val displaySite = site.trim().ifBlank { "选择站源" }
-    val meta = HomeRules.siteCapsuleMeta(displaySite, group)
-    // 夜航：站源胶囊船头形（左上大圆、左下收尖），与主视觉同形呼应。
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier.heightIn(min = 48.dp).clip(shape)
-            .background(pageAppearanceColor(true, c.surface).copy(alpha = .74f))
-            .border(1.dp, c.outlineVariant.copy(alpha = .55f), shape)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = "当前站源：$displaySite，点击切换站源" }
-            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(c.primary.copy(alpha = .16f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(displaySite.take(1), color = c.primary,
-                fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        }
-        // 22轮14：站名弹性省略，分组/下拉箭头先占位恒可见（旧版
-        // 长站名+长分组把箭头挤没）。
-        Text(displaySite, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-            color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false))
-        if (meta.isNotBlank()) {
-            Box(Modifier.width(1.dp).height(18.dp).background(c.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.hairline)))
-            Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 84.dp))
-        }
-        SvgIcon("down", null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
-    }
-}
 
 /**
  * 搜索圆钮（大升级 32）：恒在吸顶分类轨右端，深滑后仍可达。
@@ -130,6 +92,7 @@ fun HomeCinemaHero(
     heightDp: Int = spec.heroHeightDp,
     interactive: Boolean = true,
     sourceId: String = "",
+    onCurrentArt: (String) -> Unit = {},
 ) {
     val posters = remember(items) { HomeRules.heroItems(items) }
     if (posters.isEmpty()) return
@@ -152,6 +115,8 @@ fun HomeCinemaHero(
         }
     }
     val active = CarouselWindow.index(pager.currentPage, count)
+    val activeArt = posters[active].let { it.vodBackdrop.ifBlank { it.vodPic } }
+    LaunchedEffect(activeArt) { onCurrentArt(activeArt) }
     val shape = NightSailHeroShape
     val scope = rememberCoroutineScope()
     Column {
@@ -197,7 +162,7 @@ fun HomeCinemaHero(
                 // 上部轻压暗保胶囊可读，下部渐变融入页面背景（浅/深色自适应）。
                 // 渐变后移：信息层只压底部约三分之一，上部封面保持干净。
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .10f),
+                    0f to c.background.copy(alpha = .22f),
                     .34f to Color.Transparent,
                     .68f to c.background.copy(alpha = .18f),
                     .88f to c.background.copy(alpha = .72f),
@@ -231,20 +196,16 @@ fun HomeCinemaHero(
                     Text(displayName, fontSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(22f * spec.fontScale).sp,
                         lineHeight = (26f * spec.fontScale).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = .4.sp,
                         color = c.onBackground, maxLines = if (heroH < 190) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    val meta = HomeRules.heroMeta(vod)
-                    val score = HomeRules.heroScore(vod)
-                    if (score != null || meta.isNotEmpty()) Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (score != null) dev.yingzhou.app.ui.YzRating(
-                            HomeRules.formatScore(score), tint = c.onBackground)
-                        if (meta.isNotEmpty()) Text(meta.joinToString("  /  "),
-                            color = c.onSurfaceVariant, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false))
-                    }
-                    val overview = if (heroH >= 260) HomeRules.overview(vod) else ""
+                    // 文字/徽章显示升级：状态集数行 → 徽章全显行 →
+                    // 简介两行，真实有才显，不再只摆一个评分+豆瓣小标。
+                    val status = HomeRules.heroStatusLine(vod)
+                    if (status.isNotBlank()) Text(status,
+                        color = c.onSurfaceVariant, fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val badges = remember(vod) { HomeRules.heroBadges(vod) }
+                    if (badges.isNotEmpty()) BadgeRow(badges)
+                    val overview = if (heroH >= 230) HomeRules.heroSynopsis(vod) else ""
                     if (overview.isNotBlank()) Text(overview, color = c.onSurfaceVariant,
                         fontSize = 13.sp, lineHeight = 19.sp, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
@@ -254,21 +215,7 @@ fun HomeCinemaHero(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // 22轮15：豆瓣/集数信息弹性省略，不挤「立即观看」。
-                        HomeRules.doubanBadge(vod)?.let { badge ->
-                            Text(badge, color = c.onSurfaceVariant, fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 130.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(c.surfaceVariant.copy(alpha = .7f))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp))
-                        }
-                        HomeRules.episodeLabel(vod).takeIf { it.isNotBlank() }?.let { label ->
-                            Text(label, color = c.onSurfaceVariant, fontSize = 12.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false))
-                        }
+                        // 豆瓣/集数已并入上方徽章全显行与状态行，不重复摆。
                         Spacer(Modifier.weight(1f))
                         if (interactive && vod.vodId.isNotBlank() && !vod.isFolder && sourceId.isNotBlank()) {
                             HomeHeroFavoriteButton(vod, sourceId)

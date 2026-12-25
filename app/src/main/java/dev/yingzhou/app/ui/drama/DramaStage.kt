@@ -219,7 +219,7 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
     }) {
         if (item == null) {
             if (vod.vodPic.isBlank()) Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xff101826), Color(0xff070b12), Color.Black))))
+                Brush.verticalGradient(listOf(Color(0xff1D1B18), Color(0xff121110), Color.Black))))
             else AsyncImage(model = vod.vodPic, contentDescription = vod.vodName, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                 Color.Black.copy(alpha = .18f), Color.Transparent,

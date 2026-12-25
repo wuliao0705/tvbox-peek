@@ -78,6 +78,7 @@ import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.recommendation.TmdbMatchOverride
 import dev.yingzhou.app.recommendation.TmdbMatchStore
 import dev.yingzhou.app.ui.ErrorBlock
+import dev.yingzhou.app.ui.yzLiquidGlass
 import dev.yingzhou.app.ui.InlineEmptyState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.yingzhou.app.ui.rememberYzTapHaptic
@@ -293,8 +294,8 @@ fun DetailScreen(
                     }
                 }
 
-                // 拍板口径：点视频直达播放起播，本页是详情预览保留入口，
-                // 进预览不自动起播，点播放/选集才播；
+                // 拍板口径（2026-12-26）：点视频先进入本选择界面，
+                // 进页不自动起播，点继续播放/播放/选集才播；
                 // 优化09：找源结果先选线路/集，点播放同样内联展开，下方延续
                 // 本页同一套详情（夜航/沉浸），不再跳独立播放页换一套呈现。
                 LaunchedEffect(vodId, searchTarget?.key, playIndex, selected) {
@@ -354,12 +355,6 @@ fun DetailScreen(
                 }.orEmpty()
                 val playSelected: () -> Unit = {
                     if (playIndex != null) startPlay(selected, playIndex)
-                }
-
-                val share: () -> Unit = {
-                    // 与播放一式二式同一真路径（口令+深链+脱敏）。
-                    dev.yingzhou.app.ui.player.shareTitle(
-                        context, searchName, vod.vodRemarks, vod.typeName)
                 }
 
                 val detailOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
@@ -481,7 +476,7 @@ fun DetailScreen(
                         item(key = "play", contentType = "play-actions") {
                             // 行动区重排：线路 chip 压播放键上方一行（当前线路
                             // 一眼可见、点开选源面板），主播放键全宽独占一行
-                            // （带续播集数/进度），收藏/找片源/分享/全部资料
+                            // （带续播集数/进度），收藏/找片源/全部资料（分享已删）
                             // 并成等宽图标行。旧「收藏+播放」同行与「找片源+
                             // 分享」第二行两段式已合并，不再两行按键墙。
                             Column(
@@ -493,6 +488,62 @@ fun DetailScreen(
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                // 封面/视频两种形态可切换（哥哥定）：进页是
+                                // 封面选择形态不自动播；切「视频」=明确播放
+                                // （续播集起播），切回「封面」停内联回选择
+                                // 界面，进度已保存、续播信息刷新。
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme
+                                            .surfaceContainerHigh.copy(alpha = .45f))
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    listOf(false to "封面", true to "视频")
+                                        .forEach { (videoForm, label) ->
+                                            val selectedForm =
+                                                (inlinePlay != null) == videoForm
+                                            Box(
+                                                Modifier.weight(1f)
+                                                    .heightIn(min = 40.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(if (selectedForm)
+                                                        MaterialTheme.colorScheme
+                                                            .inverseSurface
+                                                        else Color.Transparent)
+                                                    .clickable(
+                                                        role = Role.Button,
+                                                        onClickLabel =
+                                                            "切换到$label形态",
+                                                    ) {
+                                                        if (videoForm) {
+                                                            if (inlinePlay == null)
+                                                                playSelected()
+                                                        } else if (inlinePlay != null) {
+                                                            inlinePlay = null
+                                                            inlineCurrent = null
+                                                            inlineStatus =
+                                                                InlinePlaybackStatus.LOADING
+                                                            inlineDismissed = true
+                                                            inlineFullscreen = false
+                                                            vm.refreshResumeFromHistory()
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (selectedForm)
+                                                        MaterialTheme.colorScheme
+                                                            .inverseOnSurface
+                                                        else MaterialTheme.colorScheme
+                                                            .onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                }
                                 if (groups.isNotEmpty()) {
                                     ImmersiveSourceChip(
                                         groupName = groups.getOrNull(selected)?.name.orEmpty(),
@@ -582,7 +633,7 @@ fun DetailScreen(
                                             playEpisode == null -> "暂无可播集"
                                             continuing -> "继续播放"
                                             advancing -> "播放下一集"
-                                            else -> "立即播放"
+                                            else -> "播放"
                                         }
                                         val includeName = playEpisode != null &&
                                             (episodes.size > 1 ||
@@ -620,7 +671,7 @@ fun DetailScreen(
                                         }
                                     }
                                 }
-                                // 图标行：收藏/找片源/分享/全部资料等宽一排，
+                                // 图标行：收藏/找片源/全部资料等宽一排（分享已删），
                                 // 不再与播放键抢同一行宽度。
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -641,14 +692,6 @@ fun DetailScreen(
                                         modifier = Modifier.weight(1f),
                                         minHeight = 48.dp,
                                         onClick = { manualSearch(searchName) },
-                                    )
-                                    DetailSecondaryAction(
-                                        glyph = "share",
-                                        label = "分享",
-                                        enabled = searchName.isNotBlank(),
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
-                                        onClick = share,
                                     )
                                     DetailSecondaryAction(
                                         glyph = "info",
@@ -696,6 +739,7 @@ fun DetailScreen(
                                     panel = panel,
                                     backdrop = detail.backdrop,
                                     title = searchName,
+                        detail = detail,
                                     siteEpisodeNames = episodes.map { it.name },
                                     siteSeason = TitleDetailRules.seasonOf(vod.vodName),
                                     highlightEpisode = syncDisplay.highlightEpisode,
@@ -784,6 +828,7 @@ fun DetailScreen(
                                 relatedCount = detail.related.size,
                                 commentCount = detail.comments.size +
                                     detail.reviews.size,
+                                commentsResolved = !enriching && enriched != null,
                             )
                         visibleSections
                             .filter { it != DetailSection.EPISODES }
@@ -799,7 +844,7 @@ fun DetailScreen(
                                                 castWithDirectors(
                                                     detail.cast,
                                                     detail.directors),
-                                                title = "演职员",
+                                                title = "演员阵容",
                                                 onPerson = { member ->
                                                     person = member
                                                 },
@@ -831,6 +876,7 @@ fun DetailScreen(
                                         DetailSection.COMMENTS ->
                                             DetailCommentsSection(
                                                 detail,
+                                                showEmpty = true,
                                                 heading = "豆瓣评论",
                                             )
                                     }
@@ -1106,7 +1152,7 @@ private fun DetailInfoSheet(
                 if (showExternal) item(key = "cast", contentType = "cast") {
                     DetailCastSection(
                         castWithDirectors(detail.cast, detail.directors),
-                        title = "演职员",
+                        title = "演员阵容",
                         onPerson = onPerson,
                     )
                 }
@@ -1126,11 +1172,22 @@ private fun DetailInfoSheet(
                     DetailTrailersSection(detail.trailers, title = "视频预告")
                 }
                 // 施工59：弹层与正文同序，猜你喜欢在豆瓣评论之前。
+                // TMDB 新真资料：分级/状态/下一集/观看渠道/关键词，
+                // 有真数据才摆，整段无数据不出现。
+                if (showExternal && (detail.certification.isNotBlank() ||
+                        detail.statusText.isNotBlank() ||
+                        detail.nextEpisodeAir.isNotBlank() ||
+                        detail.watchProviders.isNotEmpty() ||
+                        detail.keywords.isNotEmpty())) {
+                    item(key = "tmdb-facts", contentType = "tmdb-facts") {
+                        DetailTmdbFactsSection(detail)
+                    }
+                }
                 if (showExternal) item(key = "related", contentType = "related") {
                     DetailRelatedSection(detail, onSearchTitle, title = "猜你喜欢")
                 }
                 if (showExternal) item(key = "comments", contentType = "comments") {
-                    DetailCommentsSection(detail, heading = "豆瓣评论")
+                    DetailCommentsSection(detail, showEmpty = true, heading = "豆瓣评论")
                 }
             }
         }
@@ -1452,12 +1509,15 @@ private fun DetailAllEpisodesSheet(
     groups: List<PlayGroup>, selectedGroup: Int, selectedEpisode: Int?,
     selectedTag: String?, progressText: String,
     title: String, posterUrl: String,
+    detail: dev.yingzhou.app.recommendation.EnrichedTitleDetail =
+        dev.yingzhou.app.recommendation.EnrichedTitleDetail(),
     resumeEpisode: Int?, resumeFraction: Float?,
     onPick: (Int, Int) -> Unit,
     onReload: () -> Unit, canSearch: Boolean, onFindSource: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // 与播放选集同一宿主：竖屏底部弹层可拖拽、横屏右抽屉。
+    val tmdbEpisodeInfos = rememberTmdbEpisodeInfos(detail, title)
     dev.yingzhou.app.ui.player.EpisodeSheetHost(onDismiss = onDismiss) {
             dev.yingzhou.app.ui.player.PlayerEpisodePanel(
                 groups = groups,
@@ -1468,6 +1528,8 @@ private fun DetailAllEpisodesSheet(
                 modifier = Modifier.fillMaxSize(),
                 title = title,
                 posterUrl = posterUrl,
+                episodeInfos = tmdbEpisodeInfos.infos,
+                episodeInfoNote = tmdbEpisodeInfos.note,
                 statusLabel = selectedTag,
                 resumeEpisode = resumeEpisode,
                 resumeFraction = resumeFraction,
@@ -1475,5 +1537,47 @@ private fun DetailAllEpisodesSheet(
                 onReload = onReload,
                 onFindSource = if (canSearch) onFindSource else null,
             )
+    }
+}
+
+
+/** TMDB 资料段：分级/状态/下一集/观看渠道（设置地区）/关键词，液态玻璃小卡。 */
+@Composable
+private fun DetailTmdbFactsSection(
+    detail: dev.yingzhou.app.recommendation.EnrichedTitleDetail,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(
+            horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)
+            .yzLiquidGlass(
+                MaterialTheme.colorScheme,
+                androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("TMDB 资料", style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold)
+        if (detail.certification.isNotBlank())
+            Text("分级 · ${detail.certification}",
+                style = MaterialTheme.typography.bodySmall)
+        if (detail.statusText.isNotBlank())
+            Text("状态 · ${detail.statusText}",
+                style = MaterialTheme.typography.bodySmall)
+        if (detail.nextEpisodeAir.isNotBlank())
+            Text("下一集 · ${detail.nextEpisodeAir}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary)
+        if (detail.watchProviders.isNotEmpty())
+            Text("观看渠道（${detail.watchRegion.ifBlank { "地区" }}）· " +
+                detail.watchProviders.joinToString(" / "),
+                style = MaterialTheme.typography.bodySmall)
+        if (detail.keywords.isNotEmpty())
+            Text("关键词 · " + detail.keywords.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (detail.imdbId.isNotBlank())
+            Text("IMDb · ${detail.imdbId}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

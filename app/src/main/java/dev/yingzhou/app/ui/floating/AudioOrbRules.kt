@@ -70,6 +70,9 @@ object AudioOrbRules {
     /** 展开面板主按钮文案：播放中给「暂停」，暂停/加载完给「继续播放」。 */
     fun toggleLabel(playing: Boolean): String = if (playing) "暂停" else "继续播放"
 
+    fun shuffleLabel(enabled: Boolean): String =
+        if (enabled) "随机播放已开" else "随机播放已关"
+
     /**
      * 小圆框该显示「播放中」还是「已暂停」：以用户意图 wantPlay 为准。
      * 取链/缓冲期实际 isPlaying=false，但用户没按暂停，显示已暂停会

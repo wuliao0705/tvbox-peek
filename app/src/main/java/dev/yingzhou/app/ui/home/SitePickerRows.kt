@@ -64,25 +64,33 @@ internal fun siteCardBorder(chosen: Boolean, dragging: Boolean = false): BorderS
     }
 }
 
-/** 首字头像块：按名称确定性在主题容器色系内轮换，日夜都成立、不刺眼。 */
+/** 首字头像块：按站源名确定性彩色液态玻璃渐变（全 App 图标同口径，
+ *  哥哥 2026-12-26），白字+左上高光+高光描边，选中同色光晕。 */
 @Composable
-internal fun SiteAvatar(title: String, size: androidx.compose.ui.unit.Dp) {
-    val colors = MaterialTheme.colorScheme
-    val palette = listOf(
-        colors.primaryContainer to colors.onPrimaryContainer,
-        colors.secondaryContainer to colors.onSecondaryContainer,
-        colors.tertiaryContainer to colors.onTertiaryContainer,
-        colors.surfaceVariant to colors.onSurfaceVariant,
-    )
+internal fun SiteAvatar(title: String, size: androidx.compose.ui.unit.Dp, active: Boolean = false) {
     val seed = title.trim().ifBlank { "源" }
-    val (fill, ink) = palette[(seed.hashCode() and Int.MAX_VALUE) % palette.size]
-    // 装饰头像：按 Unicode 码点取首字（不截断代理对），且不进无障碍语义树。
+    val pair = dev.yingzhou.app.ui.YzGlassIconPalette.huePair(seed)
+    val start = Color.hsl(pair.startHue % 360f, .72f, .52f)
+    val end = Color.hsl(pair.endHue % 360f, .72f, .42f)
     val initial = String(Character.toChars(seed.codePointAt(0)))
-    Box(Modifier.size(size).clip(dev.yingzhou.app.ui.YzShape.prowControl).background(fill)
-        .border(1.dp, colors.outlineVariant.copy(alpha = .45f), dev.yingzhou.app.ui.YzShape.prowControl)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(size * 0.30f)
+    Box(Modifier.size(size)
+        .then(if (active) Modifier.border(1.5.dp,
+            androidx.compose.ui.graphics.Brush.linearGradient(
+                listOf(Color.White.copy(alpha = .9f), start.copy(alpha = .6f))), shape)
+            else Modifier)
+        .clip(shape)
+        .background(androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.hsl((pair.startHue - 14f + 360f) % 360f, .72f, .64f), start, end)))
+        .border(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = .55f), Color.White.copy(alpha = .10f),
+                start.copy(alpha = .35f))), shape)
         .clearAndSetSemantics { },
         contentAlignment = Alignment.Center) {
-        Text(initial, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        Box(Modifier.matchParentSize().background(
+            androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(Color.White.copy(alpha = .30f), Color.Transparent))))
+        Text(initial, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1,
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 18.sp))
     }
 }
@@ -138,7 +146,7 @@ internal fun SitePickerCard(site: SitePickerSite, chosen: Boolean, grid: Boolean
             Column(Modifier.fillMaxSize().padding(12.dp),
                 verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SiteAvatar(label.title, 36.dp)
+                    SiteAvatar(label.title, 36.dp, chosen)
                     Spacer(Modifier.weight(1f))
                     if (chosen) ChosenBadge()
                 }
@@ -154,7 +162,7 @@ internal fun SitePickerCard(site: SitePickerSite, chosen: Boolean, grid: Boolean
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                SiteAvatar(label.title, 40.dp)
+                SiteAvatar(label.title, 40.dp, chosen)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(label.title, style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -204,7 +212,7 @@ internal fun SitePickerSortRow(site: SitePickerSite, chosen: Boolean, index: Int
             val label = site.siteLabel()
             val color = MaterialTheme.colorScheme.onSurface
             Text("${index + 1}".padStart(2, '0'), Modifier.widthIn(min=27.dp),color=color.copy(.7f),style=MaterialTheme.typography.labelMedium)
-            SiteAvatar(label.title, 36.dp)
+            SiteAvatar(label.title, 36.dp, chosen)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).padding(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {

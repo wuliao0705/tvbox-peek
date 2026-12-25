@@ -33,10 +33,11 @@ import kotlinx.coroutines.launch
 
 /**
  * 首页骨架（2026-12-25 哥哥发之前截图定稿恢复）：
- * 站源行 → 主视觉轮播（两侧露边）→ 功能区一行键（筛选/搜索/
- * 推送/接口/刷新/收藏/历史/py书架）→ 一级分类轨吸顶 →
+ * 主视觉轮播（两侧露边）→ 功能区一行键（筛选/搜索/
+ * 推送/接口/刷新/收藏/历史/书阁）→ 一级分类轨吸顶 →
  * 二级分类逐行筛选 → 多卡形货架 → 精选网格。
- * 三点只留分类显示溢出，不重复弹功能区。
+ * 分类轨三点点开全部大分类网格（不用左右一直滑动，高度收紧）；
+ * 分类显示设置已删（2026-12-26 哥哥定），恒按默认固定值。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -77,18 +78,17 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     ) { vm.backToHome() }
     var showInterfaces by rememberSaveable { mutableStateOf(false) }
     var showSites by rememberSaveable { mutableStateOf(false) }
+    var showAllCategories by rememberSaveable { mutableStateOf(false) }
     var filtersVisible by rememberSaveable { mutableStateOf(true) }
     // 无筛选维度时点筛选键的明说提示（功能行下方一行，可关）。
-    var showFilterHint by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val sectionStore = remember(context) { dev.yingzhou.app.convenience.SectionEditStore(context) }
     val themeStore = remember(context.applicationContext) { HomeThemeStore.get(context) }
     val stored by themeStore.state.collectAsStateWithLifecycle()
     val layout = previewLayout ?: stored
-    // 分类显示偏好（设置页/功能区同一真源）：列数/动效档位/小显示/
-    // 沉浸背景/筛选默认展开，改完首页与分类页即时生效不重载内容。
-    val categoryPrefs by remember(context) { CategoryDisplayStore.get(context) }
-        .state.collectAsStateWithLifecycle()
+    // 分类显示设置已删：默认值固定（跟随主题列数/灵动/小显示开/
+    // 沉浸背景开/筛选默认不展开），存量旧偏好不再读取。
+    val categoryPrefs = remember { CategoryDisplayPrefs() }
     val reducedMotion = dev.yingzhou.app.ui.rememberYzReducedMotion()
     val motionPlan = remember(categoryPrefs.motionTier, reducedMotion) {
         CategoryDisplayRules.motionPlan(categoryPrefs.motionTier, reducedMotion)
@@ -169,10 +169,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val railLayout = remember { sectionStore.read(dev.yingzhou.app.convenience.SectionCatalogs.PAGE_HOME_RAILS) }
     fun blockShown(key: String) = preview || key !in homeBlocks.hidden
     // 切分类/筛选加载中轮播整段收起：旧横幅已在 VM 清空，不留转圈大盒遮挡分类轨，
-    // 新横幅到达再展开；首页首载同理不占位，此时顶部只留站源细条。
+    // 新横幅到达再展开；首页首载同理不占位。
     val heroShown = blockShown("hero") && (immersiveHome || layout.heroStyle != "none") &&
         (banners.isNotEmpty() || preview)
-    // 沉浸形态用全部分类图块替代吸顶分类轨，三点溢出改压大图右上；
+    // 沉浸形态用全部分类图块替代吸顶分类轨，三点改压大图右上点开全部大分类；
     // 主题关掉分类区时吸顶轨回来，分类入口不丢。
     val categoriesShown = blockShown("categories") &&
         !(immersiveHome && layout.homeShowCategories)
@@ -201,6 +201,21 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         }
     }
     val homeClasses = remember(data?.classes) { data?.classes.orEmpty().distinctBy { it.typeId } }
+    if (!preview && showAllCategories) HomeAllCategoriesSheet(
+        categories = homeClasses,
+        homeSelected = mode == HomeViewModel.Mode.HOME,
+        activeTypeId = activeType,
+        onSelectHome = {
+            showAllCategories = false
+            if (mode != HomeViewModel.Mode.HOME) vm.backToHome()
+        },
+        onSelect = { category ->
+            showAllCategories = false
+            filtersVisible = CategoryDisplayRules.filtersVisibleOnEnterCategory(categoryPrefs)
+            vm.openCategory(category.typeId, category.typeName, category.tag)
+        },
+        onDismiss = { showAllCategories = false },
+    )
     val posterKeys = remember(content) { homePosterKeys(content) }
     // Scroll on section changes, never on every slider tick. Each preview owns its own grid.
     if (preview && previewFocus != null) LaunchedEffect(previewFocus, heroShown, filtersShown) {
@@ -233,10 +248,17 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         layout, categoryPrefs, viewportWidthDp.toFloat())
     else layout.columnsForViewport(viewportWidthDp.toFloat())
     val backdropStyle = CategoryDisplayRules.backdropStyle(layout, categoryPrefs)
-    val backdropArt = remember(banners, content, inCategory) {
-        val pool = if (inCategory && content.isNotEmpty()) content else banners
-        pool.firstOrNull { it.vodBackdrop.isNotBlank() || it.vodPic.isNotBlank() }
-            ?.let { it.vodBackdrop.ifBlank { it.vodPic } }.orEmpty()
+    // 整页背景跟随轮播当前片（2026-12-26 哥哥真机反馈：背景图
+    // 不会跟随轮播改变）。此前 backdropArt 恒取 banners 第一部，
+    // 轮播内部 pager 没上报当前页，整页背景永远停在第一张。
+    // 现各 Hero 手滑/自动换片时上报当前片图，背景 Crossfade 切换。
+    var heroArt by remember(banners.map { it.vodId }) { mutableStateOf("") }
+    val backdropArt = remember(banners, content, inCategory, heroArt) {
+        if (!inCategory && heroArt.isNotBlank()) heroArt else {
+            val pool = if (inCategory && content.isNotEmpty()) content else banners
+            pool.firstOrNull { it.vodBackdrop.isNotBlank() || it.vodPic.isNotBlank() }
+                ?.let { it.vodBackdrop.ifBlank { it.vodPic } }.orEmpty()
+        }
     }
     // 点分类动态进入的批次键：模式/分类/筛选任一变化即新一批错峰入场。
     val enterKey = mode.name + "|" + activeType + "|" +
@@ -246,6 +268,8 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     // 整页沉浸：氛围背景铺满整个主界面（不只轮播大图），网格在其上
     // 透明滚动；切分类氛围图交叉淡入。底栏不在本层、不受影响。
     Box(Modifier.fillMaxSize()) {
+    // 用户壁纸启用时不画片目氛围背景，不覆盖壁纸（根层壁纸铺满）。
+    if (!dev.yingzhou.app.ui.appearance.LocalWallpaperActive.current)
     HomeAmbientBackdrop(
         style = backdropStyle, artUrl = backdropArt,
         opacity = d.n("backdropOpacity"),
@@ -262,9 +286,9 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             item(key = "offline-banner", span = { GridItemSpan(maxLineSpan) }) {
                 dev.yingzhou.app.ui.YzOfflineBanner()
             }
-        // 首屏主打：通栏大图置顶（出血到屏幕两边），站源胶囊压图上沿；
-        // 分类轨被用户隐藏时三点溢出改压大图右上，保证入口不丢。
-        // 无大图（无轮播/加载中）时退化为站源细条，骨架顺序不变。
+        // 首屏主打：通栏大图置顶（出血到屏幕两边）；
+        // 分类轨被用户隐藏时搜索键压大图右上，入口不丢。
+        // 无大图（无轮播/加载中）时不摆顶部站源条。
         item(key = "hero-stage", span = { GridItemSpan(maxLineSpan) }) {
             if (heroShown) {
                 // 上下滑动联动：大图随滚动缩放/视差/渐隐（图层读偏移）。
@@ -282,57 +306,62 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                             banners, layout, openItem,
                             heightDp = HomeFormRules.immersiveHeroHeightDp(screenHeightDp),
                             interactive = !preview,
+                            onCurrentArt = { heroArt = it },
                         )
                         else if (carouselHome) Column {
-                            // 轮播形态：两侧露边（heroWidth 缺省补 0.82），
-                            // 站源行在轮播上方不压图，同非 cinema 口径。
-                            Spacer(Modifier.height(48.dp))
+                            // 轮播形态：两侧露边（heroWidth 缺省补 0.82）。
+                            // 顶部站源胶囊已删（2026-12-26 哥哥定：与功能行
+                            // 左侧当前源重复），只留功能行左侧当前源选源。
+                            Spacer(Modifier.height(10.dp))
                             HomePosterCarousel(banners, openItem,
-                                HomeFormRules.carouselSpec(layout))
+                                HomeFormRules.carouselSpec(layout),
+                                onCurrentArt = { heroArt = it })
                         }
                         else if (layout.heroStyle == "cinema") HomeCinemaHero(
                             banners, layout, openItem,
                             eyebrow = eyebrow, heightDp = heroHeightDp,
                             interactive = !preview, sourceId = librarySourceId,
+                            onCurrentArt = { heroArt = it },
                         )
                         else Column {
-                            // 非 cinema 轮播（用户显式选的竖版/叠层等）海报
-                            // 顶部是内容，站源行置于轮播上方不压图。
-                            Spacer(Modifier.height(48.dp))
-                            HomePosterCarousel(banners, openItem, layout)
+                            // 非 cinema 轮播（用户显式选的竖版/叠层等）。
+                            Spacer(Modifier.height(10.dp))
+                            HomePosterCarousel(banners, openItem, layout,
+                                onCurrentArt = { heroArt = it })
                         }
                     } else Box(Modifier.fillMaxWidth().height(120.dp), Alignment.Center) { CircularProgressIndicator() }
-                    Row(
-                        Modifier.align(Alignment.TopStart).fillMaxWidth()
-                            .padding(start = pageInset, end = pageInset, top = 10.dp),
+                    // 顶部站源胶囊已删，只留功能行左侧当前源；
+                    // 分类轨隐藏时搜索键仍压大图右上，入口不丢。
+                    if (!categoriesShown) Row(
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(end = pageInset, top = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        HomeSiteCapsule(source, group, onClick = { if (!preview) showSites = true },
-                            modifier = Modifier.widthIn(max = 280.dp))
-                        if (!categoriesShown) {
-                            Spacer(Modifier.weight(1f))
-                            HomeSearchCircle(onClick = onOpenSearch, enabled = !preview)
-                            if (cabinShown) HomeCategoryDisplayButton(enabled = !preview)
-                        }
+                        HomeAllCategoriesButton(
+                            onClick = { if (!preview) showAllCategories = true },
+                            enabled = !preview)
+                        HomeSearchCircle(onClick = onOpenSearch, enabled = !preview)
                     }
                 }
-            } else {
+            } else if (!categoriesShown) {
+                // 无大图且分类轨隐藏：只留搜索键靠右，
+                // 站源切换走功能行左侧当前源。
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    HomeSiteCapsule(source, group, onClick = { if (!preview) showSites = true },
-                        modifier = Modifier.weight(1f))
-                    if (!categoriesShown) HomeSearchCircle(onClick = onOpenSearch, enabled = !preview)
-                    if (!categoriesShown && cabinShown) HomeCategoryDisplayButton(enabled = !preview)
+                    HomeAllCategoriesButton(
+                        onClick = { if (!preview) showAllCategories = true },
+                        enabled = !preview)
+                    HomeSearchCircle(onClick = onOpenSearch, enabled = !preview)
                 }
             }
         }
         // 功能区右靠横滑条（哥哥定：大部分往右边靠、按频率排）：
-        // 搜索/筛选/历史/收藏/刷新先露，左滑接口/推送/py书架，点进各页；
-        // 筛选展开/收起下方二级分类。站源在顶部站源行切换。
+        // 筛选（有二级分类才显）/搜索/接口/书阁先露，左滑历史/收藏/刷新/推送；
+        // 筛选展开/收起下方二级分类。站源在功能行左侧当前源切换。
         if (cabinShown) item(key = "function-row", span = { GridItemSpan(maxLineSpan) }) {
             // 分区叠层：圆角顶边上盖主视觉底部（录屏的叠上来效果），
             // 关动效/无大图时 overlap=0 静态排布不变。
@@ -354,19 +383,16 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             ) {
             HomeFunctionRow(
                 filterVisible = filtersVisible, hasFilters = hasFilters,
-                onToggleFilter = {
-                    if (hasFilters) {
-                        showFilterHint = false
-                        filtersVisible = !filtersVisible
-                    } else showFilterHint = !showFilterHint
-                },
+                // 筛选键只在有二级分类时摆（无维度不显示），
+                // 点按展开/收起下方二级分类行。
+                onToggleFilter = { filtersVisible = !filtersVisible },
                 onSearch = onOpenSearch,
                 onPush = onOpenPush,
                 onInterface = { showInterfaces = true },
                 onRefresh = { if (!preview) vm.refreshCurrent() },
                 onFavorites = onOpenFavorites, onHistory = onOpenHistory,
                 onPyShelf = onOpenPyShelf,
-                // 功能行左侧当前源：与顶部胶囊同源同名，点击进
+                // 功能行左侧当前源（唯一站源入口）：点击进
                 // 站源选择可选不同站源（预览不打开）。
                 sourceName = source,
                 sourceGroup = group,
@@ -375,24 +401,6 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
             )
             }
         }
-        // 无维度点筛选键的明说行：不假装展开，告诉用户先点分类；可关。
-        if (showFilterHint && !hasFilters)
-            item(key = "filter-hint", span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .72f))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f),
-                            RoundedCornerShape(12.dp))
-                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(HomeFunctionSheetRules.FILTER_NO_DIMENSION_HINT,
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { showFilterHint = false }) { Text("知道了") }
-                }
-            }
         // 沉浸形态：历史观看（真历史、无则整区不显）→ 全部分类图块。
         if (immersiveHome && layout.homeShowHistory && historyEntries.isNotEmpty())
             item(key = "immersive-history", span = { GridItemSpan(maxLineSpan) }) {
@@ -465,7 +473,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                     onToggle = { if (!preview) filtersVisible = !filtersVisible },
                 )
             }
-        // 分类轨吸顶：滑到深处分类/三点恒在顶部（旧吸顶小条与
+        // 分类轨吸顶：滑到深处分类恒在顶部（旧吸顶小条与
         // 七键快捷行就此合并删除）。实色底遮挡下滚内容，避免半透明
         // 合成过绘制；出血通栏，内容按页面边距对齐。
         if (categoriesShown) stickyHeader(key = "category-rail") {
@@ -510,8 +518,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         )
                     }
                 }
-                // 搜索已在功能行，三点只留分类显示溢出。
-                if (cabinShown) HomeCategoryDisplayButton(enabled = !preview)
+                // 三点点开全部大分类网格，不用左右一直滑动。
+                HomeAllCategoriesButton(
+                    onClick = { if (!preview) showAllCategories = true },
+                    enabled = !preview)
             }
         }
         // 二级分类（截图定稿）：一级分类轨正下方逐行，维度名+

@@ -92,12 +92,14 @@ data class HomeLayoutSpec(
 
         val minimumCardWidth = when {
             cardStyle == "landscape" -> if (wide) 200f else 142f
-            cardStyle == "square" -> 92f
-            cardStyle == "magazine" -> 100f
-            // 宽屏海报下限抬到 108：600dp 横屏 4 列而非挤 5 列小卡；
-            // 竖屏仍 96，360dp 手机保持用户选的 3 列不被砍。
+            // 手机竖屏下限 72：此前海报 96/方形 92/杂志 100 时，
+            // 360–430dp 手机选 4 列 fitting 恒算出 3，4 列等于假选择；
+            // 72 时 360dp 四列卡宽约 75dp 真生效，2/3 列不受影响。
+            cardStyle == "square" -> if (wide) 92f else 72f
+            cardStyle == "magazine" -> if (wide) 100f else 72f
+            // 宽屏海报下限抬到 108：600dp 横屏 4 列而非挤 5 列小卡。
             wide -> 108f
-            else -> 96f
+            else -> 72f
         }
         val fitting = ((available + gap) / (minimumCardWidth + gap))
             .toInt()
@@ -241,6 +243,10 @@ object HomeFormRules {
     fun carouselSpec(spec: HomeLayoutSpec): HomeLayoutSpec {
         val base = spec.normalized()
         if (base.detail.has("heroWidth")) return base
+        // 只沉浸通栏缺省满宽需要补 0.82 露边；倾斜叠层/竖版/三张
+        // 叠层自带宽度（deck 0.64 等），补 0.82 会把形态撑变形
+        // （青瓷夜话/森野电台 deck 此前被撑宽）。
+        if (base.heroStyle != "immersive") return base
         return base.copy(detail = base.detail.edit("heroWidth", 0.82))
     }
 }

@@ -1,19 +1,13 @@
 package dev.yingzhou.app.ui.home
 
 // 作者：无聊
-import android.content.Context
-import dev.yingzhou.app.data.getStringSafe
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
 /**
- * 分类显示（主界面分类小显示 + 点分类动态进入 + 二级筛选按键）：
- * 用户偏好与主题分工——
- * - 本文件是「用户设置」真源：进分类几卡一行、动态效果档位、
- *   分类小显示/沉浸背景/筛选默认展开开关。设置页与首页功能区
- *   都改这里，首页/分类页实时读同一 StateFlow，不重启生效。
+ * 分类显示规则（主界面分类小显示 + 点分类动态进入 + 二级筛选）：
+ * - 设置入口已于 2026-12-26 按哥哥要求删除，[CategoryDisplayPrefs]
+ *   恒用默认值固定（跟随主题列数/灵动/小显示开/沉浸背景开/
+ *   筛选默认不展开），存量旧偏好不再读取、不再落盘。
  * - 主题（HomeDetail detail 字段）管长相：二级分类位置
  *   （filterPlacement）、布局（filterLayout/filterColumns）、
  *   颜色（filterFill 等）、字号（filterSp/filterLabelSp）、
@@ -57,7 +51,7 @@ data class CategoryDisplayPrefs(
         .put("filterDefaultExpanded", filterDefaultExpanded)
         .toString()
 
-    /** 设置行/功能区状态文案：只报真实当前值。 */
+    /** 默认值状态文案（设置入口已删，仅规则/单测引用）。 */
     fun statusLabel(): String =
         (if (columnsPerRow == 0) "跟随主题列数" else "分类 $columnsPerRow 卡一行") +
             " · 动效${motionTier.label}" +
@@ -219,30 +213,5 @@ object CategoryDisplayRules {
             .distinct().take(4)
         return if (names.isEmpty()) "地区 · 年代 · 类型等二级分类"
         else names.joinToString(" · ")
-    }
-}
-
-/** 进程内单例真源：设置页/功能区写、首页读，改完即时生效不重载内容。 */
-class CategoryDisplayStore private constructor(context: Context) {
-    private val preferences =
-        context.getSharedPreferences("category_display", Context.MODE_PRIVATE)
-    private val mutable = MutableStateFlow(
-        CategoryDisplayPrefs.parse(preferences.getStringSafe(KEY, null)))
-    val state: StateFlow<CategoryDisplayPrefs> = mutable.asStateFlow()
-
-    @Synchronized
-    fun update(transform: (CategoryDisplayPrefs) -> CategoryDisplayPrefs) {
-        val next = transform(mutable.value).normalized()
-        if (next == mutable.value) return
-        preferences.edit().putString(KEY, next.toJson()).apply()
-        mutable.value = next
-    }
-
-    companion object {
-        private const val KEY = "prefs_v1"
-        @Volatile private var instance: CategoryDisplayStore? = null
-        fun get(context: Context): CategoryDisplayStore = instance ?: synchronized(this) {
-            instance ?: CategoryDisplayStore(context.applicationContext).also { instance = it }
-        }
     }
 }

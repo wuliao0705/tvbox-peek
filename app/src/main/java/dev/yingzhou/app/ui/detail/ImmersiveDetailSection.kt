@@ -151,6 +151,7 @@ internal fun ImmersiveDetailHeader(
             vod.vodId + "|" + ratingBadges.joinToString(",") { it.source },
         overviewBlindIdentity = detail.overview,
         onOpenDetail = onOpenDetail,
+        centered = true,
         heroHeightDp = if (inlinePlaying) 0 else
             ShelfLayoutRules.detailHeaderHeightDp(
                 configuration.screenWidthDp, configuration.screenHeightDp),

@@ -50,3 +50,16 @@ internal fun liveRadiusDp(requestedDp: Int): Int =
     listOf(8, 12, 14, 18).minByOrNull { kotlin.math.abs(it - requestedDp) } ?: 12
 internal fun liveTitleSp(requestedSp: Float, banner: Boolean = false): Float =
     requestedSp.coerceAtMost(if (banner) LIVE_BANNER_TITLE_SP else LIVE_PAGE_TITLE_SP)
+
+/**
+ * 头部收起口径（哥哥 2026-12-26「有直播源显示不了各个频道」根因）：
+ * 可收起头部只包横幅/状态条/搜索/排序，收起细条与频道列表恒在
+ * 头部外——收起只裁头部本身，频道列表与展开入口永远看得见；
+ * 收起态不跨次保存，进专区恒展开。旧版整页内容都在裁剪容器里，
+ * 收起的 0 被保存后整页空白且无路展开。
+ */
+internal fun liveCollapsedStripVisible(headerFraction: Float): Boolean =
+    headerFraction < 0.02f
+
+/** 频道列表不随头部收起隐藏（列表在可收起头部之外）。 */
+internal fun liveChannelListVisible(headerFraction: Float): Boolean = true

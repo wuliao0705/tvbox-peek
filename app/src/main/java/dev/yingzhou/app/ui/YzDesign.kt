@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 全 App 设计令牌「映舟·一种主题」：默认外观只搞一套（深黑深蓝底、暖金橙点缀，
+ * 全 App 设计令牌「映舟·一种主题」：默认外观只搞一套（暖石墨底、暖金橙点缀，夜间不发蓝，
  * 日夜同结构），统一对称圆角、紧凑间距与字阶；我的主题导入保留，
  * 但布局不为多主题妥协。签名纹理保留斜向水痕/航迹，标题不再超大。
  * 按键位置按拇指热区重排：高频动作靠右下/居中放大，低频靠边收窄，
@@ -532,6 +532,8 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
             .background(
                 if (selected) yzSelectedBrush(c.primary)
                 else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
+            .background(yzLiquidSheenBrush(strong = selected))
+            .background(yzLiquidGlowBrush(c))
             .border(if (focused && enabled) 2.dp else 1.dp,
                 if (focused && enabled) Brush.linearGradient(
                     listOf(c.primary, c.primary))
@@ -543,8 +545,8 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
                 role = Role.Button, onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
             .heightIn(min = YzInnerSpec.chipVisualHeight)
-            .padding(start = if (icon != null) 8.dp else if (selected) 16.dp else 14.dp,
-                end = if (selected) 12.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = if (icon != null) 7.dp else if (selected) 13.dp else 12.dp,
+                end = if (selected) 11.dp else 12.dp, top = 6.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,

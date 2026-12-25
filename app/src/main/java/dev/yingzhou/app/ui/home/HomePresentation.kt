@@ -17,9 +17,11 @@ import dev.yingzhou.app.themes.ThemeLibrary
  * 不覆盖、直接继承根层。预览（previewDark 非空）保真：不带个人壁纸，
  * 本地关 LocalWallpaperActive 并恢复不透明面板，只看被预览主题本身。 */
 @Composable
-internal fun HomePresentation(entry: LibraryTheme?, previewDark: Boolean? = null, allowPersonal: Boolean = previewDark == null, content: @Composable () -> Unit) {
+internal fun HomePresentation(entry: LibraryTheme?, previewDark: Boolean? = null, allowPersonal: Boolean = previewDark == null,
+    // 主界面/播放界面不受壁纸影响：配色/字影按无壁纸档重算，面板不透明。
+    wallpaperExcluded: Boolean = false, content: @Composable () -> Unit) {
     // All non-home routes inherit the root scheme and density.
-    if (entry == null && previewDark == null && allowPersonal) {
+    if (entry == null && previewDark == null && allowPersonal && !wallpaperExcluded) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, content = content)
         return
     }
@@ -32,7 +34,7 @@ internal fun HomePresentation(entry: LibraryTheme?, previewDark: Boolean? = null
         appearanceIsDark(appearance.themeMode, androidx.compose.foundation.isSystemInDarkTheme())
     // 强调色是全局令牌：首页与外观个性化页重算配色时必须同样覆盖，
     // 否则选了紫罗兰设置页变紫、这两页仍是主题蓝（真机反馈）。
-    val wallpaper = previewDark == null && appearance.activeWallpaperPath != null
+    val wallpaper = previewDark == null && !wallpaperExcluded && appearance.activeWallpaperPath != null
     val palette = remember(theme, active, dark, wallpaper, appearance.accent,
         appearance.palette, appearance.customLight, appearance.customDark) {
         applyAccentColorScheme(
@@ -61,8 +63,8 @@ internal fun HomePresentation(entry: LibraryTheme?, previewDark: Boolean? = null
     CompositionLocalProvider(LocalContentColor provides palette.onBackground,
         androidx.compose.ui.platform.LocalDensity provides previewDensity,
         LocalThemeDark provides dark, LocalThemeNavigation provides (theme?.navigation ?: LocalThemeNavigation.current)) {
-        if (previewDark != null) {
-            // 预览保真：根表面在预览里不铺个人壁纸（PageAppearanceSurface
+        if (previewDark != null || wallpaperExcluded) {
+            // 预览保真/壁纸禁区：根表面不铺个人壁纸（PageAppearanceSurface
             // 以 LocalWallpaperActive 为门），面板恢复不透明。
             CompositionLocalProvider(LocalWallpaperActive provides false, LocalPanelAlpha provides 1f) {
                 MaterialTheme(colorScheme = palette, typography = type, shapes = shapes, content = content)

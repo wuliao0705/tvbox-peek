@@ -6,14 +6,15 @@ package dev.yingzhou.app.ui.home
  * 功能区不是三点弹层，而是主视觉轮播正下方直接摆在首页的
  * 右靠横滑条（2026-12-25 哥哥定：大部分往右边靠，左右滑动
  * 后使用更里面的功能，按使用频率排）：条子贴右、高频键先露
- * 出来，左滑露出低频键，边缘渐隐提示还能滑。频率顺序——
- * 搜索 / 筛选 / 历史 / 收藏 / 刷新 / 接口 / 推送 / py书架
- * （py 书架独立功能键，不放历史里，历史只管观看历史）。
+ * 出来，左滑露出低频键，边缘渐隐提示还能滑。2026-12-26
+ * 哥哥重排频率顺序——筛选（有二级分类才显示，没有就不摆）
+ * / 搜索 / 接口 / 书阁 / 历史 / 收藏 / 刷新 / 推送
+ * （书阁即原 py 书架独立功能键，不放历史里，历史只管观看
+ * 历史；推送沉到最里面，左滑才见）。
  * 点哪个进哪个功能页面；筛选键展开/收起
  * 功能区下方的一级分类之下的二级分类筛选行，选中态（截图里
  * 红底）表示二级分类已展开。
- * 三点（···）只留真正溢出项：分类显示调节（几卡一行/动态
- * 效果/分类小显示），不再重复弹一套功能区。
+ * 分类轨三点点开全部大分类网格；分类显示不回三点，按默认固定。
  * 本文件只管纯排布裁决，渲染在 HomeControls.HomeFunctionRow。
  */
 object HomeFunctionSheetRules {
@@ -25,14 +26,14 @@ object HomeFunctionSheetRules {
         // 圆角图标块+白色图形）：漏斗/放大镜/投屏/网格/刷新/爱心/
         // 时钟/书架，配色走 YzIconKind 配色表，不借滑杆/节点凑数。
         // 接口键图形用网格（接口=多站源矩阵），配色取 INTERFACE。
-        SEARCH("search", "搜索", "搜索", dev.yingzhou.app.ui.YzIconKind.SEARCH),
         FILTER("funnel", "筛选", "筛选，展开或收起二级分类", dev.yingzhou.app.ui.YzIconKind.FILTER),
+        SEARCH("search", "搜索", "搜索", dev.yingzhou.app.ui.YzIconKind.SEARCH),
+        INTERFACE("grid", "接口", "切换接口", dev.yingzhou.app.ui.YzIconKind.INTERFACE),
+        PY_SHELF("bookshelf", "书阁", "书阁，py 小说漫画独立书架", dev.yingzhou.app.ui.YzIconKind.PY_SHELF),
         HISTORY("timer", "历史", "观看历史", dev.yingzhou.app.ui.YzIconKind.HISTORY),
         FAVORITES("heart", "收藏", "收藏", dev.yingzhou.app.ui.YzIconKind.FAVORITES),
         REFRESH("refresh", "刷新", "刷新站源", dev.yingzhou.app.ui.YzIconKind.REFRESH),
-        INTERFACE("grid", "接口", "切换接口", dev.yingzhou.app.ui.YzIconKind.INTERFACE),
         PUSH("push", "推送", "推送播放", dev.yingzhou.app.ui.YzIconKind.PUSH),
-        PY_SHELF("bookshelf", "py书架", "py 书架，py 小说漫画独立书架", dev.yingzhou.app.ui.YzIconKind.PY_SHELF),
     }
 
     /** 功能行键数：八键横滑，不再一行挤满。 */
@@ -78,37 +79,19 @@ object HomeFunctionSheetRules {
     const val ICON_SIZE_DP = 17
     const val KEY_TILE_DP = 32
 
-    /** 本次功能行要摆的键：恒八键，筛选恒在（无筛选维度时禁用不消失）。 */
-    fun rowActions(): List<Action> = Action.entries
+    /**
+     * 本次功能行要摆的键（2026-12-26 哥哥定）：筛选有二级
+     * 分类才显示、没有就不摆（不留灰键占位），其余七键恒在，
+     * 顺序即频率顺序，推送最末左滑才见。
+     */
+    fun rowActions(hasFilters: Boolean): List<Action> =
+        if (hasFilters) Action.entries
+        else Action.entries.filter { it != Action.FILTER }
 
     /** 筛选键选中态：有筛选维度且二级分类展开时选中（截图红底）。 */
     fun filterSelected(hasFilters: Boolean, filterVisible: Boolean): Boolean =
         hasFilters && filterVisible
 
-    /**
-     * 筛选键可用态：恒可点（2026-12-25 按键审计）。有真实筛选维度时
-     * 展开/收起二级分类；精选首页/无维度时点按明说「先点一个分类」，
-     * 不摆点了没反应的灰键。选中态仍只认有维度且已展开。
-     */
-    fun filterEnabled(hasFilters: Boolean): Boolean = true
-
-    /** 无筛选维度时点筛选键的明说文案（不假装展开了什么）。 */
-    const val FILTER_NO_DIMENSION_HINT =
-        "二级筛选在分类里：先点下方任意一个分类，地区、年代、类型等筛选就会出现在这里。"
-
-    /** 几卡一行分段选项：0=跟随主题（短标签，分段内不写长说明）。 */
-    val columnOptions: List<Pair<Int, String>> =
-        listOf(0 to "跟随", 2 to "2 卡", 3 to "3 卡", 4 to "4 卡")
-
-    /** 动态效果分段选项与档位一一对应，不混小显示开关。 */
-    val motionOptions: List<Pair<CategoryMotionTier, String>> =
-        CategoryMotionTier.entries.map { it to it.label }
-
-    /**
-     * 分类小显示开关裁决：默认开（新装/无存储值）；只有用户显式
-     * 关过才关。存储解析已在 CategoryDisplayPrefs.parse 兜底，
-     * 这里再钉一层，防渲染把缺省当关。
-     */
-    fun miniCategoriesDefaultOn(prefs: CategoryDisplayPrefs?): Boolean =
-        prefs?.showMiniCategories ?: true
+    /** 筛选键可用态：有二级分类才摆键，摆了就恒可点展开/收起。 */
+    fun filterEnabled(hasFilters: Boolean): Boolean = hasFilters
 }

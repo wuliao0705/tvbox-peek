@@ -67,7 +67,7 @@ enum class YzIconKind(
     REFRESH("refresh", "刷新", 146f),
     INTERFACE("interfaces", "接口", 258f),
     PUSH("push", "推送", 196f),
-    PY_SHELF("bookshelf", "py书架", 122f),
+    PY_SHELF("bookshelf", "书阁", 122f),
 
     // 底栏与区块入口。
     HOME("home", "主页", 222f),
@@ -80,14 +80,21 @@ enum class YzIconKind(
     COMPASS("compass", "发现", 176f),
     BOOKMARK("bookmark", "书签", 44f),
     SOURCE("source", "书源", 152f),
+    // 站源/接口类型（哥哥 2026-12-26：各个站源、接口、py 图标难看，
+    // 全 App 同口径）：类型靠色相+角标双区分，不再一律灰 </>。
+    PY_SOURCE("code", "Python 站源", 140f),
+    JS_SOURCE("code", "JavaScript 站源", 46f),
+    HTTP_SOURCE("globe", "HTTP 站源", 196f),
+    LINK("link", "链接接口", 258f),
+    CODE("code", "脚本", 168f),
 
     // 设置入口行：与 SettingsCatalog 一一对应，语义色固定。
     THEME("palette", "主题个性化", 308f),
-    PLAYBACK("equalizer", "播放源", 204f),
+    PLAYBACK("equalizer", "播放内核", 204f),
     TMDB("film", "TMDB 增强", 42f),
     DANMAKU("danmaku", "弹幕", 326f),
     BADGE("label", "徽章", 48f),
-    CATEGORY("grid", "分类显示", 164f),
+    CATEGORY("grid", "分类", 164f),
     CACHE("storage", "缓存", 190f, saturation = .62f),
     INCOGNITO("eye-off", "无痕模式", 248f, saturation = .48f, lightness = .50f),
     BACKUP("cloud-sync", "备份与恢复", 158f),
@@ -181,7 +188,7 @@ object YzGlassIconPalette {
             "接口" to YzIconKind.INTERFACE, "配置管理" to YzIconKind.INTERFACE,
             "interfaces" to YzIconKind.INTERFACE, "grid" to YzIconKind.CATEGORY,
             "推送" to YzIconKind.PUSH, "push" to YzIconKind.PUSH,
-            "py书架" to YzIconKind.PY_SHELF, "py 书架" to YzIconKind.PY_SHELF,
+            "书阁" to YzIconKind.PY_SHELF, "py书架" to YzIconKind.PY_SHELF, "py 书架" to YzIconKind.PY_SHELF,
         "py-shelf" to YzIconKind.PY_SHELF,
             "bookshelf" to YzIconKind.PY_SHELF, "书架" to YzIconKind.PY_SHELF,
             "py-shelf" to YzIconKind.PY_SHELF,
@@ -196,14 +203,22 @@ object YzGlassIconPalette {
             "发现" to YzIconKind.COMPASS, "compass" to YzIconKind.COMPASS,
             "追剧" to YzIconKind.BOOKMARK, "bookmark" to YzIconKind.BOOKMARK,
             "书源" to YzIconKind.SOURCE, "source" to YzIconKind.SOURCE,
+            "python" to YzIconKind.PY_SOURCE, "py" to YzIconKind.PY_SOURCE,
+            "python 站源" to YzIconKind.PY_SOURCE, "py站源" to YzIconKind.PY_SOURCE,
+            "javascript" to YzIconKind.JS_SOURCE, "js" to YzIconKind.JS_SOURCE,
+            "drpy" to YzIconKind.JS_SOURCE,
+            "http" to YzIconKind.HTTP_SOURCE, "http 接口" to YzIconKind.HTTP_SOURCE,
+            "http 站源" to YzIconKind.HTTP_SOURCE, "globe" to YzIconKind.HTTP_SOURCE,
+            "链接" to YzIconKind.LINK, "link" to YzIconKind.LINK,
+            "脚本" to YzIconKind.CODE, "code" to YzIconKind.CODE,
             "主题" to YzIconKind.THEME, "主题个性化" to YzIconKind.THEME,
             "palette" to YzIconKind.THEME, "外观" to YzIconKind.THEME,
-            "播放源" to YzIconKind.PLAYBACK, "equalizer" to YzIconKind.PLAYBACK,
+            "播放内核" to YzIconKind.PLAYBACK, "播放源" to YzIconKind.PLAYBACK, "equalizer" to YzIconKind.PLAYBACK,
             "tmdb" to YzIconKind.TMDB, "tmdb 增强" to YzIconKind.TMDB,
             "弹幕" to YzIconKind.DANMAKU, "danmaku" to YzIconKind.DANMAKU,
             "danmaku-off" to YzIconKind.DANMAKU,
             "徽章" to YzIconKind.BADGE, "label" to YzIconKind.BADGE,
-            "分类显示" to YzIconKind.CATEGORY, "分类" to YzIconKind.CATEGORY,
+            "分类" to YzIconKind.CATEGORY,
             "缓存" to YzIconKind.CACHE, "storage" to YzIconKind.CACHE,
             "无痕模式" to YzIconKind.INCOGNITO, "eye-off" to YzIconKind.INCOGNITO,
             "备份与恢复" to YzIconKind.BACKUP, "备份" to YzIconKind.BACKUP,
@@ -257,14 +272,14 @@ object YzGlassIconPalette {
         ))
     }
 
-    // 标题含关键词时的归位顺序：长词/具体词在前，避免「播放源」被
+    // 标题含关键词时的归位顺序：长词/具体词在前，避免「播放内核」被
     // 「播放」抢、「主题个性化」被「个性」抢。只对中文标题生效。
     private val KEYWORDS: List<Pair<String, YzIconKind>> = listOf(
-        "py书架" to YzIconKind.PY_SHELF, "py 书架" to YzIconKind.PY_SHELF,
+        "书阁" to YzIconKind.PY_SHELF, "py书架" to YzIconKind.PY_SHELF, "py 书架" to YzIconKind.PY_SHELF,
         "py-shelf" to YzIconKind.PY_SHELF,
         "配置管理" to YzIconKind.INTERFACE, "插件" to YzIconKind.PLUGIN,
         "主题" to YzIconKind.THEME, "外观" to YzIconKind.THEME,
-        "播放源" to YzIconKind.PLAYBACK, "播放数据" to YzIconKind.INFO,
+        "播放内核" to YzIconKind.PLAYBACK, "播放源" to YzIconKind.PLAYBACK, "播放数据" to YzIconKind.INFO,
         "弹幕" to YzIconKind.DANMAKU, "徽章" to YzIconKind.BADGE,
         "分类" to YzIconKind.CATEGORY, "缓存" to YzIconKind.CACHE,
         "无痕" to YzIconKind.INCOGNITO, "备份" to YzIconKind.BACKUP,
@@ -379,10 +394,14 @@ fun YzGlassIconTile(
             )
             .clip(shape)
             .background(
+                // 三停点斜向液态渐变：亮顶→本体→深底，全 App 图标同口径。
                 Brush.linearGradient(
                     listOf(
+                        Color.hsl((pair.startHue - 14f + 360f) % 360f, saturation,
+                            (lightness + .13f).coerceAtMost(.78f))
+                            .copy(alpha = if (active) .98f else .92f),
                         start.copy(alpha = if (active) .98f else .90f),
-                        end.copy(alpha = if (active) .96f else .84f),
+                        end.copy(alpha = if (active) .96f else .86f),
                     ),
                 ),
             )
@@ -413,6 +432,18 @@ fun YzGlassIconTile(
                     ),
                 ),
         )
+        // 底缘同色微光：液态玻璃下沿反光，与左上高光成对。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .offset(x = size * 0.18f, y = size * 0.34f)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(
+                    Brush.radialGradient(
+                        listOf(end.copy(alpha = .45f), Color.Transparent),
+                    ),
+                ),
+        )
         val resolvedGlyph = glyph ?: resolvedKind?.glyph
         if (resolvedGlyph != null) {
             SvgIcon(
@@ -420,6 +451,54 @@ fun YzGlassIconTile(
                 Modifier.size(size * YzIconTileSize.GLYPH_RATIO),
                 tint = Color.White.copy(alpha = if (enabled) 1f else .80f),
             )
+        }
+    }
+}
+
+/**
+ * 站源/接口图标座：彩色液态玻璃块 + 类型角标（PY/JS/HTTP/链接/文件），
+ * 选中满饱和同色光晕 + 右上对勾小徽标。自定义站源、配置管理接口、
+ * 书源/音源/直播源列表共用，类型一眼分清（哥哥 2026-12-26）。
+ */
+@Composable
+fun YzSourceIconTile(
+    kind: YzIconKind,
+    badge: String? = null,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    active: Boolean = false,
+    enabled: Boolean = true,
+) {
+    Box(modifier.size(size)) {
+        YzGlassIconTile(kind = kind, size = size, active = active, enabled = enabled)
+        if (!badge.isNullOrBlank()) {
+            Box(
+                Modifier.align(Alignment.BottomEnd)
+                    .offset(x = 3.dp, y = 3.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Color.Black.copy(alpha = .55f))
+                    .border(1.dp, Color.White.copy(alpha = .55f),
+                        RoundedCornerShape(percent = 50))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(badge, fontSize = 7.5.sp, lineHeight = 9.sp,
+                    fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            }
+        }
+        if (active) {
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .offset(x = 4.dp, y = (-4).dp)
+                    .size(16.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .border(1.5.dp, Color.White.copy(alpha = .85f),
+                        RoundedCornerShape(percent = 50)),
+                contentAlignment = Alignment.Center,
+            ) {
+                SvgIcon("check", "当前使用", Modifier.size(10.dp),
+                    tint = MaterialTheme.colorScheme.onPrimary)
+            }
         }
     }
 }

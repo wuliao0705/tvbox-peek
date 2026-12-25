@@ -120,64 +120,25 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
         catalog.category(id)
         if (id.isEmpty()) scope.launch { browsing.categories.scrollToItem(0) }
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()
+    Column(Modifier.fillMaxSize().imePadding()
         .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column {
-                // 与全 App 页头同源：强调线 + 眉题 + 大标题（短剧页签在下方，
-                // 标题收一档 headlineMedium，不与分类页签抢层级）。
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.width(20.dp).height(4.dp)
-                        .clip(dramaBrowseChip)
-                        .background(dev.yingzhou.app.ui.yzAccentBrush(Spark, Color(0xffe59b4a))))
-                    Text(ImportZoneRules.classify(site.record.name, site.adapter, catalog.classes.map { it.typeName }).title + "专区",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            letterSpacing = 2.sp),
-                        fontWeight = FontWeight.Bold, color = Spark, maxLines = 1)
-                }
-                Text(ImportZoneUpgrade.browseHeader(
-                    ImportZoneRules.classify(site.record.name, site.adapter, catalog.classes.map { it.typeName }).title,
-                    shelf).second,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        letterSpacing = (-.2).sp),
-                    fontWeight = FontWeight.Black, maxLines = 1,
-                    modifier = Modifier.padding(top = 4.dp))
-            }
-            Row(Modifier.weight(1f, false).heightIn(min = 48.dp)
-                .clip(dramaBrowseChip)
-                .background(Brush.linearGradient(listOf(
-                    Color.White.copy(alpha = .11f),
-                    Color.White.copy(alpha = .05f))))
-                .dramaGradientBorder(dramaBrowseChip)
-                .clickable(onClick = onSites)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(site.record.name.substringAfterLast('·').ifBlank { "导入源" },
-                    Modifier.weight(1f, false), color = Pearl,
-                    style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                Icon(dev.yingzhou.app.ui.appGlyph("expand"), "选择导入源", Modifier.size(16.dp), tint = Pearl)
-            }
-            Spacer(Modifier.weight(1f))
+        // 四专区统一页头：眉题导入源专区+浏览/收藏+当前源副题，
+        // 源切换 chip 与刷新/搜索贴右缘，搜索恒最右。
+        dev.yingzhou.app.ui.YzZoneHeader(
+            zone = dev.yingzhou.app.ui.YzZone.IMPORT,
+            pageTitle = ImportZoneUpgrade.browseHeader(
+                ImportZoneRules.classify(site.record.name, site.adapter,
+                    catalog.classes.map { it.typeName }).title, shelf).second,
+            subtitle = site.record.name.substringAfterLast('·').ifBlank { "导入源" },
+            pagePadding = false) {
+            dev.yingzhou.app.ui.YzZoneChip("换源", selected = false, onClick = onSites)
             if (!shelf) {
-                IconButton(catalog::refresh, enabled = !data.busy,
-                    modifier = Modifier.clip(dramaBrowseChip)
-                        .background(Color.White.copy(alpha = .07f))
-                        .border(1.dp, Color.White.copy(alpha = .10f),
-                            dramaBrowseChip)) {
-                    ImportIconTile("refresh", "刷新浏览", sizeDp = 36) }
-                // 搜索是页头最高频键：Spark 暖光座贴右缘，刷新保持静默玻璃。
-                IconButton({ onSearch(!search) },
-                    modifier = Modifier.clip(dramaBrowseChip)
-                        .background(if (search) Spark.copy(alpha = .30f)
-                            else Spark.copy(alpha = .16f))
-                        .dramaGradientBorder(dramaBrowseChip)) {
-                    if (search) ImportIconTile("close", "收起搜索", sizeDp = 36) else ImportIconTile("search", "搜索剧名", sizeDp = 36)
-                }
+                dev.yingzhou.app.ui.YzIconButton("refresh", "刷新浏览",
+                    onClick = catalog::refresh, enabled = !data.busy)
+                dev.yingzhou.app.ui.YzIconButton(
+                    if (search) "close" else "search",
+                    if (search) "收起搜索" else "搜索剧名",
+                    onClick = { onSearch(!search) })
             }
         }
         if (!shelf && search) {
@@ -253,9 +214,9 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             if (!shelf && data.folderTitle.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(dev.yingzhou.app.ui.appGlyph("folder"), null,
-                        tint = Spark, modifier = Modifier.size(18.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(data.folderTitle, Modifier.weight(1f), color = Color.White,
+                    Text(data.folderTitle, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton({ category("") }, Modifier.heightIn(min = 48.dp)) { Text("返回精选") }
@@ -263,7 +224,7 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             }
             if (!shelf && data.keyword.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("搜索结果 · ${data.keyword}", Modifier.weight(1f), color = Pearl, maxLines = 1,
+                    Text("搜索结果 · ${data.keyword}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     TextButton({ category("") }, Modifier.heightIn(min = 48.dp)) { Text("返回精选") }
                 }
@@ -310,33 +271,10 @@ private fun DramaNotice(title: String, note: String, label: String, action: () -
 
 @Composable
 private fun DramaTab(name: String, active: Boolean, choose: () -> Unit) {
-    Box(Modifier.padding(vertical = 2.dp).heightIn(min = 48.dp)
-        .clip(dramaBrowseChip)
-        .semantics { role = Role.Tab; selected = active }
-        .clickable(onClick = choose),
+    // 四专区统一 chip：玻璃金选中/静默玻璃，不再白字深底自绘。
+    Box(Modifier.padding(vertical = 2.dp).heightIn(min = 48.dp),
         contentAlignment = Alignment.Center) {
-      Box(Modifier
-        .then(if (active) Modifier.shadow(
-            dev.yingzhou.app.ui.YzElevation.raised, dramaBrowseChip, clip = false,
-            ambientColor = Spark.copy(alpha = .45f),
-            spotColor = Spark.copy(alpha = .32f)) else Modifier)
-        .clip(dramaBrowseChip)
-        .background(if (active) dev.yingzhou.app.ui.yzSelectedBrush(Spark)
-            else Brush.horizontalGradient(listOf(
-                Color.White.copy(alpha = .08f), Color.White.copy(alpha = .05f))))
-        .then(if (active) Modifier.border(1.dp,
-            Color.White.copy(alpha = .30f), dramaBrowseChip)
-            else Modifier.dramaGradientBorder(dramaBrowseChip))
-        .widthIn(min = 56.dp, max = 188.dp)
-        .heightIn(min = DRAMA_INNER_MIN_TOUCH_DP.dp)
-        .padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-        // 内页重设53：选中实心（原有）+ ✓，触控高 ≥48dp。
-        Text(ImportZoneUpgrade.categoryLabel(name, active),
-            color = if (active) Color(0xff2a1c05) else Pearl,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
+        dev.yingzhou.app.ui.YzZoneChip(name, active, onClick = choose)
     }
 }
 
@@ -351,7 +289,7 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                 spotColor = Color.Black.copy(alpha = .45f))
             .clip(dramaBrowseBow)
             .background(Brush.linearGradient(listOf(
-                Slate, Color(0xff070b12))))
+                Slate, Color(0xff121110))))
             .dramaGradientBorder(dramaBrowseBow)) {
             Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
             if (card.vodPic.isNotBlank()) {
