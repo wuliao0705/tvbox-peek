@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "configVersion": 54,
-  "issuedAt": 1798122835,
-  "expiresAt": 1805898835,
+  "configVersion": 55,
+  "issuedAt": 1798197060,
+  "expiresAt": 1805973060,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 68,
@@ -12,12 +12,12 @@
   "forceMessage": "",
   "downloadUrl": "",
   "latest": {
-    "versionCode": 74,
-    "versionName": "0.16.40",
-    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.40/yingzhou.apk",
+    "versionCode": 76,
+    "versionName": "0.16.42",
+    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.42/yingzhou.apk",
     "sha256": "",
-    "notes": "完整重置：主页设置底栏、插件仓库、两种播放界面、分类动态筛选、py书架、播放自愈、应用内更新",
+    "notes": "全页设计升级：一种主题、功能行右靠横滑、左源栏搜索、播放界面重构、删插件模式固定六键、徽章全显示",
     "force": false
   },
-  "checksum": "4cb59bc5292dd3d7362bc779de0bf34a139550bdb1ea4902059421d4b23b47e2"
+  "checksum": "3b03fbffb91cdb761361c08bd22f3829b0915f0555f8824da1002f3e70af23a8"
 }

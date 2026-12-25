@@ -15,13 +15,13 @@ class ImmersiveHeader58Test {
             episodeCount = 24, ratingLabel = "豆瓣 8.5",
             qualitySources = listOf("更新至24集 1080P"),
         )
-        // 五项超上限 4：类型被折叠，评分/画质/年份/集数保留。
+        // 哥哥口径都显示：不折叠 +N，类型也保留，FlowRow 换行容纳。
         assertEquals(
-            listOf("2024", "共 24 集", "豆瓣 8.5", "1080P", "+1"),
+            listOf("2024", "剧情 / 悬疑", "共 24 集", "豆瓣 8.5", "1080P"),
             badges.map { it.label })
-        assertEquals(HeaderBadgeKind.BRAND, badges[2].kind)
-        assertTrue(badges[2].isRating)
-        assertEquals(HeaderBadgeKind.SILVER, badges[3].kind)
+        assertEquals(HeaderBadgeKind.BRAND, badges[3].kind)
+        assertTrue(badges[3].isRating)
+        assertEquals(HeaderBadgeKind.SILVER, badges[4].kind)
     }
 
     @Test fun `no data badges disappear instead of placeholders`() {

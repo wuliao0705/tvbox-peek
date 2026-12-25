@@ -61,6 +61,16 @@ class PlaybackLoadingRulesTest {
             PlaybackLoadStage.BUFFERING, "磁力下载 42%"))
     }
 
+    @Test fun loadingIsAlwaysSmallIndicatorNeverFullPage() {
+        // 直达播放：任何加载阶段都只视频区小指示，失败才问题面板。
+        assertEquals(PlaybackLoadingPresentation.SMALL_INDICATOR,
+            PlaybackLoadingRules.presentation(null))
+        assertEquals(PlaybackLoadingPresentation.SMALL_INDICATOR,
+            PlaybackLoadingRules.presentation("  "))
+        assertEquals(PlaybackLoadingPresentation.PROBLEM_PANEL,
+            PlaybackLoadingRules.presentation("线路连不上"))
+    }
+
     @Test fun gestureFractionClampsAndRejectsBadInput() {
         assertEquals(.6f, PlaybackLoadingRules.adjustFraction(.5f, -100f, 1000f), .0001f)
         assertEquals(.4f, PlaybackLoadingRules.adjustFraction(.5f, 100f, 1000f), .0001f)

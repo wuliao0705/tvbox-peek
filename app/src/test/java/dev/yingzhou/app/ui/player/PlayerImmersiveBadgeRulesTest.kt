@@ -38,11 +38,12 @@ class PlayerImmersiveBadgeRulesTest {
             qualitySources = listOf("更新至12集", "线路一·4K 杜比视界 HEVC", "第3集"),
             lineName = "线路一·4K",
         )
+        // 评分都显示：站点分也上行（标来源），不再只留两枚。
         assertEquals(
-            listOf("豆瓣 8.7", "TMDB 8.4", "4K 杜比视界", "HEVC", "线路一"),
+            listOf("豆瓣 8.7", "TMDB 8.4", "站点 9.9", "4K 杜比视界", "HEVC", "线路一"),
             badges.map { it.label })
         assertEquals(
-            listOf(Kind.RATING, Kind.RATING, Kind.QUALITY, Kind.CODEC, Kind.LINE),
+            listOf(Kind.RATING, Kind.RATING, Kind.RATING, Kind.QUALITY, Kind.CODEC, Kind.LINE),
             badges.map { it.kind })
     }
 
@@ -57,7 +58,7 @@ class PlayerImmersiveBadgeRulesTest {
             RatingInfo("豆瓣", 8.7), RatingInfo("TMDB", 8.4), RatingInfo("站点", 7.5))
         assertEquals(listOf("站点 7.5"),
             labels(ratings = ratings, showExternal = false).map { it.label })
-        assertEquals(listOf("豆瓣 8.7", "TMDB 8.4"),
+        assertEquals(listOf("豆瓣 8.7", "TMDB 8.4", "站点 7.5"),
             labels(ratings = ratings, showExternal = true).map { it.label })
     }
 

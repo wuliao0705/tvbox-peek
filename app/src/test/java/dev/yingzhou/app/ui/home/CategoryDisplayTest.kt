@@ -79,10 +79,11 @@ class CategoryDisplayTest {
         // 未设置：位置轨下、布局行式（旧骨架零变化）。
         assertEquals("belowRail", CategoryDisplayRules.filterPlacement(HomeLayoutSpec()))
         assertEquals("rows", CategoryDisplayRules.filterLayout(HomeLayoutSpec()))
-        // 旧主题只写 filterStyle：expanded/chips 真映射，不再选了没效果。
-        assertEquals("wrap", CategoryDisplayRules.filterLayout(
+        // 2026-12-25 定稿：二级筛选恒小胶囊横滑，旧 expanded/chips/
+        // grid/wrap 全部归一 rows，不再大字网格平铺。
+        assertEquals("rows", CategoryDisplayRules.filterLayout(
             HomeLayoutSpec(filterStyle = "expanded")))
-        assertEquals("grid", CategoryDisplayRules.filterLayout(
+        assertEquals("rows", CategoryDisplayRules.filterLayout(
             HomeLayoutSpec(filterStyle = "chips")))
         // detail 显式布局压过旧 filterStyle。
         val explicit = HomeLayoutSpec(
@@ -97,6 +98,7 @@ class CategoryDisplayTest {
     }
 
     @Test fun `分类小显示与沉浸背景开关裁决`() {
+        assertTrue(CategoryDisplayPrefs().showMiniCategories)
         val spec = HomeLayoutSpec()
         assertTrue(CategoryDisplayRules.miniCategoriesShown(
             spec, CategoryDisplayPrefs(), immersiveHome = false, hasClasses = true))
@@ -119,6 +121,67 @@ class CategoryDisplayTest {
         assertEquals("glow", CategoryDisplayRules.backdropStyle(
             HomeLayoutSpec(detail = HomeDetail().edit("backdropStyle", "glow")),
             CategoryDisplayPrefs()))
+    }
+
+    @Test fun `功能区右靠横滑按频率排加py书架独立键`() {
+        // 右靠横滑八键按使用频率排：高频先露，低频左滑才见，
+        // py书架独立末位不进历史。
+        assertEquals(8, HomeFunctionSheetRules.ROW_KEYS)
+        assertEquals(
+            listOf("搜索", "筛选", "历史", "收藏", "刷新", "接口", "推送", "py书架"),
+            HomeFunctionSheetRules.rowActions().map { it.label })
+        // 大部分往右边靠：条占宽上限八成（收小一档）；八键槽宽超条宽须横滑。
+        assertTrue(HomeFunctionSheetRules.STRIP_WIDTH_FRACTION in 0.75f..0.85f)
+        // 左侧当前源槽固定留位：功能条给源胶囊+间距让宽，
+        // 键槽恒 48 不被源名挤小，窄屏少露一键靠横滑。
+        assertEquals(88, HomeFunctionSheetRules.SOURCE_SLOT_DP)
+        assertEquals(232, HomeFunctionSheetRules.stripWidthDp(328))
+        assertEquals(262, HomeFunctionSheetRules.stripWidthDp(358))
+        assertTrue(HomeFunctionSheetRules.stripWidthDp(358) +
+            HomeFunctionSheetRules.SOURCE_SLOT_DP +
+            HomeFunctionSheetRules.SOURCE_GAP_DP <= 358)
+        assertEquals(0, HomeFunctionSheetRules.stripWidthDp(0))
+        assertTrue(HomeFunctionSheetRules.KEY_SLOT_DP *
+            HomeFunctionSheetRules.ROW_KEYS > 320)
+        // 边缘渐隐：能滑才显，滑到头消失。
+        assertFalse(HomeFunctionSheetRules.showStartFade(false))
+        assertTrue(HomeFunctionSheetRules.showStartFade(true))
+        assertTrue(HomeFunctionSheetRules.showEndFade(true))
+        assertFalse(HomeFunctionSheetRules.showEndFade(false))
+        // py书架与历史是两个键，不合并；筛选恒在不消失。
+        val actions = HomeFunctionSheetRules.rowActions()
+        assertTrue(HomeFunctionSheetRules.Action.PY_SHELF in actions)
+        assertTrue(HomeFunctionSheetRules.Action.HISTORY in actions)
+        assertTrue(HomeFunctionSheetRules.Action.FILTER in actions)
+        // 筛选选中=有维度且二级展开；无维度不选中但恒可点明说，不摆灰死键。
+        assertTrue(HomeFunctionSheetRules.filterSelected(true, true))
+        assertFalse(HomeFunctionSheetRules.filterSelected(true, false))
+        assertFalse(HomeFunctionSheetRules.filterSelected(false, true))
+        assertTrue(HomeFunctionSheetRules.filterEnabled(true))
+        assertTrue(HomeFunctionSheetRules.filterEnabled(false))
+        assertTrue(HomeFunctionSheetRules.FILTER_NO_DIMENSION_HINT.contains("先点"))
+        // 图标语义对位统一线性集，不借滑杆/节点/书签凑数。
+        assertEquals(
+            listOf("search", "funnel", "timer", "heart",
+                "refresh", "grid", "push", "bookshelf"),
+            actions.map { it.icon })
+        // 图标适配：全行同图标尺寸与键框，图标小于键框不挤压。
+        assertTrue(HomeFunctionSheetRules.ICON_SIZE_DP in 16..18)
+        assertTrue(HomeFunctionSheetRules.KEY_SLOT_DP >= 48)
+        assertTrue(HomeFunctionSheetRules.KEY_TILE_DP in 30..34)
+        assertTrue(HomeFunctionSheetRules.KEY_TILE_DP >
+            HomeFunctionSheetRules.ICON_SIZE_DP)
+        // 几卡一行/动态效果分段互不混排，小显示不在分段里。
+        assertEquals(listOf(0, 2, 3, 4),
+            HomeFunctionSheetRules.columnOptions.map { it.first })
+        assertEquals(CategoryMotionTier.entries,
+            HomeFunctionSheetRules.motionOptions.map { it.first })
+        // 分类小显示默认开，只有显式关才关。
+        assertTrue(HomeFunctionSheetRules.miniCategoriesDefaultOn(null))
+        assertTrue(HomeFunctionSheetRules.miniCategoriesDefaultOn(
+            CategoryDisplayPrefs()))
+        assertFalse(HomeFunctionSheetRules.miniCategoriesDefaultOn(
+            CategoryDisplayPrefs(showMiniCategories = false)))
     }
 
     @Test fun `进入批次只在切换窗口内播`() {
@@ -155,7 +218,7 @@ class CategoryDisplayTest {
                 .toByteArray(Charsets.UTF_8))
         val home = manifest.home
         assertEquals("button", CategoryDisplayRules.filterPlacement(home))
-        assertEquals("grid", CategoryDisplayRules.filterLayout(home))
+        assertEquals("rows", CategoryDisplayRules.filterLayout(home))
         assertEquals(3, CategoryDisplayRules.filterColumns(home))
         assertEquals(15f, home.detail.n("filterSp"), 0.001f)
         assertEquals("#FF965C", home.detail.s("filterActiveFill"))
@@ -197,7 +260,28 @@ class CategoryDisplayTest {
         val byId = HomeThemeOptions.presets.associateBy { it.id }
         assertEquals("button", CategoryDisplayRules.filterPlacement(
             byId.getValue("immersive-home").layout))
-        assertEquals("grid", CategoryDisplayRules.filterLayout(
+        assertEquals("rows", CategoryDisplayRules.filterLayout(
             byId.getValue("carousel-trio").layout))
+    }
+}
+
+class CategoryFilterWiringTest {
+    @org.junit.Test fun `二级筛选默认展开开关真裁决进分类展开态`() {
+        org.junit.Assert.assertFalse(CategoryDisplayRules
+            .filtersVisibleOnEnterCategory(CategoryDisplayPrefs()))
+        org.junit.Assert.assertTrue(CategoryDisplayRules
+            .filtersVisibleOnEnterCategory(
+                CategoryDisplayPrefs(filterDefaultExpanded = true)))
+    }
+
+    @org.junit.Test fun `筛选按键摘要报维度与已选数`() {
+        org.junit.Assert.assertEquals("地区 · 年代",
+            CategoryDisplayRules.filterButtonSummary(
+                listOf("地区", "年代", "地区"), emptyMap()))
+        org.junit.Assert.assertEquals("已选 1 项筛选",
+            CategoryDisplayRules.filterButtonSummary(
+                listOf("地区"), mapOf("area" to "内地", "year" to "")))
+        org.junit.Assert.assertTrue(CategoryDisplayRules
+            .filterButtonSummary(emptyList(), emptyMap()).isNotBlank())
     }
 }

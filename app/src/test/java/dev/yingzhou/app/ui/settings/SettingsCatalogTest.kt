@@ -18,21 +18,22 @@ class SettingsCatalogTest {
 
     @Test
     fun `搜索跨分类命中且多词全中`() {
-        assertEquals(listOf("danmaku", "quickimport"),
+        assertEquals(listOf("danmaku"),
             SettingsCatalog.search("弹幕").map { it.key })
         assertTrue(SettingsCatalog.entriesIn("tools").map { it.key }
             .containsAll(listOf("tmdb", "danmaku")))
         assertEquals(listOf("appearance"),
             SettingsCatalog.search("网盘").map { it.key })
         assertEquals(listOf("backup"), SettingsCatalog.search("数据 备份").map { it.key })
-        // 外观（底栏区块）与插件中心（区块插件）都真含区块功能，两项都命中。
-        assertEquals(listOf("appearance", "plugins"),
+        // 插件模式已删：搜「插件」无入口命中，区块只命中外观。
+        assertTrue(SettingsCatalog.search("插件").isEmpty())
+        assertEquals(listOf("appearance"),
             SettingsCatalog.search("区块").map { it.key })
         // 壁纸显示全 App 已禁用、无设置入口，搜索不应命中外观页冒充有此功能。
         assertTrue(SettingsCatalog.search("壁纸").isEmpty())
         assertTrue(SettingsCatalog.search("").isEmpty())
         assertTrue(SettingsCatalog.search("不存在的功能xyz").isEmpty())
-        assertEquals(13, SettingsCatalog.ENTRIES.size)
+        assertEquals(12, SettingsCatalog.ENTRIES.size)
         assertEquals(listOf("incognito"),
             SettingsCatalog.search("无痕").map { it.key })
         // 分类显示入口真登记：搜「分类显示/几卡一行」命中且只命中它。
@@ -44,5 +45,23 @@ class SettingsCatalogTest {
             SettingsCatalog.ENTRIES.first { it.key == "categorydisplay" }.category)
         assertTrue(SettingsCatalog.ENTRIES.none {
             it.key in setOf("live", "cloudpan", "telegram", "music", "blocks") })
+    }
+}
+
+class SettingsEntryDestinationTest {
+    @org.junit.Test
+    fun `每键有真去向未知明说不支持`() {
+        org.junit.Assert.assertTrue(
+            SettingsEntryDestinations.unsupportedCatalogKeys().isEmpty())
+        org.junit.Assert.assertEquals(SettingsEntryDestination.EXTERNAL,
+            SettingsEntryDestinations.of("interfaces"))
+        org.junit.Assert.assertEquals(SettingsEntryDestination.EXTERNAL,
+            SettingsEntryDestinations.of("logs"))
+        org.junit.Assert.assertEquals(SettingsEntryDestination.INLINE,
+            SettingsEntryDestinations.of("update"))
+        org.junit.Assert.assertEquals(SettingsEntryDestination.INLINE,
+            SettingsEntryDestinations.of("categorydisplay"))
+        org.junit.Assert.assertEquals(SettingsEntryDestination.UNSUPPORTED,
+            SettingsEntryDestinations.of("no-such-entry"))
     }
 }

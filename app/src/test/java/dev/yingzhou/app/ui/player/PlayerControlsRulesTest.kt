@@ -185,4 +185,22 @@ class PlayerControlsRulesTest {
         assertTrue(PlayerControlsRules.planeKeys(true).contains("lock-controls"))
         assertFalse(PlayerControlsRules.planeKeys(true).contains("back"))
     }
+
+    @Test fun `compact spec caps feedback badge and icon sizes`() {
+        // 2026-12-25 全页设计升级：反馈气泡不超 titleLarge 档、徽章与角标同档、
+        // 顶栏/行动行图标只用 22/20 两档，三档行动图标统一不再 21 漂移。
+        assertEquals(17, PlayerControlsRules.FEEDBACK_SP)
+        assertEquals(15, PlayerControlsRules.SEEK_HINT_SP)
+        assertEquals(22, PlayerControlsRules.BADGE_HEIGHT_DP)
+        assertEquals(11, PlayerControlsRules.BADGE_SP)
+        assertEquals(22, PlayerControlsRules.TOP_ICON_DP)
+        for (mode in PlayerControlsRules.Mode.values()) {
+            val m = PlayerControlsRules.metrics(mode)
+            assertEquals(20, m.actionIcon)
+            assertEquals(13, m.actionLabelSp)
+            assertTrue(m.titleSp <= 17)
+        }
+        assertEquals(36, PlayerControlsRules.metrics(
+            PlayerControlsRules.Mode.FULLSCREEN).centerGap)
+    }
 }

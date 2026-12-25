@@ -86,6 +86,18 @@ class SettingsGap20261224Test {
             "unmeasured", true, probes, listOf("a")))
     }
 
+    @Test fun `配置紧凑行元信息与回退说明`() {
+        assertEquals("可运行 101 · 共 101 个站点 · 直播源 2 · ● 284ms 可用",
+            InterfaceHealthRules.rowMeta(101, 101, 2,
+                InterfaceHealthRules.Probe("a", 284, 200)))
+        assertEquals("可运行 3 · 共 5 个站点",
+            InterfaceHealthRules.rowMeta(3, 5, 0, null))
+        assertEquals("当前连不上时切到可达接口",
+            InterfaceHealthRules.fallbackHint(true))
+        assertEquals("已关闭，留在当前接口",
+            InterfaceHealthRules.fallbackHint(false))
+    }
+
     @Test fun `TMDB评分来源只显真实评分不冒充`() {
         assertEquals(listOf("豆瓣", "TMDB"),
             TmdbEnhanceRules.ratingBadges(RatingSource.BOTH, 8.7, 8.4, 9.0)
@@ -132,8 +144,11 @@ class SettingsGap20261224Test {
     @Test fun `徽章设置截断去重与无识别隐藏`() {
         val settings = BadgeSettings(perRow = 2, sizePx = 99).normalized()
         assertEquals(16, settings.sizePx)
-        assertEquals(listOf("4K", "HDR"),
+        // 全显示：apply 只去重不按每行截断，每行枚数只管双排分行。
+        assertEquals(listOf("4K", "HDR", "Web"),
             settings.apply(listOf("4K", "4K", "HDR", "Web")))
+        assertEquals(listOf(listOf("4K", "HDR"), listOf("Web")),
+            settings.rows(listOf("4K", "HDR", "Web")))
         assertFalse(settings.rowVisible(emptyList()))
         assertTrue(settings.copy(hideWhenEmpty = false).rowVisible(emptyList()))
         // 真实识别：只出文本里写明的规格。

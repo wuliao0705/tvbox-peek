@@ -86,11 +86,12 @@ class DetailSectionOrderRulesTest {
             listOf(
                 "豆瓣 ★ 8.7" to HeaderBadgeKind.GOLD_FILLED,
                 "TMDB ★ 8.4" to HeaderBadgeKind.GLASS,
-                "4K 杜比视界" to HeaderBadgeKind.GLASS,
+                "4K" to HeaderBadgeKind.GLASS,
+                "杜比视界" to HeaderBadgeKind.GLASS,
                 "连载中 · 更新至12集" to HeaderBadgeKind.STATUS_BLUE,
             ),
             badges.map { it.label to it.kind })
-        assertEquals(listOf(true, true, false, false),
+        assertEquals(listOf(true, true, false, false, false),
             badges.map { it.isRating })
     }
 

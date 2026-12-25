@@ -57,9 +57,10 @@ class EpisodeCardRulesTest {
     }
 
     @Test fun `card width and grid columns`() {
-        assertEquals(132, EpisodeCardRules.cardWidthDp(390))
-        assertEquals(168, EpisodeCardRules.cardWidthDp(700))
-        assertEquals(192, EpisodeCardRules.cardWidthDp(1200))
+        // 紧凑小卡（哥哥真机判大黑卡后收小）
+        assertEquals(112, EpisodeCardRules.cardWidthDp(390))
+        assertEquals(140, EpisodeCardRules.cardWidthDp(700))
+        assertEquals(160, EpisodeCardRules.cardWidthDp(1200))
         assertEquals(2, EpisodeCardRules.gridColumns(320f))
         assertEquals(2, EpisodeCardRules.gridColumns(390f))
         assertEquals(4, EpisodeCardRules.gridColumns(700f))
@@ -81,5 +82,12 @@ class EpisodeCardRulesTest {
         assertEquals("E99", EpisodeCardRules.episodeCode(99))
         assertEquals("E100", EpisodeCardRules.episodeCode(100))
         assertEquals("E1234", EpisodeCardRules.episodeCode(1234))
+    }
+
+    @Test fun `compact spec caps episode code and page title`() {
+        // 集号 16、页标题 17（titleLarge 档）、宫格格宽 84 小卡不压脸。
+        assertEquals(16, SelectionPresentation.EPISODE_CODE_SP)
+        assertEquals(17, SelectionPresentation.PAGE_TITLE_SP)
+        assertEquals(84f, SelectionPresentation.GRID_CELL_DP, 0.001f)
     }
 }

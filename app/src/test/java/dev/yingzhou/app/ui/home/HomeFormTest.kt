@@ -200,4 +200,27 @@ class HomeFormTest {
         assertEquals("a-wide.jpg", art["1"])
         assertEquals("b.jpg", art["2"])
     }
+
+    @Test fun `分类拼贴最多四张不同海报不拿无关图充数`() {
+        val classes = listOf(VodClass("1", "电影"), VodClass("2", "剧集"), VodClass("3", "综艺"))
+        val sections = listOf(HomeSection("1", "电影", listOf(
+            Vod(vodName = "甲", vodPic = "a.jpg"),
+            Vod(vodName = "乙", vodPic = "b.jpg"),
+            Vod(vodName = "丙", vodPic = "a.jpg"),
+            Vod(vodName = "丁", vodPic = "d.jpg"),
+            Vod(vodName = "戊", vodPic = "e.jpg"),
+            Vod(vodName = "己", vodPic = "f.jpg"),
+        )))
+        val content = listOf(Vod(vodName = "庚", typeName = "剧集", vodPic = "g.jpg"))
+        val arts = ImmersiveHomeRules.categoryArts(classes, sections, content)
+        assertEquals(listOf("a.jpg", "b.jpg", "d.jpg", "e.jpg"), arts["1"])
+        assertEquals(listOf("g.jpg"), arts["2"])
+        assertEquals(emptyList<String>(), arts["3"])
+    }
+
+    @Test fun `海报卡集数小字认正片与全集数`() {
+        assertEquals("正片", HomeRules.episodeLabel(Vod(vodName = "甲", vodRemarks = "正片")))
+        assertEquals("全40集", HomeRules.episodeLabel(Vod(vodName = "乙", vodRemarks = "全40集")))
+        assertEquals("", HomeRules.episodeLabel(Vod(vodName = "丙", vodRemarks = "HD")))
+    }
 }

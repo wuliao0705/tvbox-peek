@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DashboardInterfaceRulesTest {
-    @Test fun `插件仓库功能区独占且主卡分组入口不丢不重复`() {
+    @Test fun `主卡分组入口不丢不重复且无插件入口`() {
         assertEquals(
             listOf("interfaces", "player", "appearance", "danmaku",
                 "tmdb", "backup", "update"),
@@ -19,16 +19,14 @@ class DashboardInterfaceRulesTest {
             SettingsDashboardRules.mainEntries().map { it.title })
         val grouped = SettingsCatalog.CATEGORIES.flatMap {
             SettingsDashboardRules.groupEntries(it.key) }.map { it.key }
-        assertEquals(listOf("badge", "quickimport", "cache", "incognito", "logs"),
+        assertEquals(listOf("badge", "categorydisplay", "cache", "incognito", "logs"),
             grouped.sortedBy { SettingsCatalog.ENTRIES.indexOfFirst { e -> e.key == it } })
         assertTrue(grouped.none { it in SettingsDashboardRules.MAIN_KEYS })
-        // 插件仓库只在功能区出现：不在主卡、不在分组，搜索仍命中。
+        // 插件模式已删：无插件入口，主卡+分组即全部入口。
         assertTrue("plugins" !in grouped)
-        assertEquals("plugins", SettingsDashboardRules.REPOSITORY_KEY)
-        assertEquals(listOf("plugins"),
-            SettingsCatalog.search("插件仓库").map { it.key })
+        assertTrue(SettingsCatalog.search("插件仓库").isEmpty())
         assertEquals(SettingsCatalog.ENTRIES.size,
-            grouped.size + SettingsDashboardRules.MAIN_KEYS.size + 1)
+            grouped.size + SettingsDashboardRules.MAIN_KEYS.size)
     }
     @Test fun `页头副题报版本与当前接口真值`() {
         assertEquals("映舟 0.16.39 · 当前接口 本地自定义",

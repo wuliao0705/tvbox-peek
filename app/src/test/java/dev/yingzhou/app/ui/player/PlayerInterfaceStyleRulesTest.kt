@@ -113,13 +113,20 @@ class PlayerInterfaceStyleRulesTest {
                 listOf(" a.jpg ", "", "b.jpg", "a.jpg", "  ", "c.jpg", "b.jpg")),
         )
         assertTrue(PlayerInterfaceStyleRules.galleryImages(emptyList()).isEmpty())
-        // 放大下标：空画廊 -1，越界钳首尾，翻页到头停住不绕回。
+        // 放大下标：空画廊 -1，正向越界钳尾，翻页到头停住不绕回。
         assertEquals(-1, PlayerInterfaceStyleRules.clampZoomIndex(0, 0))
-        assertEquals(0, PlayerInterfaceStyleRules.clampZoomIndex(-3, 5))
         assertEquals(4, PlayerInterfaceStyleRules.clampZoomIndex(99, 5))
         assertEquals(2, PlayerInterfaceStyleRules.zoomIndexStep(1, 5, 1))
         assertEquals(0, PlayerInterfaceStyleRules.zoomIndexStep(0, 5, -1))
         assertEquals(4, PlayerInterfaceStyleRules.zoomIndexStep(4, 5, 1))
+        // 负数是「未打开」哨兵：二式进播放页 zoomIndex 初始 -1，
+        // 钳制后必须仍是 -1（不弹海报查看器盖住视频面）；只有明确
+        // 点海报/图片把下标设为 >=0 才打开，关闭回 -1 后也不重开。
+        assertEquals(-1, PlayerInterfaceStyleRules.clampZoomIndex(-1, 1))
+        assertEquals(-1, PlayerInterfaceStyleRules.clampZoomIndex(-1, 5))
+        assertEquals(-1, PlayerInterfaceStyleRules.clampZoomIndex(-3, 5))
+        assertEquals(-1, PlayerInterfaceStyleRules.zoomIndexStep(-1, 5, 1))
+        assertEquals(0, PlayerInterfaceStyleRules.clampZoomIndex(0, 1))
         // 捏合倍率 1–4 倍钳制，NaN 落原图；双击放大/还原互切。
         assertEquals(1f, PlayerInterfaceStyleRules.clampZoomScale(0.5f), 0f)
         assertEquals(4f, PlayerInterfaceStyleRules.clampZoomScale(9f), 0f)
