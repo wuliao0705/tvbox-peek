@@ -1,36 +1,182 @@
 package dev.yingzhou.app.data
 
+import java.util.Locale
+
 /**
- * 媒体徽章：从片名/备注/线路名里识别画质与规格，列表海报角标展示。
- * 只识别文本里明确写出的规格，不猜测、不编造。
+ * 媒体徽章全识别（2026-12-25 徽章全显示）：分辨率 / HDR / 编码 /
+ * 音频 / 字幕语言 / 产地 / 评级 / 豆瓣·TMDB·站内评分 / 集数状态，
+ * 真实识别到的全部返回（不再截断到 2~3 枚），只受徽章设置约束：
+ * 关分组/关单枚真隐藏、置顶真排前、多组关只显最高优先级组。
+ * 只认文本/字段里明确写出的规格与分数，无数据不编造、无识别返回空。
  */
 object MediaBadges {
-    private val rules: List<Pair<String, Regex>> = listOf(
-        "4K" to Regex("(?i)(4k|2160p|uhd)"),
-        "1080P" to Regex("(?i)(1080p|fhd|蓝光)"),
-        "720P" to Regex("(?i)720p"),
-        "HDR" to Regex("(?i)(hdr10\\+?|hdr|杜比视界|dolby\\s*vision|dovi)"),
-        "Dolby" to Regex("(?i)(dolby(?!\\s*vision)|杜比(?!视界))"),
-        "Web" to Regex("(?i)(web[- ]?dl|webrip|\\bweb\\b)"),
-        "杜比全景声" to Regex("(?i)(atmos|杜比全景声)"),
-        "H.265" to Regex("(?i)(h\\.?265|hevc|x265)"),
-        "原盘" to Regex("(?i)(原盘|remux|\\biso\\b)"),
-        "国语" to Regex("(国语|普通话)"),
-        "中字" to Regex("(中字|简繁|双字)"),
-        "完结" to Regex("(完结|全集|已完结)"),
-        "更新中" to Regex("(更新至|连载中)"),
+
+    /** 文本规格规则：种类 → 正则。顺序不决定展示序（arrange 按组/种排）。 */
+    private val rules: List<Pair<BadgeKind, Regex>> = listOf(
+        BadgeKind.K8 to Regex("(?i)(8k|4320p)"),
+        BadgeKind.K4 to Regex("(?i)(4k|2160p|uhd)"),
+        // 蓝光按既有口径归 1080P（站点蓝光多为 1080P 源，不另编一枚）。
+        BadgeKind.P1080 to Regex("(?i)(1080p|fhd|蓝光)"),
+        BadgeKind.P720 to Regex("(?i)720p"),
+        BadgeKind.P480 to Regex("(?i)480p"),
+        BadgeKind.HD to Regex("(?i)(高清|\\bhd\\b)"),
+        BadgeKind.DOLBY_VISION to Regex("(?i)(杜比视界|dolby\\s*vision|\\bdovi\\b)"),
+        BadgeKind.HDR10_PLUS to Regex("(?i)hdr10\\+"),
+        BadgeKind.HDR10 to Regex("(?i)hdr10(?!\\+)"),
+        BadgeKind.HDR to Regex("(?i)\\bhdr\\b(?!10)"),
+        BadgeKind.HLG to Regex("(?i)\\bhlg\\b"),
+        BadgeKind.H265 to Regex("(?i)(h\\.?265|hevc|x265)"),
+        BadgeKind.H264 to Regex("(?i)(h\\.?264|avc|x264)"),
+        BadgeKind.AV1 to Regex("(?i)\\bav1\\b"),
+        BadgeKind.VP9 to Regex("(?i)\\bvp9\\b"),
+        BadgeKind.ATMOS to Regex("(?i)(atmos|杜比全景声)"),
+        // Dolby 通用：杜比视界/全景声已单独成枚，不再重复出一枚 Dolby。
+        BadgeKind.DOLBY to Regex("(?i)(dolby(?!\\s*(vision|atmos))|杜比(?!视界|全景声))"),
+        BadgeKind.DTS to Regex("(?i)\\bdts(-hd|-x)?\\b"),
+        BadgeKind.TRUEHD to Regex("(?i)true\\s?hd"),
+        BadgeKind.AAC to Regex("(?i)\\baac\\b"),
+        BadgeKind.FLAC to Regex("(?i)\\bflac\\b"),
+        BadgeKind.CH_7_1 to Regex("(?i)7\\.1\\s*(声道|ch|channel)"),
+        BadgeKind.CH_5_1 to Regex("(?i)5\\.1\\s*(声道|ch|channel)"),
+        BadgeKind.ZH_SUB to Regex("(中字|简繁|繁中|简中|中文字幕)"),
+        BadgeKind.EN_SUB to Regex("(英字|英文字幕)"),
+        BadgeKind.BILINGUAL to Regex("(双语|中英双字|双字)"),
+        BadgeKind.MANDARIN to Regex("(国语|普通话|国配)"),
+        BadgeKind.CANTONESE to Regex("(粤语|粤配)"),
+        BadgeKind.JAPANESE to Regex("(日语|日配)"),
+        BadgeKind.KOREAN to Regex("(韩语|韩配)"),
+        BadgeKind.ENGLISH to Regex("(英语|英文配音)"),
+        BadgeKind.FINISHED to Regex("(完结|全集)"),
+        BadgeKind.UPDATING to Regex("(更新至|连载中)"),
+        BadgeKind.REMUX to Regex("(?i)(原盘|remux|\\biso\\b)"),
+        BadgeKind.WEB to Regex("(?i)(web[- ]?dl|webrip|\\bweb\\b)"),
     )
 
-    /**
-     * 最多返回 limit 个徽章，按规则优先级排序、去重；
-     * 再受徽章设置「每行最多」约束（设置页写入 BadgeSettingsState）。
-     * 只识别真实写出的规格，无识别返回空（调用方隐藏徽章行）。
-     */
-    fun of(vararg texts: String, limit: Int = 3): List<String> {
+    // 台湾分级：明写级名，或「分级 12+」式年龄标；不从片名数字猜。
+    private val ratingTw = Regex(
+        "(普遍级|保护级|辅导12级|辅导15级|辅导级|限制级)" +
+            "|分级\\s*[:：]?\\s*(0\\+|6\\+|12\\+|15\\+|18\\+)")
+    // 美国分级：PG-13/NC-17/TV-* 本身即分级标；G/PG/R 须带分级/Rated 前缀防误认。
+    private val ratingUs = Regex(
+        "(?i)(NC-17|PG-13|TV-MA|TV-14|TV-PG|TV-Y7|TV-G)" +
+            "|(?:分级|rated)\\s*[:：]?\\s*(PG|R|G)\\b")
+
+    /** 从任意文本识别全部徽章（规格+评级），经设置过滤排序后返回。 */
+    fun detect(
+        vararg texts: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): List<MediaBadge> {
         val joined = texts.joinToString(" ")
         if (joined.isBlank()) return emptyList()
-        val cap = minOf(limit, BadgeSettingsState.current.normalized().perRow)
-        return rules.filter { it.second.containsMatchIn(joined) }
-            .map { it.first }.distinct().take(cap.coerceAtLeast(0))
+        val found = mutableListOf<MediaBadge>()
+        rules.forEach { (kind, regex) ->
+            if (regex.containsMatchIn(joined)) found += MediaBadge(kind, kind.title)
+        }
+        ratingTw.find(joined)?.let { m ->
+            val label = m.groupValues[1].ifBlank { m.groupValues[2] }
+            if (label.isNotBlank()) found += MediaBadge(BadgeKind.RATING_TW, label)
+        }
+        ratingUs.find(joined)?.let { m ->
+            val label = m.groupValues[1].ifBlank { m.groupValues[2] }.uppercase()
+            if (label.isNotBlank()) found += MediaBadge(BadgeKind.RATING_US, label)
+        }
+        return settings.normalized().arrange(found)
     }
+
+    /**
+     * 文案列便捷入口：默认全显不截断；limit 仅供确需限枚的调用方，
+     * 负数返回空。受徽章设置（分组/单枚/置顶/多组）约束。
+     */
+    fun of(vararg texts: String, limit: Int = Int.MAX_VALUE): List<String> {
+        if (limit <= 0) return emptyList()
+        return detect(*texts).map { it.label }.take(limit)
+    }
+
+    /** 评分数解析：0/空/非数字/越界视为无分，不编造。 */
+    fun parseScore(raw: String): Double? {
+        val value = raw.trim().toDoubleOrNull() ?: return null
+        return value.takeIf { it > 0.0 && it <= 10.0 }
+    }
+
+    fun formatScore(value: Double): String =
+        String.format(Locale.US, "%.1f", value)
+
+    /**
+     * 评分徽章：provider 决定种类与前缀（tmdb→TMDB、douban→豆瓣、
+     * 其余→站内评分），分数真实才出；开关关了返回 null 真隐藏。
+     */
+    fun scoreBadge(
+        provider: String, rawScore: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): MediaBadge? {
+        val score = parseScore(rawScore) ?: return null
+        val (kind, prefix) = when (provider.lowercase()) {
+            "tmdb" -> BadgeKind.TMDB_SCORE to "TMDB"
+            "douban" -> BadgeKind.DOUBAN_SCORE to "豆瓣"
+            else -> BadgeKind.SITE_SCORE to "评分"
+        }
+        if (!settings.normalized().isKindEnabled(kind)) return null
+        return MediaBadge(kind, "$prefix ${formatScore(score)}")
+    }
+
+    /**
+     * 产地徽章：只认 vod_area 字段原样首段（中国大陆/美国…），
+     * 空/未知不显，不从片名猜产地。
+     */
+    fun originBadge(
+        area: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): MediaBadge? {
+        val first = area.split('/', '、', ',', '，', ' ')
+            .map { it.trim() }.firstOrNull { it.isNotBlank() } ?: return null
+        if (first.length > 8 || first in setOf("未知", "其他", "其它")) return null
+        if (!settings.normalized().isKindEnabled(BadgeKind.ORIGIN)) return null
+        return MediaBadge(BadgeKind.ORIGIN, first)
+    }
+
+    /** 集数徽章：只认备注明写的更新至X集/全X集/第X集。 */
+    fun episodeBadge(
+        remarks: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): MediaBadge? {
+        val label = listOf(
+            Regex("更新至第?\\s*\\d+\\s*集"), Regex("全\\s*\\d+\\s*集"),
+            Regex("第\\s*\\d+\\s*集"),
+        ).firstNotNullOfOrNull { it.find(remarks)?.value?.replace(" ", "") }
+            ?: return null
+        if (!settings.normalized().isKindEnabled(BadgeKind.EPISODES)) return null
+        return MediaBadge(BadgeKind.EPISODES, label)
+    }
+
+    /**
+     * 一部片的全部徽章：豆瓣分+站内分（都有都显，不互相顶替）+
+     * 片名/备注/线路/语言文本规格与评级 + 产地 + 集数，全经设置
+     * 过滤排序。集数已明写时去掉含糊的「更新中」，「完结」保留。
+     * TMDB 分不在 Vod 字段里（推荐/详情走 scoreBadge("tmdb",…)），不编造。
+     */
+    fun forVod(
+        vod: Vod,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): List<MediaBadge> {
+        val s = settings.normalized()
+        val all = mutableListOf<MediaBadge>()
+        scoreBadge("douban", vod.vodDoubanScore, s)?.let { all += it }
+        scoreBadge("site", vod.vodScore, s)?.let { all += it }
+        all += detect(vod.vodName, vod.vodRemarks, vod.vodPlayFrom,
+            vod.vodLang, settings = s)
+        originBadge(vod.vodArea, s)?.let { all += it }
+        val episode = episodeBadge(vod.vodRemarks, s)
+        if (episode != null) {
+            all.removeAll { it.kind == BadgeKind.UPDATING }
+            all += episode
+        }
+        return s.arrange(all)
+    }
+
+    /** 多个来源同一部片的徽章并集（搜索聚合卡）：同种类留首枚，全显。 */
+    fun union(
+        badgeLists: List<List<MediaBadge>>,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): List<MediaBadge> = settings.normalized()
+        .arrange(badgeLists.flatten())
 }

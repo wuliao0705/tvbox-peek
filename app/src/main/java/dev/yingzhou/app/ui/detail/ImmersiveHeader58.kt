@@ -3,6 +3,7 @@ package dev.yingzhou.app.ui.detail
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,12 +42,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.music.MusicCoverColor
+import dev.yingzhou.app.ui.CinemaFeelRules
 import dev.yingzhou.app.ui.appGlyph
+import dev.yingzhou.app.ui.cinemaBackdropMotion
+import dev.yingzhou.app.ui.cinemaVignetteBrush
+import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -83,18 +89,6 @@ internal data class HeaderBadge(
 /** 沉浸头部纯逻辑（单测覆盖）：徽章组装、画质解析、取色钳制、哈希兜底。 */
 internal object ImmersiveHeaderRules {
 
-    /** 单行徽章上限，超出折叠为 +N（AI 设计裁决）。 */
-    const val MAX_BADGES = 4
-
-    /** 简介超过此长度才给「收起」入口；默认永远完整展开。 */
-    const val OVERVIEW_COLLAPSE_MIN_CHARS = 140
-
-    private val dolbyVision = Regex("""(?i)dolby\s*vision|杜比视界""")
-    private val hdr = Regex("""(?i)(?<![0-9a-z])hdr10\+?(?![0-9a-z])|(?<![0-9a-z])hdr(?![0-9a-z])""")
-    private val uhd = Regex("""(?i)(?<![0-9a-z])(4k|2160p|uhd)(?![0-9a-z])""")
-    private val fhd = Regex("""(?i)(?<![0-9a-z])(1080p|fhd)(?![0-9a-z])""")
-    private val hd = Regex("""(?i)(?<![0-9a-z])(720p|480p)(?![0-9a-z])""")
-
     /**
      * 画质徽章只认来源文本里明写的规格 token（备注/类型/集名/线路名），
      * 没写就不猜、不摆；金只给确认的高规格（DV/HDR/4K），银给 1080P 以下。
@@ -120,10 +114,19 @@ internal object ImmersiveHeaderRules {
         }
     }
 
+    /** 全部规格徽章（一项一枚）：分辨率/HDR/编码/音频/字幕/评级都显。 */
+    fun qualityBadges(sources: List<String>): List<HeaderBadge> =
+        BadgeTokenRules.specLabels(sources).map { label ->
+            HeaderBadge(label, if (label in setOf(
+                    "4K", "杜比视界", "HDR", "杜比全景声"))
+                HeaderBadgeKind.GOLD else HeaderBadgeKind.SILVER)
+        }
+
     /**
-     * 徽章行组装：年份/类型/集数/评分/画质（+短备注状态）。
-     * 无数据整项消失；单集电影不摆「共1集」；超过 [MAX_BADGES] 按
-     * 评分>画质>年份>集数>类型>备注 取舍，余项折叠 +N，展示序固定。
+     * 徽章行组装（哥哥口径：真实识别到的都显示，不折叠 +N，
+     * 头部 FlowRow 自动换行）：年份/类型/集数/产地/全部评分/
+     * 全部规格（+短备注状态）。无数据整项消失；单集电影不摆「共1集」。
+     * [ratingLabel] 为旧单评分入参，与 [ratingLabels] 合并去重。
      */
     fun buildBadges(
         year: String,
@@ -132,44 +135,42 @@ internal object ImmersiveHeaderRules {
         ratingLabel: String?,
         qualitySources: List<String>,
         remarks: String = "",
+        ratingLabels: List<String> = emptyList(),
+        area: String = "",
     ): List<HeaderBadge> {
-        // (展示序, 取舍优先级, 徽章)
-        val items = mutableListOf<Triple<Int, Int, HeaderBadge>>()
+        val badges = mutableListOf<HeaderBadge>()
         detailYearLabel(year).takeIf { it.isNotBlank() }?.let {
-            items += Triple(0, 2, HeaderBadge(it, HeaderBadgeKind.NEUTRAL))
+            badges += HeaderBadge(it, HeaderBadgeKind.NEUTRAL)
         }
         cleanDetailMeta(typeLabel).takeIf { it.isNotBlank() && it.length <= 14 }?.let {
-            items += Triple(1, 4, HeaderBadge(it, HeaderBadgeKind.NEUTRAL))
+            badges += HeaderBadge(it, HeaderBadgeKind.NEUTRAL)
+        }
+        BadgeTokenRules.areaLabel(area)?.let {
+            badges += HeaderBadge(it, HeaderBadgeKind.NEUTRAL)
         }
         val cleanRemarks = cleanDetailMeta(remarks)
         when {
-            episodeCount > 1 -> items += Triple(
-                2, 3, HeaderBadge("共 $episodeCount 集", HeaderBadgeKind.NEUTRAL))
-            cleanRemarks.contains("完结") -> items += Triple(
-                2, 3, HeaderBadge("已完结", HeaderBadgeKind.NEUTRAL))
+            episodeCount > 1 -> badges +=
+                HeaderBadge("共 $episodeCount 集", HeaderBadgeKind.NEUTRAL)
+            cleanRemarks.contains("完结") ->
+                badges += HeaderBadge("已完结", HeaderBadgeKind.NEUTRAL)
             episodeCount <= 0 && cleanRemarks.length in 1..10 &&
                 qualityBadge(listOf(cleanRemarks)) == null ->
-                items += Triple(2, 3, HeaderBadge(cleanRemarks, HeaderBadgeKind.NEUTRAL))
+                badges += HeaderBadge(cleanRemarks, HeaderBadgeKind.NEUTRAL)
         }
-        ratingLabel?.trim()?.takeIf { it.isNotBlank() }?.let {
-            items += Triple(3, 0, HeaderBadge(it, HeaderBadgeKind.BRAND, isRating = true))
-        }
-        qualityBadge(qualitySources)?.let {
-            items += Triple(4, 1, it)
-        }
-        // 短备注状态（如「独家」）只在不与集数/画质重复时补一枚，优先级最低。
+        (listOfNotNull(ratingLabel) + ratingLabels)
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            .forEach {
+                badges += HeaderBadge(it, HeaderBadgeKind.BRAND, isRating = true)
+            }
+        badges += qualityBadges(qualitySources)
+        // 短备注状态（如「独家」）只在不与集数/规格重复时补一枚。
         if (episodeCount > 1 && cleanRemarks.length in 1..6 &&
             !cleanRemarks.contains("集") &&
-            qualityBadge(listOf(cleanRemarks)) == null
-        ) items += Triple(5, 5, HeaderBadge(cleanRemarks, HeaderBadgeKind.NEUTRAL))
-
-        if (items.size <= MAX_BADGES) {
-            return items.sortedBy { it.first }.map { it.third }
-        }
-        val kept = items.sortedBy { it.second }.take(MAX_BADGES)
-        val folded = items.size - kept.size
-        return kept.sortedBy { it.first }.map { it.third } +
-            HeaderBadge("+$folded", HeaderBadgeKind.NEUTRAL)
+            qualityBadge(listOf(cleanRemarks)) == null &&
+            badges.none { it.label == cleanRemarks }
+        ) badges += HeaderBadge(cleanRemarks, HeaderBadgeKind.NEUTRAL)
+        return badges.distinctBy { it.label }
     }
 
     /**
@@ -271,26 +272,45 @@ internal fun ImmersivePosterBackground(
     candidates: List<String>,
     title: String,
     modifier: Modifier = Modifier,
+    // 上滑联动（电影氛围）：传详情列表状态后背景随滚动缩放回收/
+    // 视差上移/渐隐溶入氛围底；不传（播放下半区等）静态不变。
+    scrollState: LazyListState? = null,
+    headerItemIndex: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val ambient = rememberImmersiveAmbient(candidates, title)
+    val reducedMotion = rememberYzReducedMotion()
+    val density = LocalDensity.current
+    val fadePx = with(density) { CinemaFeelRules.DETAIL_FADE_DP.dp.roundToPx() }
+    val parallaxMaxPx = with(density) {
+        CinemaFeelRules.BACKDROP_PARALLAX_MAX_DP.dp.toPx() }
     val brand = MaterialTheme.colorScheme.primary
     val typography = MaterialTheme.typography
     Box(modifier.background(ambient)) {
         if (candidates.any { it.isNotBlank() }) {
             DetailFallbackImage(
-                candidates, null, Modifier.fillMaxSize())
+                candidates, null,
+                Modifier.fillMaxSize().then(
+                    if (scrollState != null) Modifier.cinemaBackdropMotion(
+                        scrollState, headerItemIndex,
+                        fadePx = { fadePx },
+                        parallaxMaxPx = { parallaxMaxPx },
+                        reducedMotion = reducedMotion,
+                    ) else Modifier))
             // 压暗 + 取色染色：顶部轻压（保返回钮可读）、中部透出海报、
             // 下部溶进氛围色，信息区文字始终压在暗底上。
             Box(
                 Modifier.fillMaxSize().background(
+                    // 中下部加深压暗：选集/演职文字不压人脸（真机反馈）。
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .40f),
-                        .30f to Color.Black.copy(alpha = .34f),
-                        .62f to ambient.copy(alpha = .78f),
-                        .85f to ambient.copy(alpha = .94f),
+                        0f to Color.Black.copy(alpha = .42f),
+                        .30f to Color.Black.copy(alpha = .54f),
+                        .62f to ambient.copy(alpha = .90f),
+                        .85f to ambient.copy(alpha = .97f),
                         1f to ambient,
                     )))
+            // 侧边暗角叠纵向溶底成多层渐变：两侧压暗、中央透亮。
+            Box(Modifier.fillMaxSize().background(cinemaVignetteBrush()))
         } else {
             Box(
                 Modifier.fillMaxSize().background(
@@ -329,7 +349,7 @@ internal fun ImmersivePosterBackground(
     }
 }
 
-private val immersiveBadgeShape = RoundedCornerShape(6.dp)
+private val immersiveBadgeShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.badge)
 
 /** 单枚徽章：高 24dp、圆角 6dp、描边+低透明填充，四色语义见 [HeaderBadgeKind]。 */
 @Composable

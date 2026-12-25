@@ -1,11 +1,16 @@
 package dev.yingzhou.app.data
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
- * 徽章设置（2026-12-24 预览核对补齐）：分级标识 / 样式排版 / 大小 /
- * 每行最多 / 无识别隐藏 / 多包同时匹配。只显示真实识别到的，
- * 不编造分级；无识别时按开关隐藏徽章行，不摆空徽章。
+ * 徽章设置（2026-12-25 徽章全显示）：分组开关 / 单枚开关 / 置顶 /
+ * 分级标识 / 样式 / 排列 / 大小 / 每行枚数 / 无识别隐藏 / 多组同时匹配。
+ * 每一项都真接渲染：关分组或关单枚对应徽章真隐藏，置顶真排最前，
+ * 样式/大小/排列/每行由共享 BadgeRow 消费。只显示真实识别到的，
+ * 无数据不编造、不摆空徽章（hideWhenEmpty 关时才显「无徽章识别」占位）。
  */
 enum class BadgeRatingSystem(val title: String) {
     TAIWAN("台湾分级"), US("美国分级"), NONE("不显示");
@@ -30,28 +35,141 @@ enum class BadgeLayout(val title: String) {
 
     companion object {
         fun of(name: String?): BadgeLayout =
-            entries.firstOrNull { it.name == name } ?: SINGLE_ROW
+            entries.firstOrNull { it.name == name } ?: DOUBLE_ROW
     }
 }
+
+/** 徽章分组：设置页整组开关，顺序即默认排列优先级。 */
+enum class BadgeGroup(val title: String) {
+    SCORE("评分"), RESOLUTION("分辨率"), HDR("HDR"), CODEC("编码"),
+    AUDIO("音频"), SUBTITLE("字幕语言"), ORIGIN("产地"),
+    RATING("评级"), STATUS("状态来源");
+
+    companion object {
+        fun of(name: String): BadgeGroup? = entries.firstOrNull { it.name == name }
+    }
+}
+
+/**
+ * 单枚徽章种类：设置页逐枚开关/置顶的稳定 id。
+ * 动态文案（产地名/分级名/评分数/集数）各占一种，开关管整类。
+ */
+enum class BadgeKind(val group: BadgeGroup, val title: String) {
+    DOUBAN_SCORE(BadgeGroup.SCORE, "豆瓣评分"),
+    TMDB_SCORE(BadgeGroup.SCORE, "TMDB评分"),
+    SITE_SCORE(BadgeGroup.SCORE, "站内评分"),
+    K8(BadgeGroup.RESOLUTION, "8K"),
+    K4(BadgeGroup.RESOLUTION, "4K"),
+    P1080(BadgeGroup.RESOLUTION, "1080P"),
+    P720(BadgeGroup.RESOLUTION, "720P"),
+    P480(BadgeGroup.RESOLUTION, "480P"),
+    HD(BadgeGroup.RESOLUTION, "高清"),
+    DOLBY_VISION(BadgeGroup.HDR, "杜比视界"),
+    HDR10_PLUS(BadgeGroup.HDR, "HDR10+"),
+    HDR10(BadgeGroup.HDR, "HDR10"),
+    HDR(BadgeGroup.HDR, "HDR"),
+    HLG(BadgeGroup.HDR, "HLG"),
+    H265(BadgeGroup.CODEC, "H.265"),
+    H264(BadgeGroup.CODEC, "H.264"),
+    AV1(BadgeGroup.CODEC, "AV1"),
+    VP9(BadgeGroup.CODEC, "VP9"),
+    ATMOS(BadgeGroup.AUDIO, "杜比全景声"),
+    DOLBY(BadgeGroup.AUDIO, "Dolby"),
+    DTS(BadgeGroup.AUDIO, "DTS"),
+    TRUEHD(BadgeGroup.AUDIO, "TrueHD"),
+    AAC(BadgeGroup.AUDIO, "AAC"),
+    FLAC(BadgeGroup.AUDIO, "FLAC"),
+    CH_7_1(BadgeGroup.AUDIO, "7.1声道"),
+    CH_5_1(BadgeGroup.AUDIO, "5.1声道"),
+    ZH_SUB(BadgeGroup.SUBTITLE, "中字"),
+    EN_SUB(BadgeGroup.SUBTITLE, "英字"),
+    BILINGUAL(BadgeGroup.SUBTITLE, "双语"),
+    MANDARIN(BadgeGroup.SUBTITLE, "国语"),
+    CANTONESE(BadgeGroup.SUBTITLE, "粤语"),
+    JAPANESE(BadgeGroup.SUBTITLE, "日语"),
+    KOREAN(BadgeGroup.SUBTITLE, "韩语"),
+    ENGLISH(BadgeGroup.SUBTITLE, "英语"),
+    ORIGIN(BadgeGroup.ORIGIN, "产地"),
+    RATING_TW(BadgeGroup.RATING, "台湾分级"),
+    RATING_US(BadgeGroup.RATING, "美国分级"),
+    EPISODES(BadgeGroup.STATUS, "集数"),
+    FINISHED(BadgeGroup.STATUS, "完结"),
+    UPDATING(BadgeGroup.STATUS, "更新中"),
+    REMUX(BadgeGroup.STATUS, "原盘"),
+    WEB(BadgeGroup.STATUS, "Web");
+
+    companion object {
+        fun of(name: String): BadgeKind? = entries.firstOrNull { it.name == name }
+        fun ofGroup(group: BadgeGroup): List<BadgeKind> =
+            entries.filter { it.group == group }
+    }
+}
+
+/** 一枚已识别徽章：种类（管开关/置顶/分组）+ 真实文案。 */
+data class MediaBadge(val kind: BadgeKind, val label: String)
 
 data class BadgeSettings(
     val ratingSystem: BadgeRatingSystem = BadgeRatingSystem.TAIWAN,
     val style: BadgeStyle = BadgeStyle.GLASS,
-    val layout: BadgeLayout = BadgeLayout.SINGLE_ROW,
-    /** 徽章字号 px（预览滑杆），钳 9..16。 */
+    val layout: BadgeLayout = BadgeLayout.DOUBLE_ROW,
+    /** 徽章字号 px（设置滑杆），钳 9..16，BadgeRow 按 sp 消费。 */
     val sizePx: Int = 11,
-    /** 每行最多枚数，钳 1..8。 */
+    /** 每行最多枚数，钳 1..8；只管分行，不截断总数（全显示）。 */
     val perRow: Int = 4,
     val hideWhenEmpty: Boolean = true,
-    /** 多包同时匹配：开=已启用包一起识别去重，关=只用优先级最高的一包。 */
+    /** 多组同时匹配：开=各分组徽章一起显示；关=只显优先级最高的一组。 */
     val multiPack: Boolean = true,
+    /** 已关闭的分组（整组隐藏）。 */
+    val disabledGroups: Set<BadgeGroup> = emptySet(),
+    /** 已关闭的单枚种类。 */
+    val disabledKinds: Set<BadgeKind> = emptySet(),
+    /** 置顶种类，按此顺序排在所有徽章最前。 */
+    val pinnedKinds: List<BadgeKind> = emptyList(),
 ) {
     fun normalized(): BadgeSettings = copy(
-        sizePx = sizePx.coerceIn(9, 16), perRow = perRow.coerceIn(1, 8))
+        sizePx = sizePx.coerceIn(9, 16), perRow = perRow.coerceIn(1, 8),
+        pinnedKinds = pinnedKinds.distinct())
 
-    /** 按每行上限截断并去重（保序）；无识别返回空，调用方按 hideWhenEmpty 隐藏整行。 */
-    fun apply(badges: List<String>): List<String> =
-        badges.distinct().take(normalized().perRow)
+    fun isGroupEnabled(group: BadgeGroup): Boolean = group !in disabledGroups
+
+    fun isKindEnabled(kind: BadgeKind): Boolean =
+        kind.group !in disabledGroups && kind !in disabledKinds &&
+            when (kind) {
+                BadgeKind.RATING_TW -> ratingSystem == BadgeRatingSystem.TAIWAN
+                BadgeKind.RATING_US -> ratingSystem == BadgeRatingSystem.US
+                else -> true
+            }
+
+    /**
+     * 过滤+排序一列已识别徽章：关组/关单枚/分级体系不符真隐藏；
+     * 多组关时只留优先级最高组；置顶按 pinnedKinds 顺序排最前，
+     * 其余按分组→种类默认序。同种类只留第一枚（动态文案防重复）。
+     */
+    fun arrange(badges: List<MediaBadge>): List<MediaBadge> {
+        var kept = badges.filter { isKindEnabled(it.kind) }
+            .distinctBy { it.kind }
+        if (!multiPack && kept.isNotEmpty()) {
+            val top = kept.minOf { it.kind.group.ordinal }
+            kept = kept.filter { it.kind.group.ordinal == top }
+        }
+        val pinRank = pinnedKinds.withIndex().associate { it.value to it.index }
+        return kept.sortedWith(compareBy(
+            { pinRank[it.kind] ?: Int.MAX_VALUE },
+            { it.kind.group.ordinal }, { it.kind.ordinal }))
+    }
+
+    /** 文案列去重保序（不再按每行截断：每行只管分行，全显示）。 */
+    fun apply(badges: List<String>): List<String> = badges.distinct()
+
+    /** 按排列分行：单排/轮播一行横滑全显，双排按每行枚数分行全显。 */
+    fun rows(badges: List<String>): List<List<String>> {
+        val all = apply(badges)
+        if (all.isEmpty()) return emptyList()
+        return when (layout) {
+            BadgeLayout.SINGLE_ROW, BadgeLayout.CAROUSEL -> listOf(all)
+            BadgeLayout.DOUBLE_ROW -> all.chunked(normalized().perRow)
+        }
+    }
 
     fun rowVisible(badges: List<String>): Boolean =
         badges.isNotEmpty() || !hideWhenEmpty
@@ -61,9 +179,12 @@ data class BadgeSettings(
     }
 }
 
-/** 进程内当前徽章设置：设置页写入即同步，徽章渲染处读它。 */
+/**
+ * 进程内当前徽章设置：设置页写入即同步，徽章渲染处读它。
+ * Compose 快照状态，改开关后已显示的卡片立即重组真隐藏/真显示。
+ */
 object BadgeSettingsState {
-    @Volatile var current: BadgeSettings = BadgeSettings.DEFAULT
+    var current: BadgeSettings by mutableStateOf(BadgeSettings.DEFAULT)
 }
 
 class BadgeSettingsStore(context: Context) {
@@ -78,6 +199,12 @@ class BadgeSettingsStore(context: Context) {
         perRow = prefs.getIntSafe("perRow", 4),
         hideWhenEmpty = prefs.getBooleanSafe("hideWhenEmpty", true),
         multiPack = prefs.getBooleanSafe("multiPack", true),
+        disabledGroups = decodeNames(prefs.getStringSafe("disabledGroups", null))
+            .mapNotNull { BadgeGroup.of(it) }.toSet(),
+        disabledKinds = decodeNames(prefs.getStringSafe("disabledKinds", null))
+            .mapNotNull { BadgeKind.of(it) }.toSet(),
+        pinnedKinds = decodeNames(prefs.getStringSafe("pinnedKinds", null))
+            .mapNotNull { BadgeKind.of(it) },
     ).normalized().also { BadgeSettingsState.current = it }
 
     fun write(value: BadgeSettings) {
@@ -88,7 +215,14 @@ class BadgeSettingsStore(context: Context) {
             .putString("layout", v.layout.name)
             .putInt("sizePx", v.sizePx).putInt("perRow", v.perRow)
             .putBoolean("hideWhenEmpty", v.hideWhenEmpty)
-            .putBoolean("multiPack", v.multiPack).apply()
+            .putBoolean("multiPack", v.multiPack)
+            .putString("disabledGroups", v.disabledGroups.joinToString(",") { it.name })
+            .putString("disabledKinds", v.disabledKinds.joinToString(",") { it.name })
+            .putString("pinnedKinds", v.pinnedKinds.joinToString(",") { it.name })
+            .apply()
         BadgeSettingsState.current = v
     }
+
+    private fun decodeNames(raw: String?): List<String> =
+        raw.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
 }

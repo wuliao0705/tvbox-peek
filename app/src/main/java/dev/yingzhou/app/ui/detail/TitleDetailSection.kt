@@ -215,16 +215,12 @@ internal fun detailProviderLabel(provider: String): String =
     }
 
 /**
- * 「映舟·夜航」详情私有形状（不进共享 YzDesign）：船头不对称圆角——
- * 左上/右下大圆、右上/左下收尖，对角呼应；海报、评分卡、剧照共用同一母题，
- * 与全 App 对称圆角拉开识别度。水痕斜线只作氛围，不承载信息。
+ * 详情形状：统一正常对称圆角（哥哥真机判演职卡圆角怪异，
+ * 与预览对齐第一批卡片对称圆角同口径，不再船头不对称）。
  */
-private val detailBowPoster = RoundedCornerShape(
-    topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
-private val detailBowCard = RoundedCornerShape(
-    topStart = 26.dp, topEnd = 8.dp, bottomEnd = 26.dp, bottomStart = 8.dp)
-private val detailBowChip = RoundedCornerShape(
-    topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+private val detailBowPoster = dev.yingzhou.app.ui.YzShape.prowPoster
+private val detailBowCard = dev.yingzhou.app.ui.YzShape.prowCard
+private val detailBowChip = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)
 
 /** 水痕斜线：三道错落的斜切短线，压在头图/评分卡角落作夜航水纹。 */
 @Composable
@@ -386,13 +382,13 @@ private fun RatingBlock(rating: RatingInfo, modifier: Modifier = Modifier) {
         // 不设最小宽：双卡并排时 weight 等分（窄屏单卡约 159dp），
         // 最小宽 172 会顶破行宽；横滑时内容固有宽约 174dp 不塌。
         modifier
-            .shadow(12.dp, detailBowCard, clip = false)
+            .shadow(dev.yingzhou.app.ui.YzElevation.raised, detailBowCard, clip = false)
             .clip(detailBowCard)
             .background(Brush.linearGradient(listOf(
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .78f),
                 MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .62f))))
-            .border(1.5.dp, Brush.linearGradient(listOf(accent.copy(alpha = .85f), accent.copy(alpha = .18f))), detailBowCard)
-            .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 11.dp),
+            .border(1.dp, Brush.linearGradient(listOf(accent.copy(alpha = .85f), accent.copy(alpha = .18f))), detailBowCard)
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.cardPadding, vertical = 10.dp),
     ) {
         DetailWaterlines(accent,
             Modifier.align(Alignment.TopEnd).size(width = 62.dp, height = 34.dp))
@@ -406,8 +402,8 @@ private fun RatingBlock(rating: RatingInfo, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     String.format(Locale.ROOT, "%.1f", rating.score),
-                    fontFamily = FontFamily.Monospace, fontSize = 34.sp,
-                    lineHeight = 36.sp, fontWeight = FontWeight.Bold, color = accent,
+                    fontFamily = FontFamily.Monospace, fontSize = DetailStyleRules.RATING_SCORE_SP.sp,
+                    lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = accent,
                 )
                 Column(Modifier.padding(bottom = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -461,8 +457,11 @@ internal fun DetailSectionTitle(
         Modifier.fillMaxWidth().padding(
             start = sidePadding ?: dev.yingzhou.app.ui.YzSpace.page,
             end = sidePadding ?: dev.yingzhou.app.ui.YzSpace.page,
-            top = if (compact) 16.dp else dev.yingzhou.app.ui.YzSpace.sectionGap - 2.dp,
-            bottom = if (compact) 6.dp else 12.dp),
+            // 紧凑分区距（电影氛围）：选集→演职→剧照→推荐贴紧成墙，
+            // 不再 20+12dp 大留白把详情拉散。
+            top = if (compact) 12.dp else
+                dev.yingzhou.app.ui.CinemaFeelRules.DETAIL_SECTION_TOP_DP.dp,
+            bottom = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -611,12 +610,15 @@ internal fun DetailCastSection(
     DetailSectionTitle(title, "user", sidePadding = sidePadding)
     LazyRow(
         contentPadding = PaddingValues(horizontal = sidePadding ?: dev.yingzhou.app.ui.YzSpace.page),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(people, key = { index, it -> "$index|${it.personId}|${it.name}|${it.role}" }) { personIndex, person ->
             Column(
-                Modifier.width(80.dp)
-                    .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.small))
+                Modifier.width(76.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    // 底衬：名字/角色不压背景人脸。
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh
+                        .copy(alpha = .72f))
                     // 全员可点（含无 personId 的豆瓣/站点演员）：进人物页，
                     // 有 TMDB id 显示介绍+相关作品，无 id 诚实说明并给站源搜作品入口。
                     .then(if (onPerson != null) Modifier.clickable(
@@ -628,7 +630,7 @@ internal fun DetailCastSection(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(
-                    Modifier.size(width = 68.dp, height = 78.dp)
+                    Modifier.size(width = 64.dp, height = 72.dp)
                         .shadow(9.dp, detailBowPoster, clip = false).clip(detailBowPoster)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .4f), MaterialTheme.colorScheme.primary.copy(alpha = .5f))),
@@ -649,12 +651,15 @@ internal fun DetailCastSection(
                 }
                 Text(
                     person.name, style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 if (person.role.isNotBlank()) Text(
                     person.role, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
@@ -1091,7 +1096,7 @@ internal fun DetailCommentsSection(
             detail.reviews.take(shownReviews).forEach { review ->
                 var expanded by remember(review.title, review.author) { mutableStateOf(false) }
                 Surface(
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp),
+                    shape = dev.yingzhou.app.ui.YzShape.prowCard,
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f),
                     modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
                 ) {

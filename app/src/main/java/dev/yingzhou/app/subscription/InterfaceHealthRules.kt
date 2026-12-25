@@ -40,6 +40,18 @@ object InterfaceHealthRules {
      * 当前连不上时挑第一个实测可达的候选；候选都连不上/未测 →
      * 不切换、留在当前接口（预览口径），绝不盲切到未知接口。
      */
+    /** B 紧凑列表接口行一行元信息：站点计数+直播源+实测延迟，未测不编。 */
+    fun rowMeta(runnable: Int, total: Int, live: Int, probe: Probe?): String =
+        buildString {
+            append("可运行 $runnable · 共 $total 个站点")
+            if (live > 0) append(" · 直播源 $live")
+            if (probe != null) append(" · " + probeLabel(probe))
+        }
+
+    /** 回退开关一行说明：开=切到可达接口，关=留在当前，说清不截断。 */
+    fun fallbackHint(enabled: Boolean): String =
+        if (enabled) "当前连不上时切到可达接口" else "已关闭，留在当前接口"
+
     fun fallbackTarget(currentId: String, fallbackEnabled: Boolean,
         probes: Map<String, Probe>, candidateIdsInOrder: List<String>): String? {
         if (!fallbackEnabled) return null

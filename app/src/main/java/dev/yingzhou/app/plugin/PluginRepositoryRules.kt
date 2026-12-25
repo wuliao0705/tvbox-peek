@@ -101,6 +101,27 @@ object PluginRepositoryRules {
     fun isCenterZone(zoneId: String): Boolean =
         zoneId in INSTALLABLE_ZONES.last().zoneIds
 
+    /**
+     * 底栏点按直达原生页的区块 key（0.16.42 接线）：阅读/音乐/直播/
+     * 导入源四个官方业务插件装上启用后，底栏键点按不再先落插件页，
+     * 而是与插件中心特例同法直达宿主原生页——返回值即 AppNavigation
+     * RootTab.key（reading/music/live/drama），调用方据此 openZone。
+     * 导入源对应 drama：原生页是 DramaWorkspace（导入 py 源后按内容
+     * 自适应浏览播放的专区），不是另造的短剧假页。
+     *
+     * 双认才直达：zone id 命中该区块别名表且 ownerId 是该区块官方
+     * 插件 id。第三方插件哪怕冒用 yz-live 等 zone id，ownerId 对不上
+     * 仍返回 null、照旧进自己的插件页，不冒名进原生专区；插件中心
+     * 不在此列（它走 HOST_PLUGIN_CENTER 进仓库页的既有特例）。
+     * 未装/停用时底栏根本没有这枚键（RootBarDynamic 只认 enabled），
+     * 本函数不改变显隐口径。
+     */
+    fun nativeZoneKey(zoneId: String, ownerId: String): String? =
+        INSTALLABLE_ZONES.firstOrNull { zone ->
+            zone.key != "plugin-center" &&
+                ownerId == zone.pluginId && zoneId in zone.zoneIds
+        }?.key
+
     /** 某已装插件认领的可安装区块（按 zone id，其次官方插件 id）。 */
     fun zoneOf(plugin: InstalledPlugin): InstallableZone? {
         val zoneId = plugin.manifest.zone?.id

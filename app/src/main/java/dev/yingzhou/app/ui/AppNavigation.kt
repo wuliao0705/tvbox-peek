@@ -40,13 +40,15 @@ import kotlinx.coroutines.flow.map
 import dev.yingzhou.app.reader.ReadingSourceClassifier
 
 private enum class RootTab(val key: String) {
-    HOME("home"), DRAMA("drama"), LIVE("live"), READING("reading"),
-    MUSIC("music"), SETTINGS("settings");
-    // 优化35：直播与阅读/听歌/短剧一样是独立区块——主底栏只作入口，
-    // 点击进入区块自有页头/底栏界面，进入后不叠根底栏、不与主界面
-    // 混排；退出（底栏返回主页/页头返回/系统返回退到区块首页后再退）
-    // 回 HOME。根底栏只剩首页/设置两个主界面页。
-    val hasRootBar get() = this == HOME || this == SETTINGS
+    // 2026-12-25 哥哥定删插件模式、用回正常结构：底栏固定六键
+    // 主页/阅读/直播/音乐/导入源/设置，不装插件、不停用摘键。
+    // 阅读点按走 Archive 本体；直播/音乐/导入源进各自原生页
+    // （自有底栏含返回主页），根底栏只在主页/设置两页渲染，
+    // 不与专区底栏叠双栏。
+    HOME("home"), READING("reading"), LIVE("live"), MUSIC("music"),
+    DRAMA("drama"), SETTINGS("settings");
+    // 根六键只在主页/设置渲染，进专区由专区底栏接替（NavTabs 单源判定）。
+    val hasRootBar get() = NavTabs.rootBarVisible(key)
 }
 private sealed interface UiRoute {
     /** 影片详情预览（介绍+选集）：次入口（播放页钮/收藏历史/深链），点卡不再先经这里。 */
@@ -67,9 +69,6 @@ private sealed interface UiRoute {
     data object PlaybackSettings : UiRoute
     data object CloudPan : UiRoute
     data object Telegram : UiRoute
-    data object Plugins : UiRoute
-    /** 路5 插件页：底栏/首页卡/设置项入口落点，页面描述宿主渲染。 */
-    data class PluginPage(val pluginId: String, val slot: String, val title: String) : UiRoute
     data class Library(val tab: LibraryTab) : UiRoute
 }
 
@@ -128,38 +127,6 @@ fun RefinedNavHost() {
         local.state.map { it.entries.size }.distinctUntilChanged()
     }.collectAsState(initial = local.state.value.entries.size)
     val navigationStyle = LocalThemeNavigation.current
-    val appearanceStore = remember(context) { AppearanceStore.get(context) }
-    val hiddenNav by remember(appearanceStore) {
-        appearanceStore.state.map { it.hiddenNav }.distinctUntilChanged()
-    }.collectAsState(initial = appearanceStore.state.value.hiddenNav)
-    // 重置根底栏（路A）：RootBarDynamic 推导——只主页/[已启用插件
-    // 区块]/设置，阅读/音乐/直播/导入源/插件中心装插件才出现，
-    // 未装不占底栏、停用消失，无插件时只剩主页+设置两键。注册表
-    // 异步加载未回时先用空插件注册表兜底（compose 只认插件区块，
-    // 兜底恒两键），插件回来再补位，不闪假区块。
-    val zoneModules = dev.yingzhou.app.ui.plugin.rememberZoneModules(hiddenNav)
-    val rootBar = dev.yingzhou.app.plugin.RootBarDynamic.compose(
-        zoneModules.ifEmpty {
-            dev.yingzhou.app.plugin.ZoneModules.registry(
-                dev.yingzhou.app.BuildConfig.VERSION_NAME, hiddenNav, emptyList())
-        })
-    // 已装且启用的五区块 key（底栏/入口显隐同源，PluginRepositoryRules）。
-    val visibleZoneKeys = dev.yingzhou.app.plugin.PluginRepositoryRules
-        .INSTALLABLE_ZONES.filter { zone ->
-            zoneModules.any { state ->
-                state.enabled &&
-                    state.decl.kind ==
-                        dev.yingzhou.app.plugin.ZoneModuleKind.PLUGIN &&
-                    state.decl.zoneId in zone.zoneIds
-            }
-        }.map { it.key }.toSet()
-    LaunchedEffect(rootBar, visibleZoneKeys, route) {
-        // 正在看的原生区块对应插件被停用/卸载（或进程恢复落到未装
-        // 区块）：回主页，不留无入口孤岛。主页/设置恒在不踢。
-        if (zoneModules.isNotEmpty() && route == null &&
-            tab != RootTab.HOME && tab != RootTab.SETTINGS &&
-            tab.key !in visibleZoneKeys) tab = RootTab.HOME
-    }
     // 15 打点：切底栏→新页首帧（组合完成近似）。保活评估：各根页
     // SaveableStateProvider 保状态，整页保活会让音乐/短剧/阅读多播放器
     // 常驻内存，不做全保活；以打点数据决定是否单页保活。
@@ -238,23 +205,15 @@ fun RefinedNavHost() {
         }
     }
     val openZone: (RootTab) -> Unit = { zone ->
-        if (zoneModules.isNotEmpty() && zone.key !in visibleZoneKeys) {
-            // 未装对应插件：入口隐藏口径下快捷/深链也不直达区块，
-            // 落设置插件仓库去安装，不摆空壳。
-            navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
-            route = null; stack = emptyList(); tab = RootTab.SETTINGS
-            error = "「${dev.yingzhou.app.plugin.PluginRepositoryRules
-                .INSTALLABLE_ZONES.firstOrNull { it.key == zone.key }
-                ?.title ?: zone.key}」区块还没装插件，先在设置「插件仓库」安装并启用，装好后底栏会出现入口"
-        } else {
-        AppearanceStore.get(context).update { it.copy(hiddenNav = it.hiddenNav - zone.key) }
-        dev.yingzhou.app.convenience.ZoneVisibilityStore(context).setVisible(zone.key, true)
-        if (zone == RootTab.READING) {
-            openArchiveReading()
-        } else {
-            navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
-            route = null; stack = emptyList(); tab = zone
-        }
+        // 固定六键直达各自新界面：阅读走 Archive 本体，直播/音乐/
+        // 导入源切专区页（自有底栏），主页/设置切根页。不再查已装
+        // 插件、不再落插件仓库。已在该页且无压栈时点同键不重演转场。
+        when (NavTabs.destination(zone.key)) {
+            NavTabs.Destination.ARCHIVE_READING -> openArchiveReading()
+            else -> if (zone != tab || route != null) {
+                navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
+                route = null; stack = emptyList(); tab = zone
+            }
         }
     }
     val selectSites: (String) -> Unit = { id -> AppGraph.content.subscriptions.selectConfig(id); showSites = true }
@@ -376,15 +335,12 @@ fun RefinedNavHost() {
                         HomeScreen(onOpenDetail = { openVod(it, null) }, onOpenSettings = { push(UiRoute.Interfaces()) },
                             onOpenSearch = { push(UiRoute.Search) }, onOpenPush = { showPush = true },
                             onOpenHistory = { push(UiRoute.Library(LibraryTab.HISTORY)) },
+                            // 沉浸历史卡带原站源续播（不切当前源冒充）。
+                            onOpenHistoryEntry = { sourceId, vodId ->
+                                openRecorded(sourceId, vodId, true, -1, -1) },
                             onOpenFavorites = { push(UiRoute.Library(LibraryTab.FAVORITES)) },
-                            onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm,
-                            onOpenPlugin = { entry ->
-                                push(UiRoute.PluginPage(entry.pluginId, entry.slot, entry.title)) },
-                            // 插件中心装插件才有入口：未装船舱菜单不摆，
-                            // 安装走设置「插件仓库」功能区。
-                            onOpenPluginCenter =
-                                if ("plugin-center" in visibleZoneKeys)
-                                    ({ push(UiRoute.Plugins) }) else null)
+                            onOpenPyShelf = { push(UiRoute.Library(LibraryTab.PY_SHELF)) },
+                            onOpenCustom = { push(UiRoute.Custom) }, reloadKey = reload, vm = homeVm)
                     }
                 }
                 if (route == null && tab == RootTab.DRAMA) holder.SaveableStateProvider("drama") {
@@ -423,11 +379,7 @@ fun RefinedNavHost() {
                     SettingsHubScreen(onInterfaces = { push(UiRoute.Interfaces()) },
                         onPlaybackSettings = { push(UiRoute.PlaybackSettings) },
                         onLogs = { push(UiRoute.Logs) },
-                        onHomeTheme = { push(UiRoute.HomeTheme) },
-                        onPlugins = { push(UiRoute.Plugins) },
-                        onOpenPlugin = { entry ->
-                            push(UiRoute.PluginPage(entry.pluginId, entry.slot, entry.title)) },
-                        onQuickImportInterfaces = { url -> push(UiRoute.Interfaces(url)) })
+                        onHomeTheme = { push(UiRoute.HomeTheme) })
                     }
                 }
                 route?.let { current -> key(current) {
@@ -509,23 +461,6 @@ fun RefinedNavHost() {
                                 UiRoute.PlaybackSettings -> PlaybackPreferencesScreen(pop)
                                 UiRoute.CloudPan -> dev.yingzhou.app.ui.settings.CloudPanScreen(pop)
                                 UiRoute.Telegram -> TelegramScreen(pop)
-                                // 优化38 插件中心独立区块：底栏返回主页清栈回 HOME，
-                                // 页头返回仍 pop 回来源（船舱/设置）。
-                                UiRoute.Plugins -> PluginManagerScreen(pop, onExitHome = {
-                                    navMotion = YzNavMotion.FADE_THROUGH
-                                    navInteracted = true
-                                    route = null; stack = emptyList()
-                                    tab = RootTab.HOME
-                                })
-                                is UiRoute.PluginPage ->
-                                    dev.yingzhou.app.ui.plugin.PluginPageScreen(
-                                        current.pluginId, current.slot, current.title, pop,
-                                        onExitHome = {
-                                            navMotion = YzNavMotion.FADE_THROUGH
-                                            navInteracted = true
-                                            route = null; stack = emptyList()
-                                            tab = RootTab.HOME
-                                        })
                                 is UiRoute.Library -> LibraryScreen(current.tab,
                                     { source, id -> openRecorded(source, id, false, -1, -1) },
                                     { source, id -> openRecorded(source, id, true, -1, -1) },
@@ -535,7 +470,16 @@ fun RefinedNavHost() {
                                             searchVm.form.value.copy(keyword = title))
                                         push(UiRoute.Search)
                                     },
-                                    onSwitchTab = { push(UiRoute.Library(it)) },
+                                    // 页签切换替换当前 Library 路由，不压栈：
+                                    // 反复切页签栈不越叠越深，返回直接回进
+                                    // Library 前的页面，不逐个退页签。
+                                    onSwitchTab = { next ->
+                                        if (next != current.tab) {
+                                            navMotion = YzNavMotion.FADE_THROUGH
+                                            navInteracted = true
+                                            route = UiRoute.Library(next)
+                                        }
+                                    },
                                     onContinuePyShelf = { entry ->
                                         openRecorded(entry.sourceId, entry.vodId, true,
                                             entry.groupIndex, entry.episodeIndex)
@@ -551,46 +495,26 @@ fun RefinedNavHost() {
         // 听歌/听书退出专区后的悬浮小圆框宿主在底栏之后绘制（见下方），
         // 专区内仍用各自的迷你条/听书面板，不重复出现。
         if (route == null && tab.hasRootBar) {
-            // 动态根栏点按分发：主页/设置切根页签；插件区块是动作键
-            // 进独立界面（插件中心区块进仓库页，其余调插件 open 页），
-            // 根页签不变。未装/停用区块不在清单里，点不到也看不到。
+            // 固定六键底栏：主页/阅读/直播/音乐/导入源/设置。
+            // 阅读走 Archive 本体，其余切根页签进原生页。
             GlassBottomBar(
-                rootBar.items.indexOfFirst { it.id == tab.key }.coerceAtLeast(0),
+                NavTabs.selectedIndex(tab.key),
                 { index ->
-                    val item = rootBar.items.getOrNull(index)
-                    when (item?.kind) {
-                        dev.yingzhou.app.plugin.RootBarDynamic.Kind.HOST_PLUGIN_CENTER ->
-                            push(UiRoute.Plugins)
-                        dev.yingzhou.app.plugin.RootBarDynamic.Kind.PLUGIN_ZONE ->
-                            item?.let {
-                                push(UiRoute.PluginPage(
-                                    it.ownerId, "bottom_bar", it.pageTitle))
-                            }
-                        else -> {
-                            val next = RootTab.entries
-                                .firstOrNull { it.key == item?.id } ?: RootTab.HOME
-                            if (next == RootTab.READING) {
-                                // 阅读入口切到 Archive 本体，不切旧阅读页签。
-                                openArchiveReading()
-                            } else {
-                                if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
-                                if (next != tab) {
-                                    perfTabToken = dev.yingzhou.app.diagnostics.PerfTrace
-                                        .begin("tab-switch")
-                                    navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true
-                                }
-                                tab = next
-                            }
-                        }
+                    val next = RootTab.entries
+                        .firstOrNull { it.key == NavTabs.ALL.getOrNull(index) }
+                        ?: RootTab.HOME
+                    // 六键去向单源走 openZone（阅读 Archive/专区新界面/
+                    // 根页），底栏不再自维护一份分发与选中逻辑。
+                    if (tab == RootTab.SETTINGS && next == RootTab.HOME) reload++
+                    if (next != tab && next != RootTab.READING) {
+                        perfTabToken = dev.yingzhou.app.diagnostics.PerfTrace
+                            .begin("tab-switch")
                     }
+                    openZone(next)
                 },
                 Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
                     .navigationBarsPadding(),
-                navigationStyle, rootFive = true, hiddenRoot = hiddenNav,
-                dynamicRootItems = rootBar.items.map {
-                    Triple(it.id, it.title, it.icon) },
-                dynamicActionIds = rootBar.items
-                    .filter { it.isAction }.map { it.id }.toSet())
+                navigationStyle, rootFive = true)
         }
         // 优化17：悬浮圆框隔离为子组合（见 FloatingOrbs）。音乐进度每
         // 250ms 发射全量状态，此前在导航根 collect，当前页（首页网格/
@@ -624,7 +548,9 @@ fun RefinedNavHost() {
         val inPip by PictureInPictureSupport.inPip.collectAsState()
         MiniPlayerHost(
             visible = route !is UiRoute.Player && !inPip,
-            bottomInsetDp = if (route == null && tab.hasRootBar) 96f else 28f,
+            // 根页与专区页都有底栏（根六键/专区自有栏），小窗一律
+            // 避到栏上方；只有无底栏的压栈子页才贴底 28。
+            bottomInsetDp = if (route == null) 96f else 28f,
             onExpand = { item ->
                 PlaybackNavigation.target(item)
                 push(UiRoute.Player(item.vodId, item.groupIndex, item.episodeIndex))
@@ -769,9 +695,6 @@ private fun routeToToken(route: UiRoute): String {
         UiRoute.PlaybackSettings -> "playback"
         UiRoute.CloudPan -> "cloudpan"
         UiRoute.Telegram -> "telegram"
-        UiRoute.Plugins -> "plugins"
-        is UiRoute.PluginPage -> "pluginpage:" + listOf(route.pluginId, route.slot, route.title)
-            .joinToString("|") { e(it) }
         is UiRoute.Library -> "library:" + route.tab.name
     }
 }
@@ -806,9 +729,6 @@ private fun routeFromToken(token: String): UiRoute? {
         "playback" -> UiRoute.PlaybackSettings
         "cloudpan" -> UiRoute.CloudPan
         "telegram" -> UiRoute.Telegram
-        "plugins" -> UiRoute.Plugins
-        "pluginpage" -> rest.split("|").map(::u).takeIf { it.size >= 3 && it[0].isNotBlank() }
-            ?.let { UiRoute.PluginPage(it[0], it[1], it[2]) }
         "library" -> runCatching { LibraryTab.valueOf(rest) }.getOrNull()
             ?.let { UiRoute.Library(it) }
         else -> null

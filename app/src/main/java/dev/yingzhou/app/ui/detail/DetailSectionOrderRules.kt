@@ -57,39 +57,19 @@ internal object DetailSectionOrderRules {
 /** 详情徽章行组装（豆瓣金 / TMDB 玻璃 / 规格玻璃 / 状态蓝）。 */
 internal object DetailBadgeRules {
 
-    private val dolbyVision = Regex("""(?i)dolby\s*vision|杜比视界""")
-    private val dolbyAtmos = Regex("""(?i)dolby\s*atmos|杜比全景声""")
-    private val hdr = Regex("""(?i)(?<![0-9a-z])hdr10\+?(?![0-9a-z])|(?<![0-9a-z])hdr(?![0-9a-z])""")
-    private val uhd = Regex("""(?i)(?<![0-9a-z])(4k|2160p|uhd)(?![0-9a-z])""")
-    private val fhd = Regex("""(?i)(?<![0-9a-z])(1080p|fhd)(?![0-9a-z])""")
-    private val hd = Regex("""(?i)(?<![0-9a-z])(720p|480p)(?![0-9a-z])""")
-    private val hevc = Regex("""(?i)(?<![0-9a-z])(hevc|h\.?265)(?![0-9a-z])""")
     private val updatedTo = Regex("""更新至\s*0*(\d{1,4})\s*[集期话]""")
     private val totalEpisodes = Regex("""全\s*0*(\d{1,4})\s*[集期话]""")
 
     /**
-     * 规格徽章文案：只认来源文本明写的 token，分辨率取最高一档，
-     * 杜比视界/全景声/HDR/HEVC 按预览序拼接（如「4K 杜比视界」）。
-     * 没明写返回 null，不猜画质。
+     * 全部规格徽章（一项一枚）：分辨率/HDR·杜比视界/编码/音频/
+     * 字幕/评级，只认明写 token（见 [BadgeTokenRules]）。
      */
-    fun specLabel(sources: List<String>): String? {
-        val text = sources.joinToString(" ") { it.trim() }
-        if (text.isBlank()) return null
-        val parts = mutableListOf<String>()
-        when {
-            uhd.containsMatchIn(text) -> parts += "4K"
-            fhd.containsMatchIn(text) -> parts += "1080P"
-            hd.containsMatchIn(text) -> parts +=
-                hd.find(text)?.groupValues?.getOrNull(1)?.uppercase() ?: "720P"
-        }
-        if (dolbyVision.containsMatchIn(text)) parts += "杜比视界"
-        if (dolbyAtmos.containsMatchIn(text)) parts += "杜比全景声"
-        if (hdr.containsMatchIn(text) && !dolbyVision.containsMatchIn(text)) {
-            parts += "HDR"
-        }
-        if (hevc.containsMatchIn(text)) parts += "HEVC"
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
-    }
+    fun specLabels(sources: List<String>): List<String> =
+        BadgeTokenRules.specLabels(sources)
+
+    /** 规格合并文案（状态判定等旧口径用）；没明写返回 null。 */
+    fun specLabel(sources: List<String>): String? =
+        specLabels(sources).takeIf { it.isNotEmpty() }?.joinToString(" ")
 
     /**
      * 状态徽章文案：只认备注明写的状态。
@@ -120,9 +100,11 @@ internal object DetailBadgeRules {
     }
 
     /**
-     * 徽章行：豆瓣金 → TMDB 玻璃 →（站点分玻璃，仅无豆瓣/TMDB 时）
-     * → 规格玻璃 → 状态蓝。评分只在 [externalAllowed] 时上行且只认
-     * 有效分（同源去重见 [detailRatingBadges]）；规格/状态是站源
+     * 徽章行（哥哥口径：真实识别到的都显示）：全部评分来源
+     * （豆瓣金 → TMDB 玻璃 → 站点/其他玻璃，各标来源不混分）
+     * → 产地 → 规格逐枚（分辨率/HDR/编码/音频/字幕/评级）
+     * → 状态蓝。评分只在 [externalAllowed] 时上行且只认有效分
+     * （同源去重见 [detailRatingBadges]）；产地/规格/状态是站源
      * 真实字段，跳过类目也照显。无数据整枚消失，不写「暂无」。
      */
     fun build(
@@ -130,38 +112,34 @@ internal object DetailBadgeRules {
         qualitySources: List<String>,
         remarks: String,
         externalAllowed: Boolean,
+        area: String = "",
     ): List<HeaderBadge> {
         val badges = mutableListOf<HeaderBadge>()
         if (externalAllowed) {
             val valid = detailRatingBadges(ratings)
-            val douban = valid.firstOrNull { it.source == "豆瓣" }
-            val tmdb = valid.firstOrNull {
-                it.source.equals("TMDB", ignoreCase = true)
+            fun rank(source: String): Int = when {
+                source == "豆瓣" -> 0
+                source.equals("TMDB", ignoreCase = true) -> 1
+                source == "站点" -> 2
+                else -> 3
             }
-            douban?.let {
+            valid.sortedBy { rank(it.source) }.forEach { rating ->
                 badges += HeaderBadge(
-                    "豆瓣 ★ ${detailRatingText(it.score)}",
-                    HeaderBadgeKind.GOLD_FILLED, isRating = true)
-            }
-            tmdb?.let {
-                badges += HeaderBadge(
-                    "TMDB ★ ${detailRatingText(it.score)}",
-                    HeaderBadgeKind.GLASS, isRating = true)
-            }
-            if (douban == null && tmdb == null) {
-                valid.firstOrNull()?.let {
-                    badges += HeaderBadge(
-                        "${it.source} ★ ${detailRatingText(it.score)}",
-                        HeaderBadgeKind.GLASS, isRating = true)
-                }
+                    "${rating.source} ★ ${detailRatingText(rating.score)}",
+                    if (rating.source == "豆瓣") HeaderBadgeKind.GOLD_FILLED
+                    else HeaderBadgeKind.GLASS,
+                    isRating = true)
             }
         }
-        specLabel(qualitySources)?.let {
+        BadgeTokenRules.areaLabel(area)?.let {
             badges += HeaderBadge(it, HeaderBadgeKind.GLASS)
+        }
+        specLabels(qualitySources).forEach { label ->
+            badges += HeaderBadge(label, HeaderBadgeKind.GLASS)
         }
         statusLabel(remarks)?.let {
             badges += HeaderBadge(it, HeaderBadgeKind.STATUS_BLUE)
         }
-        return badges
+        return badges.distinctBy { it.label }
     }
 }

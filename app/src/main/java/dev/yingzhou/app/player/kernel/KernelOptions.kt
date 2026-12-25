@@ -62,8 +62,8 @@ class KernelOptionsStore(context: Context) {
 
     // 优化40 内核插件启停：停用集与首选同仓落盘，插件中心/播放设置
     // 同一开关；Exo 宿主核心不可停用（KernelPlugins 归一兜底）。
-    fun disabledKernels(): Set<String> = KernelPlugins.normalizeDisabled(
-        prefs.getStringSetSafe("disabled-kernels", mutableSetOf()).orEmpty())
+    // 插件模式已删：内核不再有启停闸门，存量停用集忽略，四核恒可选。
+    fun disabledKernels(): Set<String> = emptySet()
 
     /** 切换某内核启停并落盘；停用当前首选时首选回退 Exo，不留悬空选择。 */
     fun setKernelEnabled(kernelId: String, enabled: Boolean): Set<String> {

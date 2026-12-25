@@ -98,6 +98,10 @@ class PlaybackService : MediaSessionService() {
     // END_OF_EPISODE 绑定设置时正在播的那一集身份，手动切到别的集在 accept 取消。
     var sleepMode: SleepTimerMode = SleepTimerMode.OFF
         private set
+    // 所选定时分钟（面板快捷档选中判定用）：倒计时文案反推不出档位，
+    // 服务保存原值；非分钟模式恒 0。
+    var sleepMinutes: Int = 0
+        private set
     private var sleepEpisodeIdentity: PlaybackIdentity? = null
     private var introApplied: PlaybackIdentity? = null
     private var outroApplied: PlaybackIdentity? = null
@@ -124,6 +128,7 @@ class PlaybackService : MediaSessionService() {
         sleepExpired = false
         sleepDeadline = PlaybackBehaviorRules.timerDeadlineMs(SystemClock.elapsedRealtime(), minutes) ?: 0L
         sleepMode = if (sleepDeadline > 0L) SleepTimerMode.MINUTES else SleepTimerMode.OFF
+        sleepMinutes = if (sleepDeadline > 0L) minutes else 0
         sleepEpisodeIdentity = null
         publish()
     }
@@ -138,6 +143,7 @@ class PlaybackService : MediaSessionService() {
         val item = current ?: return
         sleepExpired = false
         sleepDeadline = 0L
+        sleepMinutes = 0
         sleepMode = SleepTimerMode.END_OF_EPISODE
         sleepEpisodeIdentity = item.identity
         cancelNext()
@@ -146,6 +152,7 @@ class PlaybackService : MediaSessionService() {
 
     fun cancelSleepTimer() {
         sleepDeadline = 0L
+        sleepMinutes = 0
         sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         sleepExpired = false
@@ -159,6 +166,7 @@ class PlaybackService : MediaSessionService() {
      */
     private fun triggerSleepPause() {
         sleepDeadline = 0L
+        sleepMinutes = 0
         sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         sleepExpired = true
@@ -590,6 +598,7 @@ class PlaybackService : MediaSessionService() {
         if (sleepMode == SleepTimerMode.END_OF_EPISODE &&
             sleepEpisodeIdentity != item.identity) {
             sleepMode = SleepTimerMode.OFF
+            sleepMinutes = 0
             sleepEpisodeIdentity = null
         }
         introApplied = null; outroApplied = null
@@ -961,18 +970,44 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Starts prepare synchronously. Async failure/timeout restores the exact original item. */
+    /**
+     * 解码/缓冲设置应用：按新选项重建**当前**内核（保留集/进度/速度），
+     * 不按首选拽核——手动切的 MPV/IJK 或自动选核结果不因调缓冲被
+     * 换回 Media3。当前核重建失败才回退 Exo，不改用户首选。
+     */
     fun applyPlaybackOptions(): Result<Unit> =
-        switchKernel(dev.yingzhou.app.plugin.KernelPlugins.resolvePreferred(
-            KernelOptionsStore(this).read().preferredKernel,
-            KernelOptionsStore(this).disabledKernels(),
-            KernelRegistry.usableIds(this)), true)
-            .recoverCatching {
-                // 所选内核不可用/创建失败：回退 Exo 并把偏好改回默认，不卡死播放。
-                KernelOptionsStore(this).write(
-                    KernelOptionsStore(this).read().copy(preferredKernel = "exo"))
+        switchKernel(kernel.id, true)
+            .recoverCatching { failure ->
+                if (kernel.id == "exo") throw failure
                 switchKernel("exo", true).getOrThrow()
             }
+
+    /**
+     * 面板选核（自动/Media3/MPV/IJK）：选择落盘为首选并当场切换
+     * （switchKernel 保留集/进度/速度/播放状态，失败自恢复原核）；
+     * 自动档按当前片源特征选核（无当前集先 Media3，下集再按特征选）。
+     * 切换失败回滚首选，不留悬空选择让下一集被拽到坏核。
+     */
+    fun selectKernelSelection(selection: String): Result<Unit> {
+        val normalized = dev.yingzhou.app.player.kernel.KernelSelectionRules
+            .normalizeSelection(selection)
+        val store = KernelOptionsStore(this)
+        val previous = store.read().preferredKernel
+        val target = if (dev.yingzhou.app.player.kernel.KernelSelectionRules
+                .isAuto(normalized)) {
+            val item = current
+            if (item == null) "exo" else dev.yingzhou.app.player.kernel
+                .KernelSelectionRules.autoPick(item.data.url, item.data.format,
+                    item.data.subtitle,
+                    LiveDolbyRules.isLiveSourceKind(item.sourceKind),
+                    KernelRegistry.usableIds(this))
+        } else normalized
+        store.write(store.read().copy(preferredKernel = normalized))
+        if (target == kernel.id) { publish(); return Result.success(Unit) }
+        return switchKernel(target).onFailure {
+            store.write(store.read().copy(preferredKernel = previous))
+        }
+    }
 
     fun switchKernel(id: String, recreate: Boolean = false,
         fromDolbyAuto: Boolean = false, fromFallback: Boolean = false): Result<Unit> = runCatching {
@@ -1268,14 +1303,14 @@ class PlaybackService : MediaSessionService() {
             _state.value = PlaybackState(current, player.playWhenReady, kernel.positionMs, kernel.durationMs,
                 switchError ?: stallHint ?: player.playerError?.let(PlaybackErrorText::describe), kernel.id, rendererRevision, order,
                 sleepDeadline, if (failedNext != null && failedNext === current) "下一集解析失败，请重试或手动选集" else null,
-                nextJob != null, sleepMode)
+                nextJob != null, sleepMode, sleepMinutes)
         }
     }
 
     /** Explicit UI/notification STOP: save before clearing, then release player and source slots. */
     fun stopPlayback() {
         if (destroyed) return
-        sleepDeadline = 0L; sleepMode = SleepTimerMode.OFF
+        sleepDeadline = 0L; sleepMinutes = 0; sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         playGeneration++
         networkRetryJob?.cancel(); networkRetryJob = null
@@ -1332,7 +1367,8 @@ class PlaybackService : MediaSessionService() {
         val positionMs: Long = 0, val durationMs: Long = 0, val error: String? = null, val kernelId: String = "exo",
         val rendererRevision: Long = 0, val order: PlaybackOrder = PlaybackOrder.SEQUENTIAL,
         val sleepDeadline: Long = 0L, val nextError: String? = null, val resolvingNext: Boolean = false,
-        val sleepMode: SleepTimerMode = SleepTimerMode.OFF)
+        val sleepMode: SleepTimerMode = SleepTimerMode.OFF,
+        val sleepMinutes: Int = 0)
 
     companion object {
         const val ACTION_BIND_LOCAL = "dev.yingzhou.app.player.BIND_LOCAL"

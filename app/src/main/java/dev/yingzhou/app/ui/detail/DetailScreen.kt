@@ -84,19 +84,17 @@ import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzPressable
 import dev.yingzhou.app.ui.appGlyph
+import dev.yingzhou.app.ui.cinemaHeaderMotion
 import dev.yingzhou.app.ui.player.EpisodeLayoutRules
 import dev.yingzhou.app.ui.player.InlinePlaybackStatus
 import dev.yingzhou.app.ui.player.PlayerScreen
 import dev.yingzhou.app.ui.player.PlayerSourceRow
 import dev.yingzhou.app.ui.player.SourceSearchResult
 
-/** 「映舟·夜航」详情页私有船头形：播放键/选集格/次行动同母题，不进共享设计。 */
-private val detailPlayBow = RoundedCornerShape(
-    topStart = 30.dp, topEnd = 10.dp, bottomEnd = 30.dp, bottomStart = 10.dp)
-private val detailCellBow = RoundedCornerShape(
-    topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
-private val detailSlimBow = RoundedCornerShape(
-    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
+/** 详情形状统一对称圆角令牌（2026-12-25：船头不对称形真机判怪，已全清）。 */
+private val detailPlayBow = dev.yingzhou.app.ui.YzShape.prowButton
+private val detailCellBow = dev.yingzhou.app.ui.YzShape.prowControl
+private val detailSlimBow = dev.yingzhou.app.ui.YzShape.prowControl
 
 /**
  * 站源详情页。
@@ -359,37 +357,9 @@ fun DetailScreen(
                 }
 
                 val share: () -> Unit = {
-                    // 分享带映舟口令（优化27-C）：对方复制整段到快捷导入
-                    // 粘贴即可按片名找片；口令不含本机源路径等敏感信息。
-                    // 分享脱敏+深链（自主想法22+26）：口令外加 yingzhou://
-                    // 深链，整段过脱敏（备注混入带 token 链接会被剥离）。
-                    val text = dev.yingzhou.app.convenience.ShareSanitizer
-                        .titleShareText(searchName, vod.vodRemarks, vod.typeName).text
-
-                    val send = android.content.Intent(
-                        android.content.Intent.ACTION_SEND,
-                    ).setType("text/plain")
-                        .putExtra(
-                            android.content.Intent.EXTRA_SUBJECT,
-                            searchName,
-                        )
-                        .putExtra(
-                            android.content.Intent.EXTRA_TEXT,
-                            text,
-                        )
-
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent.createChooser(
-                                send,
-                                "分享影片",
-                            ),
-                        )
-                    }.onFailure {
-                        android.widget.Toast.makeText(
-                            context, "没找到能分享的应用", android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+                    // 与播放一式二式同一真路径（口令+深链+脱敏）。
+                    dev.yingzhou.app.ui.player.shareTitle(
+                        context, searchName, vod.vodRemarks, vod.typeName)
                 }
 
                 val detailOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
@@ -414,6 +384,15 @@ fun DetailScreen(
                     vod.typeName, vod.vodClass, vod.contentType, vod.vodRemarks)
                 key(vodId, searchTarget?.key) {
                   Column(Modifier.fillMaxSize()) {
+                    // 电影氛围上滑联动：列表状态喂背景层与头图渐隐，
+                    // 偏移只在图层阶段读（CinemaFeelRules）。
+                    val detailListState = rememberLazyListState()
+                    val detailReducedMotion =
+                        dev.yingzhou.app.ui.rememberYzReducedMotion()
+                    val detailDensity = LocalDensity.current
+                    val detailFadePx = with(detailDensity) {
+                        dev.yingzhou.app.ui.CinemaFeelRules.DETAIL_FADE_DP.dp
+                            .roundToPx() }
                     inlinePlay?.let { (group, episode) ->
                         // 不按集 key 重建：同一 PlayerViewModel 内切集，
                         // 避免旧组合 dispose 关掉共享播放服务。仅失败重试
@@ -451,8 +430,11 @@ fun DetailScreen(
                             detail.poster, vod.vodPic),
                         title = vod.vodName.ifBlank { detail.tmdbTitle },
                         modifier = Modifier.weight(1f),
+                        scrollState = detailListState,
+                        headerItemIndex = if (detailOffline) 1 else 0,
                     ) {
                     LazyColumn(
+                        state = detailListState,
                         modifier = Modifier.fillMaxSize()
                             .navigationBarsPadding(),
                         contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
@@ -469,6 +451,11 @@ fun DetailScreen(
                         // 图标行（play item）→ 选集集卡 → 演职。未匹配/短剧
                         // 同骨架，外部数据缺位留空。
                         item(key = "header", contentType = "detail-header") {
+                          Box(Modifier.cinemaHeaderMotion(
+                              detailListState,
+                              headerItemIndex = if (detailOffline) 1 else 0,
+                              fadePx = { detailFadePx },
+                              reducedMotion = detailReducedMotion)) {
                             ImmersiveDetailHeader(
                                 vod, detail,
                                 inlinePlaying = inlinePlay != null,
@@ -488,6 +475,7 @@ fun DetailScreen(
                                     HeaderButton("arrow", "返回", onBack)
                                 }
                             }
+                          }
                         }
 
                         item(key = "play", contentType = "play-actions") {
@@ -1258,8 +1246,8 @@ private fun DetailLoadingSkeleton() {
             ) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .height(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .height(52.dp)
+                        .clip(dev.yingzhou.app.ui.YzShape.prowControl)
                         .background(placeholder),
                 )
                 Row(

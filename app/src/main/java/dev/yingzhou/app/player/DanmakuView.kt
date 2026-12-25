@@ -21,10 +21,13 @@ internal class DanmakuInk {
         strokeJoin = Paint.Join.ROUND
     }
 
-    fun size(px: Float) {
+    fun size(px: Float, strokeFactor: Float = 1f) {
         fill.textSize = px
         edge.textSize = px
-        edge.strokeWidth = (px * .075f).coerceAtLeast(1f)
+        // 描边倍率 0=无描边（draw 跳过 edge），1=默认粗细，2=加倍。
+        val factor = if (strokeFactor.isFinite()) strokeFactor.coerceIn(0f, 2f) else 1f
+        edge.strokeWidth = if (factor <= 0f) 0f
+            else (px * .075f * factor).coerceAtLeast(1f)
     }
 
     fun measure(text: String) = fill.measureText(text)
@@ -45,7 +48,7 @@ internal class DanmakuInk {
         fill.alpha = alpha
         val save = canvas.save()
         canvas.translate(x, y)
-        canvas.drawText(text, 0f, 0f, edge)
+        if (edge.strokeWidth > 0f) canvas.drawText(text, 0f, 0f, edge)
         canvas.drawText(text, 0f, 0f, fill)
         canvas.restoreToCount(save)
         if (shader != null) fill.shader = null
@@ -193,7 +196,7 @@ class DanmakuView(context: Context) : View(context) {
         lastTime = now
         val lifespan = (8000 / options.danmakuSpeed).toLong().coerceAtLeast(1L)
         val px = options.danmakuTextSp * resources.displayMetrics.scaledDensity
-        ink.size(px)
+        ink.size(px, options.danmakuStroke)
         val lineHeight = px * 1.4f
         val areaHeight = height * options.danmakuArea
         val lanes = (areaHeight / lineHeight).toInt().coerceIn(1, laneFlights.size)

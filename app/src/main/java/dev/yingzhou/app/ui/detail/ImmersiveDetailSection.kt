@@ -77,12 +77,9 @@ import kotlinx.coroutines.launch
  * 头图回退站点海报、元信息/简介用站点字段、选集走站源集卡横滑，
  * 评分等外部区不硬凑。只用真实数据，盲开评分走 BlindVeil 不泄分。
  */
-private val immersiveBowPoster = RoundedCornerShape(
-    topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
-private val immersiveBowCard = RoundedCornerShape(
-    topStart = 26.dp, topEnd = 8.dp, bottomEnd = 26.dp, bottomStart = 8.dp)
-private val immersiveBowChip = RoundedCornerShape(
-    topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+private val immersiveBowPoster = dev.yingzhou.app.ui.YzShape.prowPoster
+private val immersiveBowCard = dev.yingzhou.app.ui.YzShape.prowCard
+private val immersiveBowChip = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)
 
 /**
  * 详情下半区左右留白（优化55）：宽屏/横屏内容收进 880dp 阅读宽
@@ -129,7 +126,6 @@ internal fun ImmersiveDetailHeader(
     val subLine = listOf(
         detailYearLabel(detail.year.ifBlank { vod.vodYear }),
         typeLabel,
-        cleanDetailMeta(detail.area.ifBlank { vod.vodArea }),
         if (episodeCount > 1) "共 $episodeCount 集" else "",
         detailDurationLabel(detail.duration.ifBlank { vod.vodDuration }),
         cleanDetailMeta(vod.vodLang),
@@ -143,9 +139,11 @@ internal fun ImmersiveDetailHeader(
         tagline = detail.tmdbTagline,
         badges = DetailBadgeRules.build(
             ratings = detail.ratings,
-            qualitySources = listOf(vod.vodRemarks, vod.typeName, vod.vodName),
+            qualitySources = listOf(vod.vodRemarks, vod.typeName, vod.vodName,
+                vod.vodLang, vod.vodClass),
             remarks = vod.vodRemarks,
             externalAllowed = showExternal,
+            area = detail.area.ifBlank { vod.vodArea },
         ),
         subLine = subLine,
         overview = detail.overview,
@@ -250,7 +248,7 @@ internal fun ImmersiveEpisodeSection(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (total > 0) "剧集 · 共 $total 集" else "剧集",
+            if (total > 0) "选集 · 共 $total 集" else "选集",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
@@ -258,7 +256,7 @@ internal fun ImmersiveEpisodeSection(
         )
         if ((episodes?.size ?: 0) > 1) TextButton(
             onClick = { descending = !descending },
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
         ) {
             Text(if (descending) "倒序" else "正序")
             Spacer(Modifier.width(4.dp))
@@ -269,7 +267,7 @@ internal fun ImmersiveEpisodeSection(
         }
         TextButton(
             onClick = onOpenAllEpisodes,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
         ) { Text("全部选集") }
     }
 
@@ -411,8 +409,8 @@ internal fun ImmersiveEpisodeSection(
                     (LocalConfiguration.current.screenHeightDp * 0.85f).dp
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = maxDialogHeight)
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   Column(
                     Modifier.weight(1f, fill = false)
@@ -432,7 +430,7 @@ internal fun ImmersiveEpisodeSection(
                         ) else Text(
                             dev.yingzhou.app.ui.selection.EpisodeCardRules
                                 .episodeCode(episode.episodeNumber),
-                            fontFamily = FontFamily.Monospace, fontSize = 26.sp,
+                            fontFamily = FontFamily.Monospace, fontSize = DetailStyleRules.EPISODE_DIALOG_CODE_SP.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.Center),
@@ -564,7 +562,7 @@ internal fun SiteEpisodeCardSection(
         )
         if (episodes.size > 1) TextButton(
             onClick = { descending = !descending },
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
         ) {
             Text(if (descending) "倒序" else "正序")
             Spacer(Modifier.width(4.dp))
@@ -575,7 +573,7 @@ internal fun SiteEpisodeCardSection(
         }
         TextButton(
             onClick = onOpenAllEpisodes,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
         ) { Text("全部选集") }
     }
     if (episodes.isEmpty()) {
